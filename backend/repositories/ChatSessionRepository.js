@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { snapshot, activeMemories } from '../services/turn-state.js';
 import { BaseRepository } from './BaseRepository.js';
-import { ChatSession, ChatMessage } from '../models/ChatSession.js';
+import { ChatSession, ChatMessage, snapshot, activeMemories } from '../models/ChatSession.js';
 
 /**
  * ChatSessionRepository Class
@@ -26,22 +25,43 @@ export class ChatSessionRepository extends BaseRepository {
     }
   }
 
-  async writeState(db, session) {
+  async writeState(db, session, stateOptions = {}) {
+    const opts = stateOptions || {};
+    const invalidateEventsFrom = opts.invalidateEventsFrom ?? session.invalidateEventsFrom;
+    const invalidateSummary = opts.invalidateSummary ?? session.invalidateSummary;
+    const events = Array.isArray(opts.events)
+      ? opts.events
+      : (session.pendingEvent ? [session.pendingEvent] : []);
+
     await db.prepare('UPDATE chat_sessions SET narrative_state = ?, affinity = ?, trust = ?, strain = ?, relationship_stage = ?, relationship_mood = ? WHERE id = ?')
-      .run(JSON.stringify(session.narrativeState || {}),session.affinity,session.trust,session.strain,session.relationshipStage,session.relationshipMood,session.id);
-    if (session.invalidateEventsFrom !== undefined) {
-      await db.prepare('DELETE FROM chat_state_events WHERE session_id = ? AND position >= ?').run(session.id,session.invalidateEventsFrom);
+      .run(JSON.stringify(session.narrativeState || {}), session.affinity, session.trust, session.strain, session.relationshipStage, session.relationshipMood, session.id);
+
+    if (invalidateEventsFrom !== undefined) {
+      await db.prepare('DELETE FROM chat_state_events WHERE session_id = ? AND position >= ?').run(session.id, invalidateEventsFrom);
       await db.prepare("DELETE FROM character_memories WHERE session_id = ? AND source IN ('conversation','story_summary')").run(session.id);
       await db.prepare('DELETE FROM chat_summary_checkpoints WHERE session_id = ?').run(session.id);
-    }
-    if (session.invalidateSummary) {
+    } else if (invalidateSummary) {
       await db.prepare("DELETE FROM character_memories WHERE session_id = ? AND source = 'story_summary'").run(session.id);
       await db.prepare('DELETE FROM chat_summary_checkpoints WHERE session_id = ?').run(session.id);
     }
-    if (session.pendingEvent) {
-      const event=session.pendingEvent;
+
+    if (opts.autoAgreeMessageId) {
+      await db.prepare('UPDATE chat_messages SET rating = 4 WHERE id = ? AND session_id = ? AND (rating IS NULL OR rating = 0)')
+        .run(opts.autoAgreeMessageId, session.id);
+    }
+
+    for (const event of events) {
       await db.prepare('INSERT INTO chat_state_events (id,session_id,message_id,position,kind,before_state,after_state,created_at) VALUES (?,?,?,?,?,?,?,?)')
-        .run(randomUUID(),session.id,event.messageId,event.position,event.kind,JSON.stringify(event.before),JSON.stringify(snapshot(session)),new Date().toISOString());
+        .run(
+          randomUUID(),
+          session.id,
+          event.messageId ?? null,
+          event.position ?? 0,
+          event.kind,
+          JSON.stringify(event.before ?? snapshot(session)),
+          JSON.stringify(event.after ?? snapshot(session)),
+          new Date().toISOString()
+        );
     }
   }
 
@@ -52,18 +72,60 @@ export class ChatSessionRepository extends BaseRepository {
     delete session.invalidateEventsFrom;
   }
 
+  async listStateEvents(sessionId) {
+    if (!sessionId) return [];
+    return await this.db
+      .prepare('SELECT * FROM chat_state_events WHERE session_id = ? ORDER BY position ASC, rowid ASC')
+      .all(sessionId);
+  }
+
+  async findStateAtPosition(sessionId, position) {
+    const event = await this.db
+      .prepare('SELECT after_state FROM chat_state_events WHERE session_id = ? AND position <= ? ORDER BY position DESC, rowid DESC LIMIT 1')
+      .get(sessionId, position);
+    if (event) return { source: 'after', state: JSON.parse(event.after_state) };
+
+    const first = await this.db
+      .prepare('SELECT before_state FROM chat_state_events WHERE session_id = ? ORDER BY position, rowid LIMIT 1')
+      .get(sessionId);
+    if (first) return { source: 'before', state: JSON.parse(first.before_state) };
+
+    return {
+      source: 'legacy',
+      state: { narrativeState: { lastChange: 'Earlier relationship snapshots are unavailable for this legacy chat.' } }
+    };
+  }
+
+  async getSummaryCheckpoint(sessionId) {
+    if (!sessionId) return null;
+    return await this.db
+      .prepare('SELECT message_count, revision FROM chat_summary_checkpoints WHERE session_id = ?')
+      .get(sessionId);
+  }
+
+  async commitSummaryCheckpoint(sessionId, messageCount, expectedRevision, upsertFn) {
+    if (!sessionId || typeof upsertFn !== 'function') return null;
+    return await this.runInTransaction(async (db) => {
+      const current = await db.prepare('SELECT revision FROM chat_sessions WHERE id = ?').get(sessionId);
+      if (!current || Number(current.revision) !== expectedRevision) return null;
+      const result = await upsertFn(db);
+      await db.prepare(
+        'INSERT INTO chat_summary_checkpoints (session_id, message_count, revision) VALUES (?, ?, ?) ON CONFLICT(session_id) DO UPDATE SET message_count = excluded.message_count, revision = excluded.revision'
+      ).run(sessionId, messageCount, expectedRevision);
+      return result;
+    });
+  }
+
   async restoreStateAt(session, position) {
     const forgotten = session.narrativeState?.forgottenMemoryKeys || [];
-    const event = await this.db.prepare('SELECT after_state FROM chat_state_events WHERE session_id = ? AND position <= ? ORDER BY position DESC, rowid DESC LIMIT 1').get(session.id,position);
-    if (event) Object.assign(session,JSON.parse(event.after_state));
-    else {
-      const first = await this.db.prepare('SELECT before_state FROM chat_state_events WHERE session_id = ? ORDER BY position, rowid LIMIT 1').get(session.id);
-      if (first) Object.assign(session,JSON.parse(first.before_state));
-      else session.narrativeState = { lastChange: 'Earlier relationship snapshots are unavailable for this legacy chat.' };
-    }
-    session.narrativeState.forgottenMemoryKeys = [...new Set([...(session.narrativeState.forgottenMemoryKeys || []),...forgotten])];
+    const found = await this.findStateAtPosition(session.id, position);
+    Object.assign(session, found.state);
+    session.narrativeState = session.narrativeState || {};
+    session.narrativeState.forgottenMemoryKeys = [...new Set([...(session.narrativeState.forgottenMemoryKeys || []), ...forgotten])];
     session.narrativeState.memories = activeMemories(session.narrativeState);
-    session.invalidateEventsFrom = position + 1;
+    const stateOptions = { invalidateEventsFrom: position + 1 };
+    session.invalidateEventsFrom = stateOptions.invalidateEventsFrom;
+    return stateOptions;
   }
 
   /**
@@ -234,7 +296,10 @@ export class ChatSessionRepository extends BaseRepository {
    * @param {Object} [targetDb]
    * @returns {Promise<ChatSession>}
    */
-  async save(sessionObj, targetDb = null) {
+  async save(sessionObj, targetDbOrOptions = null, stateOptions = {}) {
+    const isDb = targetDbOrOptions && typeof targetDbOrOptions.prepare === 'function';
+    const targetDb = isDb ? targetDbOrOptions : null;
+    const resolvedStateOptions = isDb ? stateOptions : (targetDbOrOptions || stateOptions);
     const session = sessionObj instanceof ChatSession ? sessionObj : new ChatSession(sessionObj);
 
     const persistInConn = async (db) => {
@@ -334,7 +399,7 @@ export class ChatSessionRepository extends BaseRepository {
           }
         }
       }
-      await this.writeState(db, session);
+      await this.writeState(db, session, resolvedStateOptions);
     };
 
     if (targetDb) {
@@ -355,9 +420,9 @@ export class ChatSessionRepository extends BaseRepository {
    * @param {ChatSession} session
    * @param {ChatMessage[]} newMessages
    */
-  async appendMessages(session, newMessages = []) {
+  async appendMessages(session, newMessages = [], stateOptions = {}) {
     if (!newMessages || newMessages.length === 0) {
-      return await this.save(session);
+      return await this.save(session, null, stateOptions);
     }
 
     await this.runInTransaction(async (db) => {
@@ -366,9 +431,10 @@ export class ChatSessionRepository extends BaseRepository {
         INSERT INTO chat_sessions (
           id, user_id, character_id, persona_id, title, provider,
           affinity, trust, strain, relationship_stage, relationship_mood,
+          voice_id_override, voice_name_override,
           created_at, updated_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           user_id = COALESCE(excluded.user_id, chat_sessions.user_id),
           persona_id = excluded.persona_id,
@@ -379,6 +445,8 @@ export class ChatSessionRepository extends BaseRepository {
           strain = excluded.strain,
           relationship_stage = excluded.relationship_stage,
           relationship_mood = excluded.relationship_mood,
+          voice_id_override = excluded.voice_id_override,
+          voice_name_override = excluded.voice_name_override,
           updated_at = excluded.updated_at
       `).run(
         session.id,
@@ -392,6 +460,8 @@ export class ChatSessionRepository extends BaseRepository {
         Number(session.strain ?? 0),
         String(session.relationshipStage || 'Stranger / Neutral'),
         String(session.relationshipMood || 'Calm'),
+        String(session.voiceIdOverride || ''),
+        String(session.voiceNameOverride || ''),
         session.createdAt,
         session.updatedAt
       );
@@ -446,7 +516,7 @@ export class ChatSessionRepository extends BaseRepository {
           }
         }
       }
-      await this.writeState(db, session);
+      await this.writeState(db, session, stateOptions);
     });
 
     this.committed(session);
@@ -458,8 +528,9 @@ export class ChatSessionRepository extends BaseRepository {
    * @param {ChatSession} session
    * @param {ChatMessage} message
    * @param {MessageVariant} newVariant
+   * @param {Object} [stateOptions]
    */
-  async appendVariant(session, message, newVariant) {
+  async appendVariant(session, message, newVariant, stateOptions = {}) {
     await this.runInTransaction(async (db) => {
       await this.claimRevision(db, session);
       await db.prepare(`
@@ -485,7 +556,7 @@ export class ChatSessionRepository extends BaseRepository {
       await db.prepare(`
         UPDATE chat_sessions SET updated_at = ? WHERE id = ?
       `).run(session.updatedAt, session.id);
-      await this.writeState(db, session);
+      await this.writeState(db, session, stateOptions);
     });
     this.committed(session);
   }
@@ -495,9 +566,11 @@ export class ChatSessionRepository extends BaseRepository {
    * @param {string} sessionId
    * @param {string} messageId
    * @param {Object} fields
+   * @param {ChatSession|null} [session]
+   * @param {Object} [stateOptions]
    * @returns {Promise<boolean>}
    */
-  async updateMessageFields(sessionId, messageId, fields = {}, session = null) {
+  async updateMessageFields(sessionId, messageId, fields = {}, session = null, stateOptions = {}) {
     const sets = [];
     const params = [];
 
@@ -520,17 +593,18 @@ export class ChatSessionRepository extends BaseRepository {
 
     if (sets.length === 0) return false;
 
+    const syncVariantText = stateOptions?.syncVariantText !== false;
     params.push(messageId, sessionId);
     await this.runInTransaction(async db => {
-      if (session) await this.claimRevision(db,session);
+      if (session) await this.claimRevision(db, session);
       else await db.prepare('UPDATE chat_sessions SET revision = revision + 1 WHERE id = ?').run(sessionId);
       await db.prepare(`UPDATE chat_messages SET ${sets.join(', ')} WHERE id = ? AND session_id = ?`).run(...params);
-      if (typeof fields.content === 'string') {
+      if (typeof fields.content === 'string' && syncVariantText) {
         await db.prepare('UPDATE message_variants SET text = ? WHERE message_id = ? AND variant_index = (SELECT selected_variant_index FROM chat_messages WHERE id = ? AND session_id = ?)')
-          .run(fields.content,messageId,messageId,sessionId);
+          .run(fields.content, messageId, messageId, sessionId);
       }
-      await db.prepare('UPDATE chat_sessions SET updated_at = ? WHERE id = ?').run(new Date().toISOString(),sessionId);
-      if (session) await this.writeState(db,session);
+      await db.prepare('UPDATE chat_sessions SET updated_at = ? WHERE id = ?').run(new Date().toISOString(), sessionId);
+      if (session) await this.writeState(db, session, stateOptions);
     });
     if (session) this.committed(session);
     return true;
@@ -540,8 +614,10 @@ export class ChatSessionRepository extends BaseRepository {
    * O(1) Fast update for session relationship state and metrics
    * @param {string} sessionId
    * @param {Object} state
+   * @param {ChatSession|null} [session]
+   * @param {Object} [stateOptions]
    */
-  async updateRelationshipState(sessionId, state = {}, session = null) {
+  async updateRelationshipState(sessionId, state = {}, session = null, stateOptions = {}) {
     if (!sessionId) return false;
     await this.runInTransaction(async db => {
     if (session) await this.claimRevision(db,session);
@@ -564,7 +640,7 @@ export class ChatSessionRepository extends BaseRepository {
       new Date().toISOString(),
       sessionId
     );
-    if (session) await this.writeState(db,session);
+    if (session) await this.writeState(db, session, stateOptions);
     });
     if (session) this.committed(session);
     return true;

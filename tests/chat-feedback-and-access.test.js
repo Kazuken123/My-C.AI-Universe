@@ -16,7 +16,7 @@ const { ChatSession } = await import('../backend/models/ChatSession.js');
 const { Character } = await import('../backend/models/Character.js');
 const { ChatController } = await import('../backend/controllers/chat.controller.js');
 const { relationshipService: rel } = await import('../backend/services/relationship.service.js');
-const { snapshot } = await import('../backend/services/turn-state.js');
+const { snapshot } = await import('../backend/services/chat-turn.pipeline.js');
 
 const db = getDatabase();
 after(closeDatabase);

@@ -5,7 +5,7 @@ import { once } from 'node:events';
 if (process.env.NODE_ENV !== 'test' || !process.env.SQLITE_PATH || process.env.TURSO_DATABASE_URL?.trim()) throw Error('Use the isolated test runner');
 writeFileSync(process.env.SQLITE_PATH, '', { flag: 'wx' });
 const { responseLabService: service } = await import('../backend/services/response-lab.service.js');
-const { prepareResponseContext } = await import('../backend/services/response-context.js');
+const { prepareResponseContext } = await import('../backend/services/chat-turn.pipeline.js');
 const { AppraisalService } = await import('../backend/services/appraisal.service.js');
 const { getDatabase } = await import('../backend/db/database.js');
 const { serverInstance } = await import('../server.js');

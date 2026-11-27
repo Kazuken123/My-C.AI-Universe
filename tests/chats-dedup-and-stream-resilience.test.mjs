@@ -341,6 +341,36 @@ describe('ChatController SSE early flush & keepalive cleanup', () => {
       globalThis.clearInterval = origClearInterval;
     }
   });
+
+  it('createSseStreamWriter uses injected interval timers and cleans up on end', async () => {
+    const { createSseStreamWriter } = await import('../backend/controllers/chat.controller.js');
+    let cleared = 0;
+    let tickFn = null;
+    const events = [];
+    const res = {
+      headers: {},
+      headersSent: false,
+      ended: false,
+      writableEnded: false,
+      setHeader(k, v) { this.headers[k] = v; },
+      flushHeaders() { this.headersSent = true; },
+      write(chunk) { events.push(chunk); },
+      end() { this.ended = true; this.writableEnded = true; }
+    };
+    const sse = createSseStreamWriter(res, {
+      keepaliveMs: 5000,
+      setIntervalFn: (fn) => { tickFn = fn; return { id: 1, unref() {} }; },
+      clearIntervalFn: () => { cleared += 1; }
+    });
+    sse.start();
+    assert.equal(events[0], ': connected\n\n');
+    tickFn();
+    assert.equal(events[1], ': keepalive\n\n');
+    sse.writeEvent({ token: 'hi' });
+    sse.end();
+    assert.equal(cleared, 1);
+    assert.equal(res.ended, true);
+  });
 });
 
 describe('ApiClient SSE parsing & Chat UI regression checks', () => {

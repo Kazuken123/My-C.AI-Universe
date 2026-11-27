@@ -1,4 +1,4 @@
-import { activeMemories, memoryKey, snapshot } from '../services/turn-state.js';
+import { ChatTurnPipeline } from '../services/chat-turn.pipeline.js';
 import { BaseController } from './BaseController.js';
 import { memoryService } from '../services/memory.service.js';
 import { characterRepository, chatSessionRepository } from '../repositories/index.js';
@@ -14,6 +14,7 @@ export class MemoryController extends BaseController {
     this.service = service;
     this.charRepo = charRepo;
     this.sessionRepo = sessionRepo;
+    this.pipeline = new ChatTurnPipeline({ sessionsRepo: sessionRepo, charsRepo: charRepo, memoryService: service });
 
     this.getMemories = this.getMemories.bind(this);
     this.addMemory = this.addMemory.bind(this);
@@ -45,9 +46,7 @@ export class MemoryController extends BaseController {
         memories = await this.service.getMemories(null);
       }
 
-      if (verifiedSession) memories = [...memories,...activeMemories(verifiedSession.narrativeState).map(item=>({
-        ...item,id:`state:${verifiedSession.id}:${memoryKey(item)}`,characterId:verifiedSession.characterId,sessionId:verifiedSession.id,source:item.kind,visibility:'session'
-      }))];
+      if (verifiedSession) memories = [...memories, ...this.pipeline.listSessionStateMemories(verifiedSession)];
       let storySummary = '';
       if (verifiedSessionId || (sessionId && isAdmin)) {
         const targetSid = verifiedSessionId || sessionId;
@@ -102,15 +101,8 @@ export class MemoryController extends BaseController {
     try {
       if (req.params.id.startsWith('state:')) {
         const [, sessionId, key] = req.params.id.split(':');
-        const session = await this.sessionRepo.findById(sessionId,req.user?.id);
-        if (!session || !activeMemories(session.narrativeState).some(m=>memoryKey(m)===key)) throw new NotFoundError('Memory not found');
-        const before = snapshot(session);
-        session.narrativeState.forgottenMemoryKeys = [...new Set([...(session.narrativeState.forgottenMemoryKeys || []),key])];
-        session.narrativeState.memories = activeMemories(session.narrativeState);
-        session.invalidateSummary = true;
-        session.pendingEvent = {kind:'forget',position:session.messages.length-1,messageId:session.messages.at(-1)?.id || null,before};
-        await this.sessionRepo.updateRelationshipState(sessionId,{},session);
-        return this.sendJson(res,{success:true,deletedId:req.params.id});
+        const result = await this.pipeline.forgetStateMemory({ userId: req.user?.id, sessionId, memoryKey: key });
+        return this.sendJson(res, result);
       }
       const memory = await this.service.repository.findById(req.params.id);
       if (!memory) {

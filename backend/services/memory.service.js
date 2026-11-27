@@ -1,4 +1,4 @@
-import { memoryRepository } from '../repositories/index.js';
+import { memoryRepository, chatSessionRepository } from '../repositories/index.js';
 import { CharacterMemory } from '../models/CharacterMemory.js';
 import { memoryClient } from '../ai/memory/memoryClient.js';
 import { config } from '../config/index.js';
@@ -20,9 +20,10 @@ export class SemanticMemoryService {
     'tôi', 'mình', 'bạn', 'là'
   ]);
 
-  constructor(repository = memoryRepository, pyClient = memoryClient) {
+  constructor(repository = memoryRepository, pyClient = memoryClient, sessionRepo = chatSessionRepository) {
     this.repository = repository;
     this.pyClient = pyClient;
+    this.sessionRepo = sessionRepo;
     this.activeSummaryLocks = new Set();
   }
 
@@ -250,7 +251,7 @@ export class SemanticMemoryService {
     this.activeSummaryLocks.add(session.id);
     try {
       // Checkpoints work for greeting + paired turns (25, 37, ...) as well as even histories.
-      const checkpoint = await this.repository.db.prepare('SELECT message_count FROM chat_summary_checkpoints WHERE session_id = ?').get(session.id);
+      const checkpoint = await this.sessionRepo.getSummaryCheckpoint(session.id);
       if (checkpoint && totalMsgs - Number(checkpoint.message_count) < 12) return null;
 
       const existingSummary = await this.getSessionStorySummary(session.id);
@@ -302,13 +303,12 @@ Output ONLY the distilled narrative summary text:`;
       }
 
       if (!summaryText) return null;
-      const saved = await this.repository.runInTransaction(async db => {
-        const current = await db.prepare('SELECT revision FROM chat_sessions WHERE id = ?').get(session.id);
-        if (!current || Number(current.revision) !== session.revision) return null;
-        const memory = await this.repository.upsertStorySummary(character.id, session.id, summaryText, db);
-        await db.prepare('INSERT INTO chat_summary_checkpoints (session_id,message_count,revision) VALUES (?,?,?) ON CONFLICT(session_id) DO UPDATE SET message_count=excluded.message_count,revision=excluded.revision').run(session.id,totalMsgs,session.revision);
-        return memory;
-      });
+      const saved = await this.sessionRepo.commitSummaryCheckpoint(
+        session.id,
+        totalMsgs,
+        session.revision,
+        (db) => this.repository.upsertStorySummary(character.id, session.id, summaryText, db)
+      );
       return saved ? saved.toJSON() : null;
     } catch (err) {
       console.warn('[MEMORY SERVICE] Rolling summary warning:', err.message);
