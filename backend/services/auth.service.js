@@ -5,7 +5,7 @@ import { User } from '../models/User.js';
 import { UserPersona } from '../models/UserPersona.js';
 import { userRepository, personaRepository, passwordResetRepository, mediaAssetRepository } from '../repositories/index.js';
 import { emailService } from './email.service.js';
-import { r2StorageService } from './r2.service.js';
+import { MediaAssetStore, mediaAssetStore } from './media-asset.store.js';
 import { AuthenticationError, ConflictError, ValidationError, NotFoundError } from '../ai/errors.js';
 import { config, isAdminIdentity, RESERVED_USERNAMES } from '../config/index.js';
 
@@ -40,13 +40,15 @@ export class AuthService {
     personaRepo = personaRepository,
     passwordResetRepo = passwordResetRepository,
     mediaAssetRepo = mediaAssetRepository,
-    storage = r2StorageService
+    mediaStore = mediaAssetStore
   ) {
     this.userRepo = userRepo;
     this.personaRepo = personaRepo;
     this.passwordResetRepo = passwordResetRepo;
     this.mediaAssetRepo = mediaAssetRepo;
-    this.storage = storage;
+    this.mediaStore = (mediaStore === mediaAssetStore && mediaAssetRepo !== mediaAssetRepository)
+      ? new MediaAssetStore({ mediaAssetRepo })
+      : mediaStore;
     this.failedResetAttempts = new Map();
   }
 
@@ -681,72 +683,7 @@ export class AuthService {
    * @returns {{ url: string, filename: string, size: number }}
    */
   async saveBase64Avatar(dataUrl) {
-    if (!dataUrl || typeof dataUrl !== 'string') {
-      throw new ValidationError('Valid base64 image data is required', 'image');
-    }
-
-    const match = dataUrl.match(/^data:image\/(png|jpeg|jpg|webp|gif);base64,([A-Za-z0-9+/=\s]+)$/i);
-    if (!match) {
-      throw new ValidationError('Only PNG, JPEG, WEBP, and GIF raster images are allowed', 'image');
-    }
-
-    const base64Data = match[2].replace(/\s+/g, '');
-    const buffer = Buffer.from(base64Data, 'base64');
-
-    if (buffer.length > 5 * 1024 * 1024) {
-      throw new ValidationError('Avatar image size must be under 5MB', 'image');
-    }
-
-    const detected = AuthService.#detectRasterMagicBytes(buffer);
-    if (!detected) {
-      throw new ValidationError('Invalid or corrupted image file signature', 'image');
-    }
-
-    const { ext, mimeType } = detected;
-    const filename = `avatar_${Date.now()}_${crypto.randomBytes(8).toString('hex')}.${ext}`;
-    const publicUrl = `/assets/avatars/${filename}`;
-
-    // 1. Persist to Cloudflare R2 object storage (if configured)
-    let cloudResult = null;
-    if (this.storage && typeof this.storage.uploadAvatar === 'function') {
-      try {
-        cloudResult = await this.storage.uploadAvatar({ filename, buffer, mimeType });
-      } catch (cloudErr) {
-        console.warn('[AuthService] Cloudflare R2 upload notice:', cloudErr.message);
-      }
-    }
-
-    // 2. Cache to local filesystem for fast ~0ms edge delivery
-    const avatarsDir = path.resolve('frontend', 'assets', 'avatars');
-    if (!fs.existsSync(avatarsDir)) {
-      try {
-        fs.mkdirSync(avatarsDir, { recursive: true });
-      } catch {}
-    }
-    try {
-      fs.writeFileSync(path.join(avatarsDir, filename), buffer);
-    } catch (fsErr) {
-      console.warn('[AuthService] Local filesystem cache write notice:', fsErr.message);
-    }
-
-    // 3. Persist to relational SQL database (Turso libSQL / SQLite) for cloud backup
-    try {
-      await this.mediaAssetRepo.saveAsset({
-        id: `asset_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`,
-        filename,
-        mimeType,
-        dataBase64: base64Data,
-        size: buffer.length
-      });
-    } catch (dbErr) {
-      console.warn('[AuthService] Could not persist media asset to SQL DB:', dbErr.message);
-    }
-
-    return {
-      url: cloudResult?.success && cloudResult?.publicUrl?.startsWith('http') ? cloudResult.publicUrl : publicUrl,
-      filename,
-      size: buffer.length
-    };
+    return await this.mediaStore.saveAvatar({ dataUrl });
   }
 
   /**

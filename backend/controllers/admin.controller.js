@@ -130,11 +130,7 @@ export class AdminController extends BaseController {
         typeof this.personaRepo?.count === 'function' ? this.personaRepo.count() : 0,
         typeof this.sessionRepo?.countMessages === 'function'
           ? this.sessionRepo.countMessages()
-          : (this.sessionRepo?.db
-              ? Promise.resolve(this.sessionRepo.db.prepare('SELECT COUNT(*) AS count FROM chat_messages').get())
-                  .then(r => Number(r?.count) || 0)
-                  .catch(() => 0)
-              : 0)
+          : 0
       ]);
 
       return this.sendJson(res, {
@@ -174,10 +170,7 @@ export class AdminController extends BaseController {
         this.userRepo.findAll(),
         typeof this.sessionRepo?.countByUser === 'function'
           ? this.sessionRepo.countByUser()
-          : (this.sessionRepo?.db
-              ? Promise.resolve(this.sessionRepo.db.prepare('SELECT user_id, COUNT(*) as count FROM chat_sessions WHERE user_id IS NOT NULL GROUP BY user_id').all())
-                  .catch(() => [])
-              : [])
+          : new Map()
       ]);
 
       const countMap = sessionCounts instanceof Map

@@ -52,101 +52,108 @@ export class R2StorageService {
   }
 
   /**
-   * Upload an avatar buffer to Cloudflare R2 bucket
+   * Generic object upload supporting avatars/, models3d/, voices/
    * @param {Object} params
-   * @param {string} params.filename
+   * @param {string} params.key
    * @param {Buffer} params.buffer
    * @param {string} params.mimeType
    * @returns {Promise<{ success: boolean, publicUrl?: string, error?: string }>}
    */
-  async uploadAvatar({ filename, buffer, mimeType }) {
+  async putObject({ key, buffer, mimeType }) {
     if (!this.#client) {
       return { success: false, error: 'R2 storage client is not configured' };
+    }
+    if (!key || !/^(avatars|models3d|voices)\//.test(key) || !Buffer.isBuffer(buffer)) {
+      return { success: false, error: 'Invalid object key or buffer' };
     }
 
     try {
       const command = new PutObjectCommand({
         Bucket: this.#bucketName,
-        Key: `avatars/${filename}`,
+        Key: key,
         Body: buffer,
-        ContentType: mimeType,
+        ContentType: mimeType || 'application/octet-stream',
       });
 
       await this.#client.send(command);
 
       const publicUrl = this.#publicUrl
-        ? `${this.#publicUrl}/avatars/${filename}`
-        : `/assets/avatars/${filename}`;
+        ? `${this.#publicUrl}/${key}`
+        : `/assets/${key}`;
 
-      return {
-        success: true,
-        publicUrl,
-      };
+      return { success: true, publicUrl };
     } catch (err) {
-      console.warn(`[R2StorageService] R2 upload failed for ${filename}:`, err.message);
-      return {
-        success: false,
-        error: err.message,
-      };
+      console.warn(`[R2StorageService] R2 putObject failed for ${key}:`, err.message);
+      return { success: false, error: err.message };
     }
   }
 
   /**
-   * Retrieve an avatar buffer and metadata from Cloudflare R2
-   * @param {string} filename
+   * Generic object retrieval supporting avatars/, models3d/, voices/
+   * @param {string} key
+   * @param {string} [defaultMimeType]
    * @returns {Promise<{ buffer: Buffer, mimeType: string } | null>}
    */
-  async getAvatar(filename) {
-    if (!this.#client) return null;
+  async getObject(key, defaultMimeType = 'application/octet-stream') {
+    if (!this.#client || !key || !/^(avatars|models3d|voices)\//.test(key)) return null;
 
     try {
       const command = new GetObjectCommand({
         Bucket: this.#bucketName,
-        Key: `avatars/${filename}`,
+        Key: key,
       });
 
       const response = await this.#client.send(command);
       if (!response || !response.Body) return null;
 
-      // Convert readable stream to buffer
       const chunks = [];
       for await (const chunk of response.Body) {
         chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
       }
-      const buffer = Buffer.concat(chunks);
 
       return {
-        buffer,
-        mimeType: response.ContentType || 'image/png',
+        buffer: Buffer.concat(chunks),
+        mimeType: response.ContentType || defaultMimeType,
       };
     } catch (err) {
-      // Return null on NoSuchKey or network failures so callers fall back cleanly
       if (err.name !== 'NoSuchKey') {
-        console.warn(`[R2StorageService] R2 fetch notice for ${filename}:`, err.message);
+        console.warn(`[R2StorageService] R2 getObject notice for ${key}:`, err.message);
       }
       return null;
     }
   }
 
   /**
-   * Delete an avatar from Cloudflare R2
-   * @param {string} filename
+   * Generic object deletion supporting avatars/, models3d/, voices/
+   * @param {string} key
    * @returns {Promise<boolean>}
    */
-  async deleteAvatar(filename) {
-    if (!this.#client) return false;
+  async deleteObject(key) {
+    if (!this.#client || !key || !/^(avatars|models3d|voices)\//.test(key)) return false;
 
     try {
       const command = new DeleteObjectCommand({
         Bucket: this.#bucketName,
-        Key: `avatars/${filename}`,
+        Key: key,
       });
       await this.#client.send(command);
       return true;
     } catch (err) {
-      console.warn(`[R2StorageService] R2 delete failed for ${filename}:`, err.message);
+      console.warn(`[R2StorageService] R2 deleteObject failed for ${key}:`, err.message);
       return false;
     }
+  }
+
+  async uploadAvatar({ filename, buffer, mimeType }) {
+    return this.putObject({ key: `avatars/${filename}`, buffer, mimeType });
+  }
+
+  async getAvatar(filename) {
+    return this.getObject(`avatars/${filename}`, 'image/png');
+  }
+
+  async deleteAvatar(filename) {
+    return this.deleteObject(`avatars/${filename}`);
   }
   /**
    * Retrieve cached synthesized voice audio by SHA-256 hash
