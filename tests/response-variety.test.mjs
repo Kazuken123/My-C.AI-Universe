@@ -139,7 +139,7 @@ test('Ollama text prompts place variety guidance after the current user turn', a
 test('joint lab task reaches Gemini and Ollama with structured output, frozen mood and abstract comparison moves', async t => {
   const { GeminiProvider } = await import('../backend/ai/providers/gemini.js');
   const { OllamaProvider } = await import('../backend/ai/providers/ollama.js');
-  const { RESPONSE_LAB_APPROACHES } = await import('../backend/ai/prompt/responseAlternatives.js');
+  const { RESPONSE_LAB_APPROACHES } = await import('../backend/ai/prompt/responseLabPromptCodec.js');
   const previousKey = process.env.GEMINI_API_KEY;
   process.env.GEMINI_API_KEY = 'fixture-no-network';
   t.after(() => { if (previousKey === undefined) delete process.env.GEMINI_API_KEY; else process.env.GEMINI_API_KEY = previousKey; });
@@ -242,4 +242,57 @@ test('Gemini normal and streaming requests retain emotional context without comm
     }
   }
   assert.equal(requests.length, 8);
+});
+
+test('ResponseLabPromptCodec exposes all lab schemas, note builders, and class methods', async () => {
+  const codecMod = await import('../backend/ai/prompt/responseLabPromptCodec.js');
+  const { ResponseLabPromptCodec } = codecMod;
+  assert.equal(typeof ResponseLabPromptCodec, 'function');
+  assert.equal(codecMod.RESPONSE_LAB_APPROACHES.length, 5);
+  assert.equal(codecMod.responseAlternativesSchema({ labPromptVersion: 'character-v1' }), codecMod.COMPARISON_SCHEMA);
+  assert.equal(codecMod.responseAlternativesSchema({}), codecMod.RESPONSE_ALTERNATIVES_SCHEMA);
+  assert.equal(ResponseLabPromptCodec.responseAlternativesSchema({}), codecMod.RESPONSE_ALTERNATIVES_SCHEMA);
+  assert.equal(codecMod.buildWritingPreferencesNote({}), '');
+  assert.match(codecMod.buildWritingPreferencesNote({ groups: [{ accepted: ['ok'] }] }), /REVIEWED WRITING EXAMPLES/);
+  assert.equal(codecMod.buildTournamentNote({}), '');
+  assert.match(codecMod.buildTournamentNote({ labTournament: { survivors: [], rejected: [], screenedOut: [] } }), /RESPONSE TOURNAMENT/);
+  assert.match(codecMod.buildTournamentAlternativesNote({}), /FIVE INDEPENDENT TOURNAMENT CHALLENGERS/);
+  assert.match(codecMod.comparisonNote(), /\[RESPONSE LAB\]/);
+  assert.match(codecMod.buildComparisonPrompt(mara, {}), /immersive scene as Mara Voss/);
+  assert.equal(codecMod.buildResponseAlternativesNote({}), '');
+});
+
+test('parseLabCandidates compiles the character prompt once per batch rather than 5x', async () => {
+  const { parseLabCandidates } = await import('../backend/services/response-lab-candidates.js');
+  const { RESPONSE_LAB_APPROACHES } = await import('../backend/ai/prompt/responseLabPromptCodec.js');
+  let promptReads = 0;
+  const countedMara = {
+    ...mara,
+    get systemPrompt() {
+      promptReads += 1;
+      return mara.systemPrompt;
+    }
+  };
+  const rawReply = JSON.stringify({
+    alternatives: Array.from({ length: 5 }, (_, i) => ({
+      move: `Distinct move ${i + 1}`,
+      paragraphs: [
+        { kind: 'narration', sentences: ['She pauses by the desk.', 'Her gaze stays steady.'] },
+        { kind: 'dialogue', content: `Line ${i + 1}.` },
+        { kind: 'narration', sentences: ['She sets the pen down.', 'The room stays quiet.'] },
+        { kind: 'dialogue', content: `Follow-up ${i + 1}.` }
+      ]
+    }))
+  });
+  const candidates = parseLabCandidates(rawReply, {
+    character: countedMara,
+    provider: 'gemini',
+    model: 'gemini-test',
+    options: { labAlternatives: { approaches: RESPONSE_LAB_APPROACHES } },
+    arm: 'default',
+    started: Date.now()
+  });
+  assert.equal(candidates.length, 5);
+  assert.equal(promptReads, 1);
+  assert.ok(candidates.every(c => c.prompt === candidates[0].prompt));
 });

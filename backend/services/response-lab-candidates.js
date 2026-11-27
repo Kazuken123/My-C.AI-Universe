@@ -7,6 +7,7 @@ export function parseLabCandidates(rawReply, { character, provider, model, optio
   const result = JSON.parse(rawReply);
   if (!Array.isArray(result.alternatives) || result.alternatives.length !== 5) throw new Error('Incomplete batch');
   const seen = new Set(prior.map(x => x.text.trim().toLowerCase()));
+  const prompt = generateCharacterPrompt(character, options);
   return result.alternatives.map((item, index) => {
     if (typeof item?.move !== 'string' || !item.move.trim() || item.move.length > 500 ||
         !Array.isArray(item.paragraphs) || item.paragraphs.length < (arm === 'character-v1' ? 2 : 4) || item.paragraphs.length > (arm === 'character-v1' ? 12 : 7)) throw new Error('Invalid alternative');
@@ -33,6 +34,6 @@ export function parseLabCandidates(rawReply, { character, provider, model, optio
     return { id: randomUUID(), status: duplicate ? 'duplicate' : 'complete', text: reply, model, provider,
       ...(comparison ? { promptArm: arm } : {}), approach: arm === 'character-v1' || options.labTournament ? null : options.labAlternatives.approaches[index],
       move: item.move.trim(), ms: Date.now() - started, samplingMode: 'joint',
-      temperature: provider === 'gemini' ? 0.95 : null, prompt: generateCharacterPrompt(character, options), options };
+      temperature: provider === 'gemini' ? 0.95 : null, prompt, options };
   });
 }

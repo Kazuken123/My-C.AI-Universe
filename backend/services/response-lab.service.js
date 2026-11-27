@@ -11,7 +11,7 @@ import { parseLabCandidates } from './response-lab-candidates.js';
 import { responseTournamentScreening, screenInitialCandidates } from './response-tournament-screening.js';
 import { withRequestDeadline, labFailure } from '../ai/request-deadline.js';
 import { createTournamentRound, collectTournamentMemory, TOURNAMENT_ATTEMPTS, TOURNAMENT_CHALLENGERS } from './response-tournament.js';
-import { RESPONSE_LAB_APPROACHES } from '../ai/prompt/responseAlternatives.js';
+import { RESPONSE_LAB_APPROACHES } from '../ai/prompt/responseLabPromptCodec.js';
 import { config } from '../config/index.js';
 import { normalizeProviderName } from '../ai/providerSelection.js';
 import { RELATIONSHIP_PRESETS } from '../../frontend/js/relationship-contract.js';

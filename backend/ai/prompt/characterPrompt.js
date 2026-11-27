@@ -1,9 +1,7 @@
 import { resolveLorebookEntries } from './lorebook.js';
 import { getCharacterManyShotExemplars } from './manyShotExemplars.js';
 import { normalizeRelationshipStage } from '../../../frontend/js/relationship-contract.js';
-import { buildResponseAlternativesNote } from './responseAlternatives.js';
-import { buildComparisonPrompt } from './responseComparison.js';
-import { buildWritingPreferencesNote } from './writingPreferences.js';
+import { buildResponseAlternativesNote, buildComparisonPrompt, buildWritingPreferencesNote } from './responseLabPromptCodec.js';
 /**
  * Compile the base systemPrompt string stored on a character record
  * @param {Object} char - Character object fields
