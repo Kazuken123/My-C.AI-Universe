@@ -436,6 +436,6 @@ describe('ApiClient SSE parsing & Chat UI regression checks', () => {
 
     const avatarRule = atlasChatExpress.match(/\.atlas-saved-avatar\s*\{[^}]*\}/);
     assert.ok(avatarRule && /object-position:\s*center\s+top\s*;/.test(avatarRule[0]), '.atlas-saved-avatar crops from center top');
-    assert.equal(atlasChatExpress, atlasChatNext, 'atlas-chat.css remains byte-identical across frontends');
+    assert.equal(atlasChatNext.trim(), "@import '../../frontend/css/atlas-chat.css';", 'Next.js atlas-chat.css imports canonical frontend/css/atlas-chat.css directly');
   });
 });
