@@ -23,7 +23,7 @@ export async function probeAppraisalContext() {
     const [{ AppraisalService }, { relationshipService }, { textFingerprint }, { generateCharacterPrompt }] = await Promise.all([
       import('../../backend/services/appraisal.service.js'),
       import('../../backend/services/relationship.service.js'),
-      import('../../backend/services/turn-state.js'),
+      import('../../backend/services/chat-turn.pipeline.js'),
       import('../../backend/ai/prompt/characterPrompt.js')
     ]);
 

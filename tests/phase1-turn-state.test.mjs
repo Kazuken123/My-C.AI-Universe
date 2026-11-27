@@ -12,7 +12,7 @@ const { Character } = await import('../backend/models/Character.js');
 const { ChatController } = await import('../backend/controllers/chat.controller.js');
 const { AppraisalService, validateAppraisal } = await import('../backend/services/appraisal.service.js');
 const { relationshipService: rel } = await import('../backend/services/relationship.service.js');
-const { snapshot, prepareNarrativeState, textFingerprint, narrativeContext } = await import('../backend/services/turn-state.js');
+const { snapshot, prepareNarrativeState, textFingerprint, narrativeContext } = await import('../backend/services/chat-turn.pipeline.js');
 const { generateCharacterPrompt } = await import('../backend/ai/prompt/characterPrompt.js');
 const db = getDatabase();
 after(closeDatabase);
@@ -289,4 +289,95 @@ test('selecting another take retains the same user-action appraisal', async () =
  assert.equal(selected.statusCode,200);
  const after = await repo.findById(before.id,f.user);
  assert.equal(after.affinity,before.affinity);assert.equal(after.trust,before.trust);
+});
+
+test('Slice 1: ChatSession domain helpers and ChatSessionRepository StateMutationOptions', async () => {
+  const { RELATIONSHIP_KEYS, snapshot: snapFn, textFingerprint: tfFn, memoryKey, activeMemories } = await import('../backend/models/ChatSession.js');
+  assert.deepEqual(RELATIONSHIP_KEYS, ['affinity', 'trust', 'strain', 'relationshipStage', 'relationshipMood']);
+  const s = new ChatSession({ userId: 'u_s1', characterId: 'c_s1', affinity: 10, trust: 12, voiceIdOverride: 'v_1', voiceNameOverride: 'Voice 1' });
+  assert.deepEqual(s.snapshotState(), snapFn(s));
+  assert.equal(tfFn('  Hello   World '), tfFn('hello world'));
+  const mem = { kind: 'fact', content: 'Likes tea' };
+  assert.equal(activeMemories({ memories: [mem], forgottenMemoryKeys: [memoryKey(mem)] }).length, 0);
+
+  await db.prepare("INSERT INTO users (id,username,password_hash,display_name,created_at,updated_at) VALUES ('u_s1','u_s1','x','U','now','now')").run();
+  await db.prepare("INSERT INTO characters (id,name,system_prompt,created_at,updated_at) VALUES ('c_s1','C','P','now','now')").run();
+  const greeting = s.addMessage({ role: 'model', content: 'Hi' });
+  const uMsg = s.addMessage({ role: 'user', content: 'Hey' });
+  const aMsg = s.addMessage({ role: 'model', content: 'Take 1' });
+  aMsg.addVariant('Take 2');
+  await repo.appendMessages(s, [greeting, uMsg, aMsg], {
+    events: [
+      { kind: 'initial', position: 0, messageId: greeting.id, before: s.snapshotState() },
+      { kind: 'turn', position: 2, messageId: aMsg.id, before: s.snapshotState() }
+    ]
+  });
+  const loaded = await repo.findById(s.id, 'u_s1');
+  assert.equal(loaded.voiceIdOverride, 'v_1');
+  assert.equal(loaded.voiceNameOverride, 'Voice 1');
+  const events = await repo.listStateEvents(s.id);
+  assert.equal(events.length, 2);
+  assert.equal(events[0].kind, 'initial');
+  assert.equal(events[1].kind, 'turn');
+  assert.ok(await repo.findStateAtPosition(s.id, 0));
+
+  // Pure swipe with syncVariantText: false must not overwrite variant text
+  await repo.updateMessageFields(s.id, aMsg.id, { selectedVariantIndex: 0, content: 'Take 1' }, loaded, { syncVariantText: false });
+  const afterSwipe = await repo.findById(s.id, 'u_s1');
+  assert.equal(afterSwipe.messages[2].selectedVariantIndex, 0);
+  assert.equal(afterSwipe.messages[2].variants[0].text, 'Take 1');
+  assert.equal(afterSwipe.messages[2].variants[1].text, 'Take 2');
+
+  // Summary checkpoint helpers
+  assert.equal(await repo.getSummaryCheckpoint(s.id), null);
+  const committed = await repo.commitSummaryCheckpoint(s.id, 24, afterSwipe.revision, async () => ({ id: 'sum_1' }));
+  assert.deepEqual(committed, { id: 'sum_1' });
+  const cp = await repo.getSummaryCheckpoint(s.id);
+  assert.equal(cp.message_count, 24);
+});
+
+test('Slice 2: ChatTurnPipeline fixes pre-LLM rating leak, lost initial event, and swipe restoreStateAt bug', async () => {
+  const { ChatTurnPipeline } = await import('../backend/services/chat-turn.pipeline.js');
+  const f = await fixture();
+  const character = new Character({ id: f.char, name: 'Fixture', personality: 'Reserved, precise actor.' });
+  const makePipeline = (aiImpl) => new ChatTurnPipeline({
+    sessionsRepo: repo,
+    charsRepo: { findById: async () => character, incrementInteractions: async () => {} },
+    personasRepo: { findDefault: async () => null, findById: async () => null },
+    memoryService: { retrieveRelevantMemories: async () => [], getSessionStorySummary: async () => '', updateRollingStorySummary: async () => null, detectAndStoreFromTurn: async () => {} },
+    ai: aiImpl,
+    relationshipService: rel,
+    appraiser: { appraise: async () => base },
+    scheduleBackground: () => {}
+  });
+
+  // 1. Implicit new session preserves BOTH initial (pos 0) and turn (pos 2) events
+  const pOk = makePipeline({ chat: async () => 'Nice to meet you.' });
+  const created = await pOk.executeTurn({ userId: f.user, charId: f.char, message: 'I brought the notes' });
+  const evs = await repo.listStateEvents(created.sessionId);
+  assert.deepEqual(evs.map(e => [e.kind, e.position]), [['initial', 0], ['turn', 2]]);
+
+  // 2. Pre-LLM rating = 4 leak: regenerate to create 2 variants, then fail next turn -> rating must remain 0
+  await pOk.executeTurn({ userId: f.user, charId: f.char, sessionId: created.sessionId, regenerate: true, messageId: created.aiMessage.id });
+  const pFail = makePipeline({ chat: async () => { throw new Error('LLM outage'); } });
+  await assert.rejects(pFail.executeTurn({ userId: f.user, charId: f.char, sessionId: created.sessionId, message: 'Next turn' }));
+  const afterFail = await repo.findById(created.sessionId, f.user);
+  assert.equal(afterFail.messages.at(-1).rating, 0, 'rating=4 must not leak on failed turn');
+
+  // 3. Pure swipe (selectedVariantIndex) must NOT wipe future events or overwrite variant text
+  const swiped = await pOk.updateMessage({ userId: f.user, sessionId: created.sessionId, messageId: created.aiMessage.id, selectedVariantIndex: 0 });
+  assert.equal(swiped.message.selectedVariantIndex, 0);
+  const afterSwipe = await repo.findById(created.sessionId, f.user);
+  assert.equal(afterSwipe.messages.at(-1).variants.length, 2);
+  assert.equal(afterSwipe.messages.at(-1).variants[1].text, 'Nice to meet you.');
+  assert.equal((await repo.listStateEvents(created.sessionId)).length, 2);
+
+  // 4. Next successful turn commits auto-agree rating=4 atomically
+  await pOk.executeTurn({ userId: f.user, charId: f.char, sessionId: created.sessionId, message: 'Continue scene' });
+  const afterSuccess = await repo.findById(created.sessionId, f.user);
+  assert.equal(afterSuccess.messages[2].rating, 4);
+
+  // 5. listSessionStateMemories & forgetStateMemory
+  const listed = pOk.listSessionStateMemories(afterSuccess);
+  assert.equal(listed.length, 0);
 });

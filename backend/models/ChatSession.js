@@ -2,6 +2,30 @@ import { normalizeRelationshipStage } from '../../frontend/js/relationship-contr
 import crypto from 'node:crypto';
 import { BaseEntity } from './BaseEntity.js';
 
+export const RELATIONSHIP_KEYS = ['affinity', 'trust', 'strain', 'relationshipStage', 'relationshipMood'];
+
+export function snapshot(session) {
+  return structuredClone(
+    Object.fromEntries(
+      [...RELATIONSHIP_KEYS, 'narrativeState'].map(k => [k, session?.[k] ?? (k === 'narrativeState' ? {} : null)])
+    )
+  );
+}
+
+export function textFingerprint(text) {
+  return crypto
+    .createHash('sha256')
+    .update(String(text).normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim())
+    .digest('hex');
+}
+
+export const memoryKey = item => textFingerprint(`${item.kind}:${item.content}`);
+
+export function activeMemories(state = {}) {
+  const forgotten = new Set(state.forgottenMemoryKeys || []);
+  return (state.memories || []).filter(item => !forgotten.has(memoryKey(item)));
+}
+
 /**
  * MessageVariant Domain Entity Class
  * Represents a single swipeable response alternative within a ChatMessage.
@@ -188,6 +212,10 @@ export class ChatSession extends BaseEntity {
       if (this.messages[i].role === 'model') return this.messages[i];
     }
     return null;
+  }
+
+  snapshotState() {
+    return snapshot(this);
   }
 
   rewindToMessage(messageId) {

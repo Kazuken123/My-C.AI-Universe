@@ -1,4 +1,4 @@
-import { textFingerprint } from './turn-state.js';
+import { textFingerprint } from '../models/ChatSession.js';
 /**
  * RelationshipService Class
  * Implements Psychological Appraisal + Dual-Timescale Emotional Inertia & Stage Hysteresis:
