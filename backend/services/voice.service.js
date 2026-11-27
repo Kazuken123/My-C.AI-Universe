@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { GoogleGenAI } from '@google/genai';
 import { config } from '../config/index.js';
-import { r2StorageService } from './r2.service.js';
+import { mediaAssetStore } from './media-asset.store.js';
 import { characterRepository, chatSessionRepository } from '../repositories/index.js';
 import { SAFE_VOICE_ID_REGEX } from '../models/Character.js';
 import { ValidationError, NotFoundError, AIError } from '../ai/errors.js';
@@ -107,11 +107,11 @@ export const CURATED_ANIME_VOICES = [
  */
 export class VoiceService {
   constructor(
-    r2 = r2StorageService,
+    mediaStore = mediaAssetStore,
     sessionRepo = chatSessionRepository,
     charRepo = characterRepository
   ) {
-    this.r2 = r2;
+    this.mediaStore = mediaStore;
     this.sessionRepo = sessionRepo;
     this.charRepo = charRepo;
   }
@@ -392,11 +392,10 @@ export class VoiceService {
     const sampleFilename = `voice_${Date.now()}_${crypto.randomBytes(8).toString('hex')}.${ext}`;
 
     // 1. Archive audio sample to Cloudflare R2 backup
-    await this.r2.uploadCustomVoiceSample({
-      filename: sampleFilename,
-      buffer,
-      mimeType
-    });
+    const saveSample = typeof this.mediaStore?.saveVoiceSample === 'function'
+      ? this.mediaStore.saveVoiceSample({ filename: sampleFilename, buffer, mimeType })
+      : this.mediaStore?.uploadCustomVoiceSample?.({ filename: sampleFilename, buffer, mimeType });
+    await saveSample;
 
     // 2. Register custom model on Fish Audio API
     const formData = new FormData();
@@ -552,7 +551,9 @@ Rules:
     const cacheKey = `fish_audio:${activeVoiceId}:${spokenText}`;
     const sha256Hex = crypto.createHash('sha256').update(cacheKey).digest('hex');
 
-    const cachedAudio = await this.r2.getCachedVoiceAudio(sha256Hex);
+    const cachedAudio = typeof this.mediaStore?.getVoiceCache === 'function'
+      ? await this.mediaStore.getVoiceCache(sha256Hex)
+      : await this.mediaStore?.getCachedVoiceAudio?.(sha256Hex);
     if (cachedAudio && cachedAudio.buffer) {
       return {
         audioBuffer: cachedAudio.buffer,
@@ -621,7 +622,10 @@ Rules:
     }
 
     // 7. Asynchronous write to Cloudflare R2 cache (non-blocking)
-    this.r2.putCachedVoiceAudio(sha256Hex, audioBuffer).catch(cacheErr => {
+    const putCachePromise = typeof this.mediaStore?.putVoiceCache === 'function'
+      ? this.mediaStore.putVoiceCache(sha256Hex, audioBuffer)
+      : this.mediaStore?.putCachedVoiceAudio?.(sha256Hex, audioBuffer);
+    Promise.resolve(putCachePromise).catch(cacheErr => {
       console.warn('[VoiceService] R2 audio cache write warning:', cacheErr.message);
     });
 

@@ -60,3 +60,16 @@ export class ConflictError extends Error {
   }
 }
 
+/**
+ * Custom error class for durable media persistence failures (503 Service Unavailable)
+ */
+export class MediaPersistenceError extends Error {
+  constructor(message = 'Durable media storage unavailable', details = null) {
+    super(message);
+    this.name = 'MediaPersistenceError';
+    this.code = 503;
+    this.status = 503;
+    this.details = details;
+  }
+}
+

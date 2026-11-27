@@ -36,6 +36,20 @@ export class MediaAssetRepository extends BaseRepository {
     `).get(filename);
     return row || null;
   }
+
+  /**
+   * Delete an asset record by filename
+   * @param {string} filename
+   * @param {Object} [targetDb]
+   * @returns {Promise<boolean>}
+   */
+  async deleteByFilename(filename, targetDb = null) {
+    const conn = targetDb || this.db;
+    const result = await conn.prepare(`
+      DELETE FROM media_assets WHERE filename = ?
+    `).run(filename);
+    return (result?.changes ?? 0) > 0;
+  }
 }
 
 export const mediaAssetRepository = new MediaAssetRepository();

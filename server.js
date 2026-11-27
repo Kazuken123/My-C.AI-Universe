@@ -6,8 +6,7 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'url';
 import { config, validateEnvironment } from './backend/config/index.js';
 import apiRoutes from './backend/routes/index.js';
-import { storage } from './backend/services/storage.service.js';
-import { r2StorageService } from './backend/services/r2.service.js';
+import { mediaAssetStore } from './backend/services/media-asset.store.js';
 import { DatabaseConnection } from './backend/db/database.js';
 import {
   securityHeadersMiddleware,
@@ -16,7 +15,12 @@ import {
   sensitiveEndpointLimiter
 } from './backend/middlewares/security.js';
 import { optionalAuth } from './backend/middlewares/auth.js';
-import { mediaAssetRepository } from './backend/repositories/index.js';
+import {
+  characterRepository,
+  chatSessionRepository,
+  personaRepository,
+  memoryRepository
+} from './backend/repositories/index.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -93,8 +97,16 @@ export class ApplicationServer {
     });
 
     this.app.get('/api/health', async (_req, res) => {
-      const sqlStats = await storage.getSqlStats();
-      const dbType = sqlStats.engine && sqlStats.engine.includes('Turso') ? 'turso' : 'sqlite';
+      const connMgr = DatabaseConnection.getInstance();
+      const [characters, chat_sessions, chat_messages, message_variants, user_personas, character_memories] = await Promise.all([
+        characterRepository.count(),
+        chatSessionRepository.count(),
+        chatSessionRepository.countMessages(),
+        chatSessionRepository.countVariants(),
+        personaRepository.count(),
+        memoryRepository.count()
+      ]);
+      const dbType = connMgr.engineName && connMgr.engineName.includes('Turso') ? 'turso' : 'sqlite';
       res.json({
         status: 'healthy',
         architecture: 'OOP (Models, Repositories, Services, Controllers, Providers)',
@@ -103,7 +115,14 @@ export class ApplicationServer {
         ai_provider: config.AI_PROVIDER,
         gemini_model: config.GEMINI_MODEL,
         gemini_available: !!process.env.GEMINI_API_KEY,
-        stats: sqlStats.tables
+        stats: {
+          characters,
+          chat_sessions,
+          chat_messages,
+          message_variants,
+          user_personas,
+          character_memories
+        }
       });
     });
 
@@ -111,65 +130,23 @@ export class ApplicationServer {
 
     const frontendDir = path.join(__dirname, 'frontend');
 
-    // Dynamic Database Fallback for Media Assets (/assets/avatars/:filename)
-    // Ensures avatars persist even without committing images to Git or on ephemeral hosting
-    const SAFE_AVATAR_FILENAME = /^[a-zA-Z0-9_-]+\.(png|jpg|jpeg|webp|gif)$/i;
-    const ALLOWED_AVATAR_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
-
-    this.app.get('/assets/avatars/:filename', async (req, res, next) => {
-      const rawFilename = String(req.params.filename || '');
-      if (!SAFE_AVATAR_FILENAME.test(rawFilename)) {
-        return res.status(400).end();
-      }
-
-      res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
-      res.setHeader('X-Content-Type-Options', 'nosniff');
-
-      const localFilePath = path.join(frontendDir, 'assets', 'avatars', rawFilename);
-      if (fs.existsSync(localFilePath)) {
-        return res.sendFile(localFilePath);
-      }
-
-      // 1. Check Cloudflare R2 object storage
+    this.app.get('/assets/avatars/:filename', async (req, res) => {
       try {
-        const cloudAsset = await r2StorageService.getAvatar(rawFilename);
-        if (cloudAsset && cloudAsset.buffer) {
-          try {
-            const avatarsDir = path.join(frontendDir, 'assets', 'avatars');
-            if (!fs.existsSync(avatarsDir)) fs.mkdirSync(avatarsDir, { recursive: true });
-            fs.writeFileSync(localFilePath, cloudAsset.buffer);
-          } catch {}
-
-          const safeMime = ALLOWED_AVATAR_MIMES.has(cloudAsset.mimeType) ? cloudAsset.mimeType : 'image/png';
-          res.setHeader('Content-Type', safeMime);
-          res.setHeader('Cache-Control', 'public, max-age=86400');
-          return res.send(cloudAsset.buffer);
+        const resolved = await mediaAssetStore.resolveAvatar(req.params.filename);
+        if (!resolved) {
+          return res.status(404).end();
         }
-      } catch (cloudErr) {
-        console.warn('[Server] Media asset R2 fetch notice:', cloudErr.message);
-      }
-
-      // 2. Dynamic Database Fallback for Media Assets
-      try {
-        const asset = await mediaAssetRepository.findByFilename(rawFilename);
-        if (asset && asset.data_base64) {
-          const buffer = Buffer.from(asset.data_base64, 'base64');
-          // Self-heal disk cache if folder is writable
-          try {
-            const avatarsDir = path.join(frontendDir, 'assets', 'avatars');
-            if (!fs.existsSync(avatarsDir)) fs.mkdirSync(avatarsDir, { recursive: true });
-            fs.writeFileSync(localFilePath, buffer);
-          } catch {}
-
-          const safeMime = ALLOWED_AVATAR_MIMES.has(asset.mime_type) ? asset.mime_type : 'application/octet-stream';
-          res.setHeader('Content-Type', safeMime);
-          res.setHeader('Cache-Control', 'public, max-age=86400');
-          return res.send(buffer);
-        }
+        res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Content-Type', resolved.mimeType);
+        res.setHeader('Cache-Control', 'public, max-age=86400');
+        return res.send(resolved.buffer);
       } catch (err) {
-        console.warn('[Server] Media asset SQL fallback notice:', err.message);
+        if (err?.status === 400) {
+          return res.status(400).end();
+        }
+        return res.status(500).end();
       }
-      return res.status(404).end();
     });
 
     // Admin Operations Center & Security Assets Gatekeeper

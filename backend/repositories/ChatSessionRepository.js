@@ -605,6 +605,21 @@ export class ChatSessionRepository extends BaseRepository {
   }
 
   /**
+   * Count total message variants across all sessions
+   * @param {Object} [targetDb]
+   * @returns {Promise<number>}
+   */
+  async countVariants(targetDb = null) {
+    const conn = targetDb || this.db;
+    try {
+      const row = await conn.prepare('SELECT COUNT(*) AS count FROM message_variants').get();
+      return Number(row?.count) || 0;
+    } catch {
+      return 0;
+    }
+  }
+
+  /**
    * Aggregate session count grouped by user_id
    * @param {Object} [targetDb]
    * @returns {Promise<Map<string, number>>}
