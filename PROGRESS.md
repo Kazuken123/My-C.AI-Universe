@@ -1,5 +1,14 @@
 # 📈 Project Progress & Architecture Log — My C.AI Universe
 
+## 2026-11-27 - REA Reverse-Engineering & Ensemble Story Blueprint (`docs/research/ooc-ai-story-architecture.md`)
+
+- **Scope & Skills**: Applied `reverse-engineer-anything`, `chrome-devtools`, `tiered-swarm`, `tinyfish-websearch`, `research`, and `graphify` to investigate `https://ooc.ai` (public runtime bundles, Socket.IO `/v3/chats` RPCs, creator docs at `help.ooc.ai`, and `r/OOC_official` creator guides) and map how it achieves story immersion, side-character timing, and dynamic events without making application code edits.
+- **Key Architectural Findings**:
+  - **Hybrid Ensemble Prompt + Keyword Books**: Side characters are encoded inside a `6,000–12,000`-char Story System Prompt (`customPrompt` / `storyDetails`) alongside up to `20` Keyword Books (`800` chars each, `10` keywords, top-3 active priority, matched against user turn + AI-managed memories and dual-injected top/bottom).
+  - **Real Events & Continuity**: Combines in-prompt `IF ... AND ... THEN ...` triggers, top scene stamps + bottom `info` / YAML state footers (`vendor-wrtn-markdown` Shiki `crack` grammar), AI-managed 4-tab `Memories` (`Long-term` up to `100` with top-3 retrieval, `Temporary`, `Relationships`, `Goal`), secondary-AI `Stats` (`7` stats × `4` level prompts) and `Endings` (`turnCount >= 10` evaluated every `5` turns), plus `shortcutCommands` (`/slash` -> `<activated_shortcut>`) and `UserNote` (`1,000`/`4,000` chars).
+- **Proposed `My C.AI Universe` Seams (Blueprint Only)**:
+  - Outlined non-invasive extension seams for `StoryDirectorService` (pre-turn beat/entrance selector), `DynamicLorebookResolver` (upgrading static `lorebook.js` scans with memory/keyword priority matching), and `EnsemblePromptCodec` (replacing single-POV `characterPrompt.js` wrapping when in story mode).
+
 ## 2026-11-27 - 6-Module Deep Architecture Refactor (ChatTurnPipeline, AIGateway, SharedClientCore, Single-Source Scene/CSS, MediaAssetStore & ResponseLabPromptCodec)
 
 - **Problem 1 — Deep `ChatTurnPipeline` & Clean SQL State Transitions (`backend/services/chat-turn.pipeline.js`, `backend/models/ChatSession.js`, `backend/repositories/ChatSessionRepository.js`, `backend/controllers/chat.controller.js`)**:
