@@ -311,3 +311,26 @@ test('VOICE-02: CharacterStudio renders VoicePickerModal and ChatView autoTTS fo
     `ChatView must pass messageId and variantIndex to speakText for Fish Audio synthesis, found bare calls: ${bareSpeakCalls.join(', ')}`
   );
 });
+
+test('SharedClientCore: 14-day cookie TTL, VOICE-04 sanitizeTextForSpeech, and ChatView optimistic swipe + active-session sync', async () => {
+  const { COOKIE_MAX_AGE_SECONDS } = await import('../../lib/auth.ts');
+  const { sanitizeTextForSpeech } = await import('../../lib/chat-utils.ts');
+  const { readFileSync } = await import('node:fs');
+  const path = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const baseDir = path.dirname(fileURLToPath(import.meta.url));
+
+  assert.equal(COOKIE_MAX_AGE_SECONDS, 1209600);
+  assert.equal(
+    sanitizeTextForSpeech('Kana: *glances* "What are you **doing**?!" [[REL_STATE: {"mood":"Warm"}]]'),
+    'What are you doing?!'
+  );
+
+  const chatViewSrc = readFileSync(
+    path.resolve(baseDir, '../../components/chat/chat-view.tsx'),
+    'utf8'
+  );
+  assert.match(chatViewSrc, /sanitizeTextForSpeech\(/);
+  assert.match(chatViewSrc, /setActiveSessionForCharacter\(/);
+  assert.match(chatViewSrc, /ChatSessionModel/);
+});

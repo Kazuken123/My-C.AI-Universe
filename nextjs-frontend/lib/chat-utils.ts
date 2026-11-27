@@ -1,18 +1,17 @@
 import type { ChatSessionSummary } from '@/types/chat';
+export { stripStreamingRelState, sanitizeTextForSpeech } from '../../frontend/js/shared/text-sanitize.js';
+export {
+  getActiveSessionForCharacter,
+  setActiveSessionForCharacter,
+  clearActiveSessionForCharacter,
+  removeSessionById,
+  deduplicateSessionsByCharacter,
+} from '../../frontend/js/shared/session-store.js';
+export { RELATIONSHIP_MOODS, RELATIONSHIP_PRESETS, normalizeRelationshipStage } from '../../frontend/js/relationship-contract.js';
 
-/**
- * Strips complete [[REL_STATE: ...]] tags AND any partial trailing tag
- * currently being streamed (e.g. "[[", "[[REL_", "[[REL_STATE: {...").
- */
-export function stripStreamingRelState(text?: string | null): string {
-  if (!text) return '';
-  return text
-    // 1. Strip complete [[REL_STATE: ...]] blocks anywhere in the text
-    .replace(/\s*\[\[REL_STATE:[\s\S]*?\]\]/gi, '')
-    // 2. Strip any incomplete trailing [[REL_STATE... prefix at the end of the stream
-    .replace(/\s*\[\[(?:R(?:E(?:L(?:_(?:S(?:T(?:A(?:T(?:E(?::[\s\S]*)?)?)?)?)?)?)?)?)?)?$/i, '')
-    .trimEnd();
-}
+export type DedupedChatSession = ChatSessionSummary & {
+  threadCount: number;
+};
 
 /**
  * Lightweight relative time formatter (zero external dependencies)
@@ -65,97 +64,4 @@ export function resolveSupportedProvider(provider?: string | null): 'gemini' | '
   if (normalized === 'modal_gemma') return 'modal_gemma';
   if (normalized === 'ollama') return 'ollama';
   return 'gemini';
-}
-
-export function removeSessionById<T extends { id?: string }>(
-  sessions?: T[] | null,
-  sessionId?: string
-): T[] {
-  if (!Array.isArray(sessions)) return [];
-  if (!sessionId) return [...sessions];
-  return sessions.filter((s) => s && s.id !== sessionId);
-}
-
-export { RELATIONSHIP_MOODS } from '../../frontend/js/relationship-contract.js';
-
-export type DedupedChatSession = ChatSessionSummary & {
-  threadCount: number;
-};
-
-const ACTIVE_SESSION_STORAGE_KEY = 'cai_active_session_by_char';
-
-export function getActiveSessionForCharacter(characterId?: string | null): string | null {
-  if (!characterId || typeof localStorage === 'undefined') return null;
-  try {
-    const raw = localStorage.getItem(ACTIVE_SESSION_STORAGE_KEY);
-    if (!raw) return null;
-    const map = JSON.parse(raw);
-    return map && typeof map === 'object' ? (map[characterId] || null) : null;
-  } catch {
-    return null;
-  }
-}
-
-export function setActiveSessionForCharacter(characterId?: string | null, sessionId?: string | null): void {
-  if (!characterId || !sessionId || typeof localStorage === 'undefined') return;
-  try {
-    const raw = localStorage.getItem(ACTIVE_SESSION_STORAGE_KEY);
-    const map = raw ? JSON.parse(raw) : {};
-    map[characterId] = sessionId;
-    localStorage.setItem(ACTIVE_SESSION_STORAGE_KEY, JSON.stringify(map));
-  } catch {
-    // ignore storage error
-  }
-}
-
-/**
- * Clear the remembered active session for a character. When `expectedSessionId` is provided,
- * the entry is only cleared if it still points at that session (avoids clobbering a newer choice).
- */
-export function clearActiveSessionForCharacter(characterId?: string | null, expectedSessionId?: string | null): void {
-  if (!characterId || typeof localStorage === 'undefined') return;
-  try {
-    const raw = localStorage.getItem(ACTIVE_SESSION_STORAGE_KEY);
-    if (!raw) return;
-    const map = JSON.parse(raw);
-    if (!map || typeof map !== 'object' || !(characterId in map)) return;
-    if (expectedSessionId && map[characterId] !== expectedSessionId) return;
-    delete map[characterId];
-    localStorage.setItem(ACTIVE_SESSION_STORAGE_KEY, JSON.stringify(map));
-  } catch {
-    // ignore storage error
-  }
-}
-
-function sessionTimestamp(s: { updatedAt?: string | Date | null; createdAt?: string | Date | null }): number {
-  const t = Date.parse(String(s?.updatedAt || s?.createdAt || ''));
-  return Number.isFinite(t) ? t : 0;
-}
-
-/**
- * Deduplicate chat sessions by characterId. For each character keeps exactly one session:
- * the remembered active session if it is present in the input, otherwise the newest session by
- * `updatedAt || createdAt` (input order does not matter). Adds `threadCount`.
- * Output is sorted newest-first by the chosen session's timestamp.
- */
-export function deduplicateSessionsByCharacter<T extends { id?: string; characterId?: string; updatedAt?: string | Date | null; createdAt?: string | Date | null }>(
-  sessions?: T[] | null
-): (T & { threadCount: number })[] {
-  if (!Array.isArray(sessions)) return [];
-  const groups = new Map<string, T[]>();
-  for (const s of sessions) {
-    if (!s || !s.characterId) continue;
-    if (!groups.has(s.characterId)) groups.set(s.characterId, []);
-    groups.get(s.characterId)!.push(s);
-  }
-  const result: (T & { threadCount: number })[] = [];
-  for (const [characterId, list] of groups) {
-    const activeId = getActiveSessionForCharacter(characterId);
-    let chosen = activeId ? list.find(s => s.id === activeId) : null;
-    if (!chosen) {
-      chosen = list.reduce((best, s) => (sessionTimestamp(s) > sessionTimestamp(best) ? s : best), list[0]);
-    }
-    result.push({ ...chosen!, threadCount: list.length });
-  }
-  return result.sort((a, b) => sessionTimestamp(b) - sessionTimestamp(a));
 }

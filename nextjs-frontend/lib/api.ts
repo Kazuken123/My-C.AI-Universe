@@ -1,3 +1,4 @@
+import { UniverseClient } from '../../frontend/js/shared/universe-client.js';
 import { getAuthToken, setAuthToken, removeAuthToken } from './auth';
 import { ApiError, HealthResponse, SystemPingResponse, AdminOverviewResponse } from '@/types/api';
 import type {
@@ -54,376 +55,152 @@ export interface RequestOptions extends RequestInit {
 }
 
 export class ApiClient {
+  private client: UniverseClient;
   private baseUrl: string;
 
   constructor(baseUrl = '') {
     this.baseUrl = baseUrl;
-  }
-
-  /**
-   * Generic REST request dispatcher with automatic JWT injection and error parsing
-   */
-  async request<T>(endpoint: string, options: RequestOptions = {}): Promise<T> {
-    const token = options.token !== undefined ? options.token : getAuthToken();
-
-    const headers: Record<string, string> = {
-      ...(token ? { Authorization: `Bearer ${token}`, 'x-auth-token': token } : {}),
-      ...((options.headers as Record<string, string>) || {}),
-    };
-
-    if (!(options.body instanceof FormData) && !headers['Content-Type']) {
-      headers['Content-Type'] = 'application/json';
-    }
-
-    const url = `${this.baseUrl}${endpoint}`;
-
-    try {
-      const response = await fetch(url, {
-        ...options,
-        headers,
-      });
-
-      const contentType = response.headers.get('content-type') || '';
-      const isJson = contentType.includes('application/json');
-      const data = isJson ? await response.json().catch(() => ({})) : await response.text();
-
-      if (!response.ok) {
-        const errorDetail =
-          typeof data === 'object' && data !== null && 'error' in data
-            ? (data as { error: { message?: string; code?: number; field?: string } }).error
-            : null;
-
-        const message =
-          errorDetail?.message ||
-          (typeof data === 'string' && data ? data : `HTTP ${response.status}: Request failed`);
-        const code = errorDetail?.code || response.status;
-        const field = errorDetail?.field;
-
-        throw new ApiError(message, response.status, code, field, data);
-      }
-
-      return data as T;
-    } catch (err: unknown) {
-      if (err instanceof ApiError) {
-        throw err;
-      }
-      const message = err instanceof Error ? err.message : 'Network request failed';
-      throw new ApiError(message, 500);
-    }
-  }
-
-  // ==========================================
-  // Authentication & Profile Endpoints
-  // ==========================================
-
-  async register(payload: RegisterPayload): Promise<AuthResponse> {
-    const res = await this.request<AuthResponse>('/api/auth/register', {
-      method: 'POST',
-      body: JSON.stringify(payload),
+    this.client = new UniverseClient({
+      baseUrl,
+      getToken: getAuthToken,
+      setToken: (token) => (token ? setAuthToken(token) : removeAuthToken()),
+      removeToken: removeAuthToken,
     });
-    if (res?.token) setAuthToken(res.token);
-    return res;
   }
 
-  async login(payload: LoginCredentials): Promise<AuthResponse> {
-    const res = await this.request<AuthResponse>('/api/auth/login', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
-    if (res?.token) setAuthToken(res.token);
-    return res;
+  request<T>(endpoint: string, options: RequestOptions = {}): Promise<T> {
+    return this.client.request<T>(endpoint, options);
   }
 
-  async socialAuth(payload: SocialAuthPayload): Promise<AuthResponse> {
-    const res = await this.request<AuthResponse>('/api/auth/social', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
-    if (res?.token) setAuthToken(res.token);
-    return res;
+  // Authentication & Profile
+  register(payload: RegisterPayload): Promise<AuthResponse> {
+    return this.client.register(payload);
+  }
+
+  login(payload: LoginCredentials): Promise<AuthResponse> {
+    return this.client.login(payload);
+  }
+
+  socialAuth(payload: SocialAuthPayload): Promise<AuthResponse> {
+    return this.client.socialAuth(payload);
   }
 
   getMe(token?: string): Promise<AuthMeResponse> {
-    return this.request<AuthMeResponse>('/api/auth/me', { method: 'GET', token });
+    return this.client.getMe(token);
   }
 
   updateProfile(payload: UpdateProfilePayload): Promise<{ user: User; message: string }> {
-    return this.request<{ user: User; message: string }>('/api/auth/profile', {
-      method: 'PUT',
-      body: JSON.stringify(payload),
-    });
+    return this.client.updateProfile(payload);
   }
 
   uploadAvatar(base64Image: string): Promise<UploadAvatarResponse> {
-    return this.request<UploadAvatarResponse>('/api/auth/upload-avatar', {
-      method: 'POST',
-      body: JSON.stringify({ image: base64Image }),
-    });
+    return this.client.uploadAvatar(base64Image);
   }
 
   forgotPassword(payload: ForgotPasswordPayload): Promise<ForgotPasswordResponse> {
-    return this.request<ForgotPasswordResponse>('/api/auth/forgot-password', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
+    return this.client.forgotPassword(payload);
   }
 
   verifyResetCode(payload: VerifyResetCodePayload): Promise<VerifyResetCodeResponse> {
-    return this.request<VerifyResetCodeResponse>('/api/auth/verify-code', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
+    return this.client.verifyResetCode(payload);
   }
 
   resetPassword(payload: ResetPasswordPayload): Promise<ResetPasswordResponse> {
-    return this.request<ResetPasswordResponse>('/api/auth/reset-password', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
+    return this.client.resetPassword(payload);
   }
 
-  async logout(): Promise<LogoutResponse> {
-    try {
-      return await this.request<LogoutResponse>('/api/auth/logout', { method: 'POST' });
-    } finally {
-      removeAuthToken();
-    }
+  logout(): Promise<LogoutResponse> {
+    return this.client.logout();
   }
 
-  // ==========================================
-  // Character Endpoints
-  // ==========================================
-
+  // Characters
   getCharacters(params: CharacterListParams = {}): Promise<Character[]> {
-    const searchParams = new URLSearchParams();
-    if (params.search) searchParams.set('search', params.search);
-    if (params.category && params.category !== 'All') searchParams.set('category', params.category);
-    if (params.sort) searchParams.set('sort', params.sort);
-    const qs = searchParams.toString();
-    return this.request<Character[]>(`/api/characters${qs ? `?${qs}` : ''}`);
+    return this.client.getCharacters(params);
   }
 
   getCharacter(id: string): Promise<Character> {
-    return this.request<Character>(`/api/character/${encodeURIComponent(id)}`);
+    return this.client.getCharacter(id);
   }
 
   createCharacter(payload: CharacterCreatePayload): Promise<Character> {
-    return this.request<Character>('/api/character', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
+    return this.client.createCharacter(payload);
   }
 
   updateCharacter(id: string, payload: CharacterUpdatePayload): Promise<Character> {
-    return this.request<Character>(`/api/character/${encodeURIComponent(id)}`, {
-      method: 'PUT',
-      body: JSON.stringify(payload),
-    });
+    return this.client.updateCharacter(id, payload);
   }
 
   deleteCharacter(id: string): Promise<{ success: boolean; deletedId: string }> {
-    return this.request<{ success: boolean; deletedId: string }>(`/api/character/${encodeURIComponent(id)}`, {
-      method: 'DELETE',
-    });
+    return this.client.deleteCharacter(id);
   }
 
   toggleLike(id: string): Promise<CharacterLikeResponse> {
-    return this.request<CharacterLikeResponse>(`/api/character/${encodeURIComponent(id)}/like`, {
-      method: 'POST',
-    });
+    return this.client.toggleLike(id);
   }
 
   parseWiki(url: string): Promise<WikiParseResponse> {
-    return this.request<WikiParseResponse>('/api/character/parse-wiki', {
-      method: 'POST',
-      body: JSON.stringify({ url }),
-    });
+    return this.client.parseWiki(url);
   }
 
   generateCharacterAI(concept: string): Promise<AIGenerateCharacterResponse> {
-    return this.request<AIGenerateCharacterResponse>('/api/character/generate', {
-      method: 'POST',
-      body: JSON.stringify({ concept }),
-    });
+    return this.client.generateCharacterAI(concept);
   }
 
-  // ==========================================
-  // Persona Endpoints
-  // ==========================================
-
+  // Personas
   getPersonas(): Promise<UserPersona[]> {
-    return this.request<UserPersona[]>('/api/personas');
+    return this.client.getPersonas();
   }
 
   createPersona(payload: PersonaCreatePayload): Promise<UserPersona> {
-    return this.request<UserPersona>('/api/personas', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
+    return this.client.createPersona(payload);
   }
 
   updatePersona(id: string, payload: PersonaUpdatePayload): Promise<UserPersona> {
-    return this.request<UserPersona>(`/api/personas/${encodeURIComponent(id)}`, {
-      method: 'PUT',
-      body: JSON.stringify(payload),
-    });
+    return this.client.updatePersona(id, payload);
   }
 
   setDefaultPersona(id: string): Promise<UserPersona> {
-    return this.updatePersona(id, { isDefault: true });
+    return this.client.setDefaultPersona(id);
   }
 
   deletePersona(id: string): Promise<{ success: boolean; deletedId: string }> {
-    return this.request<{ success: boolean; deletedId: string }>(`/api/personas/${encodeURIComponent(id)}`, {
-      method: 'DELETE',
-    });
+    return this.client.deletePersona(id);
   }
 
-  // ==========================================
-  // Chat Sessions & Streaming Endpoints
-  // ==========================================
-
+  // Chat Sessions & Streaming
   getChatSessions(characterId?: string): Promise<ChatSessionSummary[]> {
-    const qs = characterId ? `?characterId=${encodeURIComponent(characterId)}` : '';
-    return this.request<ChatSessionSummary[]>(`/api/chats${qs}`);
+    return this.client.getChatSessions(characterId);
   }
 
   createChatSession(payload: CreateChatSessionPayload): Promise<ChatSession> {
-    return this.request<ChatSession>('/api/chats', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
+    return this.client.createChatSession(payload);
   }
 
   getChatSession(sessionId: string): Promise<ChatSession> {
-    return this.request<ChatSession>(`/api/chats/${encodeURIComponent(sessionId)}`);
+    return this.client.getChatSession(sessionId);
   }
 
   deleteChatSession(sessionId: string): Promise<{ success: boolean; deletedId: string }> {
-    return this.request<{ success: boolean; deletedId: string }>(`/api/chats/${encodeURIComponent(sessionId)}`, {
-      method: 'DELETE',
-    });
+    return this.client.deleteChatSession(sessionId);
   }
 
   updateSessionRelationship(
     sessionId: string,
     payload: UpdateRelationshipPayload
   ): Promise<{ success: boolean; relationship: RelationshipMetrics; session: ChatSession }> {
-    return this.request<{ success: boolean; relationship: RelationshipMetrics; session: ChatSession }>(
-      `/api/chats/${encodeURIComponent(sessionId)}/relationship`,
-      {
-        method: 'PUT',
-        body: JSON.stringify(payload),
-      }
-    );
+    return this.client.updateSessionRelationship(sessionId, payload);
   }
 
   sendChatMessage(payload: SendChatMessagePayload): Promise<SendChatMessageResponse> {
-    return this.request<SendChatMessageResponse>('/api/chat', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-      silent: true,
-    });
+    return this.client.sendChatMessage(payload);
   }
 
-  /**
-   * Real-Time SSE Token Stream Consumer
-   */
-  async sendChatMessageStream(
+  sendChatMessageStream(
     payload: SendChatMessagePayload,
     onToken: (token: string) => void,
     onDone?: (doneChunk: ChatStreamDoneChunk) => Promise<void> | void
   ): Promise<void> {
-    const inactivityTimeoutMs = 60000;
-    let timeoutHandle: NodeJS.Timeout | null = null;
-    const resetTimeout = () => {
-      if (timeoutHandle) clearTimeout(timeoutHandle);
-      timeoutHandle = setTimeout(() => {
-        console.warn('[API SSE] Client 60s inactivity timeout reached');
-        abortController.abort(new Error('SSE inactivity timeout'));
-      }, inactivityTimeoutMs);
-    };
-
-    const abortController = new AbortController();
-    try {
-      const token = getAuthToken();
-      const headers: Record<string, string> = {
-        'Content-Type': 'application/json',
-        Accept: 'text/event-stream',
-        ...(token ? { Authorization: `Bearer ${token}`, 'x-auth-token': token } : {}),
-      };
-
-      resetTimeout();
-
-      const response = await fetch(`${this.baseUrl}/api/chat?stream=true`, {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(payload),
-        signal: abortController.signal,
-      });
-
-      if (!response.ok) {
-        const data = await response.json().catch(() => ({}));
-        const message = data?.error?.message || `HTTP ${response.status}: Chat stream failed`;
-        throw new ApiError(message, response.status, data?.error?.code);
-      }
-
-      if (!response.body) {
-        throw new ApiError('ReadableStream not supported by response body', 500);
-      }
-
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder('utf-8');
-      let buffer = '';
-      let receivedDone = false;
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        resetTimeout();
-
-        buffer += decoder.decode(value, { stream: true });
-        // Normalize CRLF to LF
-        buffer = buffer.replace(/\r\n/g, '\n');
-
-        const events = buffer.split('\n\n');
-        buffer = events.pop() || '';
-
-        for (const event of events) {
-          const trimmed = event.trim();
-          // Ignore : keepalive comments
-          if (!trimmed || trimmed.startsWith(':')) continue;
-          if (!trimmed.startsWith('data:')) continue;
-          const jsonStr = trimmed.slice(5).trim();
-          const parsed = JSON.parse(jsonStr);
-          if (parsed.error) throw new Error(typeof parsed.error === 'string' ? parsed.error : parsed.error.message);
-          if (parsed.token) onToken(parsed.token);
-          if (parsed.done) {
-            receivedDone = true;
-            if (typeof onDone === 'function') await onDone(parsed);
-          }
-        }
-      }
-
-      // Flush trailing buffered frames at EOF
-      if (buffer.trim()) {
-        const trimmed = buffer.trim();
-        if (trimmed.startsWith('data:')) {
-          const jsonStr = trimmed.slice(5).trim();
-          const parsed = JSON.parse(jsonStr);
-          if (parsed.error) throw new Error(typeof parsed.error === 'string' ? parsed.error : parsed.error.message);
-          if (parsed.token) onToken(parsed.token);
-          if (parsed.done) {
-            receivedDone = true;
-            if (typeof onDone === 'function') await onDone(parsed);
-          }
-        }
-      }
-
-      if (!receivedDone) throw new Error('Stream ended before the turn was saved');
-    } finally {
-      if (timeoutHandle) clearTimeout(timeoutHandle);
-    }
+    return this.client.sendChatMessageStream(payload, onToken, onDone);
   }
 
   updateChatMessage(
@@ -431,114 +208,69 @@ export class ApiClient {
     messageId: string,
     payload: UpdateMessagePayload
   ): Promise<UpdateMessageResponse> {
-    return this.request<UpdateMessageResponse>(
-      `/api/chats/${encodeURIComponent(sessionId)}/messages/${encodeURIComponent(messageId)}`,
-      {
-        method: 'PUT',
-        body: JSON.stringify(payload),
-        silent: true,
-      }
-    );
+    return this.client.updateChatMessage(sessionId, messageId, payload);
   }
 
   rewindChatSession(sessionId: string, messageId: string): Promise<ChatSession> {
-    return this.request<ChatSession>(`/api/chats/${encodeURIComponent(sessionId)}/rewind`, {
-      method: 'POST',
-      body: JSON.stringify({ messageId }),
-      silent: true,
-    });
+    return this.client.rewindChatSession(sessionId, messageId);
   }
 
-  // ==========================================
-  // Memories Endpoints
-  // ==========================================
-
+  // Memories
   getMemories(characterId: string, sessionId?: string): Promise<MemoriesResponse> {
-    const qs = new URLSearchParams({ characterId });
-    if (sessionId) qs.set('sessionId', sessionId);
-    return this.request<MemoriesResponse>(`/api/memories?${qs.toString()}`);
+    return this.client.getMemories(characterId, sessionId);
   }
 
   addMemory(characterId: string, content: string): Promise<CharacterMemory> {
-    return this.request<CharacterMemory>('/api/memories', {
-      method: 'POST',
-      body: JSON.stringify({ characterId, content, source: 'manual' }),
-    });
+    return this.client.addMemory(characterId, content);
   }
 
   deleteMemory(id: string): Promise<{ success: boolean; deletedId: string }> {
-    return this.request<{ success: boolean; deletedId: string }>(`/api/memories/${encodeURIComponent(id)}`, {
-      method: 'DELETE',
-    });
+    return this.client.deleteMemory(id);
   }
 
-  // ==========================================
-  // Administrative Operations
-  // ==========================================
-
+  // Admin
   getAdminOverview(): Promise<AdminOverviewResponse> {
-    return this.request<AdminOverviewResponse>('/api/admin/overview');
+    return this.client.getAdminOverview();
   }
 
   getAdminUsers(): Promise<User[]> {
-    return this.request<User[]>('/api/admin/users');
+    return this.client.getAdminUsers();
   }
 
   updateUserRole(userId: string, role: 'admin' | 'user'): Promise<{ success: boolean; user: User; message: string }> {
-    return this.request<{ success: boolean; user: User; message: string }>(
-      `/api/admin/users/${encodeURIComponent(userId)}/role`,
-      {
-        method: 'PUT',
-        body: JSON.stringify({ role }),
-      }
-    );
+    return this.client.updateUserRole(userId, role);
   }
 
   deleteAdminUser(userId: string): Promise<{ success: boolean; deletedId: string; message: string }> {
-    return this.request<{ success: boolean; deletedId: string; message: string }>(
-      `/api/admin/users/${encodeURIComponent(userId)}`,
-      { method: 'DELETE' }
-    );
+    return this.client.deleteAdminUser(userId);
   }
 
   getAdminCharacters(): Promise<Character[]> {
-    return this.request<Character[]>('/api/admin/characters');
+    return this.client.getAdminCharacters();
   }
 
   deleteAdminCharacter(characterId: string): Promise<{ success: boolean; deletedId: string; message: string }> {
-    return this.request<{ success: boolean; deletedId: string; message: string }>(
-      `/api/admin/characters/${encodeURIComponent(characterId)}`,
-      { method: 'DELETE' }
-    );
+    return this.client.deleteAdminCharacter(characterId);
   }
 
   getAdminRateLimits(): Promise<AdminOverviewResponse['rateLimiters']> {
-    return this.request<AdminOverviewResponse['rateLimiters']>('/api/admin/rate-limits');
+    return this.client.getAdminRateLimits();
   }
 
   unblockClient(key: string, limiter = 'all'): Promise<{ success: boolean; key: string; message: string }> {
-    return this.request<{ success: boolean; key: string; message: string }>('/api/admin/rate-limits/unblock', {
-      method: 'POST',
-      body: JSON.stringify({ key, limiter }),
-    });
+    return this.client.unblockClient(key, limiter);
   }
 
-  // ==========================================
-  // System Health Endpoints
-  // ==========================================
-
+  // System Health
   getHealth(): Promise<HealthResponse> {
-    return this.request<HealthResponse>('/api/health', { silent: true });
+    return this.client.getHealth();
   }
 
   getPing(): Promise<SystemPingResponse> {
-    return this.request<SystemPingResponse>('/api/system/ping', { silent: true });
+    return this.client.getPing();
   }
 
-  // ==========================================
-  // Voice & TTS Endpoints
-  // ==========================================
-
+  // Voice & TTS
   searchVoiceModels(params: { search?: string; language?: string; page?: number; pageSize?: number } = {}): Promise<{
     success: boolean;
     total: number;
@@ -556,23 +288,14 @@ export class ApiClient {
     }>;
     unconfigured?: boolean;
   }> {
-    const sp = new URLSearchParams();
-    if (params.search) sp.set('search', params.search);
-    if (params.language) sp.set('language', params.language);
-    if (params.page) sp.set('page', String(params.page));
-    if (params.pageSize) sp.set('pageSize', String(params.pageSize));
-    const qs = sp.toString() ? `?${sp.toString()}` : '';
-    return this.request(`/api/voice/models${qs}`);
+    return this.client.searchVoiceModels(params);
   }
 
   createCustomVoice(payload: { title: string; description?: string; audioDataUrl: string }): Promise<{
     success: boolean;
     voice: { id: string; title: string };
   }> {
-    return this.request('/api/voice/custom', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
+    return this.client.createCustomVoice(payload);
   }
 
   updateSessionVoice(sessionId: string, payload: { voiceIdOverride?: string; voiceNameOverride?: string }): Promise<{
@@ -581,39 +304,16 @@ export class ApiClient {
     voiceNameOverride: string;
     session: ChatSession;
   }> {
-    return this.request(`/api/chats/${encodeURIComponent(sessionId)}/voice`, {
-      method: 'PUT',
-      body: JSON.stringify(payload),
-    });
+    return this.client.updateSessionVoice(sessionId, payload);
   }
 
   async synthesizeMessageVoice(payload: { sessionId: string; messageId: string; variantIndex?: number }): Promise<Blob> {
-    const token = getAuthToken();
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-    };
-    if (token) {
-      headers['Authorization'] = `Bearer ${token}`;
-      headers['x-auth-token'] = token;
+    try {
+      return await this.client.synthesizeMessageVoice(payload);
+    } catch (err: unknown) {
+      if (err instanceof ApiError) throw err;
+      throw ApiError.fromResponse(err, 500, 'Voice synthesis failed');
     }
-
-    const res = await fetch(`${this.baseUrl}/api/voice/synthesize`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(payload),
-    });
-
-    if (!res.ok) {
-      let errData: unknown;
-      try {
-        errData = await res.json();
-      } catch {
-        errData = { error: `Voice synthesis failed (${res.status})` };
-      }
-      throw ApiError.fromResponse(errData, res.status, 'Voice synthesis failed');
-    }
-
-    return await res.blob();
   }
 }
 
