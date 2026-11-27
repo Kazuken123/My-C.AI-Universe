@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { r2StorageService } from './r2.service.js';
 import { mediaAssetRepository } from '../repositories/index.js';
 import { ValidationError, MediaPersistenceError } from '../ai/errors.js';
@@ -19,7 +20,7 @@ export class MediaAssetStore {
   constructor({
     r2 = r2StorageService,
     mediaAssetRepo = mediaAssetRepository,
-    avatarsDir = path.resolve('frontend', 'assets', 'avatars')
+    avatarsDir = fileURLToPath(new URL('../../frontend/assets/avatars', import.meta.url))
   } = {}) {
     this.r2 = r2;
     this.mediaAssetRepo = mediaAssetRepo;

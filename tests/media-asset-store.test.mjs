@@ -4,8 +4,16 @@ import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
 
+if (process.env.NODE_ENV !== 'test' || !process.env.DOTENV_CONFIG_PATH) {
+  throw new Error('Run through scripts/run-tests.js to isolate credentials.');
+}
+
 const { MediaPersistenceError, ValidationError } = await import('../backend/ai/errors.js');
 const { MediaAssetStore } = await import('../backend/services/media-asset.store.js');
+const { R2StorageService } = await import('../backend/services/r2.service.js');
+const { AuthService } = await import('../backend/services/auth.service.js');
+const { DatabaseConnection } = await import('../backend/db/database.js');
+const { ChatSessionRepository } = await import('../backend/repositories/ChatSessionRepository.js');
 
 // Minimal valid 1x1 PNG
 const VALID_PNG_BASE64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
@@ -79,16 +87,21 @@ test('Slice 1: saveAvatar succeeds when SQL succeeds even if R2 fails (partial-t
 });
 
 test('Slice 1: saveAvatar throws ValidationError (400) on invalid dataUrl', async () => {
-  const store = new MediaAssetStore({
-    r2: { putObject: async () => ({ success: true }) },
-    mediaAssetRepo: { saveAsset: async () => {} },
-    avatarsDir: makeTempAvatarsDir()
-  });
+  const avatarsDir = makeTempAvatarsDir();
+  try {
+    const store = new MediaAssetStore({
+      r2: { putObject: async () => ({ success: true }) },
+      mediaAssetRepo: { saveAsset: async () => {} },
+      avatarsDir
+    });
 
-  await assert.rejects(
-    () => store.saveAvatar({ dataUrl: 'not-a-data-url' }),
-    (err) => err instanceof ValidationError && err.status === 400
-  );
+    await assert.rejects(
+      () => store.saveAvatar({ dataUrl: 'not-a-data-url' }),
+      (err) => err instanceof ValidationError && err.status === 400
+    );
+  } finally {
+    fs.rmSync(avatarsDir, { recursive: true, force: true });
+  }
 });
 
 test('Slice 2: resolveAvatar serves from disk, R2 (+self-heal), SQL (+self-heal), or returns null', async () => {
@@ -228,4 +241,102 @@ test('Slice 3: voice helpers delegate to R2StorageService', async () => {
     ['getCache', 'a'.repeat(64)],
     ['putCache', 'a'.repeat(64), 3]
   ]);
+});
+
+test('Slice 4a: R2StorageService putObject/getObject/deleteObject supports avatars/ & models3d/ and rejects disallowed prefixes', async () => {
+  const mockStorage = new Map();
+  const mockClient = {
+    send: async (command) => {
+      const cmdName = command.constructor?.name || '';
+      if (cmdName === 'GetObjectCommand') {
+        const item = mockStorage.get(command.input.Key);
+        if (!item) {
+          const err = new Error('NoSuchKey');
+          err.name = 'NoSuchKey';
+          throw err;
+        }
+        return {
+          Body: (async function* () { yield item.buffer; })(),
+          ContentType: item.mimeType
+        };
+      }
+      if (cmdName === 'DeleteObjectCommand') {
+        mockStorage.delete(command.input.Key);
+        return {};
+      }
+      mockStorage.set(command.input.Key, {
+        buffer: command.input.Body,
+        mimeType: command.input.ContentType
+      });
+      return {};
+    }
+  };
+
+  const r2 = new R2StorageService(
+    {
+      R2_ACCOUNT_ID: 'acc',
+      R2_ACCESS_KEY_ID: 'key',
+      R2_SECRET_ACCESS_KEY: 'sec',
+      R2_BUCKET_NAME: 'bucket',
+      R2_PUBLIC_URL: 'https://cdn.example.com'
+    },
+    mockClient
+  );
+
+  // Allowed prefixes
+  const putAvatar = await r2.putObject({ key: 'avatars/a.png', buffer: Buffer.from('png'), mimeType: 'image/png' });
+  assert.equal(putAvatar.success, true);
+  assert.equal(putAvatar.publicUrl, 'https://cdn.example.com/avatars/a.png');
+
+  const put3d = await r2.putObject({ key: 'models3d/kana.vrm', buffer: Buffer.from('glb'), mimeType: 'model/gltf-binary' });
+  assert.equal(put3d.success, true);
+  assert.equal((await r2.getObject('models3d/kana.vrm')).buffer.toString(), 'glb');
+  assert.equal(await r2.deleteObject('models3d/kana.vrm'), true);
+  assert.equal(await r2.getObject('models3d/kana.vrm'), null);
+
+  // Disallowed prefix
+  const badPut = await r2.putObject({ key: 'other/x.png', buffer: Buffer.from('x'), mimeType: 'image/png' });
+  assert.equal(badPut.success, false);
+  assert.equal(await r2.getObject('other/x.png'), null);
+  assert.equal(await r2.deleteObject('other/x.png'), false);
+});
+
+test('Slice 4b: AuthService.saveBase64Avatar propagates MediaPersistenceError (503) when durable tiers fail', async () => {
+  const avatarsDir = makeTempAvatarsDir();
+  try {
+    const store = new MediaAssetStore({
+      r2: { putObject: async () => ({ success: false, error: 'R2 down' }) },
+      mediaAssetRepo: { saveAsset: async () => { throw new Error('SQL down'); } },
+      avatarsDir
+    });
+    const authService = new AuthService({}, {}, {}, {}, store);
+
+    await assert.rejects(
+      () => authService.saveBase64Avatar(VALID_PNG_DATA_URL),
+      (err) => err instanceof MediaPersistenceError && err.status === 503
+    );
+  } finally {
+    fs.rmSync(avatarsDir, { recursive: true, force: true });
+  }
+});
+
+test('Slice 4c: ChatSessionRepository.countVariants() returns accurate variant counts on isolated test SQLite DB', async () => {
+  const db = DatabaseConnection.getInstance().connect();
+  const repo = new ChatSessionRepository();
+  const before = await repo.countVariants();
+
+  const now = new Date().toISOString();
+  await db.prepare(`INSERT INTO characters (id, name, system_prompt, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`)
+    .run('char_vtest', 'VTest', 'Prompt', now, now);
+  await db.prepare(`INSERT INTO chat_sessions (id, character_id, title, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`)
+    .run('sess_vtest', 'char_vtest', 'Title', now, now);
+  await db.prepare(`INSERT INTO chat_messages (id, session_id, role, content, created_at) VALUES (?, ?, ?, ?, ?)`)
+    .run('msg_vtest', 'sess_vtest', 'model', 'Hello', now);
+  await db.prepare(`INSERT INTO message_variants (id, message_id, text, created_at) VALUES (?, ?, ?, ?)`)
+    .run('var_vtest_1', 'msg_vtest', 'Hello', now);
+  await db.prepare(`INSERT INTO message_variants (id, message_id, text, created_at) VALUES (?, ?, ?, ?)`)
+    .run('var_vtest_2', 'msg_vtest', 'Hi!', now);
+
+  const after = await repo.countVariants();
+  assert.equal(after - before, 2);
 });
