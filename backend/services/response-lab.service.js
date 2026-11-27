@@ -16,6 +16,7 @@ import { config } from '../config/index.js';
 import { normalizeProviderName } from '../ai/providerSelection.js';
 import { RELATIONSHIP_PRESETS } from '../../frontend/js/relationship-contract.js';
 import { ValidationError, NotFoundError, ConflictError } from '../ai/errors.js';
+import { aiGateway, resolveModel, defaultTimeoutFor } from '../ai/index.js';
 
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 function text(value, name, max, optional = false) {
@@ -28,7 +29,7 @@ function requireIdle(trial) { if (trial.status === 'generating') throw new Confl
 export class ResponseLabService {
   constructor({ repo = responseLabRepository, chars = characterRepository, personas = personaRepository,
     sessions = chatSessionRepository, memories = memoryService, prepare = prepareResponseContext,
-    providers = { gemini: geminiProvider, ollama: ollamaProvider }, preferences = responsePreferencesService,
+    providers = { gemini: geminiProvider, ollama: ollamaProvider, modal_gemma: aiGateway.providers.get('modal_gemma') }, preferences = responsePreferencesService,
     screening = responseTournamentScreening, generationTimeoutMs = 45000 } = {}) {
     Object.assign(this, { repo, chars, personas, sessions, memories, prepare, providers, preferences, screening, generationTimeoutMs });
     this.jobs = new Map();
@@ -113,7 +114,7 @@ export class ResponseLabService {
           memories, storySummary: c.storySummary, provider: c.provider });
         trial = await this.repo.mutate(trial.id, userId, trial.revision, t => { t.prepared = prepared; });
       }
-      const provider = this.providers[c.provider];
+      const provider = this.providers[c.provider] || aiGateway.providers.get(c.provider);
       // Refresh on each batch, then freeze for both arms. Keep appraisal/story preparation unchanged.
       // Tournament selection supersedes older example retrieval. Feeding an old
       // positive back here can resurrect a style the latest round eliminated.
@@ -124,7 +125,7 @@ export class ResponseLabService {
         Object.assign(t.batches.at(-1), { writingPreferences, preferenceFingerprint: writingPreferences?.fingerprint || null,
           preferenceReviewCount: writingPreferences?.groups.reduce((sum, group) => sum + (group.reviewedBatchCount || 1), 0) || 0 });
       });
-      const model = c.provider === 'gemini' ? provider.modelName : config.OLLAMA_MODEL;
+      const model = (c.provider === 'gemini' && provider?.modelName) ? provider.modelName : resolveModel({ provider: c.provider });
       if (trial.batches.at(-1).tournament) return await this.generateTournament(userId, trial, provider, model, writingPreferences);
       const comparison = trial.batches.at(-1).comparison === true;
       const arms = comparison ? ['current-v4', 'character-v1'] : ['current-v4'];
@@ -135,13 +136,14 @@ export class ResponseLabService {
         for (let i = order.length - 1; i > 0; i--) { const j = randomInt(i + 1); [order[i], order[j]] = [order[j], order[i]]; }
         const prior = comparison ? [] : trial.batches.flatMap(b => b.candidates).filter(x => x.status === 'complete');
         // Compare abstract moves, not earlier prose: negative examples were being copied.
-        const options = { ...structuredClone(trial.prepared.aiOptions), writingPreferences: structuredClone(writingPreferences), requireComplete: true, timeout: 45000,
+        const timeoutMs = c.provider === 'modal_gemma' ? Math.max(this.generationTimeoutMs, defaultTimeoutFor('modal_gemma')) : this.generationTimeoutMs;
+        const options = { ...structuredClone(trial.prepared.aiOptions), writingPreferences: structuredClone(writingPreferences), requireComplete: true, timeout: c.provider === 'modal_gemma' ? defaultTimeoutFor('modal_gemma') : 45000,
           modelOverride: model, isRegenerate: true, ...(arm === 'character-v1' ? { labPromptVersion: arm } : {}),
           labAlternatives: { approaches: order, previousMoves: prior.map(x => x.move).filter(Boolean).slice(-10) } };
         const started = Date.now();
         let candidates;
         try {
-          const rawReply = await withRequestDeadline(signal => provider.generateReply(structuredClone(c.character), trial.message, structuredClone(c.history), { ...options, signal }), this.generationTimeoutMs);
+          const rawReply = await withRequestDeadline(signal => provider.generateReply(structuredClone(c.character), trial.message, structuredClone(c.history), { ...options, signal }), timeoutMs);
           candidates = parseLabCandidates(rawReply, { character: c.character, provider: c.provider, model, options, arm, prior, comparison, started });
         } catch {
           candidates = [{ id: randomUUID(), status: 'failed', text: '',
@@ -187,8 +189,9 @@ export class ResponseLabService {
       screening.attempts++;
       const order = [...RESPONSE_LAB_APPROACHES];
       for (let i = order.length - 1; i > 0; i--) { const j = randomInt(i + 1); [order[i], order[j]] = [order[j], order[i]]; }
+      const tournamentTimeoutMs = c.provider === 'modal_gemma' ? Math.max(this.generationTimeoutMs, defaultTimeoutFor('modal_gemma')) : this.generationTimeoutMs;
       const options = { ...structuredClone(trial.prepared.aiOptions), writingPreferences: structuredClone(writingPreferences),
-        requireComplete: true, timeout: 45000, modelOverride: model, isRegenerate: true,
+        requireComplete: true, timeout: c.provider === 'modal_gemma' ? defaultTimeoutFor('modal_gemma') : 45000, modelOverride: model, isRegenerate: true,
         labAlternatives: { approaches: order, previousMoves: [] },
         labTournament: {
           survivors: [...carried, ...challengers].map(x => x.move).filter(Boolean).slice(-50),
@@ -202,7 +205,7 @@ export class ResponseLabService {
           generated = structuredClone(cached.candidates).map(c => ({ ...c, originBatchId: cached.batchId, recoveredFromBatchId: cached.batchId }));
           screening.reusedGeneratedSet = true;
         } else {
-          const raw = await withRequestDeadline(signal => provider.generateReply(structuredClone(c.character), trial.message, structuredClone(c.history), { ...options, signal }), this.generationTimeoutMs);
+          const raw = await withRequestDeadline(signal => provider.generateReply(structuredClone(c.character), trial.message, structuredClone(c.history), { ...options, signal }), tournamentTimeoutMs);
           generated = parseLabCandidates(raw, { character: c.character, provider: c.provider, model, options, arm: 'current-v4', started });
         }
       } catch (error) {

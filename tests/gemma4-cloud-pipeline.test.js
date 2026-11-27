@@ -9,9 +9,8 @@ const __dirname = path.dirname(__filename);
 const rootDir = path.resolve(__dirname, '..');
 
 const { ModalGemmaProvider, modalGemmaProvider } = await import('../backend/ai/providers/modalGemma.js');
-const { BaseAIProvider } = await import('../backend/ai/providers/BaseAIProvider.js');
+const { AIGateway, buildNormalizedTurns, normalizeProvider } = await import('../backend/ai/ai-gateway.js');
 const { AIOrchestrator } = await import('../backend/ai/index.js');
-const { normalizeProviderName } = await import('../backend/ai/providerSelection.js');
 
 test('1. prepare_gemma4_data generates valid thinking datasets with 4-part thoughts', () => {
   const sftPath = path.join(rootDir, 'cloud_training', 'gemma4_sft.jsonl');
@@ -78,30 +77,26 @@ test('3. modal_gemma4_server.py configures scale-to-zero serverless endpoint wit
   assert.ok(modalCode.includes('SamplingParams'), 'Must configure vLLM sampling parameters');
 });
 
-test('4. ModalGemmaProvider extends BaseAIProvider with multi-turn history sanitization and Gemma 4 parameters', () => {
-  assert.ok(modalGemmaProvider instanceof BaseAIProvider, 'Must inherit from BaseAIProvider');
+test('4. ModalGemmaProvider integrates with AIGateway with multi-turn history sanitization and Gemma 4 parameters', () => {
   assert.strictEqual(modalGemmaProvider.providerName, 'modal_gemma');
 
   // Verify provider registration in orchestrator
-  const orchestrator = new AIOrchestrator();
+  const orchestrator = new AIOrchestrator({ ports: { modal_gemma: modalGemmaProvider } });
   assert.ok(orchestrator.providers.has('modal_gemma'), 'AIOrchestrator must have modal_gemma registered');
-  assert.strictEqual(normalizeProviderName('modal_gemma'), 'modal_gemma');
+  assert.strictEqual(normalizeProvider('modal_gemma'), 'modal_gemma');
 
-  // Verify buildMessages sanitizes history: past thoughts must NOT be passed to future turns
+  // Verify buildNormalizedTurns sanitizes history: past thoughts must NOT be passed to future turns
   const character = { name: 'Kana Arima', personality: 'Tsundere center.' };
   const memory = [
     { role: 'user', content: 'Hello Kana!' },
     { role: 'assistant', content: '<thought>\nEmotional State: Guarded\n</thought>\n\nKana Arima: "What do you want?"' }
   ];
 
-  // Access private #buildMessages via prototype / reflection or testing generateReply payload
-  const messages = modalGemmaProvider['#buildMessages']
-    ? modalGemmaProvider['#buildMessages'](character, 'Are you ready?', memory)
-    : null;
+  const turns = buildNormalizedTurns({ character, userMsg: 'Are you ready?', memory, options: { provider: 'modal_gemma' } });
+  assert.ok(turns.every(t => !t.text.includes('<thought>')), 'Must strip historical thoughts from memory turns');
 
   const providerCode = readFileSync(path.join(rootDir, 'backend', 'ai', 'providers', 'modalGemma.js'), 'utf8');
   assert.ok(providerCode.includes('temperature: typeof options?.temperature === \'number\' ? options.temperature : 1.0'), 'Default temperature must be 1.0');
   assert.ok(providerCode.includes('top_p: typeof options?.top_p === \'number\' ? options.top_p : 0.95'), 'Default top_p must be 0.95');
   assert.ok(providerCode.includes('top_k: typeof options?.top_k === \'number\' ? options.top_k : 64'), 'Default top_k must be 64');
-  assert.ok(providerCode.includes('(?:thought|subtext)'), 'Must strip historical thoughts from memory turns');
 });

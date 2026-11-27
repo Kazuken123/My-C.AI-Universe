@@ -1,4 +1,4 @@
-import { GoogleGenAI } from '@google/genai';
+import { aiGateway } from '../ai/index.js';
 import { config } from '../config/index.js';
 
 const MAX_DATA_LENGTH = 120000;
@@ -175,25 +175,20 @@ export class ResponseTournamentScreening {
   async generate({ provider, model, prompt, schema, timeoutMs = TIMEOUT_MS }) {
     try {
       if (!model || typeof model !== 'string') throw new Error('Missing model');
-      if (provider === 'ollama') {
-        const response = await fetch(`${config.OLLAMA_URL}/api/generate`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(timeoutMs),
-          body: JSON.stringify({ model, prompt, format: schema, stream: false, options: { temperature: 0.1 } })
-        });
-        if (!response.ok) throw new Error('Upstream screening failure');
-        const result = await response.json();
-        if (result.done !== true || result.done_reason === 'length' || typeof result.response !== 'string' || !result.response.trim()) throw new Error('Incomplete screening');
-        return result.response;
+      if (provider !== 'ollama' && (provider !== 'gemini' || !process.env.GEMINI_API_KEY)) {
+        throw new Error('Screening provider unavailable');
       }
-      if (provider !== 'gemini' || !process.env.GEMINI_API_KEY) throw new Error('Screening provider unavailable');
-      const response = await new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY }).models.generateContent({
-        model, contents: prompt, config: {
-          responseMimeType: 'application/json', responseJsonSchema: schema, temperature: 0.1,
-          httpOptions: { timeout: timeoutMs }
-        }
+      const text = await aiGateway.generateText({
+        provider,
+        model,
+        prompt,
+        schema,
+        temperature: 0.1,
+        timeout: timeoutMs,
+        requireComplete: true
       });
-      if (response.promptFeedback?.blockReason || response.candidates?.[0]?.finishReason !== 'STOP' || !response.text?.trim()) throw new Error('Incomplete screening');
-      return response.text;
+      if (!text) throw new Error('Incomplete screening');
+      return text;
     } catch (cause) {
       // Caller keeps survivors and exposes an incomplete round; no lexical-only
       // fallback can accidentally publish a semantic recreation after an outage.

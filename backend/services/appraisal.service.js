@@ -1,4 +1,4 @@
-import { GoogleGenAI } from '@google/genai';
+import { aiGateway } from '../ai/index.js';
 import { config } from '../config/index.js';
 import { RELATIONSHIP_MOODS } from '../../frontend/js/relationship-contract.js';
 const INTENTS = ['neutral', 'stage_maintenance', 'spar_or_play', 'rupture_repair', 'affection_or_support', 'lovers_quarrel', 'hostile_or_betrayal', 'milestone_breakthrough'];
@@ -43,10 +43,14 @@ export function validateAppraisal(value, userText, existingMemories = []) {
 export class AppraisalService {
     constructor(generate = null) { this.generate = generate; }
     async appraiseLocal(prompt) {
-        const response = await fetch(`${config.OLLAMA_URL}/api/generate`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: config.OLLAMA_MODEL, prompt, format: APPRAISAL_SCHEMA, stream: false, options: { temperature: 0.1 } }), signal: AbortSignal.timeout(12000) });
-        if (!response.ok)
-            throw new Error('Appraisal unavailable');
-        return (await response.json()).response;
+        return aiGateway.generateText({
+            provider: 'ollama',
+            model: config.OLLAMA_MODEL,
+            prompt,
+            schema: APPRAISAL_SCHEMA,
+            temperature: 0.1,
+            timeout: 12000
+        });
     }
     async appraise({ character, session, userText, history = [], memories = [], persona = null, pinnedMessages = [], storySummary = '', retrievedMemories = [] }) {
         if (!this.generate && session.provider !== 'ollama' && !process.env.GEMINI_API_KEY)
@@ -86,8 +90,22 @@ Extract only memories supported by exact quotes from latestUserText. Memory cont
 Scene is optional; omit it unless the latest message explicitly establishes the scene. Do not invent locations or user actions.
 DATA: ${JSON.stringify(data)}`;
         try {
-            const response = this.generate ? await this.generate(prompt, APPRAISAL_SCHEMA) : session.provider === 'ollama' ? await this.appraiseLocal(prompt) : await new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY }).models.generateContent({ model: config.GEMINI_APPRAISAL_MODEL || 'gemini-3.1-flash-lite', contents: prompt, config: { responseMimeType: 'application/json', responseJsonSchema: APPRAISAL_SCHEMA, temperature: 0.1, httpOptions: { timeout: 6000 } } });
-            return validateAppraisal(JSON.parse(typeof response === 'string' ? response : response.text), userText, memories);
+            let parsed;
+            if (this.generate) {
+                const response = await this.generate(prompt, APPRAISAL_SCHEMA);
+                parsed = JSON.parse(typeof response === 'string' ? response : response.text);
+            } else {
+                const provider = session.provider === 'ollama' ? 'ollama' : 'gemini';
+                parsed = await aiGateway.generateStructured({
+                    provider,
+                    task: 'appraisal',
+                    prompt,
+                    schema: APPRAISAL_SCHEMA,
+                    temperature: 0.1,
+                    timeout: provider === 'ollama' ? 12000 : 6000
+                });
+            }
+            return validateAppraisal(parsed, userText, memories);
         }
         catch {
             return null;

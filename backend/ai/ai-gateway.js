@@ -1,0 +1,534 @@
+import { config } from '../config/index.js';
+import { AIError, ValidationError } from './errors.js';
+import {
+  generateCharacterPrompt,
+  generateConversationHistory,
+  buildRecencyStageNote,
+  buildVariationNote
+} from './prompt/characterPrompt.js';
+import { buildResponseAlternativesNote } from './prompt/responseAlternatives.js';
+
+export const ALLOWED_PROVIDERS = ['gemini', 'ollama', 'modal_gemma'];
+
+export const PERMISSIVE_SAFETY_SETTINGS = [
+  { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'BLOCK_NONE' },
+  { category: 'HARM_CATEGORY_HATE_SPEECH', threshold: 'BLOCK_NONE' },
+  { category: 'HARM_CATEGORY_SEXUALLY_EXPLICIT', threshold: 'BLOCK_NONE' },
+  { category: 'HARM_CATEGORY_DANGEROUS_CONTENT', threshold: 'BLOCK_NONE' },
+  { category: 'HARM_CATEGORY_CIVIC_INTEGRITY', threshold: 'BLOCK_NONE' }
+];
+
+export function sanitizePromptForGemini(text) {
+  if (typeof text !== 'string') return text;
+  return text
+    .replace(/\bchild\s+prodigy\b/gi, 'young prodigy')
+    .replace(/\bchild\s+actress\b/gi, 'young actress')
+    .replace(/\bchild\s+actor\b/gi, 'young actor')
+    .replace(/\bchild\s+star\b/gi, 'young star');
+}
+
+export function isGemini35Model(model) {
+  return typeof model === 'string' && /^gemini-3\.5(-|$)/.test(model);
+}
+
+export function stripThoughtAndRelTags(content) {
+  if (typeof content !== 'string') return '';
+  return content
+    .replace(/<(?:thought|subtext)>[\s\S]*?<\/(?:thought|subtext)>/gi, '')
+    .replace(/\[\[REL_STATE:[\s\S]*?\]\]/gi, '')
+    .trim();
+}
+
+export function normalizeProvider(provider = config.AI_PROVIDER || 'gemini', allowed = ALLOWED_PROVIDERS) {
+  if (typeof provider !== 'string' || !allowed.includes(provider.trim().toLowerCase())) {
+    throw new ValidationError(`Provider must be one of: ${allowed.join(', ')}`, 'provider');
+  }
+  return provider.trim().toLowerCase();
+}
+
+export function resolveStoredProvider(storedProvider, fallback = config.AI_PROVIDER || 'gemini', allowed = ALLOWED_PROVIDERS) {
+  if (typeof storedProvider === 'string' && allowed.includes(storedProvider.trim().toLowerCase())) {
+    return storedProvider.trim().toLowerCase();
+  }
+  if (typeof fallback === 'string' && allowed.includes(fallback.trim().toLowerCase())) {
+    return fallback.trim().toLowerCase();
+  }
+  return allowed[0];
+}
+
+export function isKanaArima(character) {
+  if (!character) return false;
+  const id = String(character.id || character._id || '').trim();
+  const name = String(character.name || '').toLowerCase().trim();
+  return id === '1766394139616' || name.includes('kana');
+}
+
+export function hasValidModalEndpoint() {
+  const endpoint = process.env.MODAL_GEMMA_ENDPOINT || process.env.MODAL_ENDPOINT_URL || process.env.MODAL_GEMMA_URL;
+  if (!endpoint || typeof endpoint !== 'string') return false;
+  const trimmed = endpoint.trim();
+  return trimmed.length > 0 && !trimmed.includes('your-workspace');
+}
+
+export function resolveProviderForCharacter(character, requestedProvider, allowed = ALLOWED_PROVIDERS) {
+  let normalizedRequested;
+  if (requestedProvider !== undefined) {
+    normalizedRequested = normalizeProvider(requestedProvider, allowed);
+  }
+
+  if (isKanaArima(character)) {
+    if (hasValidModalEndpoint()) {
+      if (normalizedRequested === 'ollama') {
+        return 'ollama';
+      }
+      return 'modal_gemma';
+    }
+    return (normalizedRequested && normalizedRequested !== 'modal_gemma') ? normalizedRequested : 'gemini';
+  }
+
+  if (normalizedRequested) {
+    return normalizedRequested;
+  }
+  return 'gemini';
+}
+
+export function resolveModel({ provider = 'gemini', task = 'chat', modelOverride } = {}) {
+  if (modelOverride && typeof modelOverride === 'string') {
+    return modelOverride;
+  }
+  if (provider === 'modal_gemma') {
+    return process.env.MODAL_MODEL || 'gemma-4-thinking';
+  }
+  if (provider === 'ollama') {
+    return config.OLLAMA_MODEL || 'qwen2.5:1.5b';
+  }
+  if (task === 'appraisal') {
+    return config.GEMINI_APPRAISAL_MODEL || 'gemini-3.1-flash-lite';
+  }
+  if (task === 'translation') {
+    return config.GEMINI_TRANSLATION_MODEL || 'gemini-3.1-flash-lite';
+  }
+  return process.env.GEMINI_MODEL || config.GEMINI_MODEL || 'gemini-3.5-flash-lite';
+}
+
+export function defaultTimeoutFor(provider, opts = {}) {
+  if (typeof opts?.timeout === 'number' && opts.timeout > 0) {
+    return opts.timeout;
+  }
+  if (provider === 'modal_gemma') {
+    return config.MODAL_TIMEOUT || 120000;
+  }
+  return config.AI_TIMEOUT || 30000;
+}
+
+/**
+ * Single canonical turn-normalization pipeline for multi-turn chat providers (Gemini & ModalGemma).
+ * Strips historical <thought>/<subtext>/[[REL_STATE:...]], merges consecutive same-role turns,
+ * ensures an opening 'user' turn, and attaches recency/variation/response-alternatives notes.
+ */
+export function buildNormalizedTurns({ character = {}, userMsg = '', memory = null, options = {} } = {}) {
+  const safeOptions = options || {};
+  const sanitize = safeOptions.provider === 'gemini' ? sanitizePromptForGemini : (t) => t;
+  const rawTurns = [];
+
+  if (Array.isArray(memory) && memory.length > 0) {
+    for (const msg of memory) {
+      if (!msg || !msg.content || !msg.content.trim()) continue;
+      const role = msg.role === 'user' ? 'user' : 'model';
+      const rawContent = role === 'model' ? stripThoughtAndRelTags(msg.content) : msg.content.trim();
+      const cleanText = sanitize(rawContent.trim());
+      if (cleanText) {
+        rawTurns.push({ role, text: cleanText });
+      }
+    }
+  }
+
+  const trimmedUserMsg = userMsg ? String(userMsg).trim() : '';
+  if (trimmedUserMsg) {
+    rawTurns.push({ role: 'user', text: sanitize(trimmedUserMsg) });
+  } else if (safeOptions.fallbackContinuationPrompt && (rawTurns.length === 0 || rawTurns[rawTurns.length - 1].role !== 'user')) {
+    rawTurns.push({ role: 'user', text: `*Continues the scene naturally as ${character?.name || 'character'}*` });
+  }
+
+  const mergedTurns = [];
+  for (const turn of rawTurns) {
+    const prev = mergedTurns[mergedTurns.length - 1];
+    if (prev && prev.role === turn.role) {
+      prev.text = `${prev.text}\n\n${turn.text}`;
+    } else {
+      mergedTurns.push({ role: turn.role, text: turn.text });
+    }
+  }
+
+  if (mergedTurns.length > 0 && mergedTurns[0].role === 'model') {
+    mergedTurns.unshift({
+      role: 'user',
+      text: safeOptions.openingUserTurn || '[Scene Start]'
+    });
+  }
+
+  if (mergedTurns.length > 0) {
+    const targetName = safeOptions.persona?.name || 'User';
+    const stageNote = [
+      safeOptions.relationship && safeOptions.labPromptVersion !== 'character-v1'
+        ? buildRecencyStageNote(safeOptions.relationship, character, targetName, safeOptions.appraisalManaged)
+        : '',
+      buildVariationNote(memory, character?.name),
+      buildResponseAlternativesNote(safeOptions)
+    ].filter(Boolean).join('\n');
+
+    if (stageNote) {
+      const noteText = sanitize(stageNote);
+      const lastTurn = mergedTurns[mergedTurns.length - 1];
+      if (lastTurn.role === 'user') {
+        lastTurn.text = `${lastTurn.text}\n\n${noteText}`;
+      } else {
+        mergedTurns.push({ role: 'user', text: noteText });
+      }
+    }
+  }
+
+  return mergedTurns;
+}
+
+/**
+ * Compile system instruction with model- and provider-specific invariants:
+ * - omitThoughtTag: true for gemini-3.5-* models
+ * - skipExemplars: true for modal_gemma
+ */
+export function buildSystemInstruction(character, options = {}) {
+  const safeOptions = options || {};
+  const provider = safeOptions.provider || 'gemini';
+  const model = safeOptions.model;
+  const compiled = generateCharacterPrompt(character, {
+    ...safeOptions,
+    omitThoughtTag: safeOptions.omitThoughtTag ?? isGemini35Model(model),
+    skipExemplars: safeOptions.skipExemplars ?? (provider === 'modal_gemma')
+  });
+  return provider === 'gemini' ? sanitizePromptForGemini(compiled) : compiled;
+}
+
+export function buildFullPrompt(character, userMsg, memory = null, options = {}) {
+  const safeOptions = options || {};
+  const charName = character?.name || 'Character';
+  const userName = safeOptions.persona?.name || 'User';
+  const conversationHistory = generateConversationHistory(memory, charName, userName);
+  const systemPrompt = buildSystemInstruction(character, safeOptions);
+  const variationNote = buildVariationNote(memory, charName);
+  const approachNote = buildResponseAlternativesNote(safeOptions);
+
+  return `${systemPrompt}\n\n${conversationHistory}${userName}: ${userMsg}\n\n${variationNote ? variationNote + '\n\n' : ''}${approachNote ? approachNote + '\n\n' : ''}${charName}:`;
+}
+
+export const normalizeProviderName = normalizeProvider;
+export const resolveStoredProviderName = resolveStoredProvider;
+
+export async function withRequestDeadline(operation, timeoutMs) {
+  const controller = new AbortController();
+  let timer;
+  try {
+    return await Promise.race([
+      operation(controller.signal),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          const error = new Error('AI request timed out');
+          error.code = 'AI_TIMEOUT';
+          controller.abort(error);
+          reject(error);
+        }, timeoutMs);
+      })
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export function labFailure(error, stage) {
+  const timeout = error?.code === 'AI_TIMEOUT' || error?.status === 504 || error?.cause?.status === 504 ||
+    /timed?\s*out|timeout|deadline|abort/i.test(`${error?.message || ''} ${error?.cause?.message || ''}`);
+  const invalid = /invalid|incomplete|missing|empty|paragraph|narration|json|reply too long/i.test(String(error?.message || ''));
+  return { stage, code: timeout ? 'timeout' : invalid ? 'invalid_response' : 'unavailable', at: new Date().toISOString() };
+}
+
+export async function fetchWithTimeout(url, fetchOptions = {}, timeoutMs = config.AI_TIMEOUT || 30000) {
+  const opts = fetchOptions || {};
+  const controller = new AbortController();
+  const timeout = opts.timeout || timeoutMs;
+  const timeoutId = setTimeout(() => controller.abort(new DOMException('Request timed out', 'TimeoutError')), timeout);
+
+  let combinedSignal = controller.signal;
+  let removeCallerListener = null;
+
+  if (opts.signal) {
+    if (opts.signal.aborted) {
+      controller.abort(opts.signal.reason);
+    } else if (typeof AbortSignal.any === 'function') {
+      combinedSignal = AbortSignal.any([controller.signal, opts.signal]);
+    } else {
+      const onCallerAbort = () => controller.abort(opts.signal.reason);
+      opts.signal.addEventListener('abort', onCallerAbort, { once: true });
+      removeCallerListener = () => opts.signal.removeEventListener('abort', onCallerAbort);
+    }
+  }
+
+  try {
+    const { signal: _s, timeout: _t, ...restOpts } = opts;
+    return await fetch(url, {
+      ...restOpts,
+      signal: combinedSignal
+    });
+  } finally {
+    clearTimeout(timeoutId);
+    if (removeCallerListener) removeCallerListener();
+  }
+}
+
+function invokeChat(port, character, userMsg, memory, options) {
+  if (typeof port.generateChat === 'function') {
+    return port.generateChat(character, userMsg, memory, options);
+  }
+  if (typeof port.generateReply === 'function') {
+    return port.generateReply(character, userMsg, memory, options);
+  }
+  throw new AIError('Provider port does not implement generateChat', 500);
+}
+
+function invokeChatStream(port, character, userMsg, memory, options) {
+  if (typeof port.generateChatStream === 'function') {
+    return port.generateChatStream(character, userMsg, memory, options);
+  }
+  if (typeof port.generateReplyStream === 'function') {
+    return port.generateReplyStream(character, userMsg, memory, options);
+  }
+  return null;
+}
+
+/**
+ * Unified AI Gateway for provider routing, prompt/turn normalization,
+ * failover-safe streaming, and structured/text generation.
+ */
+export class AIGateway {
+  constructor({ ports = {} } = {}) {
+    this.providers = new Map(Object.entries(ports));
+    this.requestQueue = [];
+    this.isProcessing = false;
+  }
+
+  registerProvider(name, providerInstance) {
+    this.providers.set(String(name).toLowerCase(), providerInstance);
+  }
+
+  #fallbackProviderFor(preferredName) {
+    if (preferredName === 'modal_gemma') return 'gemini';
+    return preferredName === 'ollama' ? 'gemini' : 'ollama';
+  }
+
+  async chat(character, userMsg, memory = null, options = {}) {
+    const allowed = this.providers.size > 0 ? [...this.providers.keys()] : ALLOWED_PROVIDERS;
+    const resolvedProvider = resolveProviderForCharacter(character, options?.provider, allowed);
+    const safeOptions = { ...options, provider: normalizeProvider(resolvedProvider, allowed) };
+
+    return new Promise((resolve, reject) => {
+      this.requestQueue.push({ character, userMsg, memory, options: safeOptions, resolve, reject });
+      if (!this.isProcessing) {
+        this.#processQueue().catch(error => {
+          for (const pending of this.requestQueue.splice(0)) pending.reject(error);
+        });
+      }
+    });
+  }
+
+  async *chatStream(character, userMsg, memory = null, options = {}) {
+    const allowed = this.providers.size > 0 ? [...this.providers.keys()] : ALLOWED_PROVIDERS;
+    const preferredName = resolveProviderForCharacter(character, options?.provider, allowed);
+    const safeOptions = { ...options, provider: preferredName };
+    const primaryProvider = this.providers.get(preferredName);
+    const fallbackName = this.#fallbackProviderFor(preferredName);
+    const fallbackProvider = this.providers.get(fallbackName);
+
+    const primaryStream = primaryProvider ? invokeChatStream(primaryProvider, character, userMsg, memory, safeOptions) : null;
+    if (primaryStream) {
+      let hasYielded = false;
+      try {
+        for await (const token of primaryStream) {
+          hasYielded = true;
+          yield token;
+        }
+        return;
+      } catch (streamErr) {
+        if (hasYielded) {
+          throw streamErr instanceof AIError
+            ? streamErr
+            : new AIError(streamErr?.message || 'Stream interrupted mid-generation', 503, streamErr);
+        }
+        console.warn(`[AI GATEWAY] Primary streaming provider ${preferredName} failed before first token, falling back to ${fallbackName}:`, streamErr?.message);
+        if (!fallbackProvider) throw streamErr;
+        const fallbackStream = invokeChatStream(fallbackProvider, character, userMsg, memory, safeOptions);
+        if (fallbackStream) {
+          for await (const token of fallbackStream) {
+            yield token;
+          }
+        } else {
+          yield await invokeChat(fallbackProvider, character, userMsg, memory, safeOptions);
+        }
+      }
+    } else {
+      const fullReply = await this.chat(character, userMsg, memory, safeOptions);
+      yield fullReply;
+    }
+  }
+
+  async generateText({
+    provider = 'gemini',
+    task = 'chat',
+    model,
+    modelOverride,
+    prompt,
+    contents,
+    systemInstruction,
+    schema,
+    temperature = 0.3,
+    maxOutputTokens,
+    timeout,
+    signal,
+    requireComplete = false
+  } = {}) {
+    const targetProvider = normalizeProvider(provider, this.providers.size > 0 ? [...this.providers.keys()] : ALLOWED_PROVIDERS);
+    const port = this.providers.get(targetProvider);
+    if (!port || typeof port.generateRaw !== 'function') {
+      throw new AIError(`Provider '${targetProvider}' does not support raw generation`, 500);
+    }
+    const targetModel = model || resolveModel({ provider: targetProvider, task, modelOverride });
+    const timeoutMs = timeout || defaultTimeoutFor(targetProvider);
+    const raw = await port.generateRaw({
+      model: targetModel,
+      prompt,
+      contents,
+      systemInstruction,
+      schema,
+      temperature,
+      maxOutputTokens,
+      timeout: timeoutMs,
+      signal,
+      requireComplete,
+      safetySettings: PERMISSIVE_SAFETY_SETTINGS
+    });
+    return typeof raw === 'string' ? raw.trim() : '';
+  }
+
+  async generateStructured({
+    provider = 'gemini',
+    task = 'chat',
+    model,
+    modelOverride,
+    prompt,
+    contents,
+    systemInstruction,
+    schema,
+    temperature = 0.1,
+    maxOutputTokens,
+    timeout,
+    signal
+  } = {}) {
+    const targetProvider = normalizeProvider(provider, this.providers.size > 0 ? [...this.providers.keys()] : ALLOWED_PROVIDERS);
+    const port = this.providers.get(targetProvider);
+    if (!port || typeof port.generateRaw !== 'function') {
+      throw new AIError(`Provider '${targetProvider}' does not support structured generation`, 500);
+    }
+    const targetModel = model || resolveModel({ provider: targetProvider, task, modelOverride });
+    const timeoutMs = timeout || defaultTimeoutFor(targetProvider);
+    const raw = await port.generateRaw({
+      model: targetModel,
+      prompt,
+      contents,
+      systemInstruction,
+      schema,
+      temperature,
+      maxOutputTokens,
+      timeout: timeoutMs,
+      signal,
+      safetySettings: PERMISSIVE_SAFETY_SETTINGS
+    });
+    const cleaned = String(raw || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+    return JSON.parse(cleaned);
+  }
+
+  async #processQueue() {
+    if (this.isProcessing || this.requestQueue.length === 0) return;
+    this.isProcessing = true;
+
+    try {
+      while (this.requestQueue.length > 0) {
+        const { character, userMsg, memory, options, resolve, reject } = this.requestQueue.shift();
+        try {
+          const allowed = this.providers.size > 0 ? [...this.providers.keys()] : ALLOWED_PROVIDERS;
+          const preferredName = resolveProviderForCharacter(character, options?.provider, allowed);
+          const primaryProvider = this.providers.get(preferredName);
+          const fallbackName = this.#fallbackProviderFor(preferredName);
+          const fallbackProvider = this.providers.get(fallbackName);
+          let response;
+          try {
+            response = await invokeChat(primaryProvider, character, userMsg, memory, options);
+          } catch (primaryErr) {
+            console.warn(`[AI GATEWAY] Primary provider ${preferredName} failed, trying fallback (${fallbackName}):`, primaryErr?.message);
+            try {
+              if (!fallbackProvider) throw primaryErr;
+              response = await invokeChat(fallbackProvider, character, userMsg, memory, options);
+            } catch (fallbackError) {
+              if (options.requireComplete) throw fallbackError;
+              response = this.#buildInCharacterFallback(character, userMsg, options);
+            }
+          }
+          resolve(response);
+        } catch (error) {
+          reject(error);
+        }
+        await new Promise(r => setTimeout(r, 50));
+      }
+    } finally {
+      this.isProcessing = false;
+    }
+  }
+
+  #buildInCharacterFallback(character, userMsg, options = {}) {
+    const name = character.name || 'Character';
+    const userName = options.persona?.name || 'friend';
+    const rawText = String(userMsg || '').trim();
+
+    const isDirective =
+      !rawText ||
+      Boolean(options.isContinuation) ||
+      rawText.includes('Directive') ||
+      rawText.includes('Continue the scene') ||
+      rawText.includes('[Scene Continuation') ||
+      rawText.startsWith('[');
+
+    const continuationBeats = [
+      `*${name} stays close in the quiet moment, letting the air settle before looking over at ${userName}.*`,
+      `*${name} glances toward ${userName}, waiting patiently to see where the moment leads.*`,
+      `*${name} shifts slightly in the calm atmosphere, keeping a steady presence beside ${userName}.*`
+    ];
+
+    if (isDirective) {
+      const excluded = Array.isArray(options.excludeVariants) ? options.excludeVariants : [];
+      const availableBeats = continuationBeats.filter(b => !excluded.includes(b));
+      const pool = availableBeats.length > 0 ? availableBeats : continuationBeats;
+      return pool[Math.floor(Math.random() * pool.length)];
+    }
+
+    const replyBeats = [
+      `*${name} pauses for a beat, looking at ${userName} with a thoughtful glance.*`,
+      `*${name} blinks, caught slightly off guard, before steadying their focus on ${userName}.*`,
+      `*${name} lets out a quiet breath, meeting ${userName}'s eyes as the room settles.*`,
+      `*${name} shifts slightly, watching ${userName} with curiosity to see what they will do next.*`
+    ];
+
+    const excluded = Array.isArray(options.excludeVariants) ? options.excludeVariants : [];
+    const availableBeats = replyBeats.filter(b => !excluded.includes(b));
+    const pool = availableBeats.length > 0 ? availableBeats : replyBeats;
+
+    return pool[Math.floor(Math.random() * pool.length)];
+  }
+}
+
+export const aiGateway = new AIGateway();
