@@ -10,10 +10,10 @@ import './orbit.css';
 import './atlas.css';
 import './atlas-scene.css';
 import './atlas-chat.css';
-import Script from 'next/script';
 import { AuthProvider } from '@/context/auth-context';
 import { AmbientCanvas } from '@/components/layout/ambient-canvas';
 import { ShellLayout } from '@/components/layout/shell-layout';
+import { UniverseRuntime } from '@/components/layout/universe-runtime';
 
 export const metadata: Metadata = {
   title: 'My C.AI Universe — Relational Character Studio',
@@ -45,9 +45,7 @@ export default function RootLayout({
         <link rel="stylesheet" href="/assets/vendor/phosphor/2.1.1/style.css" />
       </head>
       <body>
-        <Script type="module" src="/js/ambient-canvas.js" strategy="afterInteractive" />
-        <Script src="/js/orbit-motion.js" strategy="afterInteractive" />
-        <Script src="/js/universe-scene.js" strategy="afterInteractive" />
+        <UniverseRuntime />
         <AuthProvider>
           <AmbientCanvas />
           <div className="ambient-grain" aria-hidden="true" />

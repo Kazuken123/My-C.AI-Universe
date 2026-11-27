@@ -298,10 +298,24 @@ export class TopLoadingBar {
       }, { once: true });
     }
   }
+
+  destroy() {
+    clearInterval(this.trickleTimer);
+    clearTimeout(this.safetyTimeout);
+    clearTimeout(this.finishTimeout);
+    clearTimeout(this.resetTimeout);
+    this.trickleTimer = null;
+    this.safetyTimeout = null;
+    this.finishTimeout = null;
+    this.resetTimeout = null;
+  }
 }
 
 // Singleton instance
 export const loadingBar = new TopLoadingBar();
+export function mountLoadingBar() {
+  return { instance: loadingBar, destroy: () => loadingBar.destroy() };
+}
 
 if (typeof window !== 'undefined') {
   window.LoadingBar = loadingBar;

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import vm from 'node:vm';
+import { existsSync, readFileSync } from 'node:fs';
+import { SHADER_SOURCES, createParticles, mountUniverseScene, initUniverseScenes } from '../frontend/js/universe-scene.js';
 
 const source = readFileSync(new URL('../frontend/js/universe-scene.js', import.meta.url), 'utf8');
 
@@ -65,13 +65,16 @@ function harness({ width = 600, height = 400, unavailable = false, contextThrows
   document.documentElement = new Element();
   document.documentElement.dataset.orbitMotion = paused ? 'paused' : 'running';
   document.querySelectorAll = () => host.isConnected ? [host] : [];
-  const context = vm.createContext({
-    document, window: { matchMedia: () => preference, devicePixelRatio: 3, innerWidth: width >= 460 ? 1200 : width, IntersectionObserver: Observer },
-    AbortController, ResizeObserver: Observer, IntersectionObserver: Observer, MutationObserver: Observer,
+  const env = {
+    document,
+    window: { matchMedia: () => preference, devicePixelRatio: 3, innerWidth: width >= 460 ? 1200 : width, IntersectionObserver: Observer },
+    ResizeObserver: Observer,
+    IntersectionObserver: Observer,
+    MutationObserver: Observer,
     requestAnimationFrame: callback => { const id = ++nextFrame; frames.set(id, callback); return id; },
     cancelAnimationFrame: id => frames.delete(id),
-  });
-  vm.runInContext(source, context);
+  };
+  initUniverseScenes(env);
   const step = now => { const pending = [...frames.values()]; frames.clear(); pending.forEach(callback => callback(now)); };
   const visibility = value => {
     observers.filter(o => o.target === host && !o.options && !o.disconnected).at(-1).callback([{ isIntersecting: value }]);
@@ -82,7 +85,7 @@ function harness({ width = 600, height = 400, unavailable = false, contextThrows
     observers.find(o => o.target === document.body).callback([{ addedNodes: [], removedNodes: [host] }]);
     step(200);
   };
-  return { preference, canvas, video, host, art, document, context, calls, observers, frames, step, visibility, detach };
+  return { preference, canvas, video, host, art, document, env, calls, observers, frames, step, visibility, detach };
 }
 
 test('the visible scene animates automatically with reduced motion enabled', () => {
@@ -216,14 +219,14 @@ test('the loading scene activates visible fallback layers without WebGL', () => 
 test('duplicate script execution does not create a second renderer', () => {
   const h = harness();
   const observers = h.observers.length;
-  vm.runInContext(source, h.context);
+  initUniverseScenes(h.env);
   assert.equal(h.observers.length, observers);
   assert.equal(h.calls.draws, 3);
 });
 
-test('both frontend copies of the renderer and stylesheet remain identical', () => {
-  assert.equal(source, readFileSync(new URL('../nextjs-frontend/public/js/universe-scene.js', import.meta.url), 'utf8'));
-  assert.deepEqual(readFileSync(new URL('../frontend/css/orbit.css', import.meta.url)), readFileSync(new URL('../nextjs-frontend/app/orbit.css', import.meta.url)));
+test('single-source renderer and stylesheet shims are wired cleanly', () => {
+  assert.equal(existsSync(new URL('../nextjs-frontend/public/js/universe-scene.js', import.meta.url)), false);
+  assert.equal(readFileSync(new URL('../nextjs-frontend/app/orbit.css', import.meta.url), 'utf8').trim(), "@import '../../frontend/css/orbit.css';");
 });
 
 
@@ -292,11 +295,11 @@ test('the lens uses dedicated desktop and mobile art direction', () => {
 test('resizing across the breakpoint replaces the foreground bodies with the matching composition', () => {
   const h = harness({ width: 1200 });
   const desktop = h.calls.geometry;
-  h.context.window.innerWidth = h.host.clientWidth = 390;
+  h.env.window.innerWidth = h.host.clientWidth = 390;
   h.observers.find(observer => observer.target === h.host).callback();
   assert.ok(h.calls.geometry.length < desktop.length);
   assert.deepEqual(h.calls.center, [.78, .66]);
-  h.context.window.innerWidth = h.host.clientWidth = 1200;
+  h.env.window.innerWidth = h.host.clientWidth = 1200;
   h.observers.find(observer => observer.target === h.host).callback();
   assert.deepEqual(h.calls.geometry, desktop);
 });
@@ -305,11 +308,13 @@ test('Gargantua shader uses geodesic raymarching, one-way orbital flow, refined 
   const css = readFileSync(new URL('../frontend/css/atlas-scene.css', import.meta.url), 'utf8');
   assert.match(css, /atlas-spiral\.webp/);
   assert.match(css, /\.universe-scene::after/);
-  assert.match(source, /hitHorizon/);
-  assert.match(source, /photonCol/);
-  assert.match(source, /acesFilmic/);
-  assert.match(source, /pnoise/);
-  assert.match(source, /mirrorUv/);
+  assert.match(SHADER_SOURCES.lensFragment, /hitHorizon/);
+  assert.match(SHADER_SOURCES.lensFragment, /photonCol/);
+  assert.match(SHADER_SOURCES.lensFragment, /acesFilmic/);
+  assert.match(SHADER_SOURCES.lensFragment, /pnoise/);
+  assert.match(SHADER_SOURCES.lensFragment, /mirrorUv/);
+  assert.ok(createParticles(false).data.length > createParticles(true).data.length);
+  assert.equal(typeof mountUniverseScene, 'function');
 });
 test('fallback art and lens styles are identical in both frontends', () => {
   for (const format of ['wide','compact']) {
@@ -318,7 +323,7 @@ test('fallback art and lens styles are identical in both frontends', () => {
     assert.equal(poster.toString('ascii',8,12),'WEBP');
     assert.deepEqual(poster,readFileSync(new URL('../nextjs-frontend/public/' + file,import.meta.url)));
   }
-  assert.deepEqual(readFileSync(new URL('../frontend/css/atlas-scene.css',import.meta.url)),readFileSync(new URL('../nextjs-frontend/app/atlas-scene.css',import.meta.url)));
+  assert.equal(readFileSync(new URL('../nextjs-frontend/app/atlas-scene.css', import.meta.url), 'utf8').trim(), "@import '../../frontend/css/atlas-scene.css';");
 });
 
 test('each particle galaxy has a visible orbit with a fixed centre', () => {

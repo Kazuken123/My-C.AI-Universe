@@ -1,10 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import vm from 'node:vm';
-
-const controlsSource = fs.readFileSync(new URL('../frontend/js/orbit-motion.js', import.meta.url), 'utf8')
-  .split('/** Shared progressive enhancement.')[0];
+import {
+  nextSceneSpark,
+  sceneSparkHref,
+  bindSceneSpark,
+  orbitScrollTimelinesSupported,
+  createUniverseControls,
+  initOrbitMotion,
+} from '../frontend/js/orbit-motion.js';
 
 function harness({ withIsland = false, withRail = false, withCapsule = false } = {}) {
   let nextId = 1;
@@ -106,7 +110,7 @@ function harness({ withIsland = false, withRail = false, withCapsule = false } =
     observe(target) { this.target = target; }
     disconnect() { this.disconnected = true; }
   };
-  const scan = vm.runInNewContext(controlsSource + '\ncreateUniverseControls();', {
+  const scan = createUniverseControls({
     document, AbortController, ResizeObserver: Observer, MutationObserver: Observer,
     getComputedStyle: () => ({ maxHeight: '600px', columnGap: '10px' }),
     requestAnimationFrame: callback => { const id = nextId++; frames.set(id, callback); return id; },
@@ -171,7 +175,7 @@ test('carousel advances by visible cards and hides arrows at its boundaries', ()
   h.next.fire('click');
   assert.equal(h.rail.classList.contains('is-swiping'), true);
   assert.equal(h.rail.dataset.swipeDir, 'next');
-  assert.match(controlsSource, /--swipe-order/);
+  assert.match(fs.readFileSync(new URL('../frontend/js/orbit-motion.js', import.meta.url), 'utf8'), /--swipe-order/);
   h.flush();
   assert.equal(h.rail.classList.contains('is-swiping'), false);
   assert.equal(h.track.scrollLeft, 420);
@@ -238,34 +242,32 @@ test('touch pins the island; starting a scene closes it and detached islands rel
 });
 
 test('scene moods reroll without immediately repeating and encode draft URLs safely', () => {
-  const context = vm.createContext({ URLSearchParams });
-  vm.runInContext(controlsSource, context);
-  const first = vm.runInContext("nextSceneSpark('mystery', -1, () => 0)", context);
-  const next = vm.runInContext("nextSceneSpark('mystery', 0, () => 0)", context);
+  const first = nextSceneSpark('mystery', -1, () => 0);
+  const next = nextSceneSpark('mystery', 0, () => 0);
   assert.notEqual(first.text, next.text);
   assert.match(first.text, /letter/);
-  const href = vm.runInContext("sceneSparkHref('/chat/', 'name/&?', 'Keep <this> & that?')", context);
+  const href = sceneSparkHref('/chat/', 'name/&?', 'Keep <this> & that?');
   const url = new URL(href, 'https://example.test');
   assert.equal(url.pathname, '/chat/name%2F%26%3F');
   assert.equal(url.searchParams.get('opener'), 'Keep <this> & that?');
-  const staticHref = vm.runInContext("sceneSparkHref('/chat.html', 'char&1', 'hello')", context);
+  const staticHref = sceneSparkHref('/chat.html', 'char&1', 'hello');
   assert.equal(new URL(staticHref, 'https://example.test').searchParams.get('id'), 'char&1');
-  assert.equal(vm.runInContext("sceneSparkHref('/chat/', 'char', '   ')", context), '');
-  assert.equal(vm.runInContext("sceneSparkHref('https://external.test', 'char', 'hello')", context), '');
+  assert.equal(sceneSparkHref('/chat/', 'char', '   '), '');
+  assert.equal(sceneSparkHref('https://external.test', 'char', 'hello'), '');
 });
 
 test('orbit motion keeps animations running even when OS reduced-motion is set', () => {
-  const source = fs.readFileSync(new URL('../frontend/js/orbit-motion.js', import.meta.url), 'utf8');
   const preference = { matches: false, addEventListener() {} };
   const document = {
     readyState: 'complete', documentElement: { dataset: {} },
     body: {}, querySelectorAll: () => [], addEventListener() {},
   };
-  vm.runInNewContext(source, {
+  const motion = initOrbitMotion({
     document, window: { addEventListener() {}, matchMedia: () => preference },
-    MutationObserver: class { observe() {} }, requestAnimationFrame() { return 1; },
+    MutationObserver: class { observe() {} disconnect() {} }, requestAnimationFrame() { return 1; },
   });
   assert.equal(document.documentElement.dataset.orbitMotion, 'running');
+  motion.destroy();
 });
 
 test('Scene Spark uses loaded characters, edits a draft, handles copy failure and cleans up', async () => {
@@ -292,14 +294,11 @@ test('Scene Spark uses loaded characters, edits a draft, handles copy failure an
   const card = new Control(), name = new Control();
   card.dataset.charCard = 'character-1'; name.textContent = 'Character One'; card.selectors = { '.cai-card-name': name }; grid.children = [card];
   let onMutation, disconnected = false;
-  const context = vm.createContext({
-    URLSearchParams, Math, navigator: { clipboard: { async writeText() { throw Error('clipboard unavailable'); } } },
+  const cleanup = bindSceneSpark(island, new AbortController().signal, {
+    navigator: { clipboard: { async writeText() { throw Error('clipboard unavailable'); } } },
     document: { getElementById: () => grid, createElement: () => new Control() },
     MutationObserver: class { constructor(callback) { onMutation = callback; } observe() {} disconnect() { disconnected = true; } },
   });
-  vm.runInContext(controlsSource, context);
-  context.island = island; context.signal = new AbortController().signal;
-  const cleanup = vm.runInContext('bindSceneSpark(island, signal)', context);
   assert.equal(select.children.length, 2);
   select.value = 'character-1'; select.listeners.change();
   assert.equal(label.textContent, 'Use this scene');
@@ -333,25 +332,19 @@ test('pointer return during the closing morph cancels the hide timer', () => {
   assert.equal(h.trigger.getAttribute('aria-expanded'), 'true');
 });
 
-test('shared Orbit styles and controls have byte-identical frontend copies', () => {
-  for (const [express, next] of [
-    ...['orbit', 'atlas', 'atlas-chat', 'atlas-scene'].map(name => [
-      `frontend/css/${name}.css`, `nextjs-frontend/app/${name}.css`,
-    ]),
-    ['frontend/js/ambient-canvas.js', 'nextjs-frontend/public/js/ambient-canvas.js'],
-    ['frontend/js/orbit-motion.js', 'nextjs-frontend/public/js/orbit-motion.js'],
-    ['frontend/js/universe-scene.js', 'nextjs-frontend/public/js/universe-scene.js'],
-  ]) {
-    assert.deepEqual(fs.readFileSync(new URL('../' + express, import.meta.url)), fs.readFileSync(new URL('../' + next, import.meta.url)));
+test('shared Orbit styles use single-source shims and no Next public/js mirrors remain', () => {
+  for (const name of ['orbit', 'atlas', 'atlas-chat', 'atlas-scene']) {
+    const nextCss = fs.readFileSync(new URL(`../nextjs-frontend/app/${name}.css`, import.meta.url), 'utf8').trim();
+    assert.equal(nextCss, `@import '../../frontend/css/${name}.css';`);
+  }
+  for (const file of ['ambient-canvas.js', 'loading-bar.js', 'orbit-motion.js', 'universe-scene.js']) {
+    assert.equal(fs.existsSync(new URL(`../nextjs-frontend/public/js/${file}`, import.meta.url)), false);
   }
 });
 
 test('Scene Spark preserves canonical Express query routes and encoded Next paths', () => {
-  const context = vm.createContext({ URLSearchParams });
-  vm.runInContext(controlsSource, context);
   for (const base of ['/chat', '/chat.html', '/chat/']) {
-    context.base = base;
-    const href = vm.runInContext("sceneSparkHref(base, 'character/&?', '  An opening & a question?  ')", context);
+    const href = sceneSparkHref(base, 'character/&?', '  An opening & a question?  ');
     const url = new URL(href, 'https://example.test');
     assert.equal(url.pathname, base === '/chat/' ? '/chat/character%2F%26%3F' : '/chat');
     assert.equal(url.searchParams.get('opener'), 'An opening & a question?');
@@ -371,24 +364,25 @@ test('orbit motion clears legacy non-higgsfield themes and removes theme toggle 
       querySelectorAll: () => [],
       addEventListener() {},
     };
-    vm.runInNewContext(fullSource, {
+    const motion = initOrbitMotion({
       document,
       window: { addEventListener() {}, matchMedia: () => ({ matches: false, addEventListener() {} }) },
       localStorage: {
         getItem: key => (key === 'cai_skill_theme' ? legacyTheme : null),
         removeItem: key => { if (key === 'cai_skill_theme') removedKey = key; },
       },
-      MutationObserver: class { observe() {} },
+      MutationObserver: class { observe() {} disconnect() {} },
       requestAnimationFrame() { return 1; },
     });
     assert.equal(document.documentElement.dataset.theme, 'higgsfield');
     assert.equal(removedKey, 'cai_skill_theme');
+    motion.destroy();
   }
 });
 
 test('scroll updates run regardless of native timeline support and CSS enables scroll timelines', () => {
+  assert.equal(typeof orbitScrollTimelinesSupported, 'function');
   const source = fs.readFileSync(new URL('../frontend/js/orbit-motion.js', import.meta.url), 'utf8');
-  assert.match(source, /orbitScrollTimelinesSupported\(\)/);
   assert.match(source, /window\.addEventListener\('scroll', queueScrollUpdate/);
   assert.match(source, /'--orbit-parallax'/);
   const css = fs.readFileSync(new URL('../frontend/css/orbit.css', import.meta.url), 'utf8');
@@ -417,10 +411,8 @@ test('single-mode higgsfield theme removes extra theme rules and toggle buttons'
     const css = fs.readFileSync(new URL('../' + file, import.meta.url), 'utf8');
     assert.doesNotMatch(css, forbiddenThemeRe, `${file} must not contain removed themes`);
   }
-  for (const file of ['frontend/css/chat.css', 'nextjs-frontend/app/chat.css']) {
-    const chat = fs.readFileSync(new URL('../' + file, import.meta.url), 'utf8');
-    assert.ok(chat.includes('.era-chat-drawer { transform: none; }'));
-  }
+  const chat = fs.readFileSync(new URL('../frontend/css/chat.css', import.meta.url), 'utf8');
+  assert.ok(chat.includes('.era-chat-drawer { transform: none; }'));
   for (const html of [
     'frontend/index.html',
     'frontend/chat.html',

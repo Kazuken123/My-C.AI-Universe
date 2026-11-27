@@ -79,9 +79,7 @@ test('2. Response Lab sidebar link and page access handle admin /api/auth/me pay
   assert.ok(commonJs.includes("currentUser.role === 'admin'"));
   assert.ok(commonJs.includes('sidebarResponseLabLink'));
 
-  const responseLabSource = readFileSync('frontend/js/response-lab.js', 'utf8')
-    .replace(/^import .*;\r?\n/gm, '')
-    .replace(/init\(\)\.catch\(error => .*\);\s*$/, '');
+  const { createResponseLabApp } = await import('../frontend/js/response-lab.js');
 
   async function runResponseLabInit(mePayload) {
     const controls = new Map();
@@ -97,7 +95,7 @@ test('2. Response Lab sidebar link and page access handle admin /api/auth/me pay
       }
       return controls.get(id);
     };
-    const context = vm.createContext({
+    const app = createResponseLabApp({
       api: {
         getToken: () => 'jwt_token_123',
         getMe: async () => mePayload,
@@ -107,20 +105,14 @@ test('2. Response Lab sidebar link and page access handle admin /api/auth/me pay
         request: async () => [{ id: 'lab_1', title: 'Test Lab' }]
       },
       RELATIONSHIP_PRESETS: [{ stage: 'Stranger / Neutral', label: 'Stranger' }],
-      AbortController,
-      URL,
-      URLSearchParams,
       Event: class Event { constructor(type) { this.type = type; } },
       location: { search: '', href: 'http://localhost/response-lab' },
       history: { replaceState() {} },
       window: { location: { replace: (url) => redirects.push(url) } },
       document: { getElementById: el, querySelectorAll: () => [] },
       sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
-      setTimeout,
-      clearTimeout
     });
-    vm.runInContext(responseLabSource, context);
-    await vm.runInContext('init()', context);
+    await app.init();
     return { controls, redirects };
   }
 

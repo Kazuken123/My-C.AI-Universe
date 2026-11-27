@@ -1,21 +1,35 @@
-import { api } from './api.js';
-import { RELATIONSHIP_PRESETS } from './relationship-contract.js';
+import { api as defaultApi } from './api.js';
+import { RELATIONSHIP_PRESETS as DEFAULT_RELATIONSHIP_PRESETS } from './relationship-contract.js';
 
-const $ = id => document.getElementById(id);
-const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const req = (url, method = 'GET', body, options = {}) => api.request('/api/response-lab' + url, { ...options, method, silent: true, ...(body ? { body: JSON.stringify(body) } : {}) });
-let lab = null, trials = [], trial = null, batchIndex = 0, busy = false, pollTimer = null;
-let pollEpoch = 0, pollFailures = 0, pollMessage = '', pollController = null;
-let accepted = new Set(), favorite = null, draftDirty = false;
-const currentBatch = () => trial?.batches[batchIndex];
-const latestBatch = () => batchIndex === (trial?.batches.length || 0) - 1;
-const feedbackLocked = () => trial?.batches.some(b => b.tournament && b.sourceBatchId === currentBatch()?.id);
-const completedAnswers = () => currentBatch()?.candidates.filter(c => c.status === 'complete') || [];
-function optionLabel(index) {
+export function optionLabel(index) {
   let label = '';
   do { label = String.fromCharCode(65 + index % 26) + label; index = Math.floor(index / 26) - 1; } while (index >= 0);
   return label;
 }
+
+export function createResponseLabApp(deps = {}) {
+  const {
+    api = defaultApi,
+    RELATIONSHIP_PRESETS = DEFAULT_RELATIONSHIP_PRESETS,
+    document = globalThis.document,
+    window = globalThis.window,
+    location = globalThis.location,
+    history = globalThis.history,
+    sessionStorage = globalThis.sessionStorage,
+    setTimeout = globalThis.setTimeout,
+    clearTimeout = globalThis.clearTimeout,
+    Event = globalThis.Event,
+  } = deps;
+  const $ = id => document.getElementById(id);
+  const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const req = (url, method = 'GET', body, options = {}) => api.request('/api/response-lab' + url, { ...options, method, silent: true, ...(body ? { body: JSON.stringify(body) } : {}) });
+  let lab = null, trials = [], trial = null, batchIndex = 0, busy = false, pollTimer = null;
+  let pollEpoch = 0, pollFailures = 0, pollMessage = '', pollController = null;
+  let accepted = new Set(), favorite = null, draftDirty = false;
+  const currentBatch = () => trial?.batches[batchIndex];
+  const latestBatch = () => batchIndex === (trial?.batches.length || 0) - 1;
+  const feedbackLocked = () => trial?.batches.some(b => b.tournament && b.sourceBatchId === currentBatch()?.id);
+  const completedAnswers = () => currentBatch()?.candidates.filter(c => c.status === 'complete') || [];
 function notice(message, success = false) { $('notice').textContent = message; $('notice').classList.toggle('success', success); $('notice').hidden = !message; }
 function draftKey() { return `response-lab-draft:${trial?.id}:${currentBatch()?.id}`; }
 function writeDraft() { draftDirty = true; sessionStorage.setItem(draftKey(), JSON.stringify({ accepted: [...accepted], favorite })); updateSelection(); updateDisabled(); }
@@ -290,4 +304,39 @@ async function init() {
   await refreshList();
   if (query.get('lab')) await loadLab(query.get('lab'), query.get('trial'));
 }
-init().catch(error => { notice(error.message); if (/401|auth|token/i.test(error.message)) $('authNotice').hidden = false; });
+  return {
+    init,
+    loadLab,
+    startBatch,
+    saveFeedback,
+    nextRound,
+    renderAnswers,
+    schedulePoll,
+    stopPolling,
+    getState: () => ({ lab, trials, trial, batchIndex, busy, pollFailures, pollMessage, accepted, favorite }),
+    setState: (next = {}) => {
+      if ('lab' in next) lab = next.lab;
+      if ('trials' in next) trials = next.trials;
+      if ('trial' in next) trial = next.trial;
+      if ('batchIndex' in next) batchIndex = next.batchIndex;
+    },
+    destroy: () => {
+      stopPolling();
+    },
+  };
+}
+
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  const app = createResponseLabApp();
+  app.init().catch(error => {
+    const noticeEl = document.getElementById('notice');
+    if (noticeEl) {
+      noticeEl.textContent = error.message;
+      noticeEl.hidden = !error.message;
+    }
+    if (/401|auth|token/i.test(error.message)) {
+      const authNotice = document.getElementById('authNotice');
+      if (authNotice) authNotice.hidden = false;
+    }
+  });
+}
