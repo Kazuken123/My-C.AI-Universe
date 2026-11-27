@@ -1,5 +1,31 @@
 # 📈 Project Progress & Architecture Log — My C.AI Universe
 
+## 2026-11-27 - 6-Module Deep Architecture Refactor (ChatTurnPipeline, AIGateway, SharedClientCore, Single-Source Scene/CSS, MediaAssetStore & ResponseLabPromptCodec)
+
+- **Problem 1 — Deep `ChatTurnPipeline` & Clean SQL State Transitions (`backend/services/chat-turn.pipeline.js`, `backend/models/ChatSession.js`, `backend/repositories/ChatSessionRepository.js`, `backend/controllers/chat.controller.js`)**:
+  - Collapsed turn execution, context/appraisal prep (`response-context.js` deleted), narrative state snapshots (`turn-state.js` deleted), regenerate/continue rules, Director overrides, and state-memory forgetting (`memory.controller.js`) into transport-agnostic `ChatTurnPipeline`, shrinking `ChatController` (`885L -> 322L`) with injected `createSseStreamWriter`.
+  - Eliminated hidden `session.pendingEvent` / `invalidateSummary` / `invalidateEventsFrom` scratch properties in favor of explicit `StateMutationOptions`, added `getSummaryCheckpoint` / `commitSummaryCheckpoint` / `listStateEvents` / `findStateAtPosition` on `ChatSessionRepository`, aligned `voice_id_override` / `voice_name_override` on `appendMessages`, and moved pure snapshot/fingerprint/memory helpers onto `ChatSession`.
+  - Fixed 3 confirmed turn-integrity bugs: deferred `rating = 4` auto-agreement until atomic post-LLM commit, preserved position-0 `initial` events on implicit new sessions, and stopped pure `selectedVariantIndex` swipes from triggering `restoreStateAt()` memory/checkpoint invalidation (`syncVariantText: false`).
+- **Problem 2 — Unified `AIGateway` & `ProviderPort` Adapters (`backend/ai/ai-gateway.js`, `backend/ai/index.js`, `backend/ai/providers/`, `backend/models/Character.js`)**:
+  - Consolidated `AIOrchestrator`, `providerSelection.js`, `request-deadline.js`, and `BaseAIProvider.js` (deleted; re-export shims retained where needed) into `AIGateway` with thin `GeminiPort`, `ModalGemmaPort`, and `OllamaPort` adapters.
+  - Migrated all 4 direct `@google/genai` SDK bypasses (`appraisal.service.js`, `memory.service.js`, `voice.service.js`, `response-tournament-screening.js`) onto `aiGateway.generateStructured` / `generateText`, enforcing `PERMISSIVE_SAFETY_SETTINGS` (`BLOCK_NONE`) across every Gemini call.
+  - Unified history sanitization (`buildNormalizedTurns`, bringing recency/variation/response-alternatives notes to `ModalGemma`), guarded `chatStream` failover (`hasYielded === false` only), enabled `modal_gemma` (`120000ms` cold-start budget) inside `ResponseLabService`, and exposed `Character.toJSON().defaultProvider`.
+- **Problem 3 — `SharedClientCore` Across Express & Next.js (`frontend/js/shared/*`, `frontend/js/{api,common,chat,relationship-contract}.js`, `nextjs-frontend/`)**:
+  - Extracted zero-build ESM + `.d.ts` shared core (`auth-token.js`, `sse-stream.js`, `session-store.js`, `text-sanitize.js`, `universe-client.js`, `chat-session-model.js`) consumed directly by both frontends.
+  - Fixed 7 drift bugs: unified 14-day (`1209600s`) auth cookie TTL across Express (`api.js`) and Next.js (`auth.ts`), unified SSE framing (`consumeSseStream`), wired `0ms` optimistic take swiping + `250ms` debounced sync + active-session storage in Next.js `ChatView`, fixed missing `clearActiveSessionForCharacter` on Express History Drawer deletes, synced `VOICE-04` `sanitizeTextForSpeech`, merged `PRESET_VALUES` into `RELATIONSHIP_PRESETS`, and removed dead SPA renderers from `chat.js`.
+- **Problem 4 — Mountable Scene/Motion/Lab Interfaces & Single-Source CSS/JS (`frontend/js/{universe-scene,orbit-motion,ambient-canvas,loading-bar,response-lab}.js`, `nextjs-frontend/`)**:
+  - Exported dependency-injected lifecycle interfaces (`mountUniverseScene`, `initUniverseScenes`, `createUniverseControls`, `initOrbitMotion`, `mountAmbientCanvas`, `mountLoadingBar`, `createResponseLabApp`) with `WeakMap` / `AbortController` `reactStrictMode` safety, eliminating all `node:vm` string-splitting test hacks.
+  - Enabled `experimental: { externalDir: true }` in `nextjs-frontend/next.config.mjs`, added `UniverseRuntime`, deleted all 4 duplicated `nextjs-frontend/public/js/*.js` mirrors, and converted all 13 shared `nextjs-frontend/app/*.css` files into clean BOM-free `@import '../../frontend/css/<file>';` shims (`4f18004`).
+- **Problem 5 — `MediaAssetStore` & `A15` Fail-Loud Storage (`backend/services/media-asset.store.js`, `backend/services/r2.service.js`, `backend/ai/errors.js`, `server.js`)**:
+  - Retired dead `storage.service.js` and centralized Disk + R2 + SQL persistence, magic-byte validation, and self-healing behind `MediaAssetStore`, adding `MediaPersistenceError (503)` when both durable tiers (`r2` and `sql`) fail (`A15` closed) plus an R2-only `models3d/` path (`save3dModel`/`resolve3dModel`) for Phase 2 `.vrm`/`.glb` assets.
+  - Replaced `AdminController` raw `.db.prepare` fallbacks with `ChatSessionRepository` counts (`countMessages`, `countByUser`, `countVariants`).
+- **Problem 6 — `ResponseLabPromptCodec` (`backend/ai/prompt/responseLabPromptCodec.js`, `backend/services/response-lab-candidates.js`)**:
+  - Merged 4 tiny prompt/schema files (`writingPreferences.js`, `responseTournament.js`, `responseComparison.js`, `responseAlternatives.js` shim) into `responseLabPromptCodec.js` and hoisted `generateCharacterPrompt` once per candidate batch instead of rebuilding 5x.
+- **Verification**:
+  - `npm run check`: `197` JS files checked, `0` failed.
+  - `npm test`: `62/62` test files passed, `0` failed.
+  - `nextjs-frontend`: `typecheck` (`0` errors), `lint` (`0` errors), `test` (`19/19` passed), and `build` (`12/12` static pages + `/chat/[characterId]`, `0` errors).
+
 ## 2026-11-21 - Saved Chats Card Titles, Top-Cropped Avatars & Single Cosmos Theme
 
 - **Character Name Titles on `/chats` (`frontend/js/chats-page.js`, `nextjs-frontend/components/chat/saved-chats-list.tsx`)**:
