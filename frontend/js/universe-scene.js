@@ -1,7 +1,4 @@
 /** A full-width, dependency-free multiscale WebGL cosmos shared by both frontends. */
-(function () {
-  if (window.__universeScenes) return;
-  window.__universeScenes = true;
 
   const vertexSource = `
     attribute vec3 aPosition;
@@ -379,7 +376,7 @@
 
   // An illustrative multiscale panorama, not an astronomical map.
   // Seeded geometry stays stable across route changes and contains real 3D depth.
-  function createParticles(compact) {
+  export function createParticles(compact) {
     let seed = 731;
     const random = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
     const bell = () => (random() + random() + random() - 1.5) * 1.15;
@@ -464,7 +461,20 @@
     return { data: new Float32Array(particles), opaqueOffset, counts };
   }
 
-  function mountUniverse(host) {
+  export const SHADER_SOURCES = { vertexSource, fragmentSource, lensVertex, lensFragment };
+
+  const mountedHosts = new WeakMap();
+
+  export function mountUniverseScene(host, env = globalThis) {
+    if (mountedHosts.has(host)) return mountedHosts.get(host);
+    const {
+      window = globalThis.window,
+      document = globalThis.document,
+      ResizeObserver = globalThis.ResizeObserver,
+      IntersectionObserver = globalThis.IntersectionObserver,
+      requestAnimationFrame = globalThis.requestAnimationFrame,
+      cancelAnimationFrame = globalThis.cancelAnimationFrame,
+    } = env;
     const canvas = host.querySelector('canvas');
     const fallbackVideo = host.querySelector('video');
     let gl;
@@ -766,7 +776,8 @@
     }, { signal });
     if (canvas) start();
     else sync();
-    return () => {
+    const destroy = () => {
+      mountedHosts.delete(host);
       disposed = true;
       if (fallbackVideo && !fallbackVideo.paused) fallbackVideo.pause();
       cancelAnimationFrame(frame);
@@ -779,26 +790,70 @@
       release();
       delete host.dataset.universeReady;
     };
+    const handle = {
+      destroy,
+      resize,
+      setVisible(value) {
+        visible = Boolean(value);
+        host.dataset.universeVisible = String(visible);
+        sync();
+      },
+      setPointer(x, y) {
+        target[0] = x;
+        target[1] = y;
+      },
+      getState() {
+        return {
+          visible,
+          lost,
+          disposed,
+          active: host.dataset.sceneActive === 'true',
+          quality: host.dataset.universeQuality,
+        };
+      },
+    };
+    mountedHosts.set(host, handle);
+    return handle;
   }
 
-  function init() {
+  export function initUniverseScenes(env = globalThis) {
+    const {
+      window = globalThis.window,
+      document = globalThis.document,
+      MutationObserver = globalThis.MutationObserver,
+      requestAnimationFrame = globalThis.requestAnimationFrame,
+    } = env;
+    if (!window || !document || window.__universeScenes) return null;
+    window.__universeScenes = true;
     const scenes = new Map();
     let scanFrame = 0;
     function scan() {
       scanFrame = 0;
-      for (const [host, dispose] of scenes) {
-        if (!host.isConnected) { dispose(); scenes.delete(host); }
+      for (const [host, handle] of scenes) {
+        if (!host.isConnected) { handle.destroy(); scenes.delete(host); }
       }
       document.querySelectorAll('[data-universe-scene]').forEach(host => {
-        if (!scenes.has(host)) scenes.set(host, mountUniverse(host));
+        if (!scenes.has(host)) scenes.set(host, mountUniverseScene(host, env));
       });
     }
     // Next navigation mounts and releases the same renderer as the static page.
-    new MutationObserver(records => {
+    const observer = new MutationObserver(records => {
       if (!scanFrame && records.some(record => record.addedNodes.length || record.removedNodes.length)) scanFrame = requestAnimationFrame(scan);
-    }).observe(document.body, { childList: true, subtree: true });
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
     scan();
+    return {
+      scan,
+      destroy() {
+        observer.disconnect();
+        for (const handle of scenes.values()) handle.destroy();
+        scenes.clear();
+        delete window.__universeScenes;
+      },
+    };
   }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, { once: true });
-  else init();
-})();
+
+  if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => initUniverseScenes(), { once: true });
+    else initUniverseScenes();
+  }

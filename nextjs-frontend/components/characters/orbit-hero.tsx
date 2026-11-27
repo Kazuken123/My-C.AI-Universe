@@ -1,11 +1,24 @@
+'use client';
+
+import { useEffect, useRef } from 'react';
 import Link from 'next/link';
+import { mountUniverseScene } from '../../../frontend/js/universe-scene.js';
 
 export function OrbitHero() {
+  const sceneRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const host = sceneRef.current;
+    if (!host) return;
+    const scene = mountUniverseScene(host);
+    return () => scene.destroy();
+  }, []);
+
   return (
     <>
       <section className="orbit-hero universe-hero" aria-labelledby="orbit-title">
         <div className="orbit-art universe-art" aria-hidden="true">
-          <div className="universe-scene" data-universe-scene>
+          <div ref={sceneRef} className="universe-scene" data-universe-scene>
             <div className="universe-fallback">
               <span className="universe-fallback-nebula" />
               <span className="universe-fallback-galaxy" />

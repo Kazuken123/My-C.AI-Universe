@@ -2,18 +2,37 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const nextAdminCss = fs.readFileSync(path.resolve(process.cwd(), 'nextjs-frontend/app/admin.css'), 'utf8');
-const nextCropperCss = fs.readFileSync(path.resolve(process.cwd(), 'nextjs-frontend/app/cropper.css'), 'utf8');
+const CSS_SHIMS = [
+  'admin',
+  'auth',
+  'cropper',
+  'base',
+  'chat',
+  'atlas',
+  'atlas-chat',
+  'atlas-scene',
+  'dashboard',
+  'orbit',
+  'personas',
+  'studio',
+  'styles',
+];
 
-assert.equal(
-  nextAdminCss.trim(),
-  "@import '../../frontend/css/admin.css';",
-  'nextjs-frontend/app/admin.css phải import từ nguồn chuẩn frontend/css/admin.css'
-);
-assert.equal(
-  nextCropperCss.trim(),
-  "@import '../../frontend/css/cropper.css';",
-  'nextjs-frontend/app/cropper.css phải import từ nguồn chuẩn frontend/css/cropper.css'
-);
+for (const name of CSS_SHIMS) {
+  const css = fs.readFileSync(path.resolve(process.cwd(), `nextjs-frontend/app/${name}.css`), 'utf8');
+  assert.equal(
+    css.trim(),
+    `@import '../../frontend/css/${name}.css';`,
+    `nextjs-frontend/app/${name}.css must import from frontend/css/${name}.css`
+  );
+}
 
-console.log('✅ [PASS] TASK-07: Đã khử trùng lặp hoàn toàn admin.css và cropper.css.');
+for (const jsFile of ['ambient-canvas.js', 'loading-bar.js', 'orbit-motion.js', 'universe-scene.js']) {
+  assert.equal(
+    fs.existsSync(path.resolve(process.cwd(), `nextjs-frontend/public/js/${jsFile}`)),
+    false,
+    `nextjs-frontend/public/js/${jsFile} mirror must be deleted`
+  );
+}
+
+console.log(`✅ [PASS] Single-source CSS shims (${CSS_SHIMS.length}/13) and zero public/js mirrors verified.`);

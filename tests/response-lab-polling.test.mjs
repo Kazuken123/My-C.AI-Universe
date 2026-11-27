@@ -1,11 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import vm from 'node:vm';
-
-const source = readFileSync(new URL('../frontend/js/response-lab.js', import.meta.url), 'utf8')
-  .replace(/^import .*;\r?\n/gm, '')
-  .replace(/init\(\)\.catch\(error => .*\);\s*$/, '');
+import { createResponseLabApp } from '../frontend/js/response-lab.js';
 const makeTrial = (status = 'generating', revision = 1) => ({ id: 'trial', revision, status,
   batches: [{ id: 'round', tournament: true, roundNumber: 4, carriedCount: 3, screening: { filteredCount: 5 }, feedback: null,
     candidates: ['a', 'b', 'c'].map(id => ({ id, text: `Existing answer ${id}`, status: 'complete', carriedFromBatchId: 'previous' })) }] });
@@ -18,22 +13,31 @@ function harness(respond) {
       listeners: {}, classList: { toggle() {} }, addEventListener(type, handler) { this.listeners[type] = handler; } });
     return controls.get(id);
   };
-  const context = vm.createContext({
+  const app = createResponseLabApp({
     api: { request(url, options) { requests.push({ url, options }); return respond(requests.length, options); } },
-    RELATIONSHIP_PRESETS: [], AbortController, URL, URLSearchParams,
+    RELATIONSHIP_PRESETS: [],
     document: { getElementById: element, querySelectorAll: () => [] },
     sessionStorage: { getItem: key => storage.get(key) || null,
       setItem(key, value) { writes.push({ key, value }); storage.set(key, value); }, removeItem(key) { writes.push({ key }); storage.delete(key); } },
     setTimeout(fn, delay) { const id = ++sequence; timers.set(id, { fn, due: clock + delay, delay }); return id; },
     clearTimeout(id) { timers.delete(id); },
   });
-  vm.runInContext(source, context);
-  const run = code => vm.runInContext(code, context);
   const flush = async () => { for (let n = 0; n < 15; n++) await Promise.resolve(); };
-  return { controls, storage, writes, requests, run, context,
+  return { controls, storage, writes, requests, app,
+    run(expr) {
+      if (expr === 'trial.status') return app.getState().trial.status;
+      if (expr === 'trial.revision') return app.getState().trial.revision;
+      if (expr === 'trial.batches[0].feedback.favorite') return app.getState().trial.batches[0].feedback.favorite;
+      if (expr === 'trial.batches[0].candidates[0].text') return app.getState().trial.batches[0].candidates[0].text;
+      if (expr === 'accepted') return app.getState().accepted;
+      if (expr === 'favorite') return app.getState().favorite;
+      if (expr === 'stopPolling();') return app.stopPolling();
+      throw new Error(`Unsupported expr: ${expr}`);
+    },
     start(initial = makeTrial()) {
-      context.initialTrial = structuredClone(initial);
-      run("lab = { id: 'lab' }; trial = initialTrial; trials = [trial]; batchIndex = 0; renderAnswers(); schedulePoll();");
+      app.setState({ lab: { id: 'lab' }, trial: structuredClone(initial), trials: [structuredClone(initial)], batchIndex: 0 });
+      app.renderAnswers();
+      app.schedulePoll();
     },
     delays: () => [...timers.values()].map(timer => timer.due - clock).sort((a, b) => a - b),
     async tick(delay) {

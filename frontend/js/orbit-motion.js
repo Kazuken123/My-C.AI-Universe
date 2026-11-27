@@ -1,5 +1,5 @@
 /** Scene Spark uses curated writing prompts and the already loaded catalogue. */
-const SCENE_SPARKS = {
+export const SCENE_SPARKS = {
   cozy: [
     '*Rain taps against the window of the last cafe still open. There is only one free seat, across from you.* "Mind if I stay until the storm passes?"',
     '*The power goes out just as dinner is ready. You find two candles and a very suspicious board game.* "We could make an evening of this."',
@@ -21,18 +21,19 @@ const SCENE_SPARKS = {
     '*The truth finally comes out, five minutes before you are meant to say goodbye.* "Were you ever going to tell me?"',
   ],
 };
-function nextSceneSpark(mood, previous = -1, random = Math.random) {
+export function nextSceneSpark(mood, previous = -1, random = Math.random) {
   const prompts = SCENE_SPARKS[mood] || SCENE_SPARKS.cozy;
   const index = previous >= 0 ? (previous + 1 + Math.floor(random() * (prompts.length - 1))) % prompts.length : Math.floor(random() * prompts.length);
   return { index, text: prompts[index] };
 }
-function sceneSparkHref(base, characterId, prompt) {
+export function sceneSparkHref(base, characterId, prompt) {
   if (!characterId || !prompt.trim() || !['/chat', '/chat/', '/chat.html'].includes(base)) return '';
   const params = new URLSearchParams({ opener: prompt.trim().slice(0, 1000) });
   if (base === '/chat' || base === '/chat.html') { params.set('id', characterId); return '/chat?' + params; }
   return base + encodeURIComponent(characterId) + '?' + params;
 }
-function bindSceneSpark(island, signal) {
+export function bindSceneSpark(island, signal, env = globalThis) {
+  const { document = globalThis.document, navigator = globalThis.navigator, MutationObserver = globalThis.MutationObserver } = env;
   const prompt = island.querySelector('[data-spark-prompt]');
   const select = island.querySelector('[data-spark-character]');
   const start = island.querySelector('[data-spark-start]');
@@ -98,16 +99,16 @@ function bindSceneSpark(island, signal) {
   return () => observer?.disconnect();
 }
 
-function orbitMotionAllowed() {
+export function orbitMotionAllowed() {
   return true;
 }
 
-function orbitScrollTimelinesSupported() {
+export function orbitScrollTimelinesSupported() {
   return Boolean(typeof window !== 'undefined' && window.CSS?.supports?.('(animation-timeline: view()) and (animation-range: entry)'));
 }
 
 /** Run the update exactly once, including browsers without View Transitions. */
-function orbitViewTransition(update) {
+export function orbitViewTransition(update) {
   if (!orbitMotionAllowed() || typeof document.startViewTransition !== 'function') return update();
   let updated = false;
   let result;
@@ -126,7 +127,19 @@ function orbitViewTransition(update) {
 }
 
 /** Dashboard controls shared by Express and Next. No duplicate API requests. */
-function createUniverseControls() {
+export function createUniverseControls(env = globalThis) {
+  const {
+    document = globalThis.document,
+    AbortController = globalThis.AbortController,
+    ResizeObserver = globalThis.ResizeObserver,
+    MutationObserver = globalThis.MutationObserver,
+    getComputedStyle = globalThis.getComputedStyle,
+    requestAnimationFrame = globalThis.requestAnimationFrame,
+    cancelAnimationFrame = globalThis.cancelAnimationFrame,
+    setTimeout = globalThis.setTimeout,
+    clearTimeout = globalThis.clearTimeout,
+    queueMicrotask = globalThis.queueMicrotask,
+  } = env;
   const islands = new Map();
   const rails = new Map();
   const motionAllowed = () => true;
@@ -207,7 +220,7 @@ function createUniverseControls() {
     }, { signal });
     const observer = new ResizeObserver(queueResize);
     observer.observe(menu);
-    const stopSpark = island.hasAttribute('data-scene-spark') ? bindSceneSpark(island, signal) : () => {};
+    const stopSpark = island.hasAttribute('data-scene-spark') ? bindSceneSpark(island, signal, env) : () => {};
     const dockObserver = island.parentElement ? new ResizeObserver(queueResize) : null;
     if (dockObserver) dockObserver.observe(island.parentElement);
     return () => { controller.abort(); clearTimeout(closeTimer); clearTimeout(hideTimer); cancelAnimationFrame(resizeFrame); observer.disconnect(); dockObserver?.disconnect(); stopSpark(); };
@@ -315,19 +328,40 @@ function createUniverseControls() {
     preloadUpcomingCards();
     return () => { controller.abort(); size.disconnect(); content.disconnect(); cancelAnimationFrame(frame); clearTimeout(statusTimer); clearTimeout(swipeTimer); };
   }
-  return () => {
+  const scan = () => {
     for (const collection of [islands, rails]) for (const [element, cleanup] of collection) if (!element.isConnected) { cleanup(); collection.delete(element); }
     document.querySelectorAll('[data-universe-island]').forEach(el => { if (!islands.has(el)) islands.set(el, bindIsland(el)); });
     document.querySelectorAll('[data-character-rail]').forEach(el => { if (!rails.has(el)) rails.set(el, bindRail(el)); });
   };
+  scan.destroy = () => {
+    for (const collection of [islands, rails]) {
+      for (const cleanup of collection.values()) cleanup();
+      collection.clear();
+    }
+  };
+  return scan;
 }
 
 /** Shared progressive enhancement. Works with static pages and Next route changes. */
-function initOrbitMotion() {
-  if (window.__orbitMotion) return;
-  window.__orbitMotion = true;
+export function initOrbitMotion(env = globalThis) {
+  const {
+    window = globalThis.window,
+    document = globalThis.document,
+    localStorage = globalThis.localStorage,
+    AbortController = globalThis.AbortController,
+    getComputedStyle = globalThis.getComputedStyle,
+    MutationObserver = globalThis.MutationObserver,
+    requestAnimationFrame = globalThis.requestAnimationFrame,
+    cancelAnimationFrame = globalThis.cancelAnimationFrame,
+  } = env;
+  if (!window || !document) return { scan() {}, destroy() {} };
+  if (window.__orbitMotion) return window.__orbitMotion;
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  const signal = controller?.signal;
+  const listenerOpts = signal ? { signal } : {};
+  const passiveListenerOpts = signal ? { passive: true, signal } : { passive: true };
   const root = document.documentElement;
-  const scanUniverseControls = createUniverseControls();
+  const scanUniverseControls = createUniverseControls(env);
   window.orbitViewTransition = orbitViewTransition;
   // Clear any legacy non-higgsfield theme override and keep motion running smoothly.
   try {
@@ -361,8 +395,8 @@ function initOrbitMotion() {
   function queueScrollUpdate() {
     if (!scrollFrame) scrollFrame = requestAnimationFrame(updateScroll);
   }
-  window.addEventListener('scroll', queueScrollUpdate, { passive: true, capture: true });
-  window.addEventListener('resize', queueScrollUpdate, { passive: true });
+  window.addEventListener('scroll', queueScrollUpdate, { ...passiveListenerOpts, capture: true });
+  window.addEventListener('resize', queueScrollUpdate, passiveListenerOpts);
   const baseRevealSelector = '.orbit-hero-copy, .orbit-art, .orbit-strip, .orbit-section-heading, .orbit-continue, .orbit-footer, .studio-card, .persona-card';
   const revealSelector = () => orbitScrollTimelinesSupported() ? baseRevealSelector : `${baseRevealSelector}, .bento-cell`;
   let observer = null;
@@ -396,11 +430,14 @@ function initOrbitMotion() {
   }
 
   let scanPending = false;
-  new MutationObserver(records => {
-    if (scanPending || !records.some(record => record.addedNodes.length || record.removedNodes.length)) return;
-    scanPending = true;
-    requestAnimationFrame(() => { scanPending = false; scan(); });
-  }).observe(document.body, { childList: true, subtree: true });
+  const mutationObserver = document.body && typeof MutationObserver === 'function'
+    ? new MutationObserver(records => {
+      if (scanPending || !records.some(record => record.addedNodes.length || record.removedNodes.length)) return;
+      scanPending = true;
+      requestAnimationFrame(() => { scanPending = false; scan(); });
+    })
+    : null;
+  mutationObserver?.observe?.(document.body, { childList: true, subtree: true });
   // Smoothly interpolated fluid card sheen (eliminates blocky 3D tilt & raw snaps).
   let activeCard = null;
   let sheenCurX = 0;
@@ -434,14 +471,30 @@ function initOrbitMotion() {
     sheenTargetX = nx;
     sheenTargetY = ny;
     if (!sheenFrame) sheenFrame = requestAnimationFrame(stepSheen);
-  }, { passive: true });
+  }, passiveListenerOpts);
   document.addEventListener('pointerout', event => {
     const card = event.target.closest?.('.orbit-discover .card-shell');
     if (!card || card.contains(event.relatedTarget)) return;
     if (activeCard === card) activeCard = null;
-  }, { passive: true });
-  document.addEventListener('visibilitychange', () => root.classList.toggle('orbit-page-hidden', document.hidden));
+  }, passiveListenerOpts);
+  document.addEventListener('visibilitychange', () => root.classList.toggle('orbit-page-hidden', document.hidden), listenerOpts);
   scan();
+  const handle = {
+    scan,
+    destroy() {
+      controller?.abort();
+      scanUniverseControls.destroy?.();
+      mutationObserver?.disconnect?.();
+      observer?.disconnect?.();
+      if (scrollFrame && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(scrollFrame);
+      if (sheenFrame && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(sheenFrame);
+      if (window.__orbitMotion === handle) delete window.__orbitMotion;
+    },
+  };
+  window.__orbitMotion = handle;
+  return handle;
 }
-if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initOrbitMotion, { once: true });
-else initOrbitMotion();
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => initOrbitMotion(), { once: true });
+  else initOrbitMotion();
+}
