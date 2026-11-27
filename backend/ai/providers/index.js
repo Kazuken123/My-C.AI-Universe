@@ -1,4 +1,3 @@
-export { BaseAIProvider } from './BaseAIProvider.js';
-export { OllamaProvider, ollamaProvider, chatWithOllama } from './ollama.js';
-export { GeminiProvider, geminiProvider, chatWithGemini, generateCharacterFromConcept } from './gemini.js';
-export { ModalGemmaProvider, modalGemmaProvider, chatWithModalGemma } from './modalGemma.js';
+export { OllamaPort, OllamaProvider, ollamaProvider, chatWithOllama } from './ollama.js';
+export { GeminiPort, GeminiProvider, geminiProvider, chatWithGemini, generateCharacterFromConcept } from './gemini.js';
+export { ModalGemmaPort, ModalGemmaProvider, modalGemmaProvider, chatWithModalGemma } from './modalGemma.js';

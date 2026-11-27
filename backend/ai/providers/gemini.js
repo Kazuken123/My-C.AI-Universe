@@ -1,47 +1,24 @@
 import { GoogleGenAI } from '@google/genai';
-import { BaseAIProvider } from './BaseAIProvider.js';
 import { AIError } from '../errors.js';
 import { config } from '../../config/index.js';
-import { buildRecencyStageNote, buildVariationNote } from '../prompt/characterPrompt.js';
-import { buildResponseAlternativesNote, responseAlternativesSchema } from '../prompt/responseAlternatives.js';
+import { responseAlternativesSchema } from '../prompt/responseAlternatives.js';
+import {
+  PERMISSIVE_SAFETY_SETTINGS,
+  sanitizePromptForGemini,
+  isGemini35Model,
+  buildNormalizedTurns,
+  buildSystemInstruction
+} from '../ai-gateway.js';
 
-export const PERMISSIVE_SAFETY_SETTINGS = [
-  { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'BLOCK_NONE' },
-  { category: 'HARM_CATEGORY_HATE_SPEECH', threshold: 'BLOCK_NONE' },
-  { category: 'HARM_CATEGORY_SEXUALLY_EXPLICIT', threshold: 'BLOCK_NONE' },
-  { category: 'HARM_CATEGORY_DANGEROUS_CONTENT', threshold: 'BLOCK_NONE' },
-  { category: 'HARM_CATEGORY_CIVIC_INTEGRITY', threshold: 'BLOCK_NONE' }
-];
-
-/**
- * Filter out false-positive policy triggers that cause Google's backend to falsely flag
- * creative roleplay scenes under severe non-configurable CSAM/child safety filters.
- */
-export function sanitizePromptForGemini(text) {
-  if (typeof text !== 'string') return text;
-  return text
-    .replace(/\bchild\s+prodigy\b/gi, 'young prodigy')
-    .replace(/\bchild\s+actress\b/gi, 'young actress')
-    .replace(/\bchild\s+actor\b/gi, 'young actor')
-    .replace(/\bchild\s+star\b/gi, 'young star');
-}
+export { PERMISSIVE_SAFETY_SETTINGS, sanitizePromptForGemini, isGemini35Model };
 
 /**
- * Detect Gemini 3.5-family models. The 3.5 generation reserves the <thought> tag
- * for its own reasoning channel; prompting it to emit <thought> blocks triggers
- * the reserved-tag parser and hangs the stream. These models must never see the
- * monologue section in the system prompt.
+ * Slim Gemini ProviderPort adapter.
+ * Enforces PERMISSIVE_SAFETY_SETTINGS (BLOCK_NONE) on all Gemini calls.
  */
-export function isGemini35Model(model) {
-  return typeof model === 'string' && /^gemini-3\.5(-|$)/.test(model);
-}
-
-/**
- * Concrete Gemini AI Provider Class (extends BaseAIProvider)
- */
-export class GeminiProvider extends BaseAIProvider {
+export class GeminiPort {
   constructor() {
-    super('gemini');
+    this.providerName = 'gemini';
   }
 
   #getClient() {
@@ -61,115 +38,90 @@ export class GeminiProvider extends BaseAIProvider {
   }
 
   #getModelsToTry() {
-    const candidates = [
-      this.modelName,
-      this.fallbackModelName
-    ].filter(Boolean);
-    return [...new Set(candidates)];
+    return [...new Set([this.modelName, this.fallbackModelName].filter(Boolean))];
   }
 
-  #buildContents(memory, userMsg, options = {}, character = {}) {
-    const rawTurns = [];
-
-    if (Array.isArray(memory) && memory.length > 0) {
-      for (const msg of memory) {
-        if (!msg || !msg.content || !msg.content.trim()) continue;
-        const role = msg.role === 'user' ? 'user' : 'model';
-        let rawContent = msg.content;
-        if (role === 'model') {
-          // Multi-Turn Rule: Pass only clean visible reply in conversation history, never thought tags
-          rawContent = rawContent
-            .replace(/<(?:thought|subtext)>[\s\S]*?<\/(?:thought|subtext)>/gi, '')
-            .replace(/\[\[REL_STATE:[\s\S]*?\]\]/gi, '')
-            .trim();
-        }
-        const cleanText = sanitizePromptForGemini(rawContent.trim());
-        if (cleanText) {
-          rawTurns.push({ role, text: cleanText });
-        }
-      }
-    }
-
-    if (userMsg && String(userMsg).trim()) {
-      rawTurns.push({
-        role: 'user',
-        text: sanitizePromptForGemini(String(userMsg).trim())
-      });
-    }
-
-    // Merge consecutive turns of the same role so Gemini strictly alternates user <-> model
-    const mergedTurns = [];
-    for (const turn of rawTurns) {
-      const prev = mergedTurns[mergedTurns.length - 1];
-      if (prev && prev.role === turn.role) {
-        prev.text = `${prev.text}\n\n${turn.text}`;
-      } else {
-        mergedTurns.push({ role: turn.role, text: turn.text });
-      }
-    }
-
-    // Ensure the conversation starts with a 'user' turn as required by Gemini multi-turn structure
-    if (mergedTurns.length > 0 && mergedTurns[0].role === 'model') {
-      mergedTurns.unshift({
-        role: 'user',
-        text: '[Scene Start]'
-      });
-    }
-
-    // Put current stage and variety guidance beside the active turn for both reply modes.
-    // Variety also applies to callers that do not supply a relationship.
-    if (mergedTurns.length > 0) {
-      const targetName = options.persona?.name || 'User';
-      const stageNote = [
-        options.relationship && options.labPromptVersion !== 'character-v1' ? buildRecencyStageNote(options.relationship, character, targetName, options.appraisalManaged) : '',
-        buildVariationNote(memory, character.name),
-        buildResponseAlternativesNote(options)
-      ].filter(Boolean).join('\n');
-      if (stageNote) {
-        const lastTurn = mergedTurns[mergedTurns.length - 1];
-        if (lastTurn.role === 'user') {
-          lastTurn.text = `${lastTurn.text}\n\n${stageNote}`;
-        } else {
-          mergedTurns.push({
-            role: 'user',
-            text: stageNote
-          });
-        }
-      }
-    }
-
-    return mergedTurns.map(t => ({
+  #toGeminiContents(turns) {
+    return turns.map(t => ({
       role: t.role,
       parts: [{ text: t.text }]
     }));
   }
 
-  /**
-   * Returns a closure that builds the system prompt on-demand for each candidate model,
-   * with omitThoughtTag determined per model to avoid <thought> collisions in 3.5.
-   */
-  #systemPromptBuilder(character, promptOptions) {
-    return (model) => sanitizePromptForGemini(
-      this.buildSystemPrompt(character, {
-        ...promptOptions,
-        omitThoughtTag: isGemini35Model(model)
-      })
-    );
+  async generateRaw({
+    model,
+    prompt,
+    contents,
+    systemInstruction,
+    schema,
+    temperature = 0.2,
+    maxOutputTokens,
+    timeout,
+    signal,
+    requireComplete = false,
+    safetySettings = PERMISSIVE_SAFETY_SETTINGS
+  } = {}) {
+    const ai = this.#getClient();
+    const targetModel = model || this.modelName;
+    const resolvedContents = contents || sanitizePromptForGemini(String(prompt || ''));
+    const resolvedSystem = systemInstruction
+      ? (typeof systemInstruction === 'string'
+        ? { parts: [{ text: sanitizePromptForGemini(systemInstruction) }] }
+        : systemInstruction)
+      : undefined;
+
+    const response = await ai.models.generateContent({
+      model: targetModel,
+      contents: resolvedContents,
+      config: {
+        ...(resolvedSystem ? { systemInstruction: resolvedSystem } : {}),
+        ...(signal ? { abortSignal: signal } : {}),
+        ...(typeof temperature === 'number' ? { temperature } : {}),
+        ...(typeof maxOutputTokens === 'number' ? { maxOutputTokens } : {}),
+        ...(timeout ? { httpOptions: { timeout } } : {}),
+        ...(schema ? { responseMimeType: 'application/json', responseJsonSchema: schema } : {}),
+        safetySettings: safetySettings || PERMISSIVE_SAFETY_SETTINGS
+      }
+    });
+
+    if (response.promptFeedback?.blockReason) {
+      throw new AIError(`Gemini safety filter triggered: ${response.promptFeedback.blockReason}`, 400);
+    }
+
+    const candidate = response.candidates?.[0];
+    if (requireComplete && candidate?.finishReason !== 'STOP') {
+      throw new AIError('Gemini response did not complete', 503);
+    }
+    if (candidate?.finishReason && !['STOP', 'MAX_TOKENS'].includes(candidate.finishReason)) {
+      if (['SAFETY', 'PROHIBITED_CONTENT', 'BLOCKLIST', 'SPII'].includes(candidate.finishReason)) {
+        throw new AIError(`Gemini safety filter blocked response: ${candidate.finishReason}`, 400);
+      }
+    }
+
+    const text = (response.text || candidate?.content?.parts?.[0]?.text || '').trim();
+    if (!text) {
+      throw new AIError('Empty response from Gemini', 503);
+    }
+    return text;
   }
 
-  /**
-   * Polymorphic implementation of generateReply using Google Gemini
-   */
-  async generateReply(character, userMsg, memory = null, options = {}) {
+  async generateChat(character, userMsg, memory = null, options = {}) {
     const ai = this.#getClient();
     const modelsToTry = options.modelOverride ? [options.modelOverride] : this.#getModelsToTry();
-    const contents = this.#buildContents(memory, userMsg, options, character);
+    const contents = this.#toGeminiContents(
+      buildNormalizedTurns({ character, userMsg, memory, options: { ...options, provider: 'gemini' } })
+    );
     let lastError = null;
-    const promptFor = this.#systemPromptBuilder(character, { ...options, userMsg, memory });
 
     for (let i = 0; i < modelsToTry.length; i++) {
       const currentModel = modelsToTry[i];
-      const systemPrompt = promptFor(currentModel);
+      const systemPrompt = buildSystemInstruction(character, {
+        ...options,
+        userMsg,
+        memory,
+        provider: 'gemini',
+        model: currentModel
+      });
       let attempt = 0;
       const maxRetries = 1;
 
@@ -189,15 +141,15 @@ export class GeminiProvider extends BaseAIProvider {
           });
 
           if (response.promptFeedback?.blockReason) {
-            console.warn(`[GEMINI PROVIDER] Prompt blocked by Gemini safety filter: ${response.promptFeedback.blockReason}`);
             throw new AIError(`Gemini safety filter triggered: ${response.promptFeedback.blockReason}`, 400);
           }
 
           const candidate = response.candidates?.[0];
-          if (options.requireComplete && candidate?.finishReason !== 'STOP') throw new AIError('Character response did not complete', 503);
+          if (options.requireComplete && candidate?.finishReason !== 'STOP') {
+            throw new AIError('Character response did not complete', 503);
+          }
           if (candidate?.finishReason && !['STOP', 'MAX_TOKENS'].includes(candidate.finishReason)) {
             if (['SAFETY', 'PROHIBITED_CONTENT', 'BLOCKLIST', 'SPII'].includes(candidate.finishReason)) {
-              console.warn(`[GEMINI PROVIDER] Candidate blocked by safety filter: ${candidate.finishReason}`);
               throw new AIError(`Gemini safety filter blocked response: ${candidate.finishReason}`, 400);
             }
           }
@@ -218,10 +170,7 @@ export class GeminiProvider extends BaseAIProvider {
             error.message?.includes('504') ||
             error.message?.toLowerCase().includes('timeout');
 
-          if (isFatalError) {
-            console.warn(`[GEMINI PROVIDER] Non-retryable error on '${currentModel}'. Failing over immediately.`);
-            break;
-          }
+          if (isFatalError) break;
 
           const isTransientError =
             error.status === 429 ||
@@ -230,26 +179,20 @@ export class GeminiProvider extends BaseAIProvider {
 
           if (isTransientError && attempt < maxRetries) {
             attempt++;
-            console.warn(`[GEMINI PROVIDER] Transient error on '${currentModel}', retrying after 800ms backoff (attempt ${attempt}/${maxRetries})...`);
             await new Promise(res => setTimeout(res, 800));
             continue;
           }
-
-          console.error(`[GEMINI PROVIDER ERROR] Model '${currentModel}':`, error.message);
 
           const isAuthError =
             error.message?.includes('API_KEY_INVALID') ||
             error.message?.includes('API key not valid') ||
             error.status === 401 ||
             error.status === 403;
-
           const isSafetyError = error.status === 400 && error.message?.includes('safety filter');
 
           if (!isAuthError && !isSafetyError && i < modelsToTry.length - 1) {
-            const nextModel = modelsToTry[i + 1];
-            console.warn(`[GEMINI PROVIDER] Model '${currentModel}' failed (${error.status || 'ERR'}). Falling back to '${nextModel}'...`);
+            console.warn(`[GEMINI PORT] Model '${currentModel}' failed (${error.status || 'ERR'}). Falling back to '${modelsToTry[i + 1]}'...`);
           }
-
           break;
         }
       }
@@ -268,20 +211,24 @@ export class GeminiProvider extends BaseAIProvider {
     throw new AIError(lastError?.message || 'Gemini service temporarily unavailable', 503, lastError);
   }
 
-  /**
-   * Real-time token streaming implementation using Google Gemini SDK
-   */
-  async *generateReplyStream(character, userMsg, memory = null, options = {}) {
+  async *generateChatStream(character, userMsg, memory = null, options = {}) {
     const ai = this.#getClient();
-    const contents = this.#buildContents(memory, userMsg, options, character);
+    const contents = this.#toGeminiContents(
+      buildNormalizedTurns({ character, userMsg, memory, options: { ...options, provider: 'gemini' } })
+    );
     const modelsToTry = options.modelOverride ? [options.modelOverride] : this.#getModelsToTry();
-    const promptFor = this.#systemPromptBuilder(character, { ...options, userMsg, memory });
     const streamTimeout = options.timeout || config.GEMINI_STREAM_TIMEOUT || 18000;
     let lastError = null;
 
     for (let i = 0; i < modelsToTry.length; i++) {
       const currentModel = modelsToTry[i];
-      const systemPrompt = promptFor(currentModel);
+      const systemPrompt = buildSystemInstruction(character, {
+        ...options,
+        userMsg,
+        memory,
+        provider: 'gemini',
+        model: currentModel
+      });
       let attempt = 0;
       const maxRetries = 1;
       let hasYielded = false;
@@ -305,7 +252,7 @@ export class GeminiProvider extends BaseAIProvider {
           for await (const chunk of stream) {
             const reason = chunk.candidates?.[0]?.finishReason;
             if (reason) {
-              if (options.requireComplete && reason !== 'STOP') throw new AIError('Character response did not complete',503);
+              if (options.requireComplete && reason !== 'STOP') throw new AIError('Character response did not complete', 503);
               finished = reason === 'STOP';
             }
             const text = chunk.text;
@@ -314,19 +261,16 @@ export class GeminiProvider extends BaseAIProvider {
               yield text;
             }
           }
-          if (options.requireComplete && !finished) throw new AIError('Stream ended without a completion marker',503);
+          if (options.requireComplete && !finished) throw new AIError('Stream ended without a completion marker', 503);
           return;
         } catch (err) {
           if (options.signal?.aborted) throw options.signal.reason || err;
           lastError = err;
 
           if (hasYielded) {
-            console.error(`[GEMINI PROVIDER:STREAM] ${currentModel} stream interrupted mid-stream:`, err.message);
             throw new AIError(err.message || 'Stream interrupted mid-generation', 503, err);
           }
 
-          // Non-retryable stream failures: malformed responses, incomplete streams,
-          // gateway timeouts and timeouts mean the model is wedged — fail over now.
           const isFatalStreamError =
             err.message?.includes('MALFORMED_RESPONSE') ||
             err.message?.includes('DEADLINE_EXCEEDED') ||
@@ -335,37 +279,18 @@ export class GeminiProvider extends BaseAIProvider {
             err.message?.includes('Stream ended without a completion marker') ||
             err.message?.includes('did not complete');
 
-          if (isFatalStreamError) {
-            console.warn(`[GEMINI PROVIDER:STREAM] ${currentModel} hit a non-retryable stream error (${err.message}). Failing over immediately.`);
-            break;
-          }
+          if (isFatalStreamError) break;
 
           const isTransientError =
             err.status === 429 ||
             err.status === 503 ||
             err.message?.includes('RESOURCE_EXHAUSTED');
 
-          // Only retry fast 429/503 blips, and only when the failed attempt was quick.
           if (isTransientError && attempt < maxRetries && Date.now() - startedAt < 5000) {
             attempt++;
-            console.warn(`[GEMINI PROVIDER:STREAM] Transient error on '${currentModel}', retrying after 800ms backoff (attempt ${attempt}/${maxRetries})...`);
             await new Promise(res => setTimeout(res, 800));
             continue;
           }
-
-          console.warn(`[GEMINI PROVIDER:STREAM] ${currentModel} stream failed:`, err.message);
-
-          const isAuthError =
-            err.message?.includes('API_KEY_INVALID') ||
-            err.message?.includes('API key not valid') ||
-            err.status === 401 ||
-            err.status === 403;
-
-          if (!isAuthError && i < modelsToTry.length - 1) {
-            const nextModel = modelsToTry[i + 1];
-            console.warn(`[GEMINI PROVIDER:STREAM] Falling back to '${nextModel}'...`);
-          }
-
           break;
         }
       }
@@ -376,9 +301,14 @@ export class GeminiProvider extends BaseAIProvider {
     }
   }
 
-  /**
-   * Generate a complete Character.AI profile from a brief user concept
-   */
+  async generateReply(character, userMsg, memory = null, options = {}) {
+    return this.generateChat(character, userMsg, memory, options);
+  }
+
+  async *generateReplyStream(character, userMsg, memory = null, options = {}) {
+    yield* this.generateChatStream(character, userMsg, memory, options);
+  }
+
   async generateCharacterProfile(concept) {
     const ai = this.#getClient();
     const prompt = `You are an expert anime, gaming, and fiction character architect.
@@ -429,8 +359,6 @@ Return STRICT JSON with the following keys:
         return JSON.parse(rawText);
       } catch (error) {
         lastError = error;
-        console.error(`[GEMINI PROVIDER ERROR] Profile creation on '${currentModel}':`, error.message);
-
         const isRateLimitOrQuota =
           error.message?.includes('quota') ||
           error.message?.includes('rate limit') ||
@@ -438,11 +366,8 @@ Return STRICT JSON with the following keys:
           error.status === 429;
 
         if (isRateLimitOrQuota && i < modelsToTry.length - 1) {
-          const nextModel = modelsToTry[i + 1];
-          console.warn(`[GEMINI PROVIDER] Falling back to ${nextModel} for character creation...`);
           continue;
         }
-
         throw error;
       }
     }
@@ -451,10 +376,11 @@ Return STRICT JSON with the following keys:
   }
 }
 
-export const geminiProvider = new GeminiProvider();
+export const GeminiProvider = GeminiPort;
+export const geminiProvider = new GeminiPort();
 
 export async function chatWithGemini(character, userMsg, memory = null, options = {}) {
-  return geminiProvider.generateReply(character, userMsg, memory, options);
+  return geminiProvider.generateChat(character, userMsg, memory, options);
 }
 
 export async function generateCharacterFromConcept(concept) {

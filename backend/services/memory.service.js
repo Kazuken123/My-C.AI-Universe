@@ -1,6 +1,7 @@
 import { memoryRepository } from '../repositories/index.js';
 import { CharacterMemory } from '../models/CharacterMemory.js';
 import { memoryClient } from '../ai/memory/memoryClient.js';
+import { aiGateway } from '../ai/index.js';
 import { config } from '../config/index.js';
 
 /**
@@ -264,8 +265,6 @@ export class SemanticMemoryService {
       }).join('\n');
 
       if (!apiKey && !generate) return null;
-      const { GoogleGenAI } = await import('@google/genai');
-      const ai = generate ? null : new GoogleGenAI({ apiKey });
 
       const summaryPrompt = `You are a story chronicler for an ongoing roleplay narrative. Summarize the following earlier events between User and ${character.name} into a cohesive narrative recap (3-5 sentences).
 Preserve:
@@ -290,11 +289,10 @@ Output ONLY the distilled narrative summary text:`;
       let summaryText = '';
       for (const modelName of modelsToTry) {
         try {
-          const res = generate ? await generate(summaryPrompt) : await ai.models.generateContent({
-            model: modelName,
-            contents: summaryPrompt
-          });
-          summaryText = (res.text || '').trim();
+          const res = generate
+            ? await generate(summaryPrompt)
+            : await aiGateway.generateText({ provider: 'gemini', model: modelName, prompt: summaryPrompt });
+          summaryText = (typeof res === 'string' ? res : res?.text || '').trim();
           if (summaryText) break;
         } catch {
           // Continue to next fallback model

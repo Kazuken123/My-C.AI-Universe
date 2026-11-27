@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { AdminController } from '../backend/controllers/admin.controller.js';
-import { BaseAIProvider } from '../backend/ai/providers/BaseAIProvider.js';
+import { fetchWithTimeout } from '../backend/ai/ai-gateway.js';
 import { OllamaProvider } from '../backend/ai/providers/ollama.js';
 
 console.log('--- Testing Edge Cases ---');
@@ -61,23 +61,19 @@ console.log('--- Testing Edge Cases ---');
   console.log('✅ Edge Case 2 Passed: AdminController handles missing repository methods and missing db safely.');
 }
 
-// 3. BaseAIProvider.fetchWithTimeout with already-aborted signal
+// 3. AIGateway.fetchWithTimeout with already-aborted signal
 {
-  class TestProvider extends BaseAIProvider {
-    constructor() { super('test'); }
-  }
-  const provider = new TestProvider();
   const callerAbort = new AbortController();
   callerAbort.abort(new Error('User cancelled'));
 
   let caught = null;
   try {
-    await provider.fetchWithTimeout('http://127.0.0.1:9999/dummy', { signal: callerAbort.signal }, 5000);
+    await fetchWithTimeout('http://127.0.0.1:9999/dummy', { signal: callerAbort.signal }, 5000);
   } catch (err) {
     caught = err;
   }
   assert.notEqual(caught, null, 'fetchWithTimeout should reject when signal is already aborted');
-  console.log('✅ Edge Case 3 Passed: BaseAIProvider immediately aborts on pre-aborted signal.');
+  console.log('✅ Edge Case 3 Passed: AIGateway.fetchWithTimeout immediately aborts on pre-aborted signal.');
 }
 
 // 4. OllamaProvider forward signal and timeout from options

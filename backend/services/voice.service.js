@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { GoogleGenAI } from '@google/genai';
+import { aiGateway } from '../ai/index.js';
 import { config } from '../config/index.js';
 import { r2StorageService } from './r2.service.js';
 import { characterRepository, chatSessionRepository } from '../repositories/index.js';
@@ -453,7 +453,6 @@ export class VoiceService {
       throw new AIError('GEMINI_API_KEY not configured', 500);
     }
 
-    const ai = new GoogleGenAI({ apiKey });
     const model = config.GEMINI_TRANSLATION_MODEL || 'gemini-3.1-flash-lite';
     const characterName = character.name || 'the character';
     const personality = character.personality ? `Character personality: ${character.personality.slice(0, 300)}` : '';
@@ -472,18 +471,15 @@ Rules:
     const userPrompt = `${personality}\n\n<dialogue_to_translate>\n${sanitizedDialogue}\n</dialogue_to_translate>`;
 
     try {
-      const response = await ai.models.generateContent({
+      const rawOutput = await aiGateway.generateText({
+        provider: 'gemini',
+        task: 'translation',
         model,
         contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
-        config: {
-          systemInstruction: { parts: [{ text: systemInstruction }] },
-          temperature: 0.3,
-          maxOutputTokens: 250,
-          safetySettings: PERMISSIVE_SAFETY_SETTINGS
-        }
+        systemInstruction,
+        temperature: 0.3,
+        maxOutputTokens: 250
       });
-
-      const rawOutput = response.candidates?.[0]?.content?.parts?.[0]?.text || '';
       const filtered = VoiceService.filterEmotionTags(rawOutput);
 
       return (filtered || spokenDialogue).slice(0, 500).trim();

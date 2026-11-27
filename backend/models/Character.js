@@ -3,6 +3,7 @@ import { BaseEntity } from './BaseEntity.js';
 import { ValidationError } from '../ai/errors.js';
 import { compileCharacterSystemPrompt, generateDefaultGreeting } from '../ai/prompt/characterPrompt.js';
 import { RESERVED_USERNAMES } from '../config/index.js';
+import { resolveProviderForCharacter } from '../ai/ai-gateway.js';
 
 /**
  * Character Domain Entity Class
@@ -265,6 +266,7 @@ export class Character extends BaseEntity {
     return {
       id: this.id,
       name: this.name,
+      defaultProvider: resolveProviderForCharacter(this),
       tagline: this.tagline,
       avatar: this.avatar,
       greeting: this.greeting,
