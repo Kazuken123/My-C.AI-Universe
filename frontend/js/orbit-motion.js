@@ -328,11 +328,18 @@ export function createUniverseControls(env = globalThis) {
     preloadUpcomingCards();
     return () => { controller.abort(); size.disconnect(); content.disconnect(); cancelAnimationFrame(frame); clearTimeout(statusTimer); clearTimeout(swipeTimer); };
   }
-  return () => {
+  const scan = () => {
     for (const collection of [islands, rails]) for (const [element, cleanup] of collection) if (!element.isConnected) { cleanup(); collection.delete(element); }
     document.querySelectorAll('[data-universe-island]').forEach(el => { if (!islands.has(el)) islands.set(el, bindIsland(el)); });
     document.querySelectorAll('[data-character-rail]').forEach(el => { if (!rails.has(el)) rails.set(el, bindRail(el)); });
   };
+  scan.destroy = () => {
+    for (const collection of [islands, rails]) {
+      for (const cleanup of collection.values()) cleanup();
+      collection.clear();
+    }
+  };
+  return scan;
 }
 
 /** Shared progressive enhancement. Works with static pages and Next route changes. */
@@ -341,14 +348,18 @@ export function initOrbitMotion(env = globalThis) {
     window = globalThis.window,
     document = globalThis.document,
     localStorage = globalThis.localStorage,
+    AbortController = globalThis.AbortController,
+    getComputedStyle = globalThis.getComputedStyle,
     MutationObserver = globalThis.MutationObserver,
     requestAnimationFrame = globalThis.requestAnimationFrame,
     cancelAnimationFrame = globalThis.cancelAnimationFrame,
   } = env;
-  if (!window || !document || window.__orbitMotion) return { scan() {}, destroy() {} };
-  window.__orbitMotion = true;
+  if (!window || !document) return { scan() {}, destroy() {} };
+  if (window.__orbitMotion) return window.__orbitMotion;
   const controller = typeof AbortController === 'function' ? new AbortController() : null;
   const signal = controller?.signal;
+  const listenerOpts = signal ? { signal } : {};
+  const passiveListenerOpts = signal ? { passive: true, signal } : { passive: true };
   const root = document.documentElement;
   const scanUniverseControls = createUniverseControls(env);
   window.orbitViewTransition = orbitViewTransition;
@@ -384,8 +395,8 @@ export function initOrbitMotion(env = globalThis) {
   function queueScrollUpdate() {
     if (!scrollFrame) scrollFrame = requestAnimationFrame(updateScroll);
   }
-  window.addEventListener('scroll', queueScrollUpdate, { passive: true, capture: true });
-  window.addEventListener('resize', queueScrollUpdate, { passive: true });
+  window.addEventListener('scroll', queueScrollUpdate, { ...passiveListenerOpts, capture: true });
+  window.addEventListener('resize', queueScrollUpdate, passiveListenerOpts);
   const baseRevealSelector = '.orbit-hero-copy, .orbit-art, .orbit-strip, .orbit-section-heading, .orbit-continue, .orbit-footer, .studio-card, .persona-card';
   const revealSelector = () => orbitScrollTimelinesSupported() ? baseRevealSelector : `${baseRevealSelector}, .bento-cell`;
   let observer = null;
@@ -419,11 +430,14 @@ export function initOrbitMotion(env = globalThis) {
   }
 
   let scanPending = false;
-  new MutationObserver(records => {
-    if (scanPending || !records.some(record => record.addedNodes.length || record.removedNodes.length)) return;
-    scanPending = true;
-    requestAnimationFrame(() => { scanPending = false; scan(); });
-  }).observe(document.body, { childList: true, subtree: true });
+  const mutationObserver = document.body && typeof MutationObserver === 'function'
+    ? new MutationObserver(records => {
+      if (scanPending || !records.some(record => record.addedNodes.length || record.removedNodes.length)) return;
+      scanPending = true;
+      requestAnimationFrame(() => { scanPending = false; scan(); });
+    })
+    : null;
+  mutationObserver?.observe?.(document.body, { childList: true, subtree: true });
   // Smoothly interpolated fluid card sheen (eliminates blocky 3D tilt & raw snaps).
   let activeCard = null;
   let sheenCurX = 0;
@@ -457,29 +471,28 @@ export function initOrbitMotion(env = globalThis) {
     sheenTargetX = nx;
     sheenTargetY = ny;
     if (!sheenFrame) sheenFrame = requestAnimationFrame(stepSheen);
-  }, { passive: true });
+  }, passiveListenerOpts);
   document.addEventListener('pointerout', event => {
     const card = event.target.closest?.('.orbit-discover .card-shell');
     if (!card || card.contains(event.relatedTarget)) return;
     if (activeCard === card) activeCard = null;
-  }, { passive: true });
-  const bodyObserver = document.body && typeof MutationObserver === 'function'
-    ? new MutationObserver(records => {
-      if (records.some(record => record.addedNodes.length || record.removedNodes.length)) scan();
-    })
-    : null;
-  bodyObserver?.observe?.(document.body, { childList: true, subtree: true });
-  document.addEventListener('visibilitychange', () => root.classList.toggle('orbit-page-hidden', document.hidden), { signal });
+  }, passiveListenerOpts);
+  document.addEventListener('visibilitychange', () => root.classList.toggle('orbit-page-hidden', document.hidden), listenerOpts);
   scan();
-  return {
+  const handle = {
     scan,
     destroy() {
       controller?.abort();
-      bodyObserver?.disconnect?.();
+      scanUniverseControls.destroy?.();
+      mutationObserver?.disconnect?.();
+      observer?.disconnect?.();
       if (scrollFrame && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(scrollFrame);
       if (sheenFrame && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(sheenFrame);
+      if (window.__orbitMotion === handle) delete window.__orbitMotion;
     },
   };
+  window.__orbitMotion = handle;
+  return handle;
 }
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => initOrbitMotion(), { once: true });

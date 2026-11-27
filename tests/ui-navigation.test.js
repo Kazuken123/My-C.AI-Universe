@@ -428,3 +428,29 @@ test('single-mode higgsfield theme removes extra theme rules and toggle buttons'
     assert.doesNotMatch(src, /themeToggleBtn|mobileThemeBtn|handleCycleTheme|onCycleTheme/, `${html} must not contain theme toggle buttons`);
   }
 });
+
+test('initOrbitMotion cleanly remounts after destroy (StrictMode lifecycle)', () => {
+  const document = {
+    readyState: 'complete',
+    documentElement: { dataset: {}, classList: { toggle() {} } },
+    body: {},
+    querySelectorAll: () => [],
+    addEventListener() {},
+  };
+  const win = { addEventListener() {}, matchMedia: () => ({ matches: false, addEventListener() {} }) };
+  const env = {
+    document,
+    window: win,
+    MutationObserver: class { observe() {} disconnect() {} },
+    requestAnimationFrame() { return 1; },
+    cancelAnimationFrame() {},
+  };
+  const first = initOrbitMotion(env);
+  assert.equal(win.__orbitMotion, first);
+  first.destroy();
+  assert.equal(win.__orbitMotion, undefined);
+  const second = initOrbitMotion(env);
+  assert.notEqual(second, first);
+  assert.equal(win.__orbitMotion, second);
+  second.destroy();
+});

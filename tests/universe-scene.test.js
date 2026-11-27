@@ -380,3 +380,15 @@ test('isolated stalls, initial warmup and offscreen gaps retain full scene quali
   assert.equal(h.host.dataset.universeQuality, '1');
   assert.equal(h.host.dataset.universeReady, 'true');
 });
+
+test('mountUniverseScene and initUniverseScenes are idempotent on the same host and remountable after destroy', () => {
+  const h = harness();
+  const drawsBefore = h.calls.draws;
+  const handle = mountUniverseScene(h.host, h.env);
+  assert.equal(h.calls.draws, drawsBefore);
+  handle.destroy();
+  const remounted = mountUniverseScene(h.host, h.env);
+  assert.notEqual(remounted, handle);
+  assert.equal(h.host.dataset.universeReady, 'true');
+  remounted.destroy();
+});

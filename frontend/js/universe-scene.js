@@ -463,7 +463,10 @@
 
   export const SHADER_SOURCES = { vertexSource, fragmentSource, lensVertex, lensFragment };
 
+  const mountedHosts = new WeakMap();
+
   export function mountUniverseScene(host, env = globalThis) {
+    if (mountedHosts.has(host)) return mountedHosts.get(host);
     const {
       window = globalThis.window,
       document = globalThis.document,
@@ -774,6 +777,7 @@
     if (canvas) start();
     else sync();
     const destroy = () => {
+      mountedHosts.delete(host);
       disposed = true;
       if (fallbackVideo && !fallbackVideo.paused) fallbackVideo.pause();
       cancelAnimationFrame(frame);
@@ -786,7 +790,7 @@
       release();
       delete host.dataset.universeReady;
     };
-    return {
+    const handle = {
       destroy,
       resize,
       setVisible(value) {
@@ -808,6 +812,8 @@
         };
       },
     };
+    mountedHosts.set(host, handle);
+    return handle;
   }
 
   export function initUniverseScenes(env = globalThis) {

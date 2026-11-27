@@ -317,6 +317,15 @@ export class AmbientMotionCanvas {
       ctx.fill();
     }
   }
+  mount() {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return this;
+    this.#initDom();
+    this.#resize();
+    if (!this.stars.length) this.#initParticles();
+    this.forceStart();
+    return this;
+  }
+
   destroy() {
     this.isRunning = false;
     if (this.animId !== null && typeof cancelAnimationFrame === 'function') {
@@ -329,6 +338,7 @@ export class AmbientMotionCanvas {
 // Auto-initialize browser singleton
 export const ambientCanvas = new AmbientMotionCanvas();
 export function mountAmbientCanvas() {
+  ambientCanvas.mount();
   return { instance: ambientCanvas, destroy: () => ambientCanvas.destroy() };
 }
 if (typeof window !== 'undefined') {
