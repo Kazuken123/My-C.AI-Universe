@@ -1,22 +1,12 @@
 import { normalizeRelationshipStage, RELATIONSHIP_MOODS, RELATIONSHIP_PRESETS } from './relationship-contract.js';
 import { api } from './api.js';
 import { escapeHtml, formatCount, bindSpotlightHover } from './characters.js';
-import { deduplicateSessionsByCharacter, setActiveSessionForCharacter, getActiveSessionForCharacter, initCustomSelects } from './common.js';
+import { deduplicateSessionsByCharacter, setActiveSessionForCharacter, getActiveSessionForCharacter, clearActiveSessionForCharacter, initCustomSelects } from './common.js';
 import { openVoicePickerModal } from './voice-picker.js';
+import { stripStreamingRelState, sanitizeTextForSpeech } from './shared/text-sanitize.js';
+import { ChatSessionModel } from './shared/chat-session-model.js';
 
-/**
- * Strips complete [[REL_STATE: ...]] tags AND any partial trailing tag
- * currently being streamed (e.g., "[[", "[[REL_", "[[REL_STATE: {...").
- */
-export function stripStreamingRelState(text) {
-  if (!text) return '';
-  return text
-    // 1. Strip complete [[REL_STATE: ...]] blocks anywhere in the text
-    .replace(/\s*\[\[REL_STATE:[\s\S]*?\]\]/gi, '')
-    // 2. Strip any incomplete trailing [[REL_STATE... prefix at the end of the stream
-    .replace(/\s*\[\[(?:R(?:E(?:L(?:_(?:S(?:T(?:A(?:T(?:E(?::[\s\S]*)?)?)?)?)?)?)?)?)?)?$/i, '')
-    .trimEnd();
-}
+export { stripStreamingRelState };
 
 /**
  * Format light-novel roleplay markup safely into HTML
@@ -140,7 +130,7 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
 
   let autoSpeakTTS = false;
   let isSending = false;
-  const pendingVariantSyncs = new Map();
+  const sessionModel = new ChatSessionModel({ client: api });
 
   /**
    * Locks or unlocks the chat composer controls while streaming.
@@ -160,18 +150,7 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
 
 
   function queueVariantSync(sessionId, msgId, selectedVariantIndex) {
-    if (pendingVariantSyncs.has(msgId)) {
-      clearTimeout(pendingVariantSyncs.get(msgId));
-    }
-    const timer = setTimeout(async () => {
-      pendingVariantSyncs.delete(msgId);
-      try {
-        await api.updateChatMessage(sessionId, msgId, { selectedVariantIndex });
-      } catch (err) {
-        console.warn('Background variant sync error:', err.message);
-      }
-    }, 250);
-    pendingVariantSyncs.set(msgId, timer);
+    sessionModel.queueVariantSync(sessionId, msgId, selectedVariantIndex);
   }
 
   if (btnBackToDiscover) {
@@ -272,14 +251,7 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
       return;
     }
 
-    const clean = (text || '')
-      .replace(/\[\[REL_STATE:[\s\S]*?\]\]/gi, '')
-      .replace(/\*\*([^*]+)\*\*/g, '$1')
-      .replace(/__([^_]+)__/g, '$1')
-      .replace(/\*[^*]+\*/g, '')
-      .replace(/^[^:\n]{1,40}:\s*/gm, '')
-      .replace(/["“”«»]/g, '')
-      .trim();
+    const clean = sanitizeTextForSpeech(text);
 
     if (!clean) return;
     const utterance = new SpeechSynthesisUtterance(clean);
@@ -576,20 +548,6 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
     'Obsessed / Possessive': '<i class="ph-fill ph-flame"></i>'
   };
 
-  const PRESET_VALUES = {
-    lover: { affinity: 80, stage: 'Deep Love / Devoted', mood: 'Warm' },
-    crush: { affinity: 65, stage: 'Crush / Infatuated', mood: 'Flustered' },
-    friend: { affinity: 48, stage: 'Close Friend / Confidant', mood: 'Warm' },
-    acquaintance: { affinity: 22, stage: 'Acquaintance / Comrade', mood: 'Calm' },
-    stranger: { affinity: 0, stage: 'Stranger / Neutral', mood: 'Calm' },
-    cold: { affinity: -20, stage: 'Cold / Guarded', mood: 'Guarded' },
-    submissive: { affinity: -20, stage: 'Submissive / Dependent', mood: 'Submissive' },
-    scared: { affinity: -40, stage: 'Scared / Intimidated', mood: 'Afraid' },
-    hostile: { affinity: -45, stage: 'Hostile / Bitter', mood: 'Quarreling / Heated' },
-    nemesis: { affinity: -85, stage: 'Hatred / Nemesis', mood: 'Quarreling / Heated' },
-    obsessed: { affinity: 95, stage: 'Obsessed / Possessive', mood: 'Possessive' }
-  };
-
   /**
    * Render Relationship Bar Pill & Director Popover
    */
@@ -704,7 +662,7 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
 
   if (relOverridePreset) {
     relOverridePreset.addEventListener('change', () => {
-      const preset = PRESET_VALUES[relOverridePreset.value];
+      const preset = RELATIONSHIP_PRESETS.find(p => p.key === relOverridePreset.value);
       if (preset) {
         if (relAffinitySlider) {
           relAffinitySlider.value = preset.affinity;
@@ -713,7 +671,7 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
           }
         }
         if (relMoodSelect) {
-          relMoodSelect.value = preset.mood;
+          relMoodSelect.value = preset.defaultMood;
         }
       }
     });
@@ -754,7 +712,8 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
         const affinityVal = parseInt(relAffinitySlider?.value ?? 0, 10);
         const moodVal = relMoodSelect?.value || 'Calm';
         const presetKey = relOverridePreset?.value;
-        const stageVal = PRESET_VALUES[presetKey]?.stage;
+        const matchedPreset = RELATIONSHIP_PRESETS.find(p => p.key === presetKey);
+        const stageVal = matchedPreset?.stage;
 
         const payload = {
           affinity: affinityVal,
@@ -762,7 +721,7 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
         };
         if (stageVal) {
           payload.relationshipStage = stageVal;
-          payload.trust = RELATIONSHIP_PRESETS.find(p=>p.stage===stageVal)?.trust ?? affinityVal;
+          payload.trust = matchedPreset?.trust ?? affinityVal;
         }
 
         const updated = await api.updateSessionRelationship(sessionId, payload);
@@ -791,8 +750,6 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
   async function loadAllSessions(force = false) {
     if (!force && appState.sessions && (Date.now() - lastSessionsFetchTime < SESSIONS_CACHE_TTL)) {
       renderSidebarRecentChats(appState.sessions);
-      renderSavedChatsView(appState.sessions);
-      renderContinueChattingRow(appState.sessions);
       return appState.sessions;
     }
 
@@ -809,8 +766,6 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
           sidebarSessionCount.textContent = String(deduplicateSessionsByCharacter(sessions).length);
         }
         renderSidebarRecentChats(sessions);
-        renderSavedChatsView(sessions);
-        renderContinueChattingRow(sessions);
         return sessions;
       } catch (err) {
         console.error('Failed to load chat sessions:', err);
@@ -836,8 +791,6 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
       appState.sessions.splice(idx, 1);
       appState.sessions.unshift(target);
       renderSidebarRecentChats(appState.sessions);
-      renderSavedChatsView(appState.sessions);
-      renderContinueChattingRow(appState.sessions);
     }
   }
 
@@ -873,107 +826,6 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
     sidebarRecentList.querySelectorAll('[data-open-session]').forEach(el => {
       el.addEventListener('click', () => {
         openChatWithCharacter(el.dataset.sessionChar, el.dataset.openSession);
-      });
-    });
-  }
-
-  function renderContinueChattingRow(sessions) {
-    if (!continueRow || !continueSection) return;
-    const dedupedSessions = deduplicateSessionsByCharacter(sessions);
-    if (!dedupedSessions || dedupedSessions.length === 0) {
-      continueSection.style.display = 'none';
-      return;
-    }
-    continueSection.style.display = 'block';
-    continueRow.innerHTML = dedupedSessions.slice(0, 3).map(s => `
-      <div class="double-bezel-shell card-shell" data-cont-session="${escapeHtml(s.id)}" data-cont-char="${escapeHtml(s.characterId)}">
-        <div class="double-bezel-core cai-card">
-          <div class="cai-card-top">
-            <img class="cai-avatar" style="width: 48px; height: 48px;" src="${escapeHtml(s.characterAvatar || '')}" alt="${escapeHtml(s.characterName)}" />
-            <div class="cai-card-info">
-              <div class="cai-card-name">${escapeHtml(s.characterName)}</div>
-              <div class="cai-card-creator">${s.messageCount} turns &middot; ${new Date(s.updatedAt).toLocaleDateString()}</div>
-              <div class="cai-card-tagline">${escapeHtml((s.lastMessage || '').replace(/\*/g, '').slice(0, 80))}</div>
-            </div>
-          </div>
-        </div>
-      </div>
-    `).join('');
-
-    bindSpotlightHover(continueRow);
-
-    continueRow.querySelectorAll('[data-cont-session]').forEach(card => {
-      card.addEventListener('click', () => {
-        openChatWithCharacter(card.dataset.contChar, card.dataset.contSession);
-      });
-    });
-  }
-
-  function renderSavedChatsView(sessions) {
-    if (!savedChatsGrid) return;
-    const dedupedSessions = deduplicateSessionsByCharacter(sessions);
-    if (!dedupedSessions || dedupedSessions.length === 0) {
-      savedChatsGrid.innerHTML = `
-        <div class="bento-cell" style="grid-column: 1 / -1;">
-          <div class="double-bezel-shell">
-            <div class="double-bezel-core studio-card" style="text-align: center; padding: 48px 24px;">
-              <h3 class="card-heading">No saved narrative chats yet</h3>
-              <p class="hint" style="margin-top: 6px;">Select any character from the Directory to initiate a persisted SQL storyline.</p>
-            </div>
-          </div>
-        </div>
-      `;
-      return;
-    }
-
-    savedChatsGrid.innerHTML = dedupedSessions.map(s => `
-      <div class="bento-cell bento-half">
-        <div class="double-bezel-shell card-shell" data-saved-session="${escapeHtml(s.id)}" data-saved-char="${escapeHtml(s.characterId)}">
-          <div class="double-bezel-core cai-card">
-            <div class="cai-card-top">
-              <img class="cai-avatar" src="${escapeHtml(s.characterAvatar || '')}" alt="${escapeHtml(s.characterName)}" />
-              <div class="cai-card-info">
-                <div class="cai-card-name">${escapeHtml(s.characterName)}</div>
-                <div class="cai-card-creator">${s.messageCount} turns &middot; ${new Date(s.updatedAt).toLocaleString()}</div>
-                <div class="cai-card-tagline">${escapeHtml((s.lastMessage || '').replace(/\*/g, '').slice(0, 110))}</div>
-              </div>
-            </div>
-            <div class="cai-card-footer">
-              <span class="card-stats">Engine: ${escapeHtml(s.provider || 'gemini')}</span>
-              <div class="card-actions">
-                <button class="btn-danger btn-sm" data-del-session="${escapeHtml(s.id)}" type="button" title="Delete Chat">
-                  <i class="ph-light ph-trash"></i>
-                </button>
-                <button class="btn-primary btn-sm" data-resume-session="${escapeHtml(s.id)}" data-resume-char="${escapeHtml(s.characterId)}" type="button">
-                  <span>Resume</span>
-                  <i class="ph-light ph-arrow-up-right"></i>
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-    `).join('');
-
-    bindSpotlightHover(savedChatsGrid);
-
-    savedChatsGrid.querySelectorAll('[data-resume-session]').forEach(btn => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        openChatWithCharacter(btn.dataset.resumeChar, btn.dataset.resumeSession);
-      });
-    });
-
-    savedChatsGrid.querySelectorAll('[data-del-session]').forEach(btn => {
-      btn.addEventListener('click', async (e) => {
-        e.stopPropagation();
-        try {
-          await api.deleteChatSession(btn.dataset.delSession);
-          showToast('Chat deleted.');
-          await loadAllSessions();
-        } catch (err) {
-          showToast(err.message);
-        }
       });
     });
   }
@@ -1064,6 +916,7 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
           if (!confirm('Are you sure you want to delete this chat?')) return;
           try {
             await api.deleteChatSession(targetId);
+            clearActiveSessionForCharacter(appState.activeCharacter?.id, targetId);
             showToast('Chat deleted.');
 
             if (Array.isArray(appState.sessions)) {
@@ -1206,11 +1059,8 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
       chatInput.placeholder = `Message ${character.name}... (Press Enter on empty input to continue scene)`;
     }
     if (aiProviderSelect) {
-      if (session?.provider) {
-        aiProviderSelect.value = session.provider;
-      } else if (character && (character.id === '1766394139616' || String(character.name).toLowerCase().includes('kana'))) {
-        aiProviderSelect.value = 'modal_gemma';
-      }
+      const isKanaFallback = Boolean(character && (character.id === '1766394139616' || String(character.name).toLowerCase().includes('kana')));
+      aiProviderSelect.value = session?.provider || character?.defaultProvider || (isKanaFallback ? 'modal_gemma' : 'gemini');
     }
     if (selectVoiceBtn && selectVoiceLabel) {
       const hasOverride = Boolean(session?.voiceIdOverride || session?.voice_id_override);
@@ -1481,12 +1331,15 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
         const msg = activeSess.messages?.find(m => m.id === msgId) || session.messages?.find(m => m.id === msgId);
         if (!msg || !Array.isArray(msg.variants)) return;
 
-        const nextIdx = (msg.selectedVariantIndex || 0) + dir;
-        if (nextIdx < 0 || nextIdx >= msg.variants.length) return;
-
-        // 1. Instant local model update
+        // 1. Instant local model update via shared ChatSessionModel (0ms optimistic + 250ms debounced sync)
+        if (sessionModel.getState().session?.id !== activeSess.id) {
+          sessionModel.setSession(activeSess);
+        }
+        const updatedMsg = sessionModel.swipeVariant(msgId, dir);
+        if (!updatedMsg) return;
+        const nextIdx = updatedMsg.selectedVariantIndex;
+        const variantText = updatedMsg.content;
         msg.selectedVariantIndex = nextIdx;
-        const variantText = msg.variants[nextIdx]?.text || msg.content;
         msg.content = variantText;
 
         // 2. Instant in-place DOM update with directional slide animation
@@ -1512,8 +1365,7 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
           if (nextBtn) nextBtn.disabled = (nextIdx >= msg.variants.length - 1);
         }
 
-        // 3. Debounced background sync to SQL database (UI is never blocked)
-        queueVariantSync(activeSess.id, msgId, nextIdx);
+        // 3. Debounced background sync handled by sessionModel.swipeVariant (UI is never blocked)
       });
     });
 
@@ -1829,25 +1681,9 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
           };
 
           if (donePayload.userMessage && donePayload.aiMessage && donePayload.relationship && appState.activeSession) {
-            const baseMessages = Array.isArray(appState.activeSession.messages) ? [...appState.activeSession.messages] : [];
-            if (!baseMessages.some(m => m.id === donePayload.userMessage.id)) {
-              baseMessages.push(donePayload.userMessage);
-            }
-            if (!baseMessages.some(m => m.id === donePayload.aiMessage.id)) {
-              baseMessages.push(donePayload.aiMessage);
-            }
-            const updatedSession = {
-              ...appState.activeSession,
-              id: donePayload.sessionId || appState.activeSession.id,
-              messages: baseMessages,
-              updatedAt: new Date().toISOString(),
-              affinity: donePayload.relationship.affinity,
-              trust: donePayload.relationship.trust,
-              strain: donePayload.relationship.strain,
-              relationshipStage: donePayload.relationship.relationshipStage,
-              relationshipMood: donePayload.relationship.relationshipMood
-            };
-            finalizeTurnSession(updatedSession);
+            sessionModel.setSession(appState.activeSession);
+            const finalized = sessionModel.applyStreamDone(donePayload, { accumulatedText });
+            finalizeTurnSession(finalized.session);
           } else {
             const freshSession = await api.getChatSession(donePayload.sessionId || session.id);
             finalizeTurnSession(freshSession);

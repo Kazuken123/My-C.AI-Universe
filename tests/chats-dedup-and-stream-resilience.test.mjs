@@ -403,12 +403,11 @@ describe('ApiClient SSE parsing & Chat UI regression checks', () => {
     }
   });
 
-  it('chat.js appends donePayload messages to session and resets setComposerBusy(false) in regenerate/continue', () => {
+  it('chat.js delegates donePayload finalization to ChatSessionModel and resets setComposerBusy(false) in regenerate/continue', () => {
     const chatSource = readFileSync(new URL('../frontend/js/chat.js', import.meta.url), 'utf8');
     const chatCss = readFileSync(new URL('../frontend/css/chat.css', import.meta.url), 'utf8');
 
-    assert.match(chatSource, /baseMessages\.push\(donePayload\.userMessage\)/);
-    assert.match(chatSource, /baseMessages\.push\(donePayload\.aiMessage\)/);
+    assert.match(chatSource, /sessionModel\.applyStreamDone\(donePayload/);
 
     const regenMatch = chatSource.match(/async function handleRegenerateVariant[\s\S]*?async function handleContinueScene/);
     assert.ok(regenMatch, 'handleRegenerateVariant section found');

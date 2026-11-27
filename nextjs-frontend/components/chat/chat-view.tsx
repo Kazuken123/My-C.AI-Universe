@@ -7,7 +7,12 @@ import type { Character } from '@/types/character';
 import type { ChatSession, ChatMessage, RelationshipMetrics } from '@/types/chat';
 import type { UserPersona } from '@/types/persona';
 import { api } from '@/lib/api';
-import { resolveSupportedProvider } from '@/lib/chat-utils';
+import {
+  resolveSupportedProvider,
+  sanitizeTextForSpeech,
+  setActiveSessionForCharacter,
+} from '@/lib/chat-utils';
+import { ChatSessionModel } from '../../../frontend/js/shared/chat-session-model.js';
 import { useAuth } from '@/context/auth-context';
 import { ChatHeader } from './chat-header';
 import { ChatMessages } from './chat-messages';
@@ -58,6 +63,17 @@ export function ChatView({
   const [isVoiceModalOpen, setIsVoiceModalOpen] = useState(false);
   const currentAudioRef = useRef<HTMLAudioElement | null>(null);
   const activeBlobUrlRef = useRef<string | null>(null);
+  const sessionModelRef = useRef<ChatSessionModel<ChatSession, Character> | null>(null);
+  if (!sessionModelRef.current) {
+    sessionModelRef.current = new ChatSessionModel<ChatSession, Character>({ client: api });
+  }
+
+  useEffect(() => {
+    const model = sessionModelRef.current;
+    return () => {
+      model?.destroy();
+    };
+  }, []);
 
   // Relationship metrics
   const relationship: RelationshipMetrics = session?.relationship || {
@@ -131,14 +147,7 @@ export function ChatView({
       return;
     }
 
-    const clean = (rawText || '')
-      .replace(/\[\[REL_STATE:[\s\S]*?\]\]/gi, '')
-      .replace(/\*\*([^*]+)\*\*/g, '$1')
-      .replace(/__([^_]+)__/g, '$1')
-      .replace(/\*[^*]+\*/g, '')
-      .replace(/^[^:\n]{1,40}:\s*/gm, '')
-      .replace(/["“”«»]/g, '')
-      .trim();
+    const clean = sanitizeTextForSpeech(rawText);
 
     if (!clean) {
       setIsSpeaking(false);
@@ -172,6 +181,8 @@ export function ChatView({
 
   const activateSession = useCallback((next: ChatSession, defaultPersonaId: string) => {
     if (next.characterId !== characterId) throw new Error('This chat belongs to another character.');
+    setActiveSessionForCharacter(characterId, next.id);
+    sessionModelRef.current?.setSession(next, { defaultPersonaId });
     setAiProvider(resolveSupportedProvider(next.provider));
     setActivePersonaId(next.personaId || defaultPersonaId);
     setSession(next);
@@ -461,26 +472,36 @@ export function ChatView({
     }
   };
 
-  // Variant Swiping
-  const handleSelectVariant = async (messageId: string, index: number) => {
+  // Variant Swiping (0ms optimistic update + 250ms debounced sync via ChatSessionModel)
+  const handleSelectVariant = (messageId: string, index: number) => {
     if (!session) return;
-    try {
-      const res = await api.updateChatMessage(session.id, messageId, {
-        selectedVariantIndex: index,
-      });
-      setSession(current => current?.id === session.id ? res.session : current);
-    } catch {
-      // optimistic local fallback
-      setSession((prev) => {
-        if (prev?.id !== session.id) return prev;
-        return {
-          ...prev,
-          messages: prev.messages.map((m) =>
-            m.id === messageId ? { ...m, selectedVariantIndex: index } : m
-          ),
-        };
-      });
+    const model = sessionModelRef.current;
+    if (model) {
+      if (model.getState().session?.id !== session.id) {
+        model.setSession(session);
+      }
+      const updatedMsg = model.swipeVariant(messageId, index, { isIndex: true });
+      const nextSession = model.getState().session;
+      if (updatedMsg && nextSession) {
+        setSession(nextSession);
+        return;
+      }
     }
+    setSession((prev) => {
+      if (prev?.id !== session.id) return prev;
+      return {
+        ...prev,
+        messages: prev.messages.map((m) =>
+          m.id === messageId
+            ? {
+                ...m,
+                selectedVariantIndex: index,
+                content: m.variants?.[index]?.text ?? m.content,
+              }
+            : m
+        ),
+      };
+    });
   };
 
   // Regenerate new alternative take
