@@ -6,13 +6,14 @@ import { MemoryRepository } from './MemoryRepository.js';
 import { UserRepository, userRepository } from './UserRepository.js';
 import { PasswordResetRepository, passwordResetRepository } from './PasswordResetRepository.js';
 import { MediaAssetRepository, mediaAssetRepository } from './MediaAssetRepository.js';
+import { StoryRepository, storyRepository } from './StoryRepository.js';
 
 export const characterRepository = new CharacterRepository();
 export const chatSessionRepository = new ChatSessionRepository();
 export const personaRepository = new PersonaRepository();
 export const memoryRepository = new MemoryRepository();
 export const resetRepository = passwordResetRepository;
-export { userRepository, passwordResetRepository, mediaAssetRepository };
+export { userRepository, passwordResetRepository, mediaAssetRepository, storyRepository };
 
 export {
   BaseRepository,
@@ -22,5 +23,6 @@ export {
   MemoryRepository,
   UserRepository,
   PasswordResetRepository,
-  MediaAssetRepository
+  MediaAssetRepository,
+  StoryRepository
 };

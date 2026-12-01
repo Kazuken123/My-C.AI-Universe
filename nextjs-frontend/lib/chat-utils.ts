@@ -1,9 +1,13 @@
 import type { ChatSessionSummary } from '@/types/chat';
-export { stripStreamingRelState, sanitizeTextForSpeech } from '../../frontend/js/shared/text-sanitize.js';
+export { stripStreamingRelState, stripStreamingStateTags, sanitizeTextForSpeech } from '../../frontend/js/shared/text-sanitize.js';
 export {
+  getSessionScopeKey,
   getActiveSessionForCharacter,
   setActiveSessionForCharacter,
   clearActiveSessionForCharacter,
+  getActiveSessionForStory,
+  setActiveSessionForStory,
+  clearActiveSessionForStory,
   removeSessionById,
   deduplicateSessionsByCharacter,
 } from '../../frontend/js/shared/session-store.js';
@@ -11,6 +15,8 @@ export { RELATIONSHIP_MOODS, RELATIONSHIP_PRESETS, normalizeRelationshipStage } 
 
 export type DedupedChatSession = ChatSessionSummary & {
   threadCount: number;
+  scopeKey?: string;
+  chatCount?: number;
 };
 
 /**

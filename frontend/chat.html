@@ -92,6 +92,10 @@
           <span>Discover</span>
           <kbd class="nav-kbd">1</kbd>
         </a>
+        <a href="/stories" class="nav-item" data-page="stories">
+          <i class="ph-light ph-book-open-text"></i>
+          <span>Stories</span>
+        </a>
         <a href="/create" class="nav-item" data-page="create">
           <i class="ph-light ph-sparkle"></i>
           <span>Studio</span>
@@ -180,6 +184,7 @@
               <div class="chat-header-meta">
                 <div style="display: flex; align-items: center; gap: 8px;">
                   <span class="chat-header-title" id="chat-header-name">Character</span>
+                  <span class="story-origin-badge hidden" id="storyHeaderOriginBadge"></span>
 
                   <div class="voice-wave-visualizer" id="chat-voice-visualizer" aria-hidden="true" title="Live Voice Audio Wave">
                     <span class="voice-wave-bar"></span>
@@ -321,6 +326,40 @@
             </div>
           </header>
 
+          <!-- Live Story Scene & Cast HUD (hidden in 1:1 Character mode) -->
+          <section class="story-hud-bar hidden" id="storyHudBar" aria-label="Live Story Scene HUD">
+            <div class="story-hud-context">
+              <i class="ph-light ph-map-pin" aria-hidden="true"></i>
+              <span id="storyHudLocation">Opening Scene</span>
+              <span aria-hidden="true">&middot;</span>
+              <span id="storyHudTimeArc">Act I</span>
+            </div>
+            <div class="story-hud-cast" id="storyHudCastList" role="list" aria-label="Cast in scene"></div>
+            <div class="story-hud-metrics">
+              <button type="button" class="story-meter-pill" id="storyHudMeter" role="meter" aria-label="Story divergence or scene tension" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                <span id="storyHudMeterLabel">Divergence</span>
+                <strong id="storyHudMeterVal">0%</strong>
+              </button>
+            </div>
+          </section>
+
+          <div class="story-npc-popover hidden" id="storyNpcPopover" role="dialog" aria-label="Cast Member Details">
+            <div class="story-npc-popover-head">
+              <div class="story-npc-popover-title">
+                <img class="story-npc-popover-avatar" id="storyNpcAvatar" src="/favicon.svg" alt="" />
+                <div>
+                  <strong id="storyNpcName">Character</strong>
+                  <span class="story-npc-popover-role" id="storyNpcRole">Cast</span>
+                </div>
+              </div>
+              <button type="button" class="icon-btn" id="btnCloseStoryNpcPopover" aria-label="Close character details">
+                <i class="ph-light ph-x"></i>
+              </button>
+            </div>
+            <div class="story-npc-popover-metrics" id="storyNpcMetrics"></div>
+            <p class="story-npc-popover-note" id="storyNpcNote"></p>
+          </div>
+
           <!-- Scrollable Dialogue Stream -->
           <div class="chat-messages-scroll" id="chat-messages-scroll">
             <div class="chat-stream-inner" id="chat-stream-inner" aria-busy="true">
@@ -357,11 +396,16 @@
 
           <!-- Composer Dock -->
           <div class="chat-composer-wrap">
-            <div class="chat-composer-inner">
+            <div class="chat-composer-inner" style="position: relative;">
+              <div class="story-slash-palette hidden" id="storySlashPalette" role="listbox" aria-label="Story Director Commands"></div>
               <div class="double-bezel-shell composer-shell">
                 <div class="composer-box">
                   <textarea id="chatInput" rows="1" disabled aria-label="Message" placeholder="Write dialogue or *action*..."></textarea>
                   <div class="composer-actions">
+                    <button type="button" class="btn-secondary btn-sm story-autoplay-btn hidden" id="autoPlayBtn" disabled title="Auto-Play: Let the Story Director advance the scene">
+                      <i class="ph-light ph-sparkle"></i>
+                      <span>Auto-Play</span>
+                    </button>
                     <button type="button" class="btn-secondary btn-sm" id="continueBtn" disabled title="Let the character continue the scene (or press Enter on empty input)">
                       <i class="ph-light ph-fast-forward"></i>
                       <span>Continue</span>
@@ -377,6 +421,10 @@
                 <button type="button" class="msg-tool-btn" id="updateCmdBtn" title="Insert live /update trait command">
                   <i class="ph-light ph-terminal-window"></i>
                   <span>/update trait</span>
+                </button>
+                <button type="button" class="msg-tool-btn hidden" id="storySlashHintBtn" title="Browse Story Director /commands">
+                  <i class="ph-light ph-command"></i>
+                  <span>/commands</span>
                 </button>
               </div>
             </div>
@@ -481,6 +529,27 @@
                   </div>
                 </button>
 
+                <!-- Story Mode Inspector & Pre-Play Lobby -->
+                <button class="drawer-menu-row hidden" id="btnOpenStoryInspector" type="button" title="Story Cast, Events &amp; Memories">
+                  <div class="drawer-menu-row-left">
+                    <i class="ph-light ph-books"></i>
+                    <span>Story World &amp; Cast</span>
+                  </div>
+                  <div class="drawer-menu-row-right">
+                    <i class="ph-bold ph-caret-right"></i>
+                  </div>
+                </button>
+
+                <a class="drawer-menu-row hidden" id="btnOpenStoryLobby" href="/stories" title="Open Pre-Play Lobby">
+                  <div class="drawer-menu-row-left">
+                    <i class="ph-light ph-compass"></i>
+                    <span>Pre-Play Lobby</span>
+                  </div>
+                  <div class="drawer-menu-row-right">
+                    <i class="ph-bold ph-caret-right"></i>
+                  </div>
+                </a>
+
                 <!-- 5. User Persona -->
                 <div class="drawer-menu-row drawer-menu-select-row">
                   <div class="drawer-menu-row-left">
@@ -554,6 +623,18 @@
                 <span>Branching Storylines</span>
               </div>
               <div id="drawer-sessions-list"></div>
+            </div>
+
+            <!-- Pane 4: Story World, Cast & Memories -->
+            <div class="drawer-pane" id="pane-story">
+              <div class="story-drawer-tabs" role="tablist" aria-label="Story Inspector Tabs">
+                <button type="button" class="story-drawer-tab" id="tabStoryCast" role="tab" aria-selected="true" aria-controls="storyDrawerCastPanel">Cast</button>
+                <button type="button" class="story-drawer-tab" id="tabStoryEvents" role="tab" aria-selected="false" aria-controls="storyDrawerEventsPanel">Events</button>
+                <button type="button" class="story-drawer-tab" id="tabStoryMemories" role="tab" aria-selected="false" aria-controls="storyDrawerMemoriesPanel">Memories</button>
+              </div>
+              <div id="storyDrawerCastPanel" role="tabpanel" aria-labelledby="tabStoryCast"></div>
+              <div id="storyDrawerEventsPanel" class="hidden" role="tabpanel" aria-labelledby="tabStoryEvents"></div>
+              <div id="storyDrawerMemoriesPanel" class="hidden" role="tabpanel" aria-labelledby="tabStoryMemories"></div>
             </div>
           </div>
         </aside>

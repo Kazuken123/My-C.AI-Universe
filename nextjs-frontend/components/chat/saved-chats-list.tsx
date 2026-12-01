@@ -7,7 +7,7 @@ import type { ChatSessionSummary } from '@/types/chat';
 import { useAuth } from '@/context/auth-context';
 import { api } from '@/lib/api';
 import { resolveAvatarUrl } from '@/lib/character-utils';
-import { formatRelativeTime, removeSessionById, deduplicateSessionsByCharacter, clearActiveSessionForCharacter } from '@/lib/chat-utils';
+import { formatRelativeTime, removeSessionById, deduplicateSessionsByCharacter, clearActiveSessionForCharacter, clearActiveSessionForStory } from '@/lib/chat-utils';
 import { SavedChatsSkeleton } from './saved-chats-skeleton';
 
 export function SavedChatsList() {
@@ -38,7 +38,7 @@ export function SavedChatsList() {
     if (!authLoading && user) fetchAllSessions();
   }, [authLoading, user, fetchAllSessions]);
 
-  const handleDeleteSession = async (sessionId: string, characterId?: string) => {
+  const handleDeleteSession = async (sessionId: string) => {
     if (deletingId || !confirm('Permanently delete this saved chat?')) return;
     setDeleteError('');
     setDeletingId(sessionId);
@@ -46,7 +46,10 @@ export function SavedChatsList() {
       await api.deleteChatSession(sessionId);
       setRawSessions((prev) => {
         const target = prev.find(s => s.id === sessionId);
-        if (target) clearActiveSessionForCharacter(target.characterId, sessionId);
+        if (target) {
+          if (target.mode === 'story' || target.storyId) clearActiveSessionForStory(target.storyId, sessionId);
+          else clearActiveSessionForCharacter(target.characterId, sessionId);
+        }
         return removeSessionById(prev, sessionId);
       });
     } catch {
@@ -85,8 +88,44 @@ export function SavedChatsList() {
     <div className="atlas-saved-list">
       {deleteError && <p role="alert">{deleteError}</p>}
       {sessions.map((session) => {
-        const href = `/chat/${encodeURIComponent(session.characterId)}?session=${encodeURIComponent(session.id)}`;
+        const isStory = session.mode === 'story' || (!session.characterId && Boolean(session.storyId));
         const preview = (session.lastMessage || 'Scene opened.').replace(/\*/g, '');
+
+        if (isStory) {
+          const storyHref = `/chat/story/${encodeURIComponent(session.storyId || '')}?session=${encodeURIComponent(session.id)}`;
+          const storyDisplayTitle = session.storyTitle || session.title || 'Story World';
+          const storyCover = resolveAvatarUrl(session.storyCoverImage || session.characterAvatar, storyDisplayTitle);
+          return (
+            <article key={session.id} className="atlas-saved-entry" data-session-mode="story">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                className="atlas-saved-avatar"
+                src={storyCover}
+                alt=""
+                onError={(e) => { e.currentTarget.onerror = null; e.currentTarget.src = '/favicon.svg'; }}
+              />
+              <div className="atlas-saved-text">
+                <h2><Link href={storyHref}>{storyDisplayTitle}</Link></h2>
+                <p className="atlas-saved-meta">
+                  <span className="story-origin-badge" data-origin={session.storyOriginType || 'story'}>
+                    {session.storyOriginType === 'wiki' ? 'Wiki Universe' : session.storyOriginType === 'original' ? 'Original' : 'Story'}
+                  </span>{' '}
+                  · {session.messageCount ?? 0} messages
+                  {session.threadCount > 1 ? ` · ${session.threadCount} threads` : ''} · {formatRelativeTime(session.updatedAt)}
+                </p>
+                <p className="atlas-saved-preview">{preview}</p>
+              </div>
+              <div className="atlas-saved-actions">
+                <Link href={storyHref} className="btn-secondary btn-sm">Resume <ArrowRight size={15} aria-hidden="true" /></Link>
+                <button type="button" className="icon-btn" onClick={() => handleDeleteSession(session.id)} aria-label="Delete chat" disabled={deletingId === session.id}>
+                  <Trash2 size={15} aria-hidden="true" />
+                </button>
+              </div>
+            </article>
+          );
+        }
+
+        const href = `/chat/${encodeURIComponent(session.characterId)}?session=${encodeURIComponent(session.id)}`;
         return (
           <article key={session.id} className="atlas-saved-entry">
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -106,7 +145,7 @@ export function SavedChatsList() {
             </div>
             <div className="atlas-saved-actions">
               <Link href={href} className="btn-secondary btn-sm">Resume <ArrowRight size={15} aria-hidden="true" /></Link>
-              <button type="button" className="icon-btn" onClick={() => handleDeleteSession(session.id, session.characterId)} aria-label="Delete chat" disabled={deletingId === session.id}>
+              <button type="button" className="icon-btn" onClick={() => handleDeleteSession(session.id)} aria-label="Delete chat" disabled={deletingId === session.id}>
                 <Trash2 size={15} aria-hidden="true" />
               </button>
             </div>

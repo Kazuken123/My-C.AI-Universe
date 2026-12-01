@@ -1,20 +1,26 @@
 import { ChatTurnPipeline } from '../services/chat-turn.pipeline.js';
 import { BaseController } from './BaseController.js';
 import { memoryService } from '../services/memory.service.js';
-import { characterRepository, chatSessionRepository } from '../repositories/index.js';
+import { characterRepository, chatSessionRepository, storyRepository } from '../repositories/index.js';
 import { ValidationError, NotFoundError } from '../ai/errors.js';
 
 /**
  * MemoryController Class (extends BaseController)
- * Handles HTTP requests for CharacterMemory retrieval, creation, and deletion.
+ * Handles HTTP requests for CharacterMemory and StoryMemory retrieval, creation, and deletion.
  */
 export class MemoryController extends BaseController {
-  constructor(service = memoryService, charRepo = characterRepository, sessionRepo = chatSessionRepository) {
+  constructor(
+    service = memoryService,
+    charRepo = characterRepository,
+    sessionRepo = chatSessionRepository,
+    storiesRepo = storyRepository
+  ) {
     super();
     this.service = service;
     this.charRepo = charRepo;
     this.sessionRepo = sessionRepo;
-    this.pipeline = new ChatTurnPipeline({ sessionsRepo: sessionRepo, charsRepo: charRepo, memoryService: service });
+    this.storiesRepo = storiesRepo;
+    this.pipeline = new ChatTurnPipeline({ sessionsRepo: sessionRepo, charsRepo: charRepo, storiesRepo, memoryService: service });
 
     this.getMemories = this.getMemories.bind(this);
     this.addMemory = this.addMemory.bind(this);
@@ -31,24 +37,46 @@ export class MemoryController extends BaseController {
 
       let verifiedSessionId = null;
       let verifiedSession = null;
-      if (sessionId && req.user?.id) {
-        const session = await this.sessionRepo.findById(sessionId, req.user.id);
+      if (sessionId) {
+        let session = null;
+        if (req.user?.id) {
+          session = await this.sessionRepo.findById(sessionId, req.user.id);
+        }
+        if (!session && isAdmin) {
+          session = await this.sessionRepo.findByIdAdmin(sessionId);
+        }
         if (session && (!characterId || session.characterId === characterId)) {
           verifiedSessionId = session.id;
           verifiedSession = session;
         }
       }
 
+      const isStorySession = Boolean(
+        verifiedSession && (verifiedSession.mode === 'story' || (!verifiedSession.characterId && verifiedSession.storyId))
+      );
+
       let memories = [];
-      if (characterId) {
+      if (isStorySession) {
+        const storyMems = await this.storiesRepo.getStoryMemories(verifiedSession.id, { limit: 50 });
+        memories = storyMems.map(m => ({
+          id: m.id,
+          storyId: m.storyId,
+          sessionId: m.sessionId,
+          kind: m.kind,
+          source: m.kind,
+          visibility: 'session',
+          content: m.content,
+          createdAt: m.createdAt
+        }));
+      } else if (characterId) {
         memories = await this.service.getMemories(characterId, verifiedSessionId);
-      } else if (isAdmin) {
+      } else if (isAdmin && !sessionId) {
         memories = await this.service.getMemories(null);
       }
 
       if (verifiedSession) memories = [...memories, ...this.pipeline.listSessionStateMemories(verifiedSession)];
       let storySummary = '';
-      if (verifiedSessionId || (sessionId && isAdmin)) {
+      if (!isStorySession && (verifiedSessionId || (sessionId && isAdmin))) {
         const targetSid = verifiedSessionId || sessionId;
         storySummary = await this.service.getSessionStorySummary(targetSid);
       }

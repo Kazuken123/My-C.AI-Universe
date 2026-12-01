@@ -37,6 +37,12 @@ export class ModalGemmaPort {
 
   buildMessages(character, userMsg, memory = null, options = {}) {
     const safeOptions = options || {};
+    const isStory = Boolean(
+      safeOptions.storyMode ||
+      safeOptions.story ||
+      safeOptions.mode === 'story' ||
+      character?.mode === 'story'
+    );
     const turns = buildNormalizedTurns({
       character,
       userMsg,
@@ -44,13 +50,15 @@ export class ModalGemmaPort {
       options: {
         ...safeOptions,
         provider: 'modal_gemma',
-        openingUserTurn: '*Enters scene*',
-        fallbackContinuationPrompt: true
+        openingUserTurn: safeOptions.openingUserTurn || (isStory ? '[Story Scene Begins]' : '*Enters scene*'),
+        fallbackContinuationPrompt: safeOptions.fallbackContinuationPrompt ?? true
       }
     });
 
     const systemPrompt = buildSystemInstruction(character, {
       ...safeOptions,
+      userMsg,
+      memory,
       provider: 'modal_gemma',
       model: this.modelName,
       skipExemplars: true

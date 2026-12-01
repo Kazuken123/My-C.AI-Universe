@@ -1,0 +1,431 @@
+'use client';
+
+import React, { useState, useEffect, useCallback, useRef } from 'react';
+import Link from 'next/link';
+import type { StorySummaryWithLike } from '@/types/story';
+import { api } from '@/lib/api';
+import { formatCount } from '@/lib/character-utils';
+import { useAuth } from '@/context/auth-context';
+import { cn } from '@/lib/utils';
+
+type OriginFilter = 'all' | 'wiki' | 'original' | 'mine';
+
+function safeImageSrc(src?: string | null, fallback = '/favicon.svg'): string {
+  const val = String(src || '').trim();
+  if (!val) return fallback;
+  if (/^(https?:\/\/|\/(?!\/)|data:image\/(png|jpeg|jpg|webp|gif);base64,)/i.test(val)) {
+    return val;
+  }
+  return fallback;
+}
+
+export function StoryCatalog() {
+  const { user } = useAuth();
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const requestId = useRef(0);
+
+  const [stories, setStories] = useState<StorySummaryWithLike[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+  const [originFilter, setOriginFilter] = useState<OriginFilter>('all');
+  const [sort, setSort] = useState<'popular' | 'likes' | 'newest'>('popular');
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  const fetchStories = useCallback(async () => {
+    const req = ++requestId.current;
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await api.getStories({
+        origin: originFilter === 'wiki' || originFilter === 'original' ? originFilter : 'all',
+        mine: originFilter === 'mine' ? true : undefined,
+        q: search.trim() || undefined,
+        sort,
+      });
+      if (req !== requestId.current) return;
+      setStories(Array.isArray(res?.stories) ? res.stories : []);
+    } catch (err: unknown) {
+      if (req !== requestId.current) return;
+      setError(err instanceof Error ? err.message : 'Could not load story worlds.');
+    } finally {
+      if (req === requestId.current) setLoading(false);
+    }
+  }, [originFilter, search, sort]);
+
+  useEffect(() => {
+    const timer = window.setTimeout(fetchStories, 160);
+    return () => {
+      window.clearTimeout(timer);
+      requestId.current += 1;
+    };
+  }, [fetchStories]);
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
+      const active = document.activeElement;
+      if (event.key === '/' && !active?.closest('input, textarea, select, [contenteditable="true"]')) {
+        event.preventDefault();
+        searchInputRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
+
+  const handleToggleLike = async (storyId: string) => {
+    if (!user) {
+      window.location.href = `/auth?mode=signin&return=${encodeURIComponent('/stories')}`;
+      return;
+    }
+    try {
+      const res = await api.toggleStoryLike(storyId);
+      setStories((prev) =>
+        prev.map((s) =>
+          s.id === storyId
+            ? {
+                ...s,
+                likes: Number(res?.likes ?? s.likes),
+                isLiked: Boolean(res?.liked),
+              }
+            : s
+        )
+      );
+    } catch {
+      // Keep UI responsive
+    }
+  };
+
+  const handleDeleteStory = async (story: StorySummaryWithLike) => {
+    if (deletingId || !window.confirm(`Delete "${story.title}" permanently?`)) return;
+    setDeletingId(story.id);
+    try {
+      await api.deleteStory(story.id);
+      setStories((prev) => prev.filter((s) => s.id !== story.id));
+    } catch {
+      setError('Could not delete story. Please try again.');
+    } finally {
+      setDeletingId(null);
+    }
+  };
+
+  const hasFilters = Boolean(search.trim() || originFilter !== 'all');
+
+  return (
+    <div className="content-container atlas-workspace">
+      <header className="discover-topbar universe-searchbar">
+        <div className="topbar-title-group">
+          <span className="topbar-index">STORY WORLDS</span>
+          <span className="topbar-heading">Stories</span>
+        </div>
+
+        <div className="search-controls" style={{ flexWrap: 'wrap', gap: '10px' }}>
+          <div className="search-box">
+            <i className="ph-light ph-magnifying-glass search-icon" aria-hidden="true" />
+            <input
+              ref={searchInputRef}
+              type="search"
+              id="storiesSearch"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              aria-label="Search stories"
+              placeholder="Search wiki universes, original worlds, cast..."
+              autoComplete="off"
+            />
+            <kbd className="search-kbd">/</kbd>
+          </div>
+
+          <Link href="/" className="btn-ghost btn-sm">
+            <i className="ph-light ph-users-three" aria-hidden="true" />
+            <span>1:1 Characters</span>
+          </Link>
+          <Link href="/stories/create?mode=wiki" className="btn-secondary btn-sm">
+            <i className="ph-light ph-globe-hemisphere-west" aria-hidden="true" />
+            <span>Import Wiki</span>
+          </Link>
+          <Link href="/stories/create?mode=original" className="btn-island btn-sm">
+            <span>Create Story</span>
+            <span className="btn-island-icon" aria-hidden="true">
+              <i className="ph-light ph-plus" />
+            </span>
+          </Link>
+        </div>
+      </header>
+
+      <section className="section-block" aria-labelledby="stories-heading">
+        <div className="orbit-section-heading" style={{ marginBottom: '1rem' }}>
+          <div>
+            <h1 id="stories-heading" className="view-title" style={{ margin: '0 0 4px' }}>
+              Interactive Ensemble Story Worlds
+            </h1>
+            <p className="view-subtitle" role="status" style={{ margin: 0 }}>
+              {loading
+                ? 'Loading story worlds...'
+                : error
+                  ? 'Story directory temporarily unavailable.'
+                  : `${stories.length} ${stories.length === 1 ? 'world' : 'worlds'} · Rewrite wiki canon or architect an original ensemble.`}
+            </p>
+          </div>
+
+          <div className="select-wrap">
+            <i className="ph-light ph-funnel-simple select-icon" aria-hidden="true" />
+            <select
+              className="select-control"
+              id="storiesSort"
+              value={sort}
+              onChange={(e) => setSort(e.target.value as 'popular' | 'likes' | 'newest')}
+              aria-label="Sort stories"
+            >
+              <option value="popular">Most played</option>
+              <option value="likes">Most loved</option>
+              <option value="newest">Newest</option>
+            </select>
+          </div>
+        </div>
+
+        <div className="roster-filter-bar" style={{ marginBottom: '1.25rem' }}>
+          <div className="category-pills" role="group" aria-label="Story Origin Filters">
+            {(
+              [
+                { id: 'all', label: 'All Worlds' },
+                { id: 'wiki', label: 'Wiki Universes' },
+                { id: 'original', label: 'Original Worlds' },
+                ...(user ? [{ id: 'mine', label: 'My Worlds & Drafts' }] : []),
+              ] as Array<{ id: OriginFilter; label: string }>
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setOriginFilter(tab.id)}
+                className={cn('category-pill', originFilter === tab.id && 'active')}
+                aria-pressed={originFilter === tab.id}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {loading ? (
+          <div className="bento-character-grid">
+            {Array.from({ length: 6 }, (_, idx) => (
+              <div className="bento-cell" key={idx}>
+                <div className="double-bezel-shell card-shell skeleton-shell">
+                  <div className="double-bezel-core cai-card">
+                    <div className="cai-card-top">
+                      <div className="cai-avatar-wrap skeleton-box skeleton-avatar-box" />
+                      <div className="cai-card-info" style={{ flex: 1 }}>
+                        <div className="skeleton-line skeleton-title-line" />
+                        <div className="skeleton-line skeleton-meta-line" />
+                        <div className="skeleton-line skeleton-desc-line" />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : error ? (
+          <div className="orbit-state" role="alert">
+            <h3>Could not load story worlds</h3>
+            <p>{error}</p>
+            <button type="button" className="btn-island" onClick={fetchStories}>
+              <span>Try again</span>
+              <span className="btn-island-icon" aria-hidden="true">↗</span>
+            </button>
+          </div>
+        ) : stories.length === 0 ? (
+          <div className="orbit-state">
+            <h3>{hasFilters ? 'No matching story worlds found.' : 'Be the first to author a Story World.'}</h3>
+            <p>
+              {hasFilters
+                ? 'Clear your filters or launch a brand-new wiki or original universe.'
+                : 'Paste a Fandom/Wikipedia URL to remix canon, or build a fresh ensemble world from scratch.'}
+            </p>
+            <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', justifyContent: 'center' }}>
+              {hasFilters && (
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => {
+                    setSearch('');
+                    setOriginFilter('all');
+                  }}
+                >
+                  Clear filters
+                </button>
+              )}
+              <Link href="/stories/create" className="btn-island">
+                <span>Launch Story Studio</span>
+                <span className="btn-island-icon" aria-hidden="true">↗</span>
+              </Link>
+            </div>
+          </div>
+        ) : (
+          <div className="bento-character-grid">
+            {stories.map((story) => {
+              const isWiki = story.originType === 'wiki';
+              const safeCover = safeImageSrc(story.coverImage, '/favicon.svg');
+              const castList = Array.isArray(story.cast) ? story.cast : [];
+              const castCount = Number.isFinite(Number(story.castCount))
+                ? Number(story.castCount)
+                : castList.length;
+              const arcOrHookCount = isWiki
+                ? Number(story.arcCount ?? (Array.isArray(story.arcs) ? story.arcs.length : 0))
+                : Number(story.hookCount ?? (Array.isArray(story.startingHooks) ? story.startingHooks.length : 0));
+              const unitLabel = isWiki
+                ? arcOrHookCount === 1 ? 'arc' : 'arcs'
+                : arcOrHookCount === 1 ? 'hook' : 'hooks';
+              const canModify = Boolean(
+                user && ((story.ownerUserId && story.ownerUserId === user.id) || user.role === 'admin')
+              );
+              const overrideCount = Number(
+                story.canonOverridesCount ?? (Array.isArray(story.canonOverrides) ? story.canonOverrides.length : 0)
+              );
+              const visibleCast = castList.slice(0, 4);
+              const overflowCount = Math.max(0, castCount - visibleCast.length);
+
+              return (
+                <div className="bento-cell" key={story.id}>
+                  <div className="double-bezel-shell card-shell">
+                    <div className="double-bezel-core cai-card">
+                      <div className="cai-card-top">
+                        <div className="story-card-cover-wrap">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            className="story-card-cover"
+                            src={safeCover}
+                            alt={story.title || 'Story cover'}
+                            loading="lazy"
+                            onError={(e) => {
+                              e.currentTarget.onerror = null;
+                              e.currentTarget.src = '/favicon.svg';
+                            }}
+                          />
+                        </div>
+                        <div className="cai-card-info">
+                          <div className="story-card-header-badges">
+                            <span className={cn('story-card-origin-pill', isWiki ? 'is-wiki' : 'is-original')}>
+                              {isWiki ? 'Wiki Universe' : 'Original'}
+                            </span>
+                            <span className="story-card-arc-badge">
+                              {arcOrHookCount} {unitLabel} · {castCount} cast
+                            </span>
+                            {overrideCount > 0 && (
+                              <span className="lobby-arc-override-tag">{overrideCount} AU edits</span>
+                            )}
+                          </div>
+                          <div className="cai-card-name">
+                            <Link href={`/stories/${encodeURIComponent(story.id)}`} style={{ color: 'inherit', textDecoration: 'none' }}>
+                              {story.title || 'Untitled Story'}
+                            </Link>
+                          </div>
+                          <div className="cai-card-creator">
+                            By {story.creator || '@community'}
+                            {story.visibility === 'draft' ? ' · Draft' : ''}
+                          </div>
+                          <div className="cai-card-tagline">{story.tagline || ''}</div>
+                        </div>
+                      </div>
+
+                      <div className="story-card-cast-row">
+                        {visibleCast.length > 0 ? (
+                          <div className="story-card-cast-stack" aria-label={`${castCount} cast members`}>
+                            {visibleCast.map((member, idx) => {
+                              const mName = member?.name || `Cast ${idx + 1}`;
+                              const mSrc = safeImageSrc(
+                                member?.avatar,
+                                `https://api.dicebear.com/9.x/adventurer/svg?seed=${encodeURIComponent(mName)}`
+                              );
+                              return (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img
+                                  key={member.id || `${story.id}_c_${idx}`}
+                                  className="story-card-cast-avatar"
+                                  src={mSrc}
+                                  alt={mName}
+                                  title={mName}
+                                  loading="lazy"
+                                  onError={(e) => {
+                                    e.currentTarget.onerror = null;
+                                    e.currentTarget.src = '/favicon.svg';
+                                  }}
+                                />
+                              );
+                            })}
+                            {overflowCount > 0 && (
+                              <span className="story-card-cast-overflow">+{overflowCount}</span>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="mono-tag">{castCount} cast</span>
+                        )}
+
+                        <div className="cai-card-tags">
+                          {(Array.isArray(story.genreTags) ? story.genreTags : []).slice(0, 3).map((tag) => (
+                            <span className="tag-badge" key={tag}>
+                              {tag}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="cai-card-footer">
+                        <div className="cai-card-stats">
+                          <button
+                            className={cn('like-btn', story.isLiked && 'liked')}
+                            type="button"
+                            onClick={() => handleToggleLike(story.id)}
+                            aria-label={`${story.isLiked ? 'Unlike' : 'Like'} ${story.title}`}
+                            aria-pressed={Boolean(story.isLiked)}
+                          >
+                            <i className={story.isLiked ? 'ph-fill ph-heart' : 'ph-light ph-heart'} />
+                            <span>{formatCount(story.likes || 0)}</span>
+                          </button>
+                          <span className="mono-tag">{formatCount(story.interactions || 0)} plays</span>
+                        </div>
+
+                        <div className="cai-card-actions story-card-actions">
+                          {canModify && (
+                            <>
+                              <Link
+                                href={`/stories/create?id=${encodeURIComponent(story.id)}`}
+                                className="icon-btn"
+                                title="Edit story"
+                                aria-label={`Edit ${story.title}`}
+                              >
+                                <i className="ph-light ph-pencil-simple" />
+                              </Link>
+                              <button
+                                type="button"
+                                className="icon-btn story-delete-btn"
+                                title="Delete story"
+                                aria-label={`Delete ${story.title}`}
+                                disabled={deletingId === story.id}
+                                onClick={() => handleDeleteStory(story)}
+                              >
+                                <i className="ph-light ph-trash" />
+                              </button>
+                            </>
+                          )}
+                          <Link
+                            href={`/stories/${encodeURIComponent(story.id)}`}
+                            className="btn-secondary btn-sm"
+                          >
+                            <i className="ph-light ph-book-open-text" aria-hidden="true" />
+                            <span>Enter Story</span>
+                          </Link>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

@@ -1,0 +1,428 @@
+import { BaseRepository } from './BaseRepository.js';
+import {
+  Story,
+  StoryCastMember,
+  StoryLorebookEntry,
+  StoryMemory
+} from '../models/Story.js';
+
+/**
+ * StoryRepository Class
+ * Manages relational SQL persistence across `stories`, `story_cast`, `story_lorebooks`, and `story_memories`.
+ */
+export class StoryRepository extends BaseRepository {
+  constructor() {
+    super('stories');
+  }
+
+  async findAll(targetDb = null) {
+    const conn = targetDb || this.db;
+    const rows = await conn.prepare('SELECT * FROM stories ORDER BY updated_at DESC').all();
+    return rows.map(row => Story.fromDatabaseRow(row));
+  }
+
+  async findAllFiltered({
+    origin = null,
+    q = '',
+    mine = false,
+    viewerUserId = null,
+    isAdmin = false
+  } = {}, targetDb = null) {
+    const conn = targetDb || this.db;
+    const whereClauses = [];
+    const params = [];
+
+    if (mine) {
+      if (!viewerUserId) return [];
+      whereClauses.push('owner_user_id = ?');
+      params.push(viewerUserId);
+    } else if (!isAdmin) {
+      if (viewerUserId) {
+        whereClauses.push("(visibility = 'public' OR owner_user_id = ?)");
+        params.push(viewerUserId);
+      } else {
+        whereClauses.push("visibility = 'public'");
+      }
+    }
+
+    if (origin === 'wiki' || origin === 'original') {
+      whereClauses.push('origin_type = ?');
+      params.push(origin);
+    }
+
+    let sql = 'SELECT * FROM stories';
+    if (whereClauses.length > 0) {
+      sql += ' WHERE ' + whereClauses.join(' AND ');
+    }
+    sql += ' ORDER BY interactions DESC, updated_at DESC';
+
+    const rows = await conn.prepare(sql).all(...params);
+    let stories = rows.map(row => Story.fromDatabaseRow(row));
+
+    const search = typeof q === 'string' ? q.trim().toLowerCase() : '';
+    if (search) {
+      stories = stories.filter(s =>
+        s.title.toLowerCase().includes(search) ||
+        (s.tagline && s.tagline.toLowerCase().includes(search)) ||
+        (s.worldPremise && s.worldPremise.toLowerCase().includes(search)) ||
+        (Array.isArray(s.genreTags) && s.genreTags.some(tag => tag.toLowerCase().includes(search)))
+      );
+    }
+
+    if (stories.length === 0) return stories;
+
+    const storyIds = stories.map(s => s.id);
+    const placeholders = storyIds.map(() => '?').join(',');
+    const castRows = await conn
+      .prepare(`SELECT * FROM story_cast WHERE story_id IN (${placeholders}) ORDER BY sort_order ASC`)
+      .all(...storyIds);
+
+    const castByStory = new Map();
+    for (const row of castRows) {
+      const list = castByStory.get(row.story_id);
+      if (list) list.push(row);
+      else castByStory.set(row.story_id, [row]);
+    }
+
+    for (const story of stories) {
+      const rowsForStory = castByStory.get(story.id) || [];
+      story.cast = rowsForStory.map(r => StoryCastMember.fromDatabaseRow(r));
+    }
+
+    return stories;
+  }
+
+  async findById(id, targetDb = null) {
+    if (!id) return null;
+    const conn = targetDb || this.db;
+    const row = await conn.prepare('SELECT * FROM stories WHERE id = ?').get(id);
+    if (!row) return null;
+
+    const [castRows, loreRows] = await Promise.all([
+      conn.prepare('SELECT * FROM story_cast WHERE story_id = ? ORDER BY sort_order ASC').all(id),
+      conn.prepare('SELECT * FROM story_lorebooks WHERE story_id = ? ORDER BY priority DESC, title ASC').all(id)
+    ]);
+
+    return Story.fromDatabaseRow(row, castRows, loreRows);
+  }
+
+  async save(storyObj, targetDb = null) {
+    const conn = targetDb || this.db;
+    const story = storyObj instanceof Story ? storyObj : new Story(storyObj);
+    story.validate();
+    const row = story.toDatabaseRow();
+
+    await conn.prepare(`
+      INSERT INTO stories (
+        id, origin_type, title, tagline, cover_image, wiki_source_url,
+        genre_tags_json, world_premise, world_rules, tone_style,
+        arcs_json, event_deck_json, canon_overrides_json, starting_hooks_json,
+        visibility, creator, owner_user_id, interactions, likes,
+        created_at, updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET
+        origin_type = excluded.origin_type,
+        title = excluded.title,
+        tagline = excluded.tagline,
+        cover_image = excluded.cover_image,
+        wiki_source_url = excluded.wiki_source_url,
+        genre_tags_json = excluded.genre_tags_json,
+        world_premise = excluded.world_premise,
+        world_rules = excluded.world_rules,
+        tone_style = excluded.tone_style,
+        arcs_json = excluded.arcs_json,
+        event_deck_json = excluded.event_deck_json,
+        canon_overrides_json = excluded.canon_overrides_json,
+        starting_hooks_json = excluded.starting_hooks_json,
+        visibility = excluded.visibility,
+        creator = excluded.creator,
+        owner_user_id = COALESCE(stories.owner_user_id, excluded.owner_user_id),
+        interactions = excluded.interactions,
+        likes = excluded.likes,
+        updated_at = excluded.updated_at
+    `).run(
+      row.id,
+      row.origin_type,
+      row.title,
+      row.tagline,
+      row.cover_image,
+      row.wiki_source_url,
+      row.genre_tags_json,
+      row.world_premise,
+      row.world_rules,
+      row.tone_style,
+      row.arcs_json,
+      row.event_deck_json,
+      row.canon_overrides_json,
+      row.starting_hooks_json,
+      row.visibility,
+      row.creator,
+      row.owner_user_id,
+      row.interactions,
+      row.likes,
+      row.created_at,
+      row.updated_at
+    );
+
+    return story;
+  }
+
+  async saveStoryWithAssets(storyObj, cast = null, lorebooks = null, targetDb = null) {
+    const story = storyObj instanceof Story ? storyObj : new Story(storyObj);
+    const castInput = cast !== null ? cast : (Array.isArray(story.cast) ? story.cast : []);
+    const loreInput = lorebooks !== null ? lorebooks : (Array.isArray(story.lorebooks) ? story.lorebooks : []);
+
+    const normalizedCast = castInput.map((c, idx) => {
+      const member = c instanceof StoryCastMember
+        ? new StoryCastMember({ ...c.toJSON(), storyId: story.id, sortOrder: c.sortOrder ?? idx })
+        : new StoryCastMember({ ...c, storyId: story.id, sortOrder: c?.sortOrder ?? c?.sort_order ?? idx });
+      member.validate();
+      return member;
+    });
+
+    const normalizedLore = loreInput.map(l => {
+      const entry = l instanceof StoryLorebookEntry
+        ? new StoryLorebookEntry({ ...l.toJSON(), storyId: story.id })
+        : new StoryLorebookEntry({ ...l, storyId: story.id });
+      entry.validate();
+      return entry;
+    });
+
+    const persistInConn = async (db) => {
+      await this.save(story, db);
+
+      const requestedCharIds = [...new Set(normalizedCast.map(c => c.sourceCharacterId).filter(Boolean))];
+      let existingCharIds = new Set();
+      if (requestedCharIds.length > 0) {
+        const charPlaceholders = requestedCharIds.map(() => '?').join(',');
+        const foundChars = await db.prepare(`SELECT id FROM characters WHERE id IN (${charPlaceholders})`).all(...requestedCharIds);
+        existingCharIds = new Set((foundChars || []).map(r => r.id));
+        for (const member of normalizedCast) {
+          if (member.sourceCharacterId && !existingCharIds.has(member.sourceCharacterId)) {
+            member.sourceCharacterId = null;
+          }
+        }
+      }
+
+      const keepCastIds = normalizedCast.map(c => c.id);
+      if (keepCastIds.length > 0) {
+        const placeholders = keepCastIds.map(() => '?').join(',');
+        await db.prepare(`DELETE FROM story_cast WHERE story_id = ? AND id NOT IN (${placeholders})`).run(story.id, ...keepCastIds);
+      } else {
+        await db.prepare('DELETE FROM story_cast WHERE story_id = ?').run(story.id);
+      }
+
+      const upsertCastStmt = db.prepare(`
+        INSERT INTO story_cast (
+          id, story_id, source_character_id, name, role_tier, avatar,
+          appearance, personality, motivation, friction_trigger, speech_style,
+          canon_arc_intro, keywords_json, is_playable_canon, wiki_url, sort_order
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          source_character_id = excluded.source_character_id,
+          name = excluded.name,
+          role_tier = excluded.role_tier,
+          avatar = excluded.avatar,
+          appearance = excluded.appearance,
+          personality = excluded.personality,
+          motivation = excluded.motivation,
+          friction_trigger = excluded.friction_trigger,
+          speech_style = excluded.speech_style,
+          canon_arc_intro = excluded.canon_arc_intro,
+          keywords_json = excluded.keywords_json,
+          is_playable_canon = excluded.is_playable_canon,
+          wiki_url = excluded.wiki_url,
+          sort_order = excluded.sort_order
+      `);
+
+      for (const member of normalizedCast) {
+        const r = member.toDatabaseRow();
+        await upsertCastStmt.run(
+          r.id, r.story_id, r.source_character_id, r.name, r.role_tier, r.avatar,
+          r.appearance, r.personality, r.motivation, r.friction_trigger, r.speech_style,
+          r.canon_arc_intro, r.keywords_json, r.is_playable_canon, r.wiki_url, r.sort_order
+        );
+      }
+
+      const keepLoreIds = normalizedLore.map(l => l.id);
+      if (keepLoreIds.length > 0) {
+        const placeholders = keepLoreIds.map(() => '?').join(',');
+        await db.prepare(`DELETE FROM story_lorebooks WHERE story_id = ? AND id NOT IN (${placeholders})`).run(story.id, ...keepLoreIds);
+      } else {
+        await db.prepare('DELETE FROM story_lorebooks WHERE story_id = ?').run(story.id);
+      }
+
+      const upsertLoreStmt = db.prepare(`
+        INSERT INTO story_lorebooks (
+          id, story_id, title, category, keywords_json, content,
+          priority, cooldown_turns, arc_scope
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          title = excluded.title,
+          category = excluded.category,
+          keywords_json = excluded.keywords_json,
+          content = excluded.content,
+          priority = excluded.priority,
+          cooldown_turns = excluded.cooldown_turns,
+          arc_scope = excluded.arc_scope
+      `);
+
+      for (const entry of normalizedLore) {
+        const r = entry.toDatabaseRow();
+        await upsertLoreStmt.run(
+          r.id, r.story_id, r.title, r.category, r.keywords_json, r.content,
+          r.priority, r.cooldown_turns, r.arc_scope
+        );
+      }
+    };
+
+    if (targetDb) {
+      await persistInConn(targetDb);
+    } else {
+      await this.runInTransaction(persistInConn);
+    }
+
+    story.cast = normalizedCast;
+    story.lorebooks = normalizedLore;
+    return story;
+  }
+
+  async incrementInteractions(id, updatedAt = new Date().toISOString(), targetDb = null) {
+    if (!id) return false;
+    const conn = targetDb || this.db;
+    const res = await conn.prepare(`
+      UPDATE stories
+      SET interactions = COALESCE(interactions, 0) + 1,
+          updated_at = ?
+      WHERE id = ?
+    `).run(updatedAt, id);
+    return res.changes > 0;
+  }
+
+  async toggleLikeAtomic(id, likedOrDb = true, maybeDb = null) {
+    if (!id) return null;
+    let liked = true;
+    let targetDb = maybeDb;
+    if (typeof likedOrDb === 'boolean') {
+      liked = likedOrDb;
+    } else if (likedOrDb && typeof likedOrDb.prepare === 'function') {
+      targetDb = likedOrDb;
+      liked = true;
+    }
+
+    const conn = targetDb || this.db;
+    const incFlag = liked ? 1 : 0;
+
+    try {
+      const row = await conn.prepare(`
+        UPDATE stories
+        SET likes = CASE WHEN ? = 1 THEN COALESCE(likes, 0) + 1 ELSE MAX(0, COALESCE(likes, 0) - 1) END
+        WHERE id = ?
+        RETURNING likes
+      `).get(incFlag, id);
+      if (row) {
+        return {
+          likes: Number(row.likes || 0),
+          liked: Boolean(liked),
+          isLiked: Boolean(liked)
+        };
+      }
+      return null;
+    } catch {
+      const res = await conn.prepare(`
+        UPDATE stories
+        SET likes = CASE WHEN ? = 1 THEN COALESCE(likes, 0) + 1 ELSE MAX(0, COALESCE(likes, 0) - 1) END
+        WHERE id = ?
+      `).run(incFlag, id);
+      if (res.changes === 0) return null;
+      const row = await conn.prepare('SELECT likes FROM stories WHERE id = ?').get(id);
+      if (!row) return null;
+      return {
+        likes: Number(row.likes || 0),
+        liked: Boolean(liked),
+        isLiked: Boolean(liked)
+      };
+    }
+  }
+
+  async toggleUserLikeAtomic(id, userId, explicitLiked = null, targetDb = null) {
+    if (!id) return null;
+    if (!userId) {
+      return await this.toggleLikeAtomic(id, explicitLiked === null ? true : Boolean(explicitLiked), targetDb);
+    }
+
+    const executeInConn = async (db) => {
+      const storyRow = await db.prepare('SELECT id, likes FROM stories WHERE id = ?').get(id);
+      if (!storyRow) return null;
+
+      const existing = await db.prepare('SELECT 1 AS hit FROM story_likes WHERE story_id = ? AND user_id = ?').get(id, userId);
+      const nextLiked = explicitLiked === null ? !existing : Boolean(explicitLiked);
+
+      if (nextLiked && !existing) {
+        await db.prepare('INSERT OR IGNORE INTO story_likes (story_id, user_id, created_at) VALUES (?, ?, ?)').run(id, userId, new Date().toISOString());
+        await db.prepare('UPDATE stories SET likes = COALESCE(likes, 0) + 1 WHERE id = ?').run(id);
+      } else if (!nextLiked && existing) {
+        await db.prepare('DELETE FROM story_likes WHERE story_id = ? AND user_id = ?').run(id, userId);
+        await db.prepare('UPDATE stories SET likes = MAX(0, COALESCE(likes, 0) - 1) WHERE id = ?').run(id);
+      }
+
+      const updated = await db.prepare('SELECT likes FROM stories WHERE id = ?').get(id);
+      return {
+        likes: Number(updated?.likes || 0),
+        liked: nextLiked,
+        isLiked: nextLiked
+      };
+    };
+
+    if (targetDb) return await executeInConn(targetDb);
+    return await this.runInTransaction(executeInConn);
+  }
+
+  async addStoryMemory({ storyId, sessionId, kind = 'event', content, createdAt } = {}, targetDb = null) {
+    const conn = targetDb || this.db;
+    const memory = new StoryMemory({ storyId, sessionId, kind, content, createdAt });
+    memory.validate();
+    const row = memory.toDatabaseRow();
+
+    await conn.prepare(`
+      INSERT INTO story_memories (id, story_id, session_id, kind, content, created_at)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `).run(row.id, row.story_id, row.session_id, row.kind, row.content, row.created_at);
+
+    return memory;
+  }
+
+  async addMemory(opts = {}, targetDb = null) {
+    return await this.addStoryMemory(opts, targetDb);
+  }
+
+  async getStoryMemories(sessionId, { kind = null, limit = 50 } = {}, targetDb = null) {
+    if (!sessionId) return [];
+    const conn = targetDb || this.db;
+    const safeLimit = Math.max(1, Math.min(200, Number(limit) || 50));
+    const rows = kind
+      ? await conn.prepare('SELECT * FROM story_memories WHERE session_id = ? AND kind = ? ORDER BY created_at DESC LIMIT ?').all(sessionId, kind, safeLimit)
+      : await conn.prepare('SELECT * FROM story_memories WHERE session_id = ? ORDER BY created_at DESC LIMIT ?').all(sessionId, safeLimit);
+    return rows.map(r => StoryMemory.fromDatabaseRow(r));
+  }
+
+  async findMemoriesBySession(sessionId, limit = 20, targetDb = null) {
+    return await this.getStoryMemories(sessionId, { limit }, targetDb);
+  }
+
+  async deleteStoryMemoriesBySession(sessionId, targetDb = null) {
+    if (!sessionId) return 0;
+    const conn = targetDb || this.db;
+    const res = await conn.prepare('DELETE FROM story_memories WHERE session_id = ?').run(sessionId);
+    return res.changes || 0;
+  }
+
+  async deleteStoryMemoriesAfter(sessionId, cutoffIso, targetDb = null) {
+    if (!sessionId || !cutoffIso) return 0;
+    const conn = targetDb || this.db;
+    const res = await conn.prepare('DELETE FROM story_memories WHERE session_id = ? AND created_at >= ?').run(sessionId, cutoffIso);
+    return res.changes || 0;
+  }
+}
+
+export const storyRepository = new StoryRepository();

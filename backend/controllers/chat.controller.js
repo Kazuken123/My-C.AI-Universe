@@ -120,16 +120,22 @@ export class ChatController extends BaseController {
       const charMap = new Map(characters.map(c => [c.id, c]));
 
       const enriched = rows.map(row => {
-        const char = charMap.get(row.character_id);
+        const isStory = row.mode === 'story' || (!row.character_id && Boolean(row.story_id));
+        const char = row.character_id ? charMap.get(row.character_id) : null;
         return {
           id: row.id,
           userId: row.user_id,
-          characterId: row.character_id,
-          characterName: char ? char.name : 'Unknown Character',
-          characterAvatar: char ? char.avatar : '',
+          characterId: row.character_id || null,
+          mode: isStory ? 'story' : 'character',
+          storyId: row.story_id || null,
+          storyTitle: row.story_title || (isStory ? row.title : ''),
+          storyCoverImage: row.story_cover_image || '',
+          storyOriginType: row.story_origin_type || '',
+          characterName: char ? char.name : (isStory ? (row.story_title || row.title || 'Story') : 'Unknown Character'),
+          characterAvatar: char ? char.avatar : (isStory ? (row.story_cover_image || '') : ''),
           characterTagline: char ? char.tagline : '',
           personaId: row.persona_id,
-          title: row.title || (char ? `Chat with ${char.name}` : 'Chat'),
+          title: row.title || (isStory ? (row.story_title || 'Story') : (char ? `Chat with ${char.name}` : 'Chat')),
           provider: row.provider,
           affinity: Number(row.affinity ?? 0),
           trust: Number(row.trust ?? row.affinity ?? 0),
@@ -228,18 +234,24 @@ export class ChatController extends BaseController {
         },
         {
           onReady: () => sse?.start(),
+          onDirector: (director) => sse?.writeEvent({ director }),
           onToken: (token) => sse?.writeEvent({ token })
         }
       );
 
-      if (sse && !result.regenerated && !result.continuation && !result.characterUpdated) {
+      if (sse && !result.regenerated && (!result.continuation || result.autoPlay || result.storyState !== undefined) && !result.characterUpdated) {
         sse.writeEvent({
           done: true,
           sessionId: result.sessionId,
-          userMessage: result.userMessage,
+          ...(result.userMessage !== undefined ? { userMessage: result.userMessage } : {}),
+          ...(result.message !== undefined ? { message: result.message } : {}),
           aiMessage: result.aiMessage,
           response: result.response,
-          relationship: result.relationship
+          ...(result.relationship !== undefined ? { relationship: result.relationship } : {}),
+          ...(result.storyState !== undefined ? { storyState: result.storyState } : {}),
+          ...(result.messageMetadata !== undefined ? { messageMetadata: result.messageMetadata } : {}),
+          ...(result.autoPlay ? { autoPlay: true } : {}),
+          ...(result.continuation ? { continuation: true } : {})
         });
         return sse.end();
       }

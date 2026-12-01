@@ -1,17 +1,44 @@
 export const DEFAULT_SSE_INACTIVITY_TIMEOUT_MS = 60000;
 
 async function processFrame(frame, callbacks, state) {
-  const trimmed = frame.trim();
-  if (!trimmed || trimmed.startsWith(':') || !trimmed.startsWith('data:')) {
+  const lines = frame.split('\n');
+  const dataLines = [];
+
+  for (const line of lines) {
+    const trimmedLine = line.trim();
+    if (!trimmedLine || trimmedLine.startsWith(':')) continue;
+    if (trimmedLine.startsWith('data:')) {
+      dataLines.push(trimmedLine.slice(5).trimStart());
+    }
+  }
+
+  if (dataLines.length === 0) {
     return;
   }
 
-  const jsonStr = trimmed.slice(5).trim();
+  const jsonStr = dataLines.join('\n').trim();
+  if (!jsonStr) {
+    return;
+  }
+
   const parsed = JSON.parse(jsonStr);
 
   if (parsed.error) {
     const errMsg = typeof parsed.error === 'string' ? parsed.error : parsed.error.message;
     throw new Error(errMsg || 'Stream error');
+  }
+  if (parsed.director && typeof callbacks?.onDirector === 'function') {
+    await callbacks.onDirector(parsed.director, parsed);
+  }
+  if (
+    !parsed.done &&
+    (parsed.step !== undefined || parsed.completed !== undefined || parsed.progress !== undefined) &&
+    typeof callbacks?.onProgress === 'function'
+  ) {
+    await callbacks.onProgress(parsed);
+  }
+  if (typeof callbacks?.onEvent === 'function') {
+    await callbacks.onEvent(parsed);
   }
   if (parsed.token && typeof callbacks?.onToken === 'function') {
     callbacks.onToken(parsed.token);
@@ -31,6 +58,12 @@ async function processFrame(frame, callbacks, state) {
  * @param {{
  *   onToken?: (token: string) => void,
  *   onDone?: (doneChunk: any) => Promise<void> | void,
+ *   onDirector?: (director: any, frame?: any) => Promise<void> | void,
+ *   onProgress?: (progress: any) => Promise<void> | void,
+ *   onEvent?: (event: any) => Promise<void> | void,
+ *   onError?: (error: Error) => void,
+ *   requireDone?: boolean,
+ *   incompleteStreamMessage?: string,
  *   inactivityTimeoutMs?: number,
  *   abortController?: AbortController,
  *   onTimeout?: () => void
@@ -43,6 +76,13 @@ export async function consumeSseStream(response, callbacks = {}) {
 
   const inactivityTimeoutMs = callbacks.inactivityTimeoutMs ?? DEFAULT_SSE_INACTIVITY_TIMEOUT_MS;
   let timeoutHandle = null;
+  let notifiedError = false;
+  const notifyError = (err) => {
+    if (!notifiedError && typeof callbacks?.onError === 'function') {
+      notifiedError = true;
+      callbacks.onError(err instanceof Error ? err : new Error(String(err || 'Stream error')));
+    }
+  };
 
   const resetTimeout = () => {
     if (timeoutHandle) clearTimeout(timeoutHandle);
@@ -79,13 +119,20 @@ export async function consumeSseStream(response, callbacks = {}) {
       }
     }
 
+    buffer += decoder.decode().replace(/\r\n/g, '\n');
     if (buffer.trim()) {
-      await processFrame(buffer, callbacks, state);
+      for (const frame of buffer.split('\n\n')) {
+        await processFrame(frame, callbacks, state);
+      }
     }
 
-    if (!state.receivedDone) {
-      throw new Error('Stream ended before the turn was saved');
+    const requireDone = callbacks.requireDone ?? true;
+    if (requireDone && !state.receivedDone) {
+      throw new Error(callbacks.incompleteStreamMessage || 'Stream ended before the turn was saved');
     }
+  } catch (err) {
+    notifyError(err);
+    throw err;
   } finally {
     if (timeoutHandle) clearTimeout(timeoutHandle);
   }

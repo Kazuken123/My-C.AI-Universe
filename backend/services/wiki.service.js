@@ -34,6 +34,7 @@ export class WikiScraperService {
     }
 
     const hostname = urlObj.hostname.toLowerCase();
+    const bareHost = hostname.replace(/^\[|\]$/g, '');
 
     // SSRF Defense 2: Block loopback, cloud metadata, and local internal addresses
     const blockedHosts = [
@@ -46,12 +47,15 @@ export class WikiScraperService {
       'instance-data'
     ];
     if (
-      blockedHosts.includes(hostname) ||
-      hostname.endsWith('.local') ||
-      hostname.endsWith('.internal') ||
-      hostname.startsWith('10.') ||
-      hostname.startsWith('192.168.') ||
-      /^172\.(1[6-9]|2[0-9]|3[0-1])\./.test(hostname)
+      blockedHosts.includes(bareHost) ||
+      bareHost.endsWith('.local') ||
+      bareHost.endsWith('.internal') ||
+      bareHost.startsWith('10.') ||
+      bareHost.startsWith('192.168.') ||
+      /^172\.(1[6-9]|2[0-9]|3[0-1])\./.test(bareHost) ||
+      /^fe[89ab][0-9a-f]:/i.test(bareHost) ||
+      /^f[cd][0-9a-f]{2}:/i.test(bareHost) ||
+      /^::ffff:(127\.|10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[0-1])\.|169\.254\.)/i.test(bareHost)
     ) {
       throw new ValidationError(`Access to private or local network address is forbidden: ${hostname}`, 'wiki');
     }
@@ -71,8 +75,24 @@ export class WikiScraperService {
     return urlObj;
   }
 
+  getMediaWikiApiBases(urlObj) {
+    const hostname = urlObj.hostname.toLowerCase();
+    if (hostname.endsWith('.wikipedia.org') || hostname.endsWith('.miraheze.org')) {
+      return [`${urlObj.origin}/w/api.php`, `${urlObj.origin}/api.php`];
+    }
+    if (
+      hostname.endsWith('.fandom.com') ||
+      hostname.endsWith('.wikia.com') ||
+      hostname.endsWith('.wikibooks.org') ||
+      hostname.endsWith('.wiki.gg')
+    ) {
+      return [`${urlObj.origin}/api.php`, `${urlObj.origin}/w/api.php`];
+    }
+    return [];
+  }
+
   /**
-   * Build MediaWiki API URL for Fandom or Wikipedia articles to bypass Cloudflare bot challenges
+   * Build MediaWiki API URL for Fandom, wiki.gg, Miraheze, or Wikipedia articles to bypass Cloudflare bot challenges
    */
   buildMediaWikiApiUrl(urlObj) {
     const hostname = urlObj.hostname.toLowerCase();
@@ -87,14 +107,19 @@ export class WikiScraperService {
     pageTitle = pageTitle.split('#')[0].trim();
     if (!pageTitle) return null;
 
-    if (hostname.endsWith('.wikipedia.org')) {
+    if (hostname.endsWith('.wikipedia.org') || hostname.endsWith('.miraheze.org')) {
       return {
         apiUrl: `${urlObj.origin}/w/api.php?action=parse&page=${encodeURIComponent(pageTitle)}&format=json&prop=text|images|displaytitle`,
         pageTitle: pageTitle.replace(/_/g, ' ')
       };
     }
 
-    if (hostname.endsWith('.fandom.com') || hostname.endsWith('.wikia.com') || hostname.endsWith('.wikibooks.org')) {
+    if (
+      hostname.endsWith('.fandom.com') ||
+      hostname.endsWith('.wikia.com') ||
+      hostname.endsWith('.wikibooks.org') ||
+      hostname.endsWith('.wiki.gg')
+    ) {
       return {
         apiUrl: `${urlObj.origin}/api.php?action=parse&page=${encodeURIComponent(pageTitle)}&format=json&prop=text|images|displaytitle`,
         pageTitle: pageTitle.replace(/_/g, ' ')
@@ -104,7 +129,7 @@ export class WikiScraperService {
     return null;
   }
 
-  async #fetchSafeText(initialUrl, headers = {}, signal = null, maxRedirects = 3, maxBytes = 2 * 1024 * 1024) {
+  async fetchSafeText(initialUrl, headers = {}, signal = null, maxRedirects = 3, maxBytes = 2 * 1024 * 1024) {
     let currentUrl = this.validateUrl(initialUrl).toString();
 
     for (let hop = 0; hop <= maxRedirects; hop++) {
@@ -116,6 +141,7 @@ export class WikiScraperService {
 
       if ([301, 302, 303, 307, 308].includes(res.status)) {
         const location = res.headers.get('location');
+        await res.body?.cancel?.().catch(() => {});
         if (!location) {
           throw new ValidationError('Upstream wiki returned an invalid redirect', 'wiki');
         }
@@ -160,7 +186,7 @@ export class WikiScraperService {
     if (mw) {
       try {
         console.log('[WIKI SERVICE] Querying MediaWiki API for canon lore:', mw.apiUrl);
-        const rawJsonText = await this.#fetchSafeText(mw.apiUrl, {
+        const rawJsonText = await this.fetchSafeText(mw.apiUrl, {
           'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36',
           'Accept': 'application/json'
         }, signal);
@@ -174,12 +200,15 @@ export class WikiScraperService {
           };
         }
       } catch (apiErr) {
+        if (apiErr instanceof ValidationError || apiErr?.name === 'AbortError' || signal?.aborted) {
+          throw apiErr;
+        }
         console.warn('[WIKI SERVICE] MediaWiki API notice, falling back to direct HTML fetch:', apiErr.message);
       }
     }
 
     // 2. Direct HTML fetch with realistic browser headers
-    const html = await this.#fetchSafeText(url, {
+    const html = await this.fetchSafeText(url, {
       'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36',
       'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
       'Accept-Language': 'en-US,en;q=0.9'

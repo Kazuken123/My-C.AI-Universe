@@ -1,15 +1,28 @@
 /**
- * Strips complete [[REL_STATE: ...]] tags AND any partial trailing tag
- * currently being streamed (e.g., "[[", "[[REL_", "[[REL_STATE: {...").
+ * Strips complete [[REL_STATE: ...]] and [[STORY_STATE: ...]] tags AND any partial trailing tag
+ * currently being streamed (e.g., "[[", "[[REL_", "[[REL_STATE: {...", "[[STORY_STATE: {...").
+ * @param {string | null | undefined} text
+ * @returns {string}
+ */
+export function stripStreamingStateTags(text) {
+  if (!text) return '';
+  return String(text)
+    .replace(/\s*\[\[(?:REL|STORY)_STATE:[\s\S]*?\]\]/gi, '')
+    .replace(
+      /\s*\[\[(?:R(?:E(?:L(?:_(?:S(?:T(?:A(?:T(?:E(?::[\s\S]*)?)?)?)?)?)?)?)?)?|S(?:T(?:O(?:R(?:Y(?:_(?:S(?:T(?:A(?:T(?:E(?::[\s\S]*)?)?)?)?)?)?)?)?)?)?)?)?$/i,
+      ''
+    )
+    .trimEnd();
+}
+
+/**
+ * Strips complete [[REL_STATE: ...]] / [[STORY_STATE: ...]] tags AND any partial trailing tag
+ * currently being streamed.
  * @param {string | null | undefined} text
  * @returns {string}
  */
 export function stripStreamingRelState(text) {
-  if (!text) return '';
-  return text
-    .replace(/\s*\[\[REL_STATE:[\s\S]*?\]\]/gi, '')
-    .replace(/\s*\[\[(?:R(?:E(?:L(?:_(?:S(?:T(?:A(?:T(?:E(?::[\s\S]*)?)?)?)?)?)?)?)?)?)?$/i, '')
-    .trimEnd();
+  return stripStreamingStateTags(text);
 }
 
 /**
@@ -21,8 +34,8 @@ export function stripStreamingRelState(text) {
 export function sanitizeTextForSpeech(rawText) {
   if (!rawText || typeof rawText !== 'string') return '';
   return rawText
-    .replace(/\[\[REL_STATE:[\s\S]*?\]\]/gi, '')
-    .replace(/\[REL_STATE:[^\]]*\]/gi, '')
+    .replace(/\[\[(?:REL|STORY)_STATE:[\s\S]*?\]\]/gi, '')
+    .replace(/\[(?:REL|STORY)_STATE:[^\]]*\]/gi, '')
     .replace(/\[Scene[^\]]*\]/gi, '')
     .replace(/\[Directive[^\]]*\]/gi, '')
     .replace(/\*\*([^*]+)\*\*/g, '$1')

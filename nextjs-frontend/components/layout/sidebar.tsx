@@ -143,6 +143,18 @@ export function Sidebar({
           <kbd className="nav-kbd">1</kbd>
         </Link>
         <Link
+          href="/stories"
+          onClick={onMobileClose}
+          className={cn('nav-item', pathname.startsWith('/stories') && 'active')}
+          title="Stories"
+          aria-label="Stories"
+          aria-current={pathname.startsWith('/stories') ? 'page' : undefined}
+          data-page="stories"
+        >
+          <i className="ph-light ph-book-open-text" />
+          <span>Stories</span>
+        </Link>
+        <Link
           href="/create"
           onClick={onMobileClose}
           className={cn('nav-item', pathname.startsWith('/create') && 'active')}
@@ -225,12 +237,21 @@ export function Sidebar({
           </div>
         ) : (
           sessions.slice(0, 8).map((s) => {
-            const avatar = resolveAvatarUrl(s.characterAvatar, s.characterName);
-            const isCurrentChat = pathname.startsWith(`/chat/${s.characterId}`);
+            const isStory = s.mode === 'story' || (!s.characterId && Boolean(s.storyId));
+            const title = isStory ? (s.storyTitle || s.title || 'Story World') : (s.characterName || 'Character');
+            const avatar = isStory
+              ? resolveAvatarUrl(s.storyCoverImage || s.characterAvatar, title)
+              : resolveAvatarUrl(s.characterAvatar, s.characterName);
+            const href = isStory
+              ? `/chat/story/${encodeURIComponent(s.storyId || '')}?session=${encodeURIComponent(s.id)}`
+              : `/chat/${encodeURIComponent(s.characterId)}?session=${encodeURIComponent(s.id)}`;
+            const isCurrentChat = isStory
+              ? pathname.startsWith(`/chat/story/${s.storyId}`)
+              : pathname.startsWith(`/chat/${s.characterId}`);
             return (
               <Link
-                key={s.characterId}
-                href={`/chat/${encodeURIComponent(s.characterId)}?session=${encodeURIComponent(s.id)}`}
+                key={s.scopeKey || (isStory ? `story:${s.storyId}` : s.characterId) || s.id}
+                href={href}
                 onClick={onMobileClose}
                 className={cn('recent-chat-item', isCurrentChat && 'active')}
               >
@@ -239,15 +260,15 @@ export function Sidebar({
                   <img
                     className="recent-chat-avatar"
                     src={avatar}
-                    alt={s.characterName}
+                    alt={title}
                     onError={(e) => {
                       (e.target as HTMLImageElement).src =
-                        `https://api.dicebear.com/9.x/adventurer/svg?seed=${encodeURIComponent(s.characterName)}`;
+                        `https://api.dicebear.com/9.x/adventurer/svg?seed=${encodeURIComponent(title)}`;
                     }}
                   />
                 </span>
                 <div className="recent-chat-meta">
-                  <div className="recent-chat-name">{s.characterName}</div>
+                  <div className="recent-chat-name">{title}</div>
                   <div className="recent-chat-preview">
                     {(s.lastMessage || 'Scene active...').replace(/\*/g, '').slice(0, 42)}
                   </div>

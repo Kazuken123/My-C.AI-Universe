@@ -1,10 +1,11 @@
 import {
   setActiveSessionForCharacter,
   clearActiveSessionForCharacter,
+  getSessionScopeKey,
 } from './session-store.js';
 
 /**
- * Framework-agnostic observable store for active chat sessions.
+ * Framework-agnostic observable store for active chat sessions (both 1:1 Character and Story Mode).
  * Encapsulates 0ms optimistic take swiping, 250ms debounced sync,
  * deduplicated stream finalization, and active-session persistence.
  */
@@ -19,6 +20,10 @@ export class ChatSessionModel {
     this.state = {
       session: null,
       character: null,
+      story: null,
+      mode: 'character',
+      storyState: null,
+      activeDirectorBeat: null,
       provider: 'gemini',
       activePersonaId: 'persona_default',
       isStreaming: false,
@@ -44,8 +49,30 @@ export class ChatSessionModel {
     }
   }
 
+  _isStoryMode(session = this.state.session) {
+    if (session?.mode === 'story') return true;
+    if (session && !session.characterId && session.storyId) return true;
+    if (!session && this.state.story && !this.state.character) return true;
+    return this.state.mode === 'story' && !this.state.character;
+  }
+
   setCharacter(character) {
-    this.state = { ...this.state, character: character || null };
+    const nextCharacter = character || null;
+    this.state = {
+      ...this.state,
+      character: nextCharacter,
+      mode: nextCharacter ? 'character' : this.state.mode,
+    };
+    this._emit();
+  }
+
+  setStory(story) {
+    const nextStory = story || null;
+    this.state = {
+      ...this.state,
+      story: nextStory,
+      mode: nextStory ? 'story' : (this.state.session?.mode || 'character'),
+    };
     this._emit();
   }
 
@@ -63,21 +90,38 @@ export class ChatSessionModel {
 
   setSession(session, opts = {}) {
     const character = this.state.character;
-    const isKanaFallback = Boolean(
-      character && (character.id === '1766394139616' || String(character.name || '').toLowerCase().includes('kana'))
+    const isStoryMode = Boolean(
+      session?.mode === 'story' ||
+      (!session?.characterId && session?.storyId) ||
+      (!session && this.state.story && !character)
     );
-    const nextProvider = session?.provider || character?.defaultProvider || (isKanaFallback ? 'modal_gemma' : this.state.provider || 'gemini');
+    const isKanaFallback = Boolean(
+      !isStoryMode &&
+      character &&
+      (character.id === '1766394139616' || String(character.name || '').toLowerCase().includes('kana'))
+    );
+    const nextProvider =
+      session?.provider ||
+      character?.defaultProvider ||
+      (isKanaFallback ? 'modal_gemma' : this.state.provider || 'gemini');
     const nextPersonaId = session?.personaId || opts.defaultPersonaId || this.state.activePersonaId;
+    const nextStoryState = isStoryMode
+      ? (session?.narrativeState?.story || this.state.storyState || null)
+      : null;
 
     this.state = {
       ...this.state,
       session: session || null,
+      mode: isStoryMode ? 'story' : 'character',
+      storyState: nextStoryState,
+      activeDirectorBeat: null,
       provider: nextProvider,
       activePersonaId: nextPersonaId,
     };
 
-    if (session?.characterId && session?.id) {
-      this._setActiveSession(session.characterId, session.id);
+    const scopeKey = getSessionScopeKey(session);
+    if (scopeKey && session?.id) {
+      this._setActiveSession(scopeKey, session.id);
     }
     this._emit();
   }
@@ -166,16 +210,27 @@ export class ChatSessionModel {
     if (!prev) return null;
 
     const finalResponse = donePayload?.response || accumulatedText;
-    const finalAiMsg = donePayload?.aiMessage || {
-      id: `msg_model_${Date.now()}`,
-      role: 'model',
-      content: finalResponse,
-      selectedVariantIndex: 0,
-      variants: [{ id: `v_${Date.now()}`, text: finalResponse, createdAt: new Date().toISOString() }],
-      isPinned: false,
-      rating: 0,
-      createdAt: new Date().toISOString(),
+    const mergedMetadata = {
+      ...(donePayload?.messageMetadata || {}),
+      ...(donePayload?.aiMessage?.metadata || {}),
     };
+    const hasMetadata = Object.keys(mergedMetadata).length > 0;
+    const finalAiMsg = donePayload?.aiMessage
+      ? {
+          ...donePayload.aiMessage,
+          ...(hasMetadata ? { metadata: mergedMetadata } : {}),
+        }
+      : {
+          id: `msg_model_${Date.now()}`,
+          role: 'model',
+          content: finalResponse,
+          selectedVariantIndex: 0,
+          variants: [{ id: `v_${Date.now()}`, text: finalResponse, createdAt: new Date().toISOString() }],
+          isPinned: false,
+          rating: 0,
+          createdAt: new Date().toISOString(),
+          ...(hasMetadata ? { metadata: mergedMetadata } : {}),
+        };
     const finalUserMsg = donePayload?.userMessage || fallbackUserMsg;
 
     let updatedMessages = Array.isArray(prev.messages) ? prev.messages.slice() : [];
@@ -195,11 +250,17 @@ export class ChatSessionModel {
     }
 
     const rel = donePayload?.relationship;
+    const nextStoryState = donePayload?.storyState ?? prev.narrativeState?.story ?? this.state.storyState ?? null;
+    const nextNarrativeState = donePayload?.storyState
+      ? { ...(prev.narrativeState || {}), story: donePayload.storyState }
+      : prev.narrativeState;
+
     const nextSession = {
       ...prev,
       id: donePayload?.sessionId || prev.id,
       messages: updatedMessages,
       updatedAt: new Date().toISOString(),
+      ...(nextNarrativeState !== undefined ? { narrativeState: nextNarrativeState } : {}),
       affinity: rel?.affinity ?? prev.affinity,
       trust: rel?.trust ?? prev.trust,
       strain: rel?.strain ?? prev.strain,
@@ -208,32 +269,55 @@ export class ChatSessionModel {
       relationship: rel || prev.relationship,
     };
 
+    const isStoryMode = this._isStoryMode(nextSession);
     this.state = {
       ...this.state,
       session: nextSession,
+      mode: isStoryMode ? 'story' : 'character',
+      storyState: isStoryMode ? nextStoryState : null,
+      activeDirectorBeat: null,
     };
-    if (nextSession.characterId && nextSession.id) {
-      this._setActiveSession(nextSession.characterId, nextSession.id);
+    const scopeKey = getSessionScopeKey(nextSession);
+    if (scopeKey && nextSession.id) {
+      this._setActiveSession(scopeKey, nextSession.id);
     }
     this._emit();
-    return { session: nextSession, aiMessage: finalAiMsg, userMessage: finalUserMsg, response: finalResponse };
+    return {
+      session: nextSession,
+      aiMessage: finalAiMsg,
+      userMessage: finalUserMsg,
+      response: finalResponse,
+      storyState: donePayload?.storyState ?? null,
+      messageMetadata: hasMetadata ? mergedMetadata : undefined,
+    };
   }
 
-  async sendMessage(text, { onToken, onDone, memoryLimit = 40 } = {}) {
-    const { character, session, isStreaming, activePersonaId, provider } = this.state;
-    if (!character || !session || isStreaming) return null;
+  async sendMessage(text, { onToken, onDone, onDirector, onError, autoPlay = false, memoryLimit = 40 } = {}) {
+    const { character, story, session, isStreaming, activePersonaId, provider } = this.state;
+    if (!session || isStreaming) return null;
 
-    const tempUserMsgId = `temp_user_${Date.now()}`;
-    const userMsg = {
-      id: tempUserMsgId,
-      role: 'user',
-      content: text,
-      selectedVariantIndex: 0,
-      variants: [{ id: `v_${Date.now()}`, text, createdAt: new Date().toISOString() }],
-      isPinned: false,
-      rating: 0,
-      createdAt: new Date().toISOString(),
-    };
+    const isStory = this._isStoryMode(session);
+    const storyId = story?.id || session.storyId;
+    if (isStory) {
+      if (!storyId) return null;
+    } else if (!character) {
+      return null;
+    }
+
+    const shouldCreateTempUserMsg = !autoPlay;
+    const tempUserMsgId = shouldCreateTempUserMsg ? `temp_user_${Date.now()}` : null;
+    const userMsg = shouldCreateTempUserMsg
+      ? {
+          id: tempUserMsgId,
+          role: 'user',
+          content: text,
+          selectedVariantIndex: 0,
+          variants: [{ id: `v_${Date.now()}`, text, createdAt: new Date().toISOString() }],
+          isPinned: false,
+          rating: 0,
+          createdAt: new Date().toISOString(),
+        }
+      : null;
 
     const memoryPayload = (session.messages || []).slice(-memoryLimit).map((m) => ({
       role: m.role,
@@ -244,9 +328,10 @@ export class ChatSessionModel {
       ...this.state,
       isStreaming: true,
       streamingBuffer: '',
+      activeDirectorBeat: null,
       session: {
         ...session,
-        messages: [...(session.messages || []), userMsg],
+        messages: userMsg ? [...(session.messages || []), userMsg] : [...(session.messages || [])],
       },
     };
     this._emit();
@@ -254,36 +339,64 @@ export class ChatSessionModel {
     let accumulatedTokens = '';
     let finalized = null;
 
+    const payload = {
+      ...(isStory ? { storyId } : { charId: character.id }),
+      sessionId: session.id,
+      personaId: activePersonaId,
+      provider,
+      message: autoPlay ? (text || '') : text,
+      ...(autoPlay ? { autoPlay: true } : {}),
+      memory: memoryPayload,
+    };
+
+    const handleDirector = (beat, frame) => {
+      this.state = {
+        ...this.state,
+        activeDirectorBeat: beat || null,
+      };
+      this._emit();
+      if (typeof onDirector === 'function') {
+        return onDirector(beat, frame);
+      }
+    };
+
+    const handleToken = (token) => {
+      accumulatedTokens += token;
+      this.state = {
+        ...this.state,
+        streamingBuffer: this.state.streamingBuffer + token,
+      };
+      this._emit();
+      if (typeof onToken === 'function') onToken(token, accumulatedTokens);
+    };
+
+    const handleDone = async (doneChunk) => {
+      finalized = this.applyStreamDone(doneChunk, {
+        tempUserMsgId,
+        fallbackUserMsg: userMsg,
+        accumulatedText: accumulatedTokens,
+      });
+      if (typeof onDone === 'function') {
+        await onDone(doneChunk, finalized);
+      }
+    };
+
     try {
-      await this.client.sendChatMessageStream(
-        {
-          charId: character.id,
-          sessionId: session.id,
-          personaId: activePersonaId,
-          provider,
-          message: text,
-          memory: memoryPayload,
-        },
-        (token) => {
-          accumulatedTokens += token;
-          this.state = {
-            ...this.state,
-            streamingBuffer: this.state.streamingBuffer + token,
-          };
-          this._emit();
-          if (typeof onToken === 'function') onToken(token, accumulatedTokens);
-        },
-        async (doneChunk) => {
-          finalized = this.applyStreamDone(doneChunk, {
-            tempUserMsgId,
-            fallbackUserMsg: userMsg,
-            accumulatedText: accumulatedTokens,
-          });
-          if (typeof onDone === 'function') {
-            await onDone(doneChunk, finalized);
-          }
-        }
-      );
+      if (isStory && typeof this.client.sendStoryTurnStream === 'function') {
+        await this.client.sendStoryTurnStream(payload, {
+          onDirector: handleDirector,
+          onToken: handleToken,
+          onDone: handleDone,
+          onError,
+        });
+      } else {
+        await this.client.sendChatMessageStream(
+          payload,
+          handleToken,
+          handleDone,
+          { onDirector: handleDirector, onError }
+        );
+      }
       return finalized;
     } catch (err) {
       try {
@@ -291,7 +404,7 @@ export class ChatSessionModel {
         this.setSession(recovered);
       } catch {
         const curr = this.state.session;
-        if (curr) {
+        if (curr && tempUserMsgId) {
           this.state = {
             ...this.state,
             session: {
@@ -308,17 +421,25 @@ export class ChatSessionModel {
         ...this.state,
         isStreaming: false,
         streamingBuffer: '',
+        activeDirectorBeat: null,
       };
       this._emit();
     }
   }
 
+  autoPlayTurn(options = {}) {
+    return this.sendMessage('', { ...options, autoPlay: true });
+  }
+
   async regenerateVariant(messageId, overrides = {}) {
-    const { character, session, activePersonaId, provider } = this.state;
-    if (!character || !session) return null;
+    const { character, story, session, activePersonaId, provider } = this.state;
+    if (!session) return null;
+    const isStory = this._isStoryMode(session);
+    const storyId = story?.id || session.storyId;
+    if (isStory ? !storyId : !character) return null;
 
     const res = await this.client.sendChatMessage({
-      charId: character.id,
+      ...(isStory ? { storyId } : { charId: character.id }),
       sessionId: session.id,
       personaId: activePersonaId,
       provider,
@@ -331,10 +452,16 @@ export class ChatSessionModel {
     if (res?.message) {
       const curr = this.state.session;
       if (curr && curr.id === session.id) {
+        const nextStoryState = res.storyState ?? curr.narrativeState?.story ?? this.state.storyState ?? null;
+        const nextNarrativeState = res.storyState
+          ? { ...(curr.narrativeState || {}), story: res.storyState }
+          : curr.narrativeState;
         this.state = {
           ...this.state,
+          storyState: isStory ? nextStoryState : this.state.storyState,
           session: {
             ...curr,
+            ...(nextNarrativeState !== undefined ? { narrativeState: nextNarrativeState } : {}),
             messages: curr.messages.map((m) => (m.id === messageId ? res.message : m)),
             relationshipMood: res.relationship?.relationshipMood ?? curr.relationshipMood,
             relationship: res.relationship || curr.relationship,
@@ -351,11 +478,14 @@ export class ChatSessionModel {
   }
 
   async continueScene(overrides = {}) {
-    const { character, session, activePersonaId, provider } = this.state;
-    if (!character || !session) return null;
+    const { character, story, session, activePersonaId, provider } = this.state;
+    if (!session) return null;
+    const isStory = this._isStoryMode(session);
+    const storyId = story?.id || session.storyId;
+    if (isStory ? !storyId : !character) return null;
 
     const res = await this.client.sendChatMessage({
-      charId: character.id,
+      ...(isStory ? { storyId } : { charId: character.id }),
       sessionId: session.id,
       personaId: activePersonaId,
       provider,
@@ -364,25 +494,36 @@ export class ChatSessionModel {
       ...overrides,
     });
 
-    const finalAiMsg = res?.message || {
-      id: `msg_model_${Date.now()}`,
-      role: 'model',
-      content: res?.response || '',
-      selectedVariantIndex: 0,
-      variants: [{ id: `v_${Date.now()}`, text: res?.response || '', createdAt: new Date().toISOString() }],
-      isPinned: false,
-      rating: 0,
-      createdAt: new Date().toISOString(),
-    };
+    const mergedMetadata = { ...(res?.messageMetadata || {}), ...(res?.message?.metadata || {}) };
+    const hasMetadata = Object.keys(mergedMetadata).length > 0;
+    const finalAiMsg = res?.message
+      ? { ...res.message, ...(hasMetadata ? { metadata: mergedMetadata } : {}) }
+      : {
+          id: `msg_model_${Date.now()}`,
+          role: 'model',
+          content: res?.response || '',
+          selectedVariantIndex: 0,
+          variants: [{ id: `v_${Date.now()}`, text: res?.response || '', createdAt: new Date().toISOString() }],
+          isPinned: false,
+          rating: 0,
+          createdAt: new Date().toISOString(),
+          ...(hasMetadata ? { metadata: mergedMetadata } : {}),
+        };
 
     const curr = this.state.session;
     if (curr && curr.id === session.id) {
       const rel = res?.relationship;
+      const nextStoryState = res?.storyState ?? curr.narrativeState?.story ?? this.state.storyState ?? null;
+      const nextNarrativeState = res?.storyState
+        ? { ...(curr.narrativeState || {}), story: res.storyState }
+        : curr.narrativeState;
       this.state = {
         ...this.state,
+        storyState: isStory ? nextStoryState : this.state.storyState,
         session: {
           ...curr,
           id: res?.sessionId || curr.id,
+          ...(nextNarrativeState !== undefined ? { narrativeState: nextNarrativeState } : {}),
           messages: [...curr.messages, finalAiMsg],
           affinity: rel?.affinity ?? curr.affinity,
           trust: rel?.trust ?? curr.trust,
@@ -445,16 +586,25 @@ export class ChatSessionModel {
     return res;
   }
 
-  async deleteSession(sessionId, characterId) {
+  async deleteSession(sessionId, scopeId) {
     const targetId = sessionId || this.state.session?.id;
-    const targetCharId = characterId || this.state.session?.characterId || this.state.character?.id;
+    const targetScopeKey =
+      scopeId ||
+      getSessionScopeKey(this.state.session) ||
+      this.state.character?.id ||
+      (this.state.story?.id ? `story:${this.state.story.id}` : null);
     if (!targetId) return;
     await this.client.deleteChatSession(targetId);
-    if (targetCharId) {
-      this._clearActiveSession(targetCharId, targetId);
+    if (targetScopeKey) {
+      this._clearActiveSession(targetScopeKey, targetId);
     }
     if (this.state.session?.id === targetId) {
-      this.state = { ...this.state, session: null };
+      this.state = {
+        ...this.state,
+        session: null,
+        storyState: null,
+        activeDirectorBeat: null,
+      };
       this._emit();
     }
   }

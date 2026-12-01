@@ -1,6 +1,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  DynamicLorebookResolver,
+  dynamicLorebookResolver,
+  resolveStoryLorebook,
+  matchesKeyword
+} from './dynamic-lorebook.js';
+
+export { DynamicLorebookResolver, dynamicLorebookResolver, resolveStoryLorebook };
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -99,12 +107,7 @@ export function resolveLorebookEntries(characterIdentifier = '', textToScan = ''
   const matched = [];
 
   for (const item of loreEntries) {
-    const hitsKeyword = item.keywords.some(kw => {
-      // Word boundary match to prevent false partial-word collisions
-      const escaped = kw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      const regex = new RegExp(`\\b${escaped}\\b`, 'i');
-      return regex.test(lowerText);
-    });
+    const hitsKeyword = item.keywords.some(kw => matchesKeyword(lowerText, kw));
 
     if (hitsKeyword) {
       matched.push(item.entry);
@@ -117,3 +120,5 @@ export function resolveLorebookEntries(characterIdentifier = '', textToScan = ''
 ${matched.map(entry => `- ${entry}`).join('\n')}
 Use these universe facts naturally for grounded dialogue and situational nuance when relevant.`;
 }
+
+export const getDynamicLorebook = resolveLorebookEntries;

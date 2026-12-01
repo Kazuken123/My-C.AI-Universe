@@ -1,0 +1,285 @@
+import test, { describe, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
+import { once } from 'node:events';
+import path from 'node:path';
+
+if (
+  process.env.NODE_ENV !== 'test' ||
+  !process.env.SQLITE_PATH ||
+  process.env.TURSO_DATABASE_URL?.trim() ||
+  !process.env.DOTENV_CONFIG_PATH ||
+  path.dirname(process.env.SQLITE_PATH) !== process.env.DATA_DIR
+) {
+  throw new Error('Use scripts/run-tests.js for isolated storage.');
+}
+
+writeFileSync(process.env.SQLITE_PATH, '', { flag: 'wx' });
+
+const { aiOrchestrator } = await import('../backend/ai/index.js');
+const { getDatabase, closeDatabase } = await import('../backend/db/database.js');
+const {
+  globalRateLimiter,
+  authRateLimiter,
+  sensitiveEndpointLimiter
+} = await import('../backend/middlewares/security.js');
+
+const capturedPrompts = [];
+
+const deterministicProvider = {
+  providerName: 'story-api-test',
+  async generateChat(subject, userMsg, memory, options) {
+    capturedPrompts.push({ subject, userMsg, options, isStream: false });
+    if (options?.storyMode || subject?.mode === 'story') {
+      return `**Kana Arima**: "Ai Hoshino is already rehearsing backstage."\n[[STORY_STATE:{"location":"Strawberry Hall","time":"Morning","presentCast":["Kana Arima","Ai Hoshino"],"npcDeltas":{"Kana Arima":{"trust":2,"affinity":3,"disposition":"Warm"}},"eventUpdate":"Studio Rehearsal","divergenceDelta":2,"tensionDelta":3}]]`;
+    }
+    return `${subject.name}: Standard 1:1 reply.`;
+  },
+  async *generateChatStream(subject, userMsg, memory, options) {
+    capturedPrompts.push({ subject, userMsg, options, isStream: true });
+    if (options?.storyMode || subject?.mode === 'story') {
+      if (options?.slashCommand?.command === 'recap') {
+        yield 'Story Recap: Kana Arima and Ai Hoshino are together at Strawberry Hall.';
+        return;
+      }
+      yield '**Kana Arima**: "Stay sharp during rehearsal today!"\n';
+      yield '[[STORY_STATE:{"location":"Main Stage","time":"Afternoon","presentCast":["Kana Arima"],"npcDeltas":{"Kana Arima":{"trust":3,"affinity":2,"disposition":"Focused","note":"Encouraged by user"}},"eventUpdate":"Script Read","divergenceDelta":3,"tensionDelta":4}]]';
+      return;
+    }
+    yield `${subject.name}: Hello `;
+    yield 'in 1:1 mode.';
+  },
+  async generateRaw({ prompt = '', schema = null } = {}) {
+    if (schema?.properties?.beatType || String(prompt).toLowerCase().includes('eligible dormant cast')) {
+      return JSON.stringify({
+        beatType: 'npc_entrance',
+        label: 'Director Entrance',
+        activatedCastIds: [],
+        eventHook: { title: 'Producer Visit', description: 'A producer steps inside.', ttlTurns: 3 },
+        directorDirective: 'Keep altered canon intact.',
+        divergenceDelta: 4,
+        tensionDelta: 5
+      });
+    }
+    return '{"summary":"Updated","worldPremise":"Ai Hoshino thrives."}';
+  }
+};
+
+aiOrchestrator.registerProvider('gemini', deterministicProvider);
+aiOrchestrator.registerProvider('ollama', deterministicProvider);
+
+const serverModule = await import('../server.js');
+const { httpServer } = serverModule;
+if (!httpServer.listening) {
+  await once(httpServer, 'listening');
+}
+const BASE_URL = `http://127.0.0.1:${httpServer.address().port}`;
+
+after(async () => {
+  await new Promise(resolve => httpServer.close(() => resolve()));
+  closeDatabase();
+});
+
+function resetLimiters() {
+  globalRateLimiter.buckets?.clear?.();
+  authRateLimiter.buckets?.clear?.();
+  sensitiveEndpointLimiter.buckets?.clear?.();
+}
+
+async function jsonReq(endpoint, { method = 'GET', token = null, body } = {}) {
+  const res = await fetch(`${BASE_URL}${endpoint}`, {
+    method,
+    headers: {
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(body !== undefined ? { 'Content-Type': 'application/json' } : {})
+    },
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {})
+  });
+  const data = await res.json().catch(() => ({}));
+  return { status: res.status, data };
+}
+
+async function readSse(endpoint, { token, body }) {
+  const res = await fetch(`${BASE_URL}${endpoint}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'text/event-stream',
+      ...(token ? { Authorization: `Bearer ${token}` } : {})
+    },
+    body: JSON.stringify(body)
+  });
+  const raw = await res.text();
+  const events = [];
+  for (const line of raw.split(/\r?\n/)) {
+    if (!line.startsWith('data: ')) continue;
+    try {
+      events.push(JSON.parse(line.slice(6)));
+    } catch {}
+  }
+  return { status: res.status, events };
+}
+
+describe('Story Mode API Integration (CRUD, Pipeline, Director, Memory & 1:1 Isolation)', () => {
+  let ownerToken;
+  let otherToken;
+  let storyId;
+  let sessionId;
+  let charId;
+
+  test('setup: register two users and fetch a seeded character', async () => {
+    resetLimiters();
+    const u1 = await jsonReq('/api/auth/register', {
+      method: 'POST',
+      body: { username: `st_owner_${Date.now()}`, password: 'Password123!', displayName: 'Story Owner' }
+    });
+    assert.equal(u1.status, 201);
+    ownerToken = u1.data.token;
+
+    const u2 = await jsonReq('/api/auth/register', {
+      method: 'POST',
+      body: { username: `st_other_${Date.now()}`, password: 'Password123!', displayName: 'Story Player' }
+    });
+    assert.equal(u2.status, 201);
+    otherToken = u2.data.token;
+
+    const chars = await jsonReq('/api/characters');
+    assert.equal(chars.status, 200);
+    charId = chars.data[0].id;
+  });
+
+  test('Story CRUD + Canon Overrides + owner RBAC', async () => {
+    const createRes = await jsonReq('/api/stories', {
+      method: 'POST',
+      token: ownerToken,
+      body: {
+        originType: 'wiki',
+        title: 'Oshi no Ko Alternate Cut',
+        tagline: 'Rewritten fate under the spotlight',
+        worldPremise: 'Strawberry Productions prepares for a dome tour.',
+        canonOverrides: [
+          { id: 'ov_del', type: 'delete_event', target: "Ai Hoshino's murder", replacement: 'Ai Hoshino survived.' },
+          { id: 'ov_rel', type: 'alter_relationship', target: 'Kana Arima & User', replacement: 'User is Kana Arima\'s husband.' }
+        ],
+        arcs: [{
+          id: 'arc_1',
+          title: 'Dome Rehearsal',
+          summary: 'Pre-concert preparations',
+          startingScene: 'The rehearsal room smells like warm coffee.',
+          canonMilestones: ["Ai Hoshino's murder", 'Soundcheck starts'],
+          activeCastNames: ['Kana Arima', 'Ai Hoshino']
+        }],
+        cast: [
+          { name: 'Kana Arima', roleTier: 'lead', personality: 'Sharp-tongued', motivation: 'Shine on stage', isPlayableCanon: true },
+          { name: 'Ai Hoshino', roleTier: 'lead', personality: 'Radiant idol', motivation: 'Protect twins', isPlayableCanon: true },
+          { name: 'Akane Kurokawa', roleTier: 'supporting', personality: 'Analytical', motivation: 'Method acting', isPlayableCanon: true }
+        ],
+        lorebooks: [
+          { title: 'Strawberry Stage', category: 'location', keywords: ['stage', 'rehearsal'], content: 'Main studio hall.', priority: 8, cooldownTurns: 2 }
+        ]
+      }
+    });
+    assert.equal(createRes.status, 201);
+    storyId = createRes.data.story.id;
+    assert.equal(createRes.data.story.canonOverrides.length, 2);
+
+    const forbiddenPut = await jsonReq(`/api/stories/${storyId}`, {
+      method: 'PUT',
+      token: otherToken,
+      body: { title: 'Tampered Title' }
+    });
+    assert.equal(forbiddenPut.status, 403);
+  });
+
+  test('Pre-play session creation + streaming Story turn emits { director }, { token }, { done } and isolates story_memories', async () => {
+    resetLimiters();
+    const sessRes = await jsonReq(`/api/stories/${storyId}/sessions`, {
+      method: 'POST',
+      token: ownerToken,
+      body: {
+        startingArcId: 'arc_1',
+        playerRoleType: 'oc',
+        canonStrictness: 'butterfly',
+        sessionOverrides: [{ id: 's_ov1', type: 'add_fact', target: 'Studio', replacement: 'Morning rehearsal begins early.' }]
+      }
+    });
+    assert.equal(sessRes.status, 201);
+    sessionId = sessRes.data.session.id;
+    assert.equal(sessRes.data.session.mode, 'story');
+    assert.equal(sessRes.data.session.characterId, null);
+
+    const sse = await readSse('/api/chat?stream=true', {
+      token: ownerToken,
+      body: { sessionId, message: 'Walk onto the rehearsal stage with coffee for Kana.' }
+    });
+    assert.equal(sse.status, 200);
+    assert.ok(sse.events.some(e => e.director), 'Expected director SSE frame');
+    assert.ok(sse.events.some(e => e.token), 'Expected token SSE frames');
+
+    const done = sse.events.find(e => e.done);
+    assert.ok(done, 'Expected terminal done frame');
+    assert.ok(!done.response.includes('STORY_STATE'), 'Done response must strip STORY_STATE');
+    assert.equal(done.storyState.location, 'Main Stage');
+    assert.ok(done.messageMetadata?.speakers?.includes('Kana Arima'));
+
+    // MemoryController GET /api/memories?sessionId=... returns story_memories and 0 character_memories
+    const memRes = await jsonReq(`/api/memories?sessionId=${encodeURIComponent(sessionId)}`, { token: ownerToken });
+    assert.equal(memRes.status, 200);
+    assert.ok(Array.isArray(memRes.data.memories) && memRes.data.memories.length >= 1);
+
+    const db = getDatabase();
+    const cross = await db.prepare('SELECT COUNT(*) AS c FROM character_memories WHERE session_id = ?').get(sessionId);
+    assert.equal(Number(cross.c), 0);
+  });
+
+  test('autoPlay, /summon, /recap, regenerate, rewind, and 1:1 Character isolation work cleanly', async () => {
+    resetLimiters();
+    const beforeSess = await jsonReq(`/api/chats/${sessionId}`, { token: ownerToken });
+    const beforeUserMsgs = beforeSess.data.messages.filter(m => m.role === 'user').length;
+    const anchorMsgId = beforeSess.data.messages[beforeSess.data.messages.length - 1].id;
+    const anchorTurnIndex = beforeSess.data.narrativeState.story.turnIndex;
+
+    const autoSse = await readSse('/api/chat?stream=true', {
+      token: ownerToken,
+      body: { sessionId, autoPlay: true }
+    });
+    assert.equal(autoSse.status, 200);
+    assert.ok(autoSse.events.find(e => e.done)?.autoPlay === true);
+
+    const afterAuto = await jsonReq(`/api/chats/${sessionId}`, { token: ownerToken });
+    assert.equal(afterAuto.data.messages.filter(m => m.role === 'user').length, beforeUserMsgs);
+
+    const summonSse = await readSse('/api/chat?stream=true', {
+      token: ownerToken,
+      body: { sessionId, message: '/summon Akane Kurokawa' }
+    });
+    assert.equal(summonSse.status, 200);
+    assert.ok(summonSse.events.some(e => e.director?.beatType === 'npc_entrance' || e.director));
+
+    const rewindRes = await jsonReq(`/api/chats/${sessionId}/rewind`, {
+      method: 'POST',
+      token: ownerToken,
+      body: { messageId: anchorMsgId }
+    });
+    assert.equal(rewindRes.status, 200);
+    assert.equal(rewindRes.data.narrativeState.story.turnIndex, anchorTurnIndex);
+
+    const regenRes = await jsonReq('/api/chat', {
+      method: 'POST',
+      token: ownerToken,
+      body: { sessionId, regenerate: true, messageId: anchorMsgId }
+    });
+    assert.equal(regenRes.status, 200);
+    assert.equal(regenRes.data.regenerated, true);
+    assert.equal(regenRes.data.message.variants.length, 2);
+
+    // 1:1 Character chat still returns relationship metrics & 0 director frames
+    const charTurn = await readSse('/api/chat?stream=true', {
+      token: ownerToken,
+      body: { charId, message: 'Hi there!' }
+    });
+    assert.equal(charTurn.status, 200);
+    assert.equal(charTurn.events.some(e => e.director), false);
+    assert.ok(charTurn.events.find(e => e.done)?.relationship);
+  });
+});

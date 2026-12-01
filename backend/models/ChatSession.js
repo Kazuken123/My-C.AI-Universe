@@ -1,8 +1,26 @@
 import { normalizeRelationshipStage } from '../../frontend/js/relationship-contract.js';
 import crypto from 'node:crypto';
 import { BaseEntity } from './BaseEntity.js';
+import { ValidationError } from '../ai/errors.js';
 
 export const RELATIONSHIP_KEYS = ['affinity', 'trust', 'strain', 'relationshipStage', 'relationshipMood'];
+
+export function parseJsonObject(raw) {
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    return raw;
+  }
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return {};
+    try {
+      const parsed = JSON.parse(trimmed);
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+  return {};
+}
 
 export function snapshot(session) {
   return structuredClone(
@@ -77,6 +95,7 @@ export class ChatMessage extends BaseEntity {
     this.isPinned = Boolean(props.isPinned ?? props.is_pinned ?? false);
     this.rating = Number(props.rating ?? 0);
     this.position = Number(props.position ?? 0);
+    this.metadata = parseJsonObject(props.metadata ?? props.metadata_json);
 
     const rawVariants = Array.isArray(props.variants) && props.variants.length > 0
       ? props.variants
@@ -144,6 +163,7 @@ export class ChatMessage extends BaseEntity {
       isPinned: Boolean(row.is_pinned),
       rating: row.rating,
       position: row.position,
+      metadata: parseJsonObject(row.metadata_json),
       createdAt: row.created_at,
       variants
     });
@@ -157,6 +177,7 @@ export class ChatMessage extends BaseEntity {
       selectedVariantIndex: this.selectedVariantIndex,
       isPinned: this.isPinned,
       rating: this.rating,
+      metadata: this.metadata,
       createdAt: this.createdAt,
       variants: this.variants.map(v => v.toJSON())
     };
@@ -174,7 +195,13 @@ export class ChatSession extends BaseEntity {
       updatedAt: props.updatedAt || props.updated_at
     });
     this.userId = props.userId || props.user_id || null;
-    this.characterId = props.characterId || props.character_id;
+    const rawMode = String(props.mode ?? 'character').trim();
+    this.mode = rawMode || 'character';
+    const rawCharId = props.characterId ?? props.character_id ?? null;
+    const rawStoryId = props.storyId ?? props.story_id ?? null;
+    this.storyId = rawStoryId ? String(rawStoryId).trim() : null;
+    this.characterId = this.mode === 'story' ? null : (rawCharId ? String(rawCharId).trim() : null);
+    this.storyConfig = parseJsonObject(props.storyConfig ?? props.story_config ?? props.story_config_json);
     this.personaId = props.personaId || props.persona_id || 'persona_default';
     this.title = props.title || 'Chat';
     this.provider = props.provider || 'gemini';
@@ -192,6 +219,19 @@ export class ChatSession extends BaseEntity {
           m instanceof ChatMessage ? m : new ChatMessage({ ...m, sessionId: this.id, position: idx })
         )
       : [];
+  }
+
+  validate() {
+    if (this.mode !== 'character' && this.mode !== 'story') {
+      throw new ValidationError(`Invalid session mode: ${this.mode}`, 'mode');
+    }
+    if (this.mode === 'character' && !this.characterId) {
+      throw new ValidationError('characterId is required for character chat sessions', 'characterId');
+    }
+    if (this.mode === 'story' && !this.storyId) {
+      throw new ValidationError('storyId is required for story chat sessions', 'storyId');
+    }
+    return true;
   }
 
   addMessage(msgProps) {
@@ -231,7 +271,10 @@ export class ChatSession extends BaseEntity {
     return new ChatSession({
       id: row.id,
       userId: row.user_id || null,
-      characterId: row.character_id,
+      characterId: row.character_id || null,
+      mode: row.mode || 'character',
+      storyId: row.story_id || null,
+      storyConfig: row.story_config_json,
       personaId: row.persona_id || 'persona_default',
       title: row.title,
       provider: row.provider || 'gemini',
@@ -255,6 +298,9 @@ export class ChatSession extends BaseEntity {
       id: this.id,
       userId: this.userId,
       characterId: this.characterId,
+      mode: this.mode,
+      storyId: this.storyId,
+      storyConfig: this.storyConfig,
       personaId: this.personaId,
       title: this.title,
       provider: this.provider,

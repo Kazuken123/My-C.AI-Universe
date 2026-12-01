@@ -27,6 +27,7 @@
   <script type="module" src="/js/loading-bar.js"></script>
   <script type="module" src="/js/ambient-canvas.js"></script>
   <link rel="stylesheet" href="/css/orbit.css" />
+  <link rel="stylesheet" href="/css/atlas.css" />
   <link rel="stylesheet" href="/css/atlas-scene.css" />
   <script type="module" src="/js/orbit-motion.js"></script>
   <script type="module" src="/js/universe-scene.js"></script>
@@ -104,6 +105,10 @@
           <i class="ph-light ph-compass"></i>
           <span>Discover</span>
           <kbd class="nav-kbd">1</kbd>
+        </a>
+        <a href="/stories" class="nav-item" data-page="stories">
+          <i class="ph-light ph-book-open-text"></i>
+          <span>Stories</span>
         </a>
         <a href="/create" class="nav-item" data-page="create">
           <i class="ph-light ph-sparkle"></i>
@@ -256,7 +261,17 @@
         </section>
 
         <!-- Category Filter Pills & Bento Character Roster -->
-        <section class="section-block orbit-roster" id="character-roster" aria-labelledby="roster-heading"><div class="orbit-section-heading"><div><h2 id="roster-heading">Discover your next connection</h2><p id="roster-status" role="status">A familiar face. An unexpected adventure.</p></div>            <div class="select-wrap">
+        <section class="section-block orbit-roster" id="character-roster" aria-labelledby="roster-heading"><div class="orbit-section-heading"><div><h2 id="roster-heading">Discover your next connection</h2><p id="roster-status" role="status">A familiar face. An unexpected adventure.</p></div>
+          <div class="discover-mode-row">
+            <div class="atlas-discover-mode-toggle" id="discover-mode-toggle" role="group" aria-label="Catalogue Mode">
+              <button type="button" class="discover-mode-btn active" data-discover-mode="characters" aria-pressed="true">Characters</button>
+              <button type="button" class="discover-mode-btn" data-discover-mode="stories" aria-pressed="false">Stories</button>
+            </div>
+            <a href="/create-story" class="btn-secondary btn-sm discover-create-story-btn" id="btnDiscoverCreateStory">
+              <i class="ph-light ph-plus" aria-hidden="true"></i>
+              <span>Create Story</span>
+            </a>
+            <div class="select-wrap">
               <i class="ph-light ph-funnel-simple select-icon"></i>
               <select class="select-control" id="discoverSort" aria-label="Sort characters">
                 <option value="popular">Most Interactions</option>
@@ -264,7 +279,9 @@
                 <option value="newest">Recently Added</option>
                 <option value="name">Alphabetical (A–Z)</option>
               </select>
-            </div></div>
+            </div>
+          </div>
+        </div>
           <div class="roster-filter-bar">
             <div class="category-pills" id="category-pills" role="group" aria-label="Character Categories">
               <button class="category-pill active" data-category="All" type="button">All Canon</button>
@@ -276,6 +293,12 @@
               <button class="category-pill" data-category="Mystery" type="button">Mystery</button>
               <button class="category-pill" data-category="Helper" type="button">Mentor</button>
               <button class="category-pill" data-category="Original" type="button">Original</button>
+            </div>
+            <div class="category-pills story-origin-chips" id="story-origin-pills" role="group" aria-label="Story Origin Filters" hidden>
+              <button class="category-pill story-origin-chip active" data-story-origin="all" type="button" aria-pressed="true">All Stories</button>
+              <button class="category-pill story-origin-chip" data-story-origin="wiki" type="button" aria-pressed="false">Wiki Universe</button>
+              <button class="category-pill story-origin-chip" data-story-origin="original" type="button" aria-pressed="false">Original</button>
+              <button class="category-pill story-origin-chip" data-story-origin="mine" type="button" aria-pressed="false">My Stories</button>
             </div>
           </div>
 

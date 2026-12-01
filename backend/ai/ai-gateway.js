@@ -6,6 +6,8 @@ import {
   buildRecencyStageNote,
   buildVariationNote
 } from './prompt/characterPrompt.js';
+import { compileStorySystemPrompt, buildStoryDepth0Anchor } from './prompt/ensemble-prompt.js';
+import { findBalancedJsonEnd, stripStateTags } from '../services/relationship.service.js';
 import { buildResponseAlternativesNote } from './prompt/responseAlternatives.js';
 
 export const ALLOWED_PROVIDERS = ['gemini', 'ollama', 'modal_gemma'];
@@ -33,11 +35,10 @@ export function isGemini35Model(model) {
 
 export function stripThoughtAndRelTags(content) {
   if (typeof content !== 'string') return '';
-  return content
-    .replace(/<(?:thought|subtext)>[\s\S]*?<\/(?:thought|subtext)>/gi, '')
-    .replace(/\[\[REL_STATE:[\s\S]*?\]\]/gi, '')
-    .trim();
+  return stripStateTags(content);
 }
+
+export const stripThoughtAndStateTags = stripThoughtAndRelTags;
 
 export function normalizeProvider(provider = config.AI_PROVIDER || 'gemini', allowed = ALLOWED_PROVIDERS) {
   if (typeof provider !== 'string' || !allowed.includes(provider.trim().toLowerCase())) {
@@ -57,7 +58,7 @@ export function resolveStoredProvider(storedProvider, fallback = config.AI_PROVI
 }
 
 export function isKanaArima(character) {
-  if (!character) return false;
+  if (!character || character.mode === 'story') return false;
   const id = String(character.id || character._id || '').trim();
   const name = String(character.name || '').toLowerCase().trim();
   return id === '1766394139616' || name.includes('kana');
@@ -76,7 +77,7 @@ export function resolveProviderForCharacter(character, requestedProvider, allowe
     normalizedRequested = normalizeProvider(requestedProvider, allowed);
   }
 
-  if (isKanaArima(character)) {
+  if (character?.mode !== 'story' && isKanaArima(character)) {
     if (hasValidModalEndpoint()) {
       if (normalizedRequested === 'ollama') {
         return 'ollama';
@@ -121,13 +122,23 @@ export function defaultTimeoutFor(provider, opts = {}) {
   return config.AI_TIMEOUT || 30000;
 }
 
+function isStoryModeRequest(character, options = {}) {
+  return Boolean(
+    options?.storyMode ||
+    options?.story ||
+    options?.mode === 'story' ||
+    character?.mode === 'story'
+  );
+}
+
 /**
  * Single canonical turn-normalization pipeline for multi-turn chat providers (Gemini & ModalGemma).
- * Strips historical <thought>/<subtext>/[[REL_STATE:...]], merges consecutive same-role turns,
- * ensures an opening 'user' turn, and attaches recency/variation/response-alternatives notes.
+ * Strips historical <thought>/<subtext>/[[REL_STATE:...]]/[[STORY_STATE:...]], merges consecutive same-role turns,
+ * ensures an opening 'user' turn, and attaches recency/variation/response-alternatives notes (or Story Depth-0 anchor).
  */
 export function buildNormalizedTurns({ character = {}, userMsg = '', memory = null, options = {} } = {}) {
   const safeOptions = options || {};
+  const isStory = isStoryModeRequest(character, safeOptions);
   const sanitize = safeOptions.provider === 'gemini' ? sanitizePromptForGemini : (t) => t;
   const rawTurns = [];
 
@@ -146,7 +157,9 @@ export function buildNormalizedTurns({ character = {}, userMsg = '', memory = nu
   const trimmedUserMsg = userMsg ? String(userMsg).trim() : '';
   if (trimmedUserMsg) {
     rawTurns.push({ role: 'user', text: sanitize(trimmedUserMsg) });
-  } else if (safeOptions.fallbackContinuationPrompt && (rawTurns.length === 0 || rawTurns[rawTurns.length - 1].role !== 'user')) {
+  } else if (isStory && (safeOptions.autoPlay || safeOptions.storyAutoPlay || safeOptions.fallbackContinuationPrompt) && (rawTurns.length === 0 || rawTurns[rawTurns.length - 1].role !== 'user')) {
+    rawTurns.push({ role: 'user', text: '*[Auto-Play: Advance the scene naturally based on active cast agendas and director beat.]*' });
+  } else if (!isStory && safeOptions.fallbackContinuationPrompt && (rawTurns.length === 0 || rawTurns[rawTurns.length - 1].role !== 'user')) {
     rawTurns.push({ role: 'user', text: `*Continues the scene naturally as ${character?.name || 'character'}*` });
   }
 
@@ -163,19 +176,36 @@ export function buildNormalizedTurns({ character = {}, userMsg = '', memory = nu
   if (mergedTurns.length > 0 && mergedTurns[0].role === 'model') {
     mergedTurns.unshift({
       role: 'user',
-      text: safeOptions.openingUserTurn || '[Scene Start]'
+      text: safeOptions.openingUserTurn || (isStory ? '[Story Scene Begins]' : '[Scene Start]')
     });
   }
 
   if (mergedTurns.length > 0) {
-    const targetName = safeOptions.persona?.name || 'User';
-    const stageNote = [
-      safeOptions.relationship && safeOptions.labPromptVersion !== 'character-v1'
-        ? buildRecencyStageNote(safeOptions.relationship, character, targetName, safeOptions.appraisalManaged)
-        : '',
-      buildVariationNote(memory, character?.name),
-      buildResponseAlternativesNote(safeOptions)
-    ].filter(Boolean).join('\n');
+    let stageNote = '';
+    if (isStory) {
+      const storyObj = safeOptions.story || character;
+      const storyStateObj = safeOptions.storyState || safeOptions.session?.narrativeState?.story || {};
+      const sessionObj = safeOptions.session || { storyConfig: safeOptions.storyConfig || {} };
+      const storyAnchor = safeOptions.storyDepth0Anchor || buildStoryDepth0Anchor(
+        storyObj,
+        storyStateObj,
+        safeOptions.directorBeat || null,
+        safeOptions.slashCommand || null,
+        sessionObj
+      );
+      stageNote = [storyAnchor, safeOptions.labAlternatives ? buildResponseAlternativesNote(safeOptions) : '']
+        .filter(Boolean)
+        .join('\n');
+    } else {
+      const targetName = safeOptions.persona?.name || 'User';
+      stageNote = [
+        safeOptions.relationship && safeOptions.labPromptVersion !== 'character-v1'
+          ? buildRecencyStageNote(safeOptions.relationship, character, targetName, safeOptions.appraisalManaged)
+          : '',
+        buildVariationNote(memory, character?.name),
+        buildResponseAlternativesNote(safeOptions)
+      ].filter(Boolean).join('\n');
+    }
 
     if (stageNote) {
       const noteText = sanitize(stageNote);
@@ -200,20 +230,69 @@ export function buildSystemInstruction(character, options = {}) {
   const safeOptions = options || {};
   const provider = safeOptions.provider || 'gemini';
   const model = safeOptions.model;
-  const compiled = generateCharacterPrompt(character, {
-    ...safeOptions,
-    omitThoughtTag: safeOptions.omitThoughtTag ?? isGemini35Model(model),
-    skipExemplars: safeOptions.skipExemplars ?? (provider === 'modal_gemma')
-  });
+  const isStory = isStoryModeRequest(character, safeOptions);
+
+  let compiled;
+  if (isStory) {
+    const storyObj = safeOptions.story || character || {};
+    const sessionObj = safeOptions.session || {
+      storyConfig: safeOptions.storyConfig || {},
+      narrativeState: { story: safeOptions.storyState || {} }
+    };
+    compiled = compileStorySystemPrompt(storyObj, sessionObj, {
+      ...safeOptions,
+      omitThoughtTag: safeOptions.omitThoughtTag ?? isGemini35Model(model)
+    });
+  } else {
+    compiled = generateCharacterPrompt(character, {
+      ...safeOptions,
+      omitThoughtTag: safeOptions.omitThoughtTag ?? isGemini35Model(model),
+      skipExemplars: safeOptions.skipExemplars ?? (provider === 'modal_gemma')
+    });
+  }
+
   return provider === 'gemini' ? sanitizePromptForGemini(compiled) : compiled;
 }
 
 export function buildFullPrompt(character, userMsg, memory = null, options = {}) {
   const safeOptions = options || {};
+  const isStory = isStoryModeRequest(character, safeOptions);
   const charName = character?.name || 'Character';
   const userName = safeOptions.persona?.name || 'User';
+  const systemPrompt = buildSystemInstruction(character, { ...safeOptions, userMsg, memory });
+
+  if (isStory) {
+    const storyHistory = (Array.isArray(memory) ? memory : [])
+      .map(msg => {
+        if (!msg || !msg.content) return '';
+        if (msg.role === 'user') return `${userName}: ${msg.content}`;
+        return stripThoughtAndRelTags(msg.content);
+      })
+      .filter(Boolean)
+      .join('\n');
+
+    const storyObj = safeOptions.story || character;
+    const storyStateObj = safeOptions.storyState || safeOptions.session?.narrativeState?.story || {};
+    const sessionObj = safeOptions.session || { storyConfig: safeOptions.storyConfig || {} };
+    const storyAnchor = safeOptions.storyDepth0Anchor || buildStoryDepth0Anchor(
+      storyObj,
+      storyStateObj,
+      safeOptions.directorBeat || null,
+      safeOptions.slashCommand || null,
+      sessionObj
+    );
+    const trimmedUserMsg = userMsg ? String(userMsg).trim() : '';
+
+    return [
+      systemPrompt,
+      storyHistory,
+      trimmedUserMsg ? `${userName}: ${trimmedUserMsg}` : '',
+      storyAnchor,
+      'Narrator / Cast:'
+    ].filter(Boolean).join('\n\n');
+  }
+
   const conversationHistory = generateConversationHistory(memory, charName, userName);
-  const systemPrompt = buildSystemInstruction(character, safeOptions);
   const variationNote = buildVariationNote(memory, charName);
   const approachNote = buildResponseAlternativesNote(safeOptions);
 
@@ -449,8 +528,24 @@ export class AIGateway {
       signal,
       safetySettings: PERMISSIVE_SAFETY_SETTINGS
     });
-    const cleaned = String(raw || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
-    return JSON.parse(cleaned);
+    const rawStr = String(raw || '').trim();
+    const fenced = rawStr.match(/```(?:json)?\s*([\s\S]*?)```/i);
+    const cleaned = (fenced ? fenced[1] : rawStr)
+      .trim()
+      .replace(/^```(?:json)?\s*/i, '')
+      .replace(/\s*```$/, '');
+    try {
+      return JSON.parse(cleaned);
+    } catch (parseErr) {
+      const braceIdx = cleaned.indexOf('{');
+      if (braceIdx !== -1) {
+        const endIdx = findBalancedJsonEnd(cleaned, braceIdx);
+        if (endIdx !== -1) {
+          return JSON.parse(cleaned.slice(braceIdx, endIdx + 1));
+        }
+      }
+      throw parseErr;
+    }
   }
 
   async #processQueue() {

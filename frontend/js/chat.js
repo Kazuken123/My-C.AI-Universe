@@ -5,8 +5,123 @@ import { deduplicateSessionsByCharacter, setActiveSessionForCharacter, getActive
 import { openVoicePickerModal } from './voice-picker.js';
 import { stripStreamingRelState, sanitizeTextForSpeech } from './shared/text-sanitize.js';
 import { ChatSessionModel } from './shared/chat-session-model.js';
+import { getSessionScopeKey, getActiveSessionForStory, setActiveSessionForStory, clearActiveSessionForStory } from './shared/session-store.js';
 
 export { stripStreamingRelState };
+
+const STORY_SPEAKER_PALETTE = ['#c4b5fd', '#79c9ef', '#34d399', '#fbbf24', '#f472b6', '#a5b4fc'];
+
+const STORY_SLASH_COMMANDS = [
+  { cmd: '/event', usage: '/event [description]', desc: 'Trigger a world or plot event', hasCastAutocomplete: false },
+  { cmd: '/summon', usage: '/summon <Name>', desc: 'Bring a cast member into the scene', hasCastAutocomplete: true },
+  { cmd: '/timeskip', usage: '/timeskip [duration]', desc: 'Advance scene time or skip ahead', hasCastAutocomplete: false },
+  { cmd: '/meanwhile', usage: '/meanwhile [Name]', desc: 'Cutaway to an off-screen character', hasCastAutocomplete: true },
+  { cmd: '/recap', usage: '/recap', desc: 'Summarize current canon & story state', hasCastAutocomplete: false }
+];
+
+function safeImageUrl(url, fallback = '/favicon.svg') {
+  const raw = String(url || '').trim();
+  if (!raw) return fallback;
+  if (/^(https?:\/\/|\/(?!\/)|data:image\/)/i.test(raw)) return raw;
+  return fallback;
+}
+
+function getSpeakerVisual(speakerName, story) {
+  const cleanName = String(speakerName || '').trim();
+  const lower = cleanName.toLowerCase();
+  const cast = Array.isArray(story?.cast) ? story.cast : [];
+  let matched = cast.find(c => String(c?.name || '').trim().toLowerCase() === lower);
+  if (!matched && lower.length >= 2) {
+    const partial = cast.filter(c => {
+      const cname = String(c?.name || '').trim().toLowerCase();
+      return cname && (cname.startsWith(lower) || cname.split(/\s+/)[0] === lower);
+    });
+    if (partial.length === 1) matched = partial[0];
+  }
+  let hash = 0;
+  for (let i = 0; i < lower.length; i += 1) {
+    hash = ((hash << 5) - hash + lower.charCodeAt(i)) | 0;
+  }
+  const color = STORY_SPEAKER_PALETTE[Math.abs(hash) % STORY_SPEAKER_PALETTE.length];
+  return {
+    name: matched?.name || cleanName,
+    avatar: matched?.avatar ? safeImageUrl(matched.avatar, '') : '',
+    color
+  };
+}
+
+/**
+ * Format ensemble Story Mode multi-speaker output (`**Character Name**: "Dialogue"`) safely into HTML
+ */
+export function formatStoryMessageHtml(rawText, story = null) {
+  const sanitized = stripStreamingRelState(rawText);
+  if (!sanitized) return '';
+
+  const lines = String(sanitized).split(/\r?\n/);
+  const blocks = [];
+  let currentSpeaker = null;
+  let narrationBuf = [];
+
+  const flushNarration = () => {
+    if (narrationBuf.length > 0) {
+      blocks.push({ type: 'narration', text: narrationBuf.join('\n') });
+      narrationBuf = [];
+    }
+  };
+  const flushSpeaker = () => {
+    if (currentSpeaker) {
+      blocks.push({ type: 'speaker', name: currentSpeaker.name, text: currentSpeaker.lines.join('\n') });
+      currentSpeaker = null;
+    }
+  };
+
+  for (const line of lines) {
+    if (!line.trim()) {
+      flushSpeaker();
+      flushNarration();
+      continue;
+    }
+
+    const boldMatch = line.match(/^\s*\*\*([^*\n]{1,60})\*\*\s*:\s*(.*)$/);
+    const plainMatch = !boldMatch ? line.match(/^\s*([A-Z\u00C0-\u024F][\w\s'.-]{0,38})\s*:\s+(.+)$/) : null;
+    const matchedName = boldMatch?.[1]?.trim() || (plainMatch && !/^https?$/i.test(plainMatch[1].trim()) ? plainMatch[1].trim() : '');
+    const matchedBody = boldMatch ? boldMatch[2] : (matchedName ? plainMatch[2] : '');
+
+    if (matchedName) {
+      flushNarration();
+      flushSpeaker();
+      currentSpeaker = { name: matchedName, lines: matchedBody ? [matchedBody] : [] };
+    } else if (currentSpeaker) {
+      currentSpeaker.lines.push(line);
+    } else {
+      narrationBuf.push(line);
+    }
+  }
+  flushSpeaker();
+  flushNarration();
+
+  const hasSpeaker = blocks.some(b => b.type === 'speaker');
+  if (!hasSpeaker) {
+    return `<div class="story-narration-block">${formatRoleplayText(sanitized)}</div>`;
+  }
+
+  return `<div class="story-speaker-list">${blocks.map(block => {
+    if (block.type === 'narration') {
+      return `<div class="story-narration-block">${formatRoleplayText(block.text)}</div>`;
+    }
+    const vis = getSpeakerVisual(block.name, story);
+    const bodyHtml = formatRoleplayText(block.text || '');
+    return `<div class="story-speaker-block" style="--speaker-color: ${escapeHtml(vis.color)}">
+      <div class="story-speaker-head">
+        ${vis.avatar
+          ? `<img class="story-speaker-avatar" src="${escapeHtml(vis.avatar)}" alt="${escapeHtml(vis.name)}" onerror="this.style.display='none'" />`
+          : `<span class="story-speaker-dot" aria-hidden="true"></span>`}
+        <span>${escapeHtml(vis.name)}</span>
+      </div>
+      <div class="story-speaker-body">${bodyHtml}</div>
+    </div>`;
+  }).join('')}</div>`;
+}
 
 /**
  * Format light-novel roleplay markup safely into HTML
@@ -128,9 +243,109 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
   const continueRow = document.getElementById('continue-chatting-row');
   const continueSection = document.getElementById('continue-chatting-section');
 
+  // Story Mode HUD, Slash Palette & Drawer Elements
+  const storyHeaderOriginBadge = document.getElementById('storyHeaderOriginBadge');
+  const storyHudBar = document.getElementById('storyHudBar');
+  const storyHudLocation = document.getElementById('storyHudLocation');
+  const storyHudTimeArc = document.getElementById('storyHudTimeArc');
+  const storyHudCastList = document.getElementById('storyHudCastList');
+  const storyHudMeter = document.getElementById('storyHudMeter');
+  const storyHudMeterLabel = document.getElementById('storyHudMeterLabel');
+  const storyHudMeterVal = document.getElementById('storyHudMeterVal');
+  const storyNpcPopover = document.getElementById('storyNpcPopover');
+  const storyNpcAvatar = document.getElementById('storyNpcAvatar');
+  const storyNpcName = document.getElementById('storyNpcName');
+  const storyNpcRole = document.getElementById('storyNpcRole');
+  const storyNpcMetrics = document.getElementById('storyNpcMetrics');
+  const storyNpcNote = document.getElementById('storyNpcNote');
+  const btnCloseStoryNpcPopover = document.getElementById('btnCloseStoryNpcPopover');
+  const storySlashPalette = document.getElementById('storySlashPalette');
+  const autoPlayBtn = document.getElementById('autoPlayBtn');
+  const storySlashHintBtn = document.getElementById('storySlashHintBtn');
+  const btnOpenStoryInspector = document.getElementById('btnOpenStoryInspector');
+  const btnOpenStoryLobby = document.getElementById('btnOpenStoryLobby');
+  const tabStoryCast = document.getElementById('tabStoryCast');
+  const tabStoryEvents = document.getElementById('tabStoryEvents');
+  const tabStoryMemories = document.getElementById('tabStoryMemories');
+  const storyDrawerCastPanel = document.getElementById('storyDrawerCastPanel');
+  const storyDrawerEventsPanel = document.getElementById('storyDrawerEventsPanel');
+  const storyDrawerMemoriesPanel = document.getElementById('storyDrawerMemoriesPanel');
+
   let autoSpeakTTS = false;
   let isSending = false;
+  let lastNpcTriggerEl = null;
+  let slashPaletteItems = [];
+  let slashSelectedIdx = 0;
   const sessionModel = new ChatSessionModel({ client: api });
+
+  function isStoryMode(session = appState.activeSession) {
+    if (session?.mode === 'story') return true;
+    if (session && !session.characterId && session.storyId) return true;
+    return Boolean(appState.activeStory && !appState.activeCharacter);
+  }
+
+  function getActiveSubject() {
+    return isStoryMode() ? appState.activeStory : appState.activeCharacter;
+  }
+
+  function closeStoryNpcPopover(restoreFocus = false) {
+    if (storyNpcPopover && !storyNpcPopover.classList.contains('hidden')) {
+      storyNpcPopover.classList.add('hidden');
+    }
+    storyHudCastList?.querySelectorAll('.story-cast-pill[aria-expanded="true"]').forEach(el => {
+      el.setAttribute('aria-expanded', 'false');
+    });
+    if (restoreFocus && lastNpcTriggerEl && document.contains(lastNpcTriggerEl)) {
+      lastNpcTriggerEl.focus();
+    }
+  }
+
+  function closeSlashPalette(restoreFocus = false) {
+    if (storySlashPalette && !storySlashPalette.classList.contains('hidden')) {
+      storySlashPalette.classList.add('hidden');
+      storySlashPalette.innerHTML = '';
+    }
+    slashPaletteItems = [];
+    slashSelectedIdx = 0;
+    if (restoreFocus && chatInput) {
+      chatInput.focus();
+    }
+  }
+
+  function setModeUI(mode) {
+    const storyActive = mode === 'story';
+    closeRelPopover();
+    closeStoryNpcPopover(false);
+    closeSlashPalette(false);
+
+    if (storyActive && (document.getElementById('pane-lore')?.classList.contains('active') || document.getElementById('pane-memories')?.classList.contains('active'))) {
+      switchDrawerPane('pane-menu', 'Profile');
+    } else if (!storyActive && document.getElementById('pane-story')?.classList.contains('active')) {
+      switchDrawerPane('pane-menu', 'Profile');
+    }
+
+    storyHudBar?.classList.toggle('hidden', !storyActive);
+    storyHeaderOriginBadge?.classList.toggle('hidden', !storyActive);
+    autoPlayBtn?.classList.toggle('hidden', !storyActive);
+    storySlashHintBtn?.classList.toggle('hidden', !storyActive);
+    btnOpenStoryInspector?.classList.toggle('hidden', !storyActive);
+    btnOpenStoryLobby?.classList.toggle('hidden', !storyActive);
+
+    chatRelationshipBar?.classList.toggle('hidden', storyActive);
+    updateCmdBtn?.classList.toggle('hidden', storyActive);
+    selectVoiceBtn?.classList.toggle('hidden', storyActive);
+    btnOpenDossier?.classList.toggle('hidden', storyActive);
+    memoryNotebookBtn?.classList.toggle('hidden', storyActive);
+    addMemoryForm?.classList.toggle('hidden', storyActive);
+
+    if (chatInput) {
+      if (storyActive) {
+        chatInput.setAttribute('aria-controls', 'storySlashPalette');
+      } else {
+        chatInput.removeAttribute('aria-controls');
+      }
+    }
+  }
 
   /**
    * Locks or unlocks the chat composer controls while streaming.
@@ -140,6 +355,7 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
   function setComposerBusy(busy, showThinking = false) {
     if (sendBtn) sendBtn.disabled = busy;
     if (continueBtn) continueBtn.disabled = busy;
+    if (autoPlayBtn) autoPlayBtn.disabled = busy;
     // For thinking state, optionally add an indicator to the composer or sendBtn
     if (busy && showThinking) {
       sendBtn?.classList.add('thinking');
@@ -154,7 +370,10 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
   }
 
   if (btnBackToDiscover) {
-    btnBackToDiscover.addEventListener('click', () => navigateTo('discover'));
+    btnBackToDiscover.addEventListener('click', (e) => {
+      e.preventDefault();
+      navigateTo(isStoryMode() ? 'stories' : 'discover');
+    });
   }
 
   if (scrollWrap) {
@@ -465,6 +684,42 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
     });
   }
 
+  if (btnOpenStoryInspector) {
+    btnOpenStoryInspector.addEventListener('click', () => {
+      switchDrawerPane('pane-story', 'Story World & Cast');
+    });
+  }
+
+  const switchStoryDrawerTab = (tabName) => {
+    const tabs = [
+      { btn: tabStoryCast, panel: storyDrawerCastPanel, key: 'cast' },
+      { btn: tabStoryEvents, panel: storyDrawerEventsPanel, key: 'events' },
+      { btn: tabStoryMemories, panel: storyDrawerMemoriesPanel, key: 'memories' }
+    ];
+    for (const t of tabs) {
+      const active = t.key === tabName;
+      t.btn?.setAttribute('aria-selected', String(active));
+      t.panel?.classList.toggle('hidden', !active);
+    }
+  };
+
+  tabStoryCast?.addEventListener('click', () => switchStoryDrawerTab('cast'));
+  tabStoryEvents?.addEventListener('click', () => switchStoryDrawerTab('events'));
+  tabStoryMemories?.addEventListener('click', () => switchStoryDrawerTab('memories'));
+
+  if (btnCloseStoryNpcPopover) {
+    btnCloseStoryNpcPopover.addEventListener('click', () => closeStoryNpcPopover(true));
+  }
+
+  if (storyHudMeter) {
+    storyHudMeter.addEventListener('click', () => {
+      if (!isStoryMode()) return;
+      openRightDrawer();
+      switchDrawerPane('pane-story', 'Story World & Cast');
+      switchStoryDrawerTab('events');
+    });
+  }
+
   if (memoryNotebookBtn && rightDrawer) {
     memoryNotebookBtn.addEventListener('click', () => {
       openRightDrawer();
@@ -502,6 +757,25 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
   }
 
   document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !event.defaultPrevented) {
+      if (storySlashPalette && !storySlashPalette.classList.contains('hidden')) {
+        event.preventDefault();
+        closeSlashPalette(true);
+        return;
+      }
+      if (storyNpcPopover && !storyNpcPopover.classList.contains('hidden')) {
+        event.preventDefault();
+        closeStoryNpcPopover(true);
+        return;
+      }
+      if (chatRelationshipPopover && !chatRelationshipPopover.classList.contains('hidden')) {
+        event.preventDefault();
+        closeRelPopover();
+        chatRelationshipBar?.focus();
+        return;
+      }
+    }
+
     const drawer = chatHistoryDrawer && !chatHistoryDrawer.classList.contains('hidden')
       ? chatHistoryDrawer
       : rightDrawer?.classList.contains('open') ? rightDrawer : null;
@@ -648,6 +922,16 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
     if (chatRelationshipPopover && !chatRelationshipPopover.classList.contains('hidden')) {
       if (!chatRelationshipPopover.contains(e.target) && !chatRelationshipBar?.contains(e.target)) {
         closeRelPopover();
+      }
+    }
+    if (storyNpcPopover && !storyNpcPopover.classList.contains('hidden')) {
+      if (!storyNpcPopover.contains(e.target) && !storyHudCastList?.contains(e.target)) {
+        closeStoryNpcPopover(false);
+      }
+    }
+    if (storySlashPalette && !storySlashPalette.classList.contains('hidden')) {
+      if (!storySlashPalette.contains(e.target) && e.target !== chatInput && !storySlashHintBtn?.contains(e.target)) {
+        closeSlashPalette(false);
       }
     }
   });
@@ -811,32 +1095,154 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
       sidebarSessionCount.textContent = String(dedupedSessions.length);
     }
 
-    sidebarRecentList.innerHTML = dedupedSessions.slice(0, 10).map(s => `
-      <div class="recent-chat-item ${appState.activeCharacter?.id === s.characterId ? 'active' : ''}" data-open-session="${escapeHtml(s.id)}" data-session-char="${escapeHtml(s.characterId)}">
+    sidebarRecentList.innerHTML = dedupedSessions.slice(0, 10).map(s => {
+      const isStory = s.mode === 'story' || (!s.characterId && Boolean(s.storyId));
+      const isActive = isStory
+        ? Boolean(appState.activeStory?.id && appState.activeStory.id === s.storyId)
+        : Boolean(appState.activeCharacter?.id && appState.activeCharacter.id === s.characterId);
+      const displayName = isStory ? (s.storyTitle || s.title || 'Story') : (s.characterName || s.title || 'Character');
+      const avatarSrc = isStory
+        ? safeImageUrl(s.storyCoverImage, '/favicon.svg')
+        : (s.characterAvatar || '');
+      return `
+      <div class="recent-chat-item ${isActive ? 'active' : ''}" data-open-session="${escapeHtml(s.id)}" data-session-mode="${isStory ? 'story' : 'character'}" data-session-char="${escapeHtml(s.characterId || '')}" data-session-story="${escapeHtml(s.storyId || '')}">
         <span class="recent-chat-avatar-wrap">
-          <img class="recent-chat-avatar" src="${escapeHtml(s.characterAvatar || '')}" alt="${escapeHtml(s.characterName)}" onerror="this.src='https://api.dicebear.com/9.x/adventurer/svg?seed=Fallback'" />
+          <img class="recent-chat-avatar" src="${escapeHtml(avatarSrc)}" alt="${escapeHtml(displayName)}" onerror="this.src='https://api.dicebear.com/9.x/adventurer/svg?seed=Fallback'" />
         </span>
         <div class="recent-chat-meta">
-          <div class="recent-chat-name">${escapeHtml(s.characterName)}</div>
+          <div class="recent-chat-name">${escapeHtml(displayName)}${isStory ? ' <span class="recent-chat-badge">Story</span>' : ''}</div>
           <div class="recent-chat-preview">${escapeHtml((s.lastMessage || '').replace(/\*/g, '').slice(0, 48))}</div>
         </div>
       </div>
-    `).join('');
+    `;
+    }).join('');
 
     sidebarRecentList.querySelectorAll('[data-open-session]').forEach(el => {
       el.addEventListener('click', () => {
-        openChatWithCharacter(el.dataset.sessionChar, el.dataset.openSession);
+        if (el.dataset.sessionMode === 'story' && el.dataset.sessionStory) {
+          openChatWithStory(el.dataset.sessionStory, el.dataset.openSession);
+        } else {
+          openChatWithCharacter(el.dataset.sessionChar, el.dataset.openSession);
+        }
       });
     });
   }
 
   /**
-   * Render saved conversation threads for the active character in the History Drawer
+   * Render saved conversation threads for the active character or story in the History Drawer
    */
   let historyRequest = 0;
 
   async function renderCharacterHistory() {
-    if (!chatHistoryList || !appState.activeCharacter) return;
+    if (!chatHistoryList) return;
+
+    if (isStoryMode()) {
+      const story = appState.activeStory;
+      if (!story) return;
+      const request = ++historyRequest;
+      const isCurrent = () => request === historyRequest && appState.activeStory?.id === story.id;
+      try {
+        chatHistoryList.innerHTML = `
+          <div style="padding: 24px; text-align: center; color: var(--text-muted); font-size: 0.8rem;">
+            Loading story playthroughs...
+          </div>
+        `;
+        let storySessions = [];
+        try {
+          const allSessions = await api.getChatSessions();
+          storySessions = (Array.isArray(allSessions) ? allSessions : []).filter(
+            s => (s.mode === 'story' || (!s.characterId && Boolean(s.storyId))) && s.storyId === story.id
+          );
+        } catch {
+          storySessions = Array.isArray(appState.sessions)
+            ? appState.sessions.filter(s => s.storyId === story.id)
+            : [];
+        }
+        if (!isCurrent()) return;
+        if (!storySessions.length) {
+          chatHistoryList.innerHTML = `
+            <div style="padding: 32px 16px; text-align: center; color: var(--text-muted); font-size: 0.85rem;">
+              No playthroughs found for ${escapeHtml(story.title)}.
+            </div>
+          `;
+          return;
+        }
+        storySessions.sort((a, b) => new Date(b.updatedAt || 0) - new Date(a.updatedAt || 0));
+        const currentSessionId = appState.activeSession?.id;
+        const currentSession = storySessions.find(s => s.id === currentSessionId);
+        const otherSessions = storySessions.filter(s => s.id !== currentSessionId);
+        const renderStoryItem = (s, isCurr = false) => {
+          const timeStr = formatRelativeTime(s.updatedAt);
+          const snippet = (s.lastMessage || '').replace(/\*/g, '').trim() || 'No messages yet';
+          return `
+            <div class="history-thread-item ${isCurr ? 'is-current' : ''}" data-history-session="${escapeHtml(s.id)}">
+              ${isCurr ? '<span class="history-current-label">Current playthrough</span>' : ''}
+              <div class="history-thread-meta">
+                <span class="history-thread-time">${escapeHtml(timeStr)}</span>
+                <button class="history-thread-del" data-del-history-session="${escapeHtml(s.id)}" type="button" title="Delete Playthrough" aria-label="Delete Playthrough">
+                  <i class="ph-light ph-trash"></i>
+                </button>
+              </div>
+              <button type="button" class="history-thread-snippet atlas-history-open">${escapeHtml(snippet)}</button>
+            </div>
+          `;
+        };
+        let html = '';
+        if (currentSession) html += renderStoryItem(currentSession, true);
+        for (const s of otherSessions) html += renderStoryItem(s, false);
+        chatHistoryList.innerHTML = html;
+
+        chatHistoryList.querySelectorAll('.history-thread-item').forEach(item => {
+          item.addEventListener('click', (e) => {
+            if (e.target.closest('.history-thread-del')) return;
+            const targetSessionId = item.dataset.historySession;
+            if (targetSessionId && targetSessionId !== appState.activeSession?.id) {
+              openChatWithStory(story.id, targetSessionId);
+            }
+          });
+        });
+
+        chatHistoryList.querySelectorAll('[data-del-history-session]').forEach(btn => {
+          btn.addEventListener('click', async (e) => {
+            e.stopPropagation();
+            const targetId = btn.dataset.delHistorySession;
+            if (!targetId) return;
+            if (!confirm('Are you sure you want to delete this playthrough?')) return;
+            try {
+              await api.deleteChatSession(targetId);
+              clearActiveSessionForStory(story.id, targetId);
+              showToast('Playthrough deleted.');
+              if (Array.isArray(appState.sessions)) {
+                appState.sessions = appState.sessions.filter(s => s.id !== targetId);
+              }
+              if (appState.activeSession?.id === targetId) {
+                const remaining = otherSessions.filter(s => s.id !== targetId);
+                if (remaining.length > 0) {
+                  await openChatWithStory(story.id, remaining[0].id);
+                } else {
+                  window.location.href = `/story?id=${encodeURIComponent(story.id)}`;
+                }
+              } else {
+                await renderCharacterHistory();
+                await loadAllSessions(true);
+              }
+            } catch (err) {
+              showToast(err.message || 'Failed to delete playthrough');
+            }
+          });
+        });
+      } catch (err) {
+        if (!isCurrent()) return;
+        chatHistoryList.innerHTML = `
+          <div style="padding: 24px; text-align: center; color: var(--error); font-size: 0.8rem;">
+            Failed to load history: ${escapeHtml(err.message)}
+          </div>
+        `;
+      }
+      return;
+    }
+
+    if (!appState.activeCharacter) return;
     const character = appState.activeCharacter;
     const request = ++historyRequest;
     const isCurrent = () => request === historyRequest && appState.activeCharacter?.id === character.id;
@@ -968,7 +1374,7 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
     const previousSession = appState.activeSession;
     const composer = chatInput?.closest('.chat-composer-wrap');
     composer?.querySelector('.atlas-chat-action-error')?.remove();
-    const controls = [chatInput, sendBtn, continueBtn, newSessionBtn, btnHistoryNewThread].filter(Boolean);
+    const controls = [chatInput, sendBtn, continueBtn, autoPlayBtn, newSessionBtn, btnHistoryNewThread].filter(Boolean);
     controls.forEach(control => { control.disabled = true; });
     if (!previousSession) renderChatSkeleton();
     streamInner?.setAttribute('aria-busy', 'true');
@@ -992,8 +1398,13 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
 
       if (request !== chatRequest) return;
       if (session.characterId !== character.id) throw new Error('This chat belongs to another character.');
+      appState.activeStory = null;
       appState.activeCharacter = character;
       appState.activeSession = session;
+      sessionModel.setStory(null);
+      sessionModel.setCharacter(character);
+      sessionModel.setSession(session);
+      setModeUI('character');
       if (chatPersonaSelect) {
         const persona = appState.personas?.find(p => p.id === session?.personaId)
           || appState.personas?.find(p => p.isDefault)
@@ -1048,7 +1459,274 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
     }
   }
 
+  async function openChatWithStory(storyId, sessionId = null, startFresh = false, preloadedSession = null) {
+    if (creatingSession) return;
+    if (isSending) {
+      showToast('Wait for the current reply before switching stories.');
+      return;
+    }
+    const request = ++chatRequest;
+    if (startFresh) creatingSession = true;
+    stopActiveVoicePlayback();
+    const previousSession = appState.activeSession;
+    const composer = chatInput?.closest('.chat-composer-wrap');
+    composer?.querySelector('.atlas-chat-action-error')?.remove();
+    const controls = [chatInput, sendBtn, continueBtn, autoPlayBtn, newSessionBtn, btnHistoryNewThread].filter(Boolean);
+    controls.forEach(control => { control.disabled = true; });
+    if (!previousSession) renderChatSkeleton();
+    streamInner?.setAttribute('aria-busy', 'true');
+    try {
+      const [storyRes, allSessions] = await Promise.all([
+        startFresh && appState.activeStory?.id === storyId ? Promise.resolve(appState.activeStory) : api.getStory(storyId),
+        preloadedSession || sessionId || startFresh ? Promise.resolve([]) : api.getChatSessions()
+      ]);
+      const story = storyRes?.story || storyRes;
+      if (!story?.id) throw new Error('Story could not be loaded.');
+      if (request !== chatRequest) return;
+
+      let session = preloadedSession || null;
+      if (!session) {
+        if (sessionId) {
+          session = await api.getChatSession(sessionId);
+        } else if (!startFresh) {
+          const storySessions = (Array.isArray(allSessions) ? allSessions : []).filter(
+            s => (s.mode === 'story' || (!s.characterId && Boolean(s.storyId))) && s.storyId === story.id
+          );
+          const savedId = getActiveSessionForStory(story.id);
+          const targetId = storySessions.find(s => s.id === savedId)?.id || storySessions[0]?.id;
+          if (!targetId) {
+            window.location.href = `/story?id=${encodeURIComponent(story.id)}`;
+            return;
+          }
+          session = await api.getChatSession(targetId);
+        } else {
+          const prevCfg = appState.activeSession?.storyId === story.id
+            ? (appState.activeSession?.storyConfig || {})
+            : {};
+          const created = await api.createStorySession(story.id, {
+            ...prevCfg,
+            personaId: (chatPersonaSelect?.value) || appState.activePersona?.id || 'persona_default',
+            provider: aiProviderSelect?.value || appState.activeSession?.provider || 'gemini'
+          });
+          session = created?.session || created;
+        }
+      }
+
+      if (request !== chatRequest) return;
+      if (!session?.id) {
+        throw new Error('Story session could not be opened.');
+      }
+      if (session.storyId && session.storyId !== story.id) {
+        throw new Error('This session belongs to another story.');
+      }
+
+      appState.activeCharacter = null;
+      appState.activeStory = story;
+      appState.activeSession = session;
+      sessionModel.setCharacter(null);
+      sessionModel.setStory(story);
+      sessionModel.setSession(session);
+      setModeUI('story');
+
+      if (chatPersonaSelect) {
+        const persona = appState.personas?.find(p => p.id === session?.personaId)
+          || appState.personas?.find(p => p.isDefault)
+          || appState.personas?.[0];
+        if (persona) {
+          appState.activePersona = persona;
+          chatPersonaSelect.value = persona.id;
+          initCustomSelects(chatPersonaSelect.closest('.select-wrap') || document);
+        }
+      }
+      setActiveSessionForStory(story.id, session.id);
+
+      const url = `/chat?story=${encodeURIComponent(story.id)}${session?.id ? `&session=${encodeURIComponent(session.id)}` : ''}`;
+      if (window.location.pathname + window.location.search !== url) {
+        window.history.replaceState({ view: 'chat', storyId: story.id, sessionId: session?.id }, '', url);
+      }
+
+      navigateTo('chat', false);
+      renderStoryHeader(story, session);
+      renderStoryHud(story, session);
+      renderChatStream(story, session);
+      await Promise.all([
+        refreshStoryDrawer(story, session),
+        loadAllSessions(startFresh)
+      ]);
+
+      if (request !== chatRequest) return;
+      if (startFresh) showToast('Started a fresh playthrough.');
+      if (chatHistoryDrawer && !chatHistoryDrawer.classList.contains('hidden')) {
+        renderCharacterHistory().catch(() => {});
+      }
+    } catch (error) {
+      if (request !== chatRequest) return;
+      const notice = document.createElement('div');
+      notice.className = previousSession ? 'atlas-chat-action-error' : 'atlas-chat-state';
+      notice.setAttribute('role', 'alert');
+      notice.innerHTML = `<h2>Could not open story</h2>
+        <p>${escapeHtml(error.message || 'Check your connection and try again.')}</p>
+        <button type="button" class="btn-secondary">Try again</button>
+        ${previousSession ? '' : `<a href="/story?id=${encodeURIComponent(storyId)}" class="btn-secondary">Pre-Play Lobby</a>`}`;
+      if (previousSession && composer) composer.prepend(notice);
+      else streamInner?.replaceChildren(notice);
+      notice.querySelector('button').addEventListener('click', () => {
+        openChatWithStory(storyId, sessionId, startFresh, preloadedSession);
+      });
+    } finally {
+      if (startFresh) creatingSession = false;
+      if (request === chatRequest) {
+        streamInner?.removeAttribute('aria-busy');
+        controls.forEach(control => { control.disabled = !appState.activeSession; });
+      }
+    }
+  }
+
+  function renderStoryHeader(story, session) {
+    const coverUrl = safeImageUrl(story.coverImage, '/favicon.svg');
+    if (headerAvatar) headerAvatar.src = coverUrl;
+    if (headerName) headerName.textContent = story.title || 'Story';
+    if (storyHeaderOriginBadge) {
+      const originLabel = story.originType === 'wiki' ? 'Wiki Universe' : 'Original';
+      const strictness = session?.storyConfig?.canonStrictness;
+      storyHeaderOriginBadge.textContent = story.originType === 'wiki' && strictness
+        ? `${originLabel} · ${strictness}`
+        : originLabel;
+      storyHeaderOriginBadge.dataset.origin = story.originType || 'original';
+      storyHeaderOriginBadge.classList.remove('hidden');
+    }
+    if (headerSub) {
+      headerSub.textContent = `${story.tagline || 'Ensemble Story'} · ${formatCount(story.interactions || 0)} turns`;
+    }
+    if (btnBackToDiscover) {
+      btnBackToDiscover.href = '/stories';
+      btnBackToDiscover.title = 'Back to Stories';
+    }
+    if (btnOpenStoryLobby) {
+      btnOpenStoryLobby.href = `/story?id=${encodeURIComponent(story.id)}`;
+    }
+    if (chatInput) {
+      chatInput.placeholder = `Act in ${story.title || 'the story'}... (Type / for Director commands, or Enter on empty to continue)`;
+    }
+    if (aiProviderSelect) {
+      aiProviderSelect.value = session?.provider || 'gemini';
+    }
+  }
+
+  function openStoryNpcPopover(castMember, relData, triggerEl) {
+    if (!storyNpcPopover) return;
+    lastNpcTriggerEl = triggerEl || document.activeElement;
+    const name = castMember?.name || relData?.name || 'Character';
+    const roleTier = castMember?.roleTier || 'Cast';
+    const avatarUrl = safeImageUrl(castMember?.avatar, '/favicon.svg');
+    const trust = Number(relData?.trust ?? 0);
+    const affinity = Number(relData?.affinity ?? 0);
+    const disposition = relData?.disposition || 'Neutral';
+
+    if (storyNpcAvatar) storyNpcAvatar.src = avatarUrl;
+    if (storyNpcName) storyNpcName.textContent = name;
+    if (storyNpcRole) storyNpcRole.textContent = `${roleTier} · ${disposition}`;
+    if (storyNpcMetrics) {
+      storyNpcMetrics.innerHTML = `
+        <div class="story-npc-metric-cell"><span>Trust</span><strong>${trust > 0 ? `+${trust}` : trust}</strong></div>
+        <div class="story-npc-metric-cell"><span>Affinity</span><strong>${affinity > 0 ? `+${affinity}` : affinity}</strong></div>
+        <div class="story-npc-metric-cell"><span>Stance</span><strong>${escapeHtml(disposition)}</strong></div>
+      `;
+    }
+    if (storyNpcNote) {
+      const noteText = relData?.note || castMember?.motivation || castMember?.frictionTrigger || castMember?.personality || 'Active in the current scene.';
+      storyNpcNote.textContent = noteText;
+    }
+
+    storyHudCastList?.querySelectorAll('.story-cast-pill').forEach(pill => {
+      pill.setAttribute('aria-expanded', String(pill === triggerEl));
+    });
+    if (storyHudBar && window.innerWidth > 768) {
+      storyNpcPopover.style.top = `${storyHudBar.offsetTop + storyHudBar.offsetHeight + 6}px`;
+    } else {
+      storyNpcPopover.style.top = '';
+    }
+    storyNpcPopover.classList.remove('hidden');
+    btnCloseStoryNpcPopover?.focus();
+  }
+
+  function renderStoryHud(story, session) {
+    if (!storyHudBar || !story) return;
+    const storyState = session?.narrativeState?.story || {};
+    const arcs = Array.isArray(story.arcs) ? story.arcs : [];
+    const activeArc = arcs.find(a => a.id === (storyState.arcId || session?.storyConfig?.startingArcId)) || arcs[0];
+    const hooks = Array.isArray(story.startingHooks) ? story.startingHooks : [];
+    const activeHook = hooks[Number(session?.storyConfig?.openingHookIndex ?? 0)];
+
+    const locationText = storyState.location || activeArc?.title || activeHook?.title || 'Opening Scene';
+    const timeText = storyState.timeLabel || `Turn ${storyState.turnIndex ?? 0}`;
+    const arcText = storyState.arcTitle || activeArc?.title || activeHook?.title || (story.originType === 'wiki' ? 'Canon Timeline' : 'Sandbox');
+    if (storyHudLocation) storyHudLocation.textContent = locationText;
+    if (storyHudTimeArc) storyHudTimeArc.textContent = `${timeText} · ${arcText}`;
+
+    const isWiki = story.originType === 'wiki';
+    const meterVal = Math.max(0, Math.min(100, Math.round(Number(isWiki ? (storyState.canonDivergence ?? 0) : (storyState.tensionLevel ?? 0)))));
+    if (storyHudMeterLabel) storyHudMeterLabel.textContent = isWiki ? 'Divergence' : 'Tension';
+    if (storyHudMeterVal) storyHudMeterVal.textContent = `${meterVal}%`;
+    if (storyHudMeter) {
+      storyHudMeter.setAttribute('aria-valuenow', String(meterVal));
+      storyHudMeter.title = isWiki
+        ? `Canon Divergence: ${meterVal}%`
+        : `Scene Tension: ${meterVal}%`;
+    }
+
+    if (storyHudCastList) {
+      const cast = Array.isArray(story.cast) ? story.cast : [];
+      const presentIds = Array.isArray(storyState.presentCastIds) ? storyState.presentCastIds : [];
+      const presentNames = Array.isArray(storyState.presentCastNames) ? storyState.presentCastNames : [];
+      const npcRelations = storyState.npcRelations && typeof storyState.npcRelations === 'object' ? storyState.npcRelations : {};
+
+      let visibleCast = cast.filter(c =>
+        presentIds.includes(c.id) || presentNames.some(n => String(n).toLowerCase() === String(c.name || '').toLowerCase())
+      );
+      if (visibleCast.length === 0 && presentNames.length > 0) {
+        visibleCast = presentNames.map(n => ({ id: n, name: n, roleTier: 'supporting', avatar: '' }));
+      }
+      if (visibleCast.length === 0) {
+        visibleCast = cast.slice(0, 5);
+      }
+
+      if (visibleCast.length === 0) {
+        storyHudCastList.innerHTML = '<span style="font-size:0.74rem;color:var(--text-muted);">Ensemble open</span>';
+      } else {
+        storyHudCastList.innerHTML = visibleCast.map(c => {
+          const avatar = c.avatar ? safeImageUrl(c.avatar, '') : '';
+          const initials = getInitials(c.name, 'NP');
+          return `<button type="button" class="story-cast-pill" role="listitem" aria-expanded="false" data-hud-cast-id="${escapeHtml(c.id || c.name)}" data-hud-cast-name="${escapeHtml(c.name)}">
+            ${avatar
+              ? `<img class="story-cast-pill-avatar" src="${escapeHtml(avatar)}" alt="" onerror="this.style.display='none'" />`
+              : `<span class="story-cast-pill-initials" aria-hidden="true">${escapeHtml(initials)}</span>`}
+            <span>${escapeHtml(c.name)}</span>
+          </button>`;
+        }).join('');
+
+        storyHudCastList.querySelectorAll('.story-cast-pill').forEach(pill => {
+          pill.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const cid = pill.dataset.hudCastId;
+            const cname = pill.dataset.hudCastName;
+            const member = cast.find(c => c.id === cid || String(c.name || '').toLowerCase() === String(cname || '').toLowerCase()) || { id: cid, name: cname };
+            const rel = npcRelations[cid] || npcRelations[cname] || Object.values(npcRelations).find(r => String(r?.name || '').toLowerCase() === String(cname || '').toLowerCase()) || null;
+            openStoryNpcPopover(member, rel, pill);
+          });
+        });
+      }
+    }
+  }
+
   function renderChatHeader(character, session) {
+    if (btnBackToDiscover) {
+      btnBackToDiscover.href = '/';
+      btnBackToDiscover.title = 'Back to Character Directory';
+    }
+    if (storyHeaderOriginBadge) {
+      storyHeaderOriginBadge.classList.add('hidden');
+    }
     const avatarUrl = character.avatar || `https://api.dicebear.com/9.x/adventurer/svg?seed=${encodeURIComponent(character.name)}`;
     if (headerAvatar) headerAvatar.src = avatarUrl;
     if (headerName) headerName.textContent = character.name;
@@ -1120,25 +1798,51 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
     `;
   }
 
-  function buildIntroCardHtml(character) {
-    const avatarUrl = character.avatar || `https://api.dicebear.com/9.x/adventurer/svg?seed=${encodeURIComponent(character.name)}`;
+  function buildIntroCardHtml(subject, session = appState.activeSession) {
+    if (isStoryMode(session) && subject) {
+      const coverUrl = safeImageUrl(subject.coverImage, '/favicon.svg');
+      const storyState = session?.narrativeState?.story || {};
+      const arcs = Array.isArray(subject.arcs) ? subject.arcs : [];
+      const activeArc = arcs.find(a => a.id === (storyState.arcId || session?.storyConfig?.startingArcId)) || arcs[0];
+      const hooks = Array.isArray(subject.startingHooks) ? subject.startingHooks : [];
+      const activeHook = hooks[Number(session?.storyConfig?.openingHookIndex ?? 0)];
+      const canonOverrides = Array.isArray(subject.canonOverrides) ? subject.canonOverrides : [];
+      const sessionOverrides = Array.isArray(session?.storyConfig?.sessionOverrides) ? session.storyConfig.sessionOverrides : [];
+      const totalOverrides = canonOverrides.length + sessionOverrides.length;
+      const originLabel = subject.originType === 'wiki' ? 'Wiki Universe' : 'Original Story';
+      const arcLabel = storyState.arcTitle || activeArc?.title || activeHook?.title || '';
+
+      return `
+      <div class="chat-intro-card">
+        <img class="chat-intro-avatar" src="${escapeHtml(coverUrl)}" alt="${escapeHtml(subject.title || 'Story')}" onerror="this.onerror=null;this.src='/favicon.svg'" />
+        <h3>${escapeHtml(subject.title || 'Story')}</h3>
+        <p>${escapeHtml(subject.tagline || subject.worldPremise || '')}</p>
+        <div class="story-intro-pills">
+          <span class="story-origin-badge" data-origin="${escapeHtml(subject.originType || 'original')}">${escapeHtml(originLabel)}</span>
+          ${arcLabel ? `<span class="story-origin-badge">${escapeHtml(arcLabel)}</span>` : ''}
+          ${totalOverrides > 0 ? `<span class="story-origin-badge">${totalOverrides} universe override${totalOverrides === 1 ? '' : 's'} active</span>` : ''}
+        </div>
+      </div>
+    `;
+    }
+
+    const avatarUrl = subject.avatar || `https://api.dicebear.com/9.x/adventurer/svg?seed=${encodeURIComponent(subject.name)}`;
     return `
       <div class="chat-intro-card">
-        <img class="chat-intro-avatar" src="${escapeHtml(avatarUrl)}" alt="${escapeHtml(character.name)}" />
-        <h3>${escapeHtml(character.name)}</h3>
-        <p>${escapeHtml(character.tagline || '')}</p>
+        <img class="chat-intro-avatar" src="${escapeHtml(avatarUrl)}" alt="${escapeHtml(subject.name)}" />
+        <h3>${escapeHtml(subject.name)}</h3>
+        <p>${escapeHtml(subject.tagline || '')}</p>
         <div style="font-family: var(--font-mono); font-size: 0.7rem; color: var(--text-muted);">
-          AUTHORED BY ${escapeHtml(((character.creator && character.creator !== '@you') ? character.creator : '@community').toUpperCase())} &middot; SQL SESSION ACTIVE
+          AUTHORED BY ${escapeHtml(((subject.creator && subject.creator !== '@you') ? subject.creator : '@community').toUpperCase())} &middot; SQL SESSION ACTIVE
         </div>
       </div>
     `;
   }
 
-  function buildMessageRowHtml(msg, idx, totalCount, userPersona, character, lastModelIdx) {
-    const avatarUrl = character.avatar || `https://api.dicebear.com/9.x/adventurer/svg?seed=${encodeURIComponent(character.name)}`;
+  function buildMessageRowHtml(msg, idx, totalCount, userPersona, subject, lastModelIdx) {
+    const storyMode = isStoryMode();
     const userMonogram = getInitials(userPersona.name, 'TR');
     const isUser = msg.role === 'user';
-    const senderName = isUser ? userPersona.name : character.name;
     const variants = Array.isArray(msg.variants) && msg.variants.length > 0
       ? msg.variants
       : [{ id: 'v1', text: msg.content }];
@@ -1146,18 +1850,43 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
     const displayContent = variants[selectedIdx]?.text || msg.content;
     const isLastModel = !isUser && idx === lastModelIdx;
 
+    let avatarUrl = '';
+    let senderName = userPersona.name;
+    let directorBannerHtml = '';
+    if (storyMode) {
+      if (!isUser) {
+        const primarySpeaker = Array.isArray(msg.metadata?.speakers) && msg.metadata.speakers[0];
+        const vis = primarySpeaker ? getSpeakerVisual(primarySpeaker, subject) : null;
+        avatarUrl = vis?.avatar || safeImageUrl(subject?.coverImage, '/favicon.svg');
+        senderName = subject?.title || 'Story Director';
+        const beat = msg.metadata?.directorBeat;
+        if (beat && beat.beatType && beat.beatType !== 'none') {
+          const beatLabel = beat.label || String(beat.beatType).replace(/_/g, ' ');
+          directorBannerHtml = `<div class="story-director-banner" data-beat-type="${escapeHtml(beat.beatType)}"><i class="ph-light ph-film-slate" aria-hidden="true"></i><span>${escapeHtml(beatLabel)}</span></div>`;
+        }
+      }
+    } else {
+      avatarUrl = subject.avatar || `https://api.dicebear.com/9.x/adventurer/svg?seed=${encodeURIComponent(subject.name)}`;
+      senderName = isUser ? userPersona.name : subject.name;
+    }
+
+    const bubbleHtml = (storyMode && !isUser)
+      ? formatStoryMessageHtml(displayContent, subject)
+      : formatRoleplayText(displayContent);
+
     return `
       <div class="msg-row ${isUser ? 'user' : 'model'}" data-msg-id="${escapeHtml(msg.id)}">
         ${isUser
           ? `<div class="msg-avatar">${escapeHtml(userMonogram)}</div>`
-          : `<img class="msg-avatar" src="${escapeHtml(avatarUrl)}" alt="${escapeHtml(character.name)}" />`
+          : `<img class="msg-avatar" src="${escapeHtml(avatarUrl)}" alt="${escapeHtml(senderName)}" onerror="this.onerror=null;this.src='/favicon.svg'" />`
         }
         <div class="msg-body">
           <div class="msg-sender-line">
             <span class="msg-sender-name">${escapeHtml(senderName)}</span>
             ${msg.isPinned ? `<span class="pin-indicator"><i class="ph-fill ph-push-pin"></i> Pinned</span>` : ''}
           </div>
-          <div class="msg-bubble" data-bubble-id="${escapeHtml(msg.id)}">${formatRoleplayText(displayContent)}</div>
+          ${directorBannerHtml}
+          <div class="msg-bubble" data-bubble-id="${escapeHtml(msg.id)}">${bubbleHtml}</div>
           <div class="msg-controls">
             ${!isUser ? `
               <div class="variant-swiper">
@@ -1209,8 +1938,8 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
   function loadOlderMessages() {
     if (isLoadingOlderHistory || visibleMessageStartIndex <= 0) return;
     const session = appState.activeSession;
-    const character = appState.activeCharacter;
-    if (!session || !character || !scrollWrap) return;
+    const subject = getActiveSubject();
+    if (!session || !subject || !scrollWrap) return;
 
     isLoadingOlderHistory = true;
     const loader = document.getElementById('chatHistoryLoader');
@@ -1234,7 +1963,7 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
 
       const chunkHtml = chunk.map((m, relIdx) => {
         const absIdx = newStartIndex + relIdx;
-        return buildMessageRowHtml(m, absIdx, messages.length, userPersona, character, lastModelIdx);
+        return buildMessageRowHtml(m, absIdx, messages.length, userPersona, subject, lastModelIdx);
       }).join('');
 
       const prevScrollHeight = scrollWrap.scrollHeight;
@@ -1253,10 +1982,10 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
 
       if (visibleMessageStartIndex === 0) {
         if (loader) {
-          loader.outerHTML = buildIntroCardHtml(character);
+          loader.outerHTML = buildIntroCardHtml(subject, session);
         } else {
           const introDiv = document.createElement('div');
-          introDiv.innerHTML = buildIntroCardHtml(character);
+          introDiv.innerHTML = buildIntroCardHtml(subject, session);
           streamInner.insertBefore(introDiv.firstElementChild, streamInner.firstChild);
         }
       } else if (loader) {
@@ -1270,7 +1999,7 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
         document.getElementById('btnLoadMoreHistory')?.addEventListener('click', () => loadOlderMessages());
       }
 
-      bindStreamEvents(character, session);
+      bindStreamEvents(subject, session);
 
       // Anchor scroll position
       const scrollDelta = scrollWrap.scrollHeight - prevScrollHeight;
@@ -1280,7 +2009,7 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
     });
   }
 
-  function renderChatStream(character, session) {
+  function renderChatStream(subject, session) {
     if (!streamInner) return;
     const messages = session.messages || [];
     const userPersona = appState.personas?.find(p => p.id === session.personaId) || appState.activePersona || { name: 'Traveler', avatar: 'TR' };
@@ -1288,8 +2017,8 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
 
     if (messages.length <= CHAT_PAGE_SIZE) {
       visibleMessageStartIndex = 0;
-      const introHtml = buildIntroCardHtml(character);
-      const messagesHtml = messages.map((m, idx) => buildMessageRowHtml(m, idx, messages.length, userPersona, character, lastModelIdx)).join('');
+      const introHtml = buildIntroCardHtml(subject, session);
+      const messagesHtml = messages.map((m, idx) => buildMessageRowHtml(m, idx, messages.length, userPersona, subject, lastModelIdx)).join('');
       streamInner.innerHTML = introHtml + messagesHtml;
     } else {
       visibleMessageStartIndex = messages.length - CHAT_PAGE_SIZE;
@@ -1304,14 +2033,14 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
       `;
       const messagesHtml = visibleMessages.map((m, relIdx) => {
         const absIdx = visibleMessageStartIndex + relIdx;
-        return buildMessageRowHtml(m, absIdx, messages.length, userPersona, character, lastModelIdx);
+        return buildMessageRowHtml(m, absIdx, messages.length, userPersona, subject, lastModelIdx);
       }).join('');
       streamInner.innerHTML = loaderHtml + messagesHtml;
       document.getElementById('btnLoadMoreHistory')?.addEventListener('click', () => loadOlderMessages());
     }
 
     scrollToBottom();
-    bindStreamEvents(character, session);
+    bindStreamEvents(subject, session);
   }
 
   function scrollToBottom() {
@@ -1320,8 +2049,9 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
     }
   }
 
-  function bindStreamEvents(character, session) {
+  function bindStreamEvents(subject, session) {
     if (!streamInner) return;
+    const storyMode = isStoryMode(session);
 
     streamInner.querySelectorAll('[data-swipe-dir]').forEach(btn => {
       btn.addEventListener('click', () => {
@@ -1350,7 +2080,9 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
             bubble.classList.remove('take-slide-right', 'take-slide-left', 'take-reveal');
             void bubble.offsetWidth;
             bubble.classList.add(dir > 0 ? 'take-slide-right' : 'take-slide-left');
-            bubble.innerHTML = formatRoleplayText(variantText);
+            bubble.innerHTML = (storyMode && msg.role !== 'user')
+              ? formatStoryMessageHtml(variantText, subject)
+              : formatRoleplayText(variantText);
           }
           const badge = msgRow.querySelector('.take-switcher-badge');
           if (badge) {
@@ -1452,9 +2184,14 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
           });
           if (appState.activeSession?.id !== session.id) return;
           appState.activeSession = updated.session;
-          renderChatStream(character, updated.session);
-          await refreshRightDrawer(character, updated.session);
-          showToast(msg.isPinned ? 'Unpinned turn from context.' : 'Pinned turn to character memory.');
+          sessionModel.setSession(updated.session);
+          renderChatStream(subject, updated.session);
+          if (isStoryMode(updated.session)) {
+            await refreshStoryDrawer(subject, updated.session);
+          } else {
+            await refreshRightDrawer(subject, updated.session);
+          }
+          showToast(msg.isPinned ? 'Unpinned turn from context.' : 'Pinned turn to memory.');
         } catch (err) {
           showToast(err.message);
         }
@@ -1476,7 +2213,7 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
           </div>
         `;
 
-        document.getElementById(`cancel-edit-${msgId}`).onclick = () => renderChatStream(character, session);
+        document.getElementById(`cancel-edit-${msgId}`).onclick = () => renderChatStream(subject, session);
         document.getElementById(`save-edit-${msgId}`).onclick = async () => {
           const newText = document.getElementById(`inline-edit-${msgId}`).value.trim();
           if (!newText) return;
@@ -1484,7 +2221,12 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
             const updated = await api.updateChatMessage(session.id, msgId, { content: newText });
             if (appState.activeSession?.id !== session.id) return;
             appState.activeSession = updated.session;
-            renderChatStream(character, updated.session);
+            sessionModel.setSession(updated.session);
+            renderChatStream(subject, updated.session);
+            if (isStoryMode(updated.session)) {
+              renderStoryHud(subject, updated.session);
+              refreshStoryDrawer(subject, updated.session).catch(() => {});
+            }
             showToast('Turn updated in SQL.');
           } catch (err) {
             showToast(err.message);
@@ -1505,7 +2247,12 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
           const updatedSession = await api.rewindChatSession(session.id, msgId);
           if (appState.activeSession?.id !== session.id) return;
           appState.activeSession = updatedSession;
-          renderChatStream(character, updatedSession);
+          sessionModel.setSession(updatedSession);
+          renderChatStream(subject, updatedSession);
+          if (isStoryMode(updatedSession)) {
+            renderStoryHud(subject, updatedSession);
+            refreshStoryDrawer(subject, updatedSession).catch(() => {});
+          }
           showToast('Rewound storyline to selected turn.');
         } catch (err) {
           showToast(err.message);
@@ -1527,7 +2274,8 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
    * Send user message or trigger AI continuation if input is empty
    */
   async function handleSendOrContinue() {
-    if (isSending || !appState.activeCharacter || !appState.activeSession) return;
+    if (isSending || !appState.activeSession || (!appState.activeCharacter && !appState.activeStory)) return;
+    closeSlashPalette(false);
     const text = (chatInput?.value || '').trim();
     if (text) {
       await sendUserMessage(text);
@@ -1552,13 +2300,31 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
     }
   }
 
+  function renderStreamingDirectorBanner(modelRow, beat) {
+    if (!modelRow || !beat || !beat.beatType || beat.beatType === 'none') return;
+    const msgBody = modelRow.querySelector('.msg-body');
+    const bubble = modelRow.querySelector('.msg-bubble');
+    if (!msgBody || !bubble) return;
+    let banner = msgBody.querySelector('.story-director-banner');
+    if (!banner) {
+      banner = document.createElement('div');
+      banner.className = 'story-director-banner';
+      msgBody.insertBefore(banner, bubble);
+    }
+    banner.dataset.beatType = beat.beatType;
+    const beatLabel = beat.label || String(beat.beatType).replace(/_/g, ' ');
+    banner.innerHTML = `<i class="ph-light ph-film-slate" aria-hidden="true"></i><span>${escapeHtml(beatLabel)}</span>`;
+  }
+
   async function sendUserMessage(text) {
+    const storyMode = isStoryMode();
     const character = appState.activeCharacter;
+    const story = appState.activeStory;
     const session = appState.activeSession;
-    if (!character || !session) return;
+    if (!session || (storyMode ? !story : !character)) return;
     autoAgreePreviousTakes();
 
-    if (text.startsWith('/update ')) {
+    if (!storyMode && text.startsWith('/update ')) {
       isSending = true;
       chatInput.value = '';
       chatInput.style.height = 'auto';
@@ -1589,7 +2355,10 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
 
     const userPersona = appState.personas?.find(p => p.id === session.personaId) || appState.activePersona || { name: 'Traveler' };
     const userMonogram = getInitials(userPersona.name, 'TR');
-    const avatarUrl = character.avatar || `https://api.dicebear.com/9.x/adventurer/svg?seed=${encodeURIComponent(character.name)}`;
+    const subjectName = storyMode ? (story.title || 'Story Director') : character.name;
+    const avatarUrl = storyMode
+      ? safeImageUrl(story.coverImage, '/favicon.svg')
+      : (character.avatar || `https://api.dicebear.com/9.x/adventurer/svg?seed=${encodeURIComponent(character.name)}`);
 
     // 1. Instantly display user bubble
     const userRow = document.createElement('div');
@@ -1607,10 +2376,10 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
     const modelRow = document.createElement('div');
     modelRow.className = 'msg-row model';
     modelRow.innerHTML = `
-      <img class="msg-avatar is-generating" src="${escapeHtml(avatarUrl)}" alt="${escapeHtml(character.name)}" />
+      <img class="msg-avatar is-generating" src="${escapeHtml(avatarUrl)}" alt="${escapeHtml(subjectName)}" onerror="this.onerror=null;this.src='/favicon.svg'" />
       <div class="msg-body">
         <div class="msg-sender-line">
-          <span class="msg-sender-name">${escapeHtml(character.name)}</span>
+          <span class="msg-sender-name">${escapeHtml(subjectName)}</span>
         </div>
         <div class="msg-bubble streaming-bubble">
           <span class="stream-text"></span><span class="stream-cursor">▌</span>
@@ -1632,68 +2401,98 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
         content: (m.variants && m.variants[m.selectedVariantIndex]?.text) || m.content
       }));
 
-      await api.sendChatMessageStream(
-        {
-          charId: character.id,
-          sessionId: session.id,
-          personaId,
-          provider,
-          message: text,
-          memory: historyPayload
-        },
-        // onToken: update typewriter effect in real-time
-        (token) => {
-          setComposerBusy(true, false); // Clear thinking spinner on first token
-          accumulatedText += token;
-          if (streamTextEl) {
-            streamTextEl.innerHTML = formatRoleplayText(accumulatedText);
+      const payload = storyMode
+        ? {
+            storyId: story.id,
+            sessionId: session.id,
+            personaId,
+            provider,
+            message: text,
+            memory: historyPayload
           }
-          scrollToBottom();
-        },
-        // onDone: stream finished and recorded in DB — finalize immediately from donePayload
-        async (donePayload) => {
-          isFinished = true;
-          const finalizeTurnSession = (nextSession) => {
-            if (Date.now() - lastDirectorOverrideTime < 4000 && appState.activeSession) {
-              nextSession.affinity = appState.activeSession.affinity;
-              nextSession.trust = appState.activeSession.trust;
-              nextSession.strain = appState.activeSession.strain;
-              nextSession.relationshipStage = appState.activeSession.relationshipStage;
-              nextSession.relationshipMood = appState.activeSession.relationshipMood;
-            }
-            appState.activeSession = nextSession;
-            renderChatStream(appState.activeCharacter, nextSession);
-            renderRelationshipBar(nextSession, appState.activeCharacter);
-            updateLocalSessionPreview(nextSession.id, donePayload.response || accumulatedText);
-            refreshRightDrawer(appState.activeCharacter, nextSession).catch(() => {});
-
-            const lastModelRow = streamInner?.querySelector('.msg-row.model:last-of-type');
-            const lastModelBubble = lastModelRow?.querySelector('.msg-bubble');
-            if (lastModelBubble) {
-              lastModelBubble.classList.add('take-reveal');
-            }
-
-            if (autoSpeakTTS && donePayload.response) {
-              const latestMsgs = nextSession.messages || [];
-              const lastAiMsg = donePayload.aiMessage || latestMsgs[latestMsgs.length - 1];
-              speakText(donePayload.response, lastAiMsg?.id || null, lastAiMsg?.selectedVariantIndex ?? 0, nextSession.id);
-            }
+        : {
+            charId: character.id,
+            sessionId: session.id,
+            personaId,
+            provider,
+            message: text,
+            memory: historyPayload
           };
 
-          if (donePayload.userMessage && donePayload.aiMessage && donePayload.relationship && appState.activeSession) {
-            sessionModel.setSession(appState.activeSession);
-            const finalized = sessionModel.applyStreamDone(donePayload, { accumulatedText });
-            finalizeTurnSession(finalized.session);
-          } else {
-            const freshSession = await api.getChatSession(donePayload.sessionId || session.id);
-            finalizeTurnSession(freshSession);
-          }
+      const onDirector = (beat) => {
+        renderStreamingDirectorBanner(modelRow, beat);
+        scrollToBottom();
+      };
+
+      const onToken = (token) => {
+        setComposerBusy(true, false); // Clear thinking spinner on first token
+        accumulatedText += token;
+        if (streamTextEl) {
+          streamTextEl.innerHTML = storyMode
+            ? formatStoryMessageHtml(accumulatedText, appState.activeStory || story)
+            : formatRoleplayText(accumulatedText);
         }
-      );
+        scrollToBottom();
+      };
+
+      const onDone = async (donePayload) => {
+        isFinished = true;
+        const finalizeTurnSession = (nextSession) => {
+          if (!storyMode && Date.now() - lastDirectorOverrideTime < 4000 && appState.activeSession) {
+            nextSession.affinity = appState.activeSession.affinity;
+            nextSession.trust = appState.activeSession.trust;
+            nextSession.strain = appState.activeSession.strain;
+            nextSession.relationshipStage = appState.activeSession.relationshipStage;
+            nextSession.relationshipMood = appState.activeSession.relationshipMood;
+          }
+          appState.activeSession = nextSession;
+          const activeSubj = storyMode ? appState.activeStory : appState.activeCharacter;
+          renderChatStream(activeSubj, nextSession);
+          if (storyMode) {
+            renderStoryHud(appState.activeStory, nextSession);
+            refreshStoryDrawer(appState.activeStory, nextSession).catch(() => {});
+          } else {
+            renderRelationshipBar(nextSession, appState.activeCharacter);
+            refreshRightDrawer(appState.activeCharacter, nextSession).catch(() => {});
+          }
+          updateLocalSessionPreview(nextSession.id, donePayload.response || accumulatedText);
+
+          const lastModelRow = streamInner?.querySelector('.msg-row.model:last-of-type');
+          const lastModelBubble = lastModelRow?.querySelector('.msg-bubble');
+          if (lastModelBubble) {
+            lastModelBubble.classList.add('take-reveal');
+          }
+
+          if (!storyMode && autoSpeakTTS && donePayload.response) {
+            const latestMsgs = nextSession.messages || [];
+            const lastAiMsg = donePayload.aiMessage || latestMsgs[latestMsgs.length - 1];
+            speakText(donePayload.response, lastAiMsg?.id || null, lastAiMsg?.selectedVariantIndex ?? 0, nextSession.id);
+          }
+        };
+
+        const canApplyDirect = storyMode
+          ? Boolean(donePayload.userMessage && donePayload.aiMessage && appState.activeSession)
+          : Boolean(donePayload.userMessage && donePayload.aiMessage && donePayload.relationship && appState.activeSession);
+
+        if (canApplyDirect) {
+          sessionModel.setSession(appState.activeSession);
+          const finalized = sessionModel.applyStreamDone(donePayload, { accumulatedText });
+          finalizeTurnSession(finalized.session);
+        } else {
+          const freshSession = await api.getChatSession(donePayload.sessionId || session.id);
+          finalizeTurnSession(freshSession);
+        }
+      };
+
+      if (storyMode && typeof api.sendStoryTurnStream === 'function') {
+        await api.sendStoryTurnStream(payload, { onDirector, onToken, onDone });
+      } else {
+        await api.sendChatMessageStream(payload, onToken, onDone, { onDirector });
+      }
 
       if (!isFinished) {
         const updatedSession = await api.getChatSession(session.id);
-        if (Date.now() - lastDirectorOverrideTime < 4000 && appState.activeSession) {
+        if (!storyMode && Date.now() - lastDirectorOverrideTime < 4000 && appState.activeSession) {
           updatedSession.affinity = appState.activeSession.affinity;
           updatedSession.trust = appState.activeSession.trust;
           updatedSession.strain = appState.activeSession.strain;
@@ -1701,10 +2500,16 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
           updatedSession.relationshipMood = appState.activeSession.relationshipMood;
         }
         appState.activeSession = updatedSession;
-        renderChatStream(appState.activeCharacter, updatedSession);
-        renderRelationshipBar(updatedSession, appState.activeCharacter);
+        const activeSubj = storyMode ? appState.activeStory : appState.activeCharacter;
+        renderChatStream(activeSubj, updatedSession);
+        if (storyMode) {
+          renderStoryHud(appState.activeStory, updatedSession);
+          refreshStoryDrawer(appState.activeStory, updatedSession).catch(() => {});
+        } else {
+          renderRelationshipBar(updatedSession, appState.activeCharacter);
+          refreshRightDrawer(appState.activeCharacter, updatedSession).catch(() => {});
+        }
         updateLocalSessionPreview(updatedSession.id, accumulatedText);
-        refreshRightDrawer(appState.activeCharacter, updatedSession).catch(() => {});
 
         const lastModelRow = streamInner?.querySelector('.msg-row.model:last-of-type');
         const lastModelBubble = lastModelRow?.querySelector('.msg-bubble');
@@ -1716,8 +2521,13 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
       try {
         const updatedSession = await api.getChatSession(session.id);
         appState.activeSession = updatedSession;
-        renderChatStream(appState.activeCharacter, updatedSession);
-        renderRelationshipBar(updatedSession, appState.activeCharacter);
+        const activeSubj = storyMode ? appState.activeStory : appState.activeCharacter;
+        renderChatStream(activeSubj, updatedSession);
+        if (storyMode) {
+          renderStoryHud(appState.activeStory, updatedSession);
+        } else {
+          renderRelationshipBar(updatedSession, appState.activeCharacter);
+        }
       } catch { modelRow.remove(); }
       if (!chatInput.value && !appState.activeSession?.messages?.slice(-2).some(msg => msg.role === 'user' && msg.content === text)) {
         chatInput.value = text;
@@ -1731,9 +2541,11 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
   }
 
   async function handleRegenerateVariant(btnElement) {
-    if (isSending || !appState.activeCharacter || !appState.activeSession) return;
-    const character = appState.activeCharacter;
+    const storyMode = isStoryMode();
+    const subject = storyMode ? appState.activeStory : appState.activeCharacter;
     const session = appState.activeSession;
+    if (isSending || !subject || !session) return;
+    const subjectName = storyMode ? (subject.title || 'Story Director') : subject.name;
 
     const messages = session.messages || [];
     const targetMsgId = btnElement?.dataset?.regenMsg;
@@ -1768,7 +2580,7 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
       targetBubble.innerHTML = `
         <div class="reshoot-status-badge">
           <i class="ph-bold ph-arrows-clockwise spinning"></i>
-          <span>${escapeHtml(character.name)} is reshooting take ${(targetModelMsg.variants?.length || 1) + 1}<span class="typing-dots"><span></span><span></span><span></span></span></span>
+          <span>${escapeHtml(subjectName)} is reshooting take ${(targetModelMsg.variants?.length || 1) + 1}<span class="typing-dots"><span></span><span></span><span></span></span></span>
           <span class="stream-cursor">▌</span>
         </div>
       `;
@@ -1785,14 +2597,14 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
         btnElement.classList.remove('is-spinning');
         btnElement.disabled = false;
       }
-      renderChatStream(character, session);
+      renderChatStream(subject, session);
       showToast('Reshoot timed out. Please try again.');
     }, 45000);
 
     try {
       const activeVariantText = (targetModelMsg.variants && targetModelMsg.variants[targetModelMsg.selectedVariantIndex]?.text) || targetModelMsg.content;
       const result = await api.sendChatMessage({
-        charId: character.id,
+        ...(storyMode ? { storyId: subject.id } : { charId: subject.id }),
         sessionId: session.id,
         messageId: targetModelMsg.id,
         provider: aiProviderSelect?.value || 'gemini',
@@ -1808,8 +2620,13 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
       clearTimeout(watchdogTimer);
       const updatedSession = await api.getChatSession(result.sessionId || session.id);
       appState.activeSession = updatedSession;
-      renderChatStream(character, updatedSession);
-      renderRelationshipBar(updatedSession, character);
+      renderChatStream(subject, updatedSession);
+      if (storyMode) {
+        renderStoryHud(subject, updatedSession);
+        refreshStoryDrawer(subject, updatedSession).catch(() => {});
+      } else {
+        renderRelationshipBar(updatedSession, subject);
+      }
 
       // Animate the newly synthesized take with a smooth entrance
       const newTargetRow = streamInner?.querySelector(`[data-msg-id="${targetModelMsg.id}"]`);
@@ -1822,7 +2639,7 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
         badge.classList.add('is-popping');
       }
 
-      if (autoSpeakTTS && result.response) {
+      if (!storyMode && autoSpeakTTS && result.response) {
         speakText(
           result.response,
           result.message?.id || targetModelMsg.id,
@@ -1832,7 +2649,7 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
       }
     } catch (error) {
       clearTimeout(watchdogTimer);
-      renderChatStream(character, session);
+      renderChatStream(subject, session);
       showToast('Failed to regenerate variant: ' + error.message);
     } finally {
       clearTimeout(watchdogTimer);
@@ -1846,10 +2663,11 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
   }
 
   async function handleContinueScene() {
-    if (isSending || !appState.activeCharacter || !appState.activeSession) return;
-    autoAgreePreviousTakes();
-    const character = appState.activeCharacter;
+    const storyMode = isStoryMode();
+    const subject = storyMode ? appState.activeStory : appState.activeCharacter;
     const session = appState.activeSession;
+    if (isSending || !subject || !session) return;
+    autoAgreePreviousTakes();
     const messages = session.messages || [];
     if (messages.length === 0) return;
 
@@ -1857,17 +2675,20 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
     isSending = true;
     setComposerBusy(true, true);
 
-    const avatarUrl = character.avatar || `https://api.dicebear.com/9.x/adventurer/svg?seed=${encodeURIComponent(character.name)}`;
+    const subjectName = storyMode ? (subject.title || 'Story Director') : subject.name;
+    const avatarUrl = storyMode
+      ? safeImageUrl(subject.coverImage, '/favicon.svg')
+      : (subject.avatar || `https://api.dicebear.com/9.x/adventurer/svg?seed=${encodeURIComponent(subject.name)}`);
     const tempIndicator = document.createElement('div');
     tempIndicator.className = 'msg-row model temp-continuation';
     tempIndicator.innerHTML = `
-      <img class="msg-avatar is-generating" src="${escapeHtml(avatarUrl)}" alt="${escapeHtml(character.name)}" />
+      <img class="msg-avatar is-generating" src="${escapeHtml(avatarUrl)}" alt="${escapeHtml(subjectName)}" onerror="this.onerror=null;this.src='/favicon.svg'" />
       <div class="msg-body">
         <div class="msg-sender-line">
-          <span class="msg-sender-name">${escapeHtml(character.name)}</span>
+          <span class="msg-sender-name">${escapeHtml(subjectName)}</span>
         </div>
         <div class="msg-bubble streaming-bubble">
-          <em>*${escapeHtml(character.name)} advances the moment<span class="typing-dots"><span></span><span></span><span></span></span>*</em>
+          <em>*${escapeHtml(subjectName)} advances the moment<span class="typing-dots"><span></span><span></span><span></span></span>*</em>
           <span class="stream-cursor">▌</span>
         </div>
       </div>
@@ -1885,7 +2706,7 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
     try {
       const lastContent = (lastMsg.variants && lastMsg.variants[lastMsg.selectedVariantIndex]?.text) || lastMsg.content;
       const result = await api.sendChatMessage({
-        charId: character.id,
+        ...(storyMode ? { storyId: subject.id } : { charId: subject.id }),
         sessionId: session.id,
         provider: aiProviderSelect?.value || 'gemini',
         message: '',
@@ -1901,10 +2722,15 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
       clearTimeout(watchdogTimer);
       const updatedSession = await api.getChatSession(result.sessionId || session.id);
       appState.activeSession = updatedSession;
-      renderChatStream(character, updatedSession);
-      renderRelationshipBar(updatedSession, character);
+      renderChatStream(subject, updatedSession);
+      if (storyMode) {
+        renderStoryHud(subject, updatedSession);
+        refreshStoryDrawer(subject, updatedSession).catch(() => {});
+      } else {
+        renderRelationshipBar(updatedSession, subject);
+        refreshRightDrawer(subject, updatedSession).catch(() => {});
+      }
       updateLocalSessionPreview(updatedSession.id, result.response || '');
-      refreshRightDrawer(character, updatedSession).catch(() => {});
 
       const lastModelRow = streamInner?.querySelector('.msg-row.model:last-of-type');
       const lastModelBubble = lastModelRow?.querySelector('.msg-bubble');
@@ -1912,7 +2738,7 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
         lastModelBubble.classList.add('take-reveal');
       }
 
-      if (autoSpeakTTS && result.response) {
+      if (!storyMode && autoSpeakTTS && result.response) {
         const latestMsgs = updatedSession.messages || [];
         const contMsg = result.message || latestMsgs[latestMsgs.length - 1];
         speakText(result.response, contMsg?.id || null, contMsg?.selectedVariantIndex ?? 0, updatedSession.id);
@@ -1925,6 +2751,69 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
       clearTimeout(watchdogTimer);
       isSending = false;
       setComposerBusy(false);
+    }
+  }
+
+  function bindCommonDrawerActions() {
+    if (drawerShareBtn && !drawerShareBtn.dataset.bound) {
+      drawerShareBtn.dataset.bound = 'true';
+      drawerShareBtn.addEventListener('click', async () => {
+        try {
+          if (navigator.clipboard) {
+            await navigator.clipboard.writeText(window.location.href);
+            showToast('Đã sao chép liên kết vào bộ nhớ tạm!');
+          }
+        } catch {
+          showToast('Không thể sao chép liên kết');
+        }
+      });
+    }
+
+    if (drawerLikeBtn && !drawerLikeBtn.dataset.bound) {
+      drawerLikeBtn.dataset.bound = 'true';
+      drawerLikeBtn.addEventListener('click', async () => {
+        if (isStoryMode() && appState.activeStory) {
+          try {
+            const res = await api.toggleStoryLike(appState.activeStory.id);
+            const liked = Boolean(res?.liked ?? res?.isLiked);
+            drawerLikeBtn.classList.toggle('active', liked);
+            if (drawerLikeCount && res?.likes !== undefined) {
+              drawerLikeCount.textContent = formatCount(res.likes);
+            }
+          } catch (err) {
+            console.warn('Story like toggle error:', err);
+          }
+          return;
+        }
+        if (!appState.activeCharacter) return;
+        try {
+          const res = await api.toggleLike(appState.activeCharacter.id);
+          drawerLikeBtn.classList.toggle('active', res.isLiked);
+          if (drawerLikeCount) drawerLikeCount.textContent = formatCount(res.likes);
+        } catch (err) {
+          console.warn('Like toggle error:', err);
+        }
+      });
+    }
+
+    if (drawerBookmarkBtn && !drawerBookmarkBtn.dataset.bound) {
+      drawerBookmarkBtn.dataset.bound = 'true';
+      drawerBookmarkBtn.addEventListener('click', () => {
+        drawerBookmarkBtn.classList.toggle('active');
+        showToast(drawerBookmarkBtn.classList.contains('active')
+          ? (isStoryMode() ? 'Đã lưu dấu câu chuyện!' : 'Đã lưu dấu nhân vật!')
+          : 'Đã bỏ lưu dấu');
+      });
+    }
+
+    if (drawerDislikeBtn && !drawerDislikeBtn.dataset.bound) {
+      drawerDislikeBtn.dataset.bound = 'true';
+      drawerDislikeBtn.addEventListener('click', () => {
+        drawerDislikeBtn.classList.toggle('active');
+        if (drawerDislikeBtn.classList.contains('active')) {
+          drawerLikeBtn?.classList.remove('active');
+        }
+      });
     }
   }
 
@@ -1957,51 +2846,7 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
       selectVoiceLabel.textContent = activeVoiceName || 'Mặc định';
     }
 
-    if (drawerShareBtn && !drawerShareBtn.dataset.bound) {
-      drawerShareBtn.dataset.bound = 'true';
-      drawerShareBtn.addEventListener('click', async () => {
-        try {
-          if (navigator.clipboard) {
-            await navigator.clipboard.writeText(window.location.href);
-            showToast('Đã sao chép liên kết vào bộ nhớ tạm!');
-          }
-        } catch {
-          showToast('Không thể sao chép liên kết');
-        }
-      });
-    }
-
-    if (drawerLikeBtn && !drawerLikeBtn.dataset.bound) {
-      drawerLikeBtn.dataset.bound = 'true';
-      drawerLikeBtn.addEventListener('click', async () => {
-        if (!appState.activeCharacter) return;
-        try {
-          const res = await api.toggleLike(appState.activeCharacter.id);
-          drawerLikeBtn.classList.toggle('active', res.isLiked);
-          if (drawerLikeCount) drawerLikeCount.textContent = formatCount(res.likes);
-        } catch (err) {
-          console.warn('Like toggle error:', err);
-        }
-      });
-    }
-
-    if (drawerBookmarkBtn && !drawerBookmarkBtn.dataset.bound) {
-      drawerBookmarkBtn.dataset.bound = 'true';
-      drawerBookmarkBtn.addEventListener('click', () => {
-        drawerBookmarkBtn.classList.toggle('active');
-        showToast(drawerBookmarkBtn.classList.contains('active') ? 'Đã lưu dấu nhân vật!' : 'Đã bỏ lưu dấu');
-      });
-    }
-
-    if (drawerDislikeBtn && !drawerDislikeBtn.dataset.bound) {
-      drawerDislikeBtn.dataset.bound = 'true';
-      drawerDislikeBtn.addEventListener('click', () => {
-        drawerDislikeBtn.classList.toggle('active');
-        if (drawerDislikeBtn.classList.contains('active')) {
-          drawerLikeBtn?.classList.remove('active');
-        }
-      });
-    }
+    bindCommonDrawerActions();
 
     if (drawerLoreContent) {
       drawerLoreContent.innerHTML = `
@@ -2128,6 +2973,562 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
     }
   }
 
+  async function refreshStoryDrawer(story, session) {
+    if (!story) return;
+
+    const coverUrl = safeImageUrl(story.coverImage, '/favicon.svg');
+    if (drawerCharAvatar) drawerCharAvatar.src = coverUrl;
+    if (drawerCharName) drawerCharName.textContent = story.title || 'Story';
+    if (drawerCharCreator) {
+      const creatorHandle = String(story.creator || '@cai_creator').replace(/^@+/, '');
+      drawerCharCreator.textContent = `Creator @${creatorHandle}`;
+    }
+    if (drawerChatCountLabel) {
+      const chatNum = Number(story.interactions ?? 0);
+      drawerChatCountLabel.textContent = `${formatCount(chatNum)} turns`;
+    }
+    if (drawerLikeCount) {
+      drawerLikeCount.textContent = formatCount(Number(story.likes ?? 0));
+    }
+    if (drawerCharStatus) {
+      drawerCharStatus.textContent = story.tagline || (story.worldPremise ? story.worldPremise.slice(0, 110) : '');
+    }
+    if (btnOpenStoryLobby) {
+      btnOpenStoryLobby.href = `/story?id=${encodeURIComponent(story.id)}`;
+    }
+
+    bindCommonDrawerActions();
+
+    const storyState = session?.narrativeState?.story || {};
+    const cast = Array.isArray(story.cast) ? story.cast : [];
+    const presentIds = Array.isArray(storyState.presentCastIds) ? storyState.presentCastIds : [];
+    const presentNames = Array.isArray(storyState.presentCastNames) ? storyState.presentCastNames : [];
+    const npcRelations = storyState.npcRelations && typeof storyState.npcRelations === 'object' ? storyState.npcRelations : {};
+
+    const isPresentMember = (member) =>
+      presentIds.includes(member.id) ||
+      presentNames.some(n => String(n).toLowerCase() === String(member.name || '').toLowerCase());
+
+    if (storyDrawerCastPanel) {
+      const canEditStory = Boolean(
+        appState.currentUser &&
+        (appState.currentUser.id === story.ownerUserId || appState.currentUser.role === 'admin')
+      );
+      const headerActionsHtml = `
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
+          <a href="/story?id=${encodeURIComponent(story.id)}" class="btn-secondary btn-sm">
+            <i class="ph-light ph-compass"></i> <span>Lobby</span>
+          </a>
+          ${canEditStory ? `<button type="button" class="btn-secondary btn-sm" id="drawerEditStoryBtn"><i class="ph-light ph-sliders"></i> <span>Edit Universe</span></button>` : ''}
+        </div>
+      `;
+      if (cast.length === 0) {
+        storyDrawerCastPanel.innerHTML = `${headerActionsHtml}<p class="story-drawer-empty">No cast members defined yet.</p>`;
+      } else {
+        const sortedCast = [...cast].sort((a, b) => Number(isPresentMember(b)) - Number(isPresentMember(a)));
+        storyDrawerCastPanel.innerHTML = `${headerActionsHtml}${sortedCast.map(member => {
+          const present = isPresentMember(member);
+          const rel = npcRelations[member.id]
+            || npcRelations[member.name]
+            || Object.values(npcRelations).find(r => String(r?.name || '').toLowerCase() === String(member.name || '').toLowerCase())
+            || null;
+          const trust = Number(rel?.trust ?? 0);
+          const affinity = Number(rel?.affinity ?? 0);
+          const disposition = rel?.disposition || (present ? 'In Scene' : 'Dormant');
+          const avatar = member.avatar ? safeImageUrl(member.avatar, '/favicon.svg') : '/favicon.svg';
+          const summaryText = rel?.note || member.motivation || member.personality || member.frictionTrigger || '';
+          return `
+            <div class="story-drawer-card">
+              <div class="story-drawer-card-head">
+                <div class="story-drawer-cast-head">
+                  <img class="story-drawer-cast-avatar" src="${escapeHtml(avatar)}" alt="" onerror="this.onerror=null;this.src='/favicon.svg'" />
+                  <div>
+                    <div class="story-drawer-card-title">${escapeHtml(member.name)}</div>
+                    <div class="story-drawer-card-meta">${escapeHtml(member.roleTier || 'cast')} · ${escapeHtml(disposition)}</div>
+                  </div>
+                </div>
+                ${present
+                  ? `<span class="story-slash-badge">In scene</span>`
+                  : `<button type="button" class="btn-secondary btn-sm" data-summon-cast="${escapeHtml(member.name)}" title="Queue /summon ${escapeHtml(member.name)}">Summon</button>`}
+              </div>
+              <div class="story-drawer-card-meta">Trust ${trust > 0 ? `+${trust}` : trust} · Affinity ${affinity > 0 ? `+${affinity}` : affinity}</div>
+              ${summaryText ? `<div class="story-drawer-card-body">${escapeHtml(summaryText.slice(0, 140))}</div>` : ''}
+            </div>
+          `;
+        }).join('')}`;
+
+        storyDrawerCastPanel.querySelectorAll('[data-summon-cast]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            if (!chatInput) return;
+            chatInput.value = `/summon ${btn.dataset.summonCast} `;
+            chatInput.dispatchEvent(new Event('input', { bubbles: true }));
+            closeRightDrawer();
+            chatInput.focus();
+          });
+        });
+      }
+
+      document.getElementById('drawerEditStoryBtn')?.addEventListener('click', () => {
+        openStudioForEdit(story);
+      });
+    }
+
+    if (storyDrawerEventsPanel) {
+      const activeEvents = Array.isArray(storyState.activeEvents) ? storyState.activeEvents : [];
+      const canonOverrides = Array.isArray(story.canonOverrides) ? story.canonOverrides : [];
+      const sessionOverrides = Array.isArray(session?.storyConfig?.sessionOverrides) ? session.storyConfig.sessionOverrides : [];
+      const allOverrides = [
+        ...canonOverrides.map(o => ({ ...o, scope: 'Universe' })),
+        ...sessionOverrides.map(o => ({ ...o, scope: 'Session' }))
+      ];
+      const triggered = Array.isArray(storyState.triggeredMilestones) ? storyState.triggeredMilestones : [];
+      const arcs = Array.isArray(story.arcs) ? story.arcs : [];
+      const activeArc = arcs.find(a => a.id === (storyState.arcId || session?.storyConfig?.startingArcId)) || arcs[0];
+      const milestones = Array.isArray(activeArc?.canonMilestones) ? activeArc.canonMilestones : [];
+      const eventDeck = Array.isArray(story.eventDeck) ? story.eventDeck : [];
+      const lorebooks = Array.isArray(story.lorebooks) ? story.lorebooks : [];
+
+      const activeEventsHtml = activeEvents.length === 0
+        ? `<p class="story-drawer-empty">No active plot events right now.</p>`
+        : activeEvents.map(ev => `
+            <div class="story-drawer-card">
+              <div class="story-drawer-card-head">
+                <span class="story-drawer-card-title">${escapeHtml(ev.title || 'Event')}</span>
+                ${ev.ttlTurns !== undefined ? `<span class="story-drawer-card-meta">${escapeHtml(String(ev.ttlTurns))}t left</span>` : ''}
+              </div>
+              ${ev.description ? `<div class="story-drawer-card-body">${escapeHtml(ev.description)}</div>` : ''}
+            </div>
+          `).join('');
+
+      const overridesHtml = allOverrides.length === 0
+        ? `<p class="story-drawer-empty">Standard universe rules (no overrides active).</p>`
+        : allOverrides.map(ov => {
+            const labelMap = {
+              delete_event: 'Erased',
+              alter_event: 'Rewritten',
+              add_fact: 'World Truth',
+              alter_relationship: 'Relationship'
+            };
+            return `
+              <div class="story-drawer-card">
+                <div class="story-drawer-card-head">
+                  <span class="story-drawer-card-title">${escapeHtml(labelMap[ov.type] || ov.type || 'Override')}</span>
+                  <span class="story-drawer-card-meta">${escapeHtml(ov.scope)}</span>
+                </div>
+                ${ov.target ? `<div class="story-drawer-card-meta">Target: ${escapeHtml(ov.target)}</div>` : ''}
+                ${ov.replacement ? `<div class="story-drawer-card-body">${escapeHtml(ov.replacement)}</div>` : ''}
+              </div>
+            `;
+          }).join('');
+
+      let timelineHtml = '';
+      if (story.originType === 'wiki' && activeArc) {
+        timelineHtml = milestones.length === 0
+          ? `<p class="story-drawer-empty">Arc: ${escapeHtml(activeArc.title)}</p>`
+          : milestones.map(ms => {
+              const hit = triggered.includes(ms);
+              const overridden = allOverrides.find(o => o.target === ms && (o.type === 'delete_event' || o.type === 'alter_event'));
+              const statusText = overridden ? (overridden.type === 'delete_event' ? 'Erased' : 'Altered') : (hit ? 'Triggered' : 'Pending');
+              return `
+                <div class="story-drawer-card">
+                  <div class="story-drawer-card-head">
+                    <span class="story-drawer-card-title">${escapeHtml(ms)}</span>
+                    <span class="story-drawer-card-meta">${escapeHtml(statusText)}</span>
+                  </div>
+                </div>
+              `;
+            }).join('');
+      } else {
+        timelineHtml = eventDeck.length === 0
+          ? (story.worldRules ? `<div class="story-drawer-card"><div class="story-drawer-card-body">${escapeHtml(story.worldRules)}</div></div>` : `<p class="story-drawer-empty">Open sandbox timeline.</p>`)
+          : eventDeck.map(seed => `
+              <div class="story-drawer-card">
+                <div class="story-drawer-card-title">${escapeHtml(seed.title || 'Plot Seed')}</div>
+                ${seed.description ? `<div class="story-drawer-card-body">${escapeHtml(seed.description)}</div>` : ''}
+              </div>
+            `).join('');
+      }
+
+      const loreHtml = lorebooks.length === 0
+        ? ''
+        : `
+          <div class="story-drawer-section-label"><i class="ph-light ph-book-bookmark"></i><span>Lorebook Entries (${lorebooks.length})</span></div>
+          ${lorebooks.slice(0, 12).map(l => `
+            <div class="story-drawer-card">
+              <div class="story-drawer-card-head">
+                <span class="story-drawer-card-title">${escapeHtml(l.title || 'Entry')}</span>
+                <span class="story-drawer-card-meta">${escapeHtml(l.category || 'rule')}</span>
+              </div>
+              ${l.content ? `<div class="story-drawer-card-body">${escapeHtml(String(l.content).slice(0, 160))}</div>` : ''}
+            </div>
+          `).join('')}
+        `;
+
+      storyDrawerEventsPanel.innerHTML = `
+        <div class="story-drawer-section-label"><i class="ph-light ph-lightning"></i><span>Active Scene Events</span></div>
+        ${activeEventsHtml}
+        <div class="story-drawer-section-label"><i class="ph-light ph-git-branch"></i><span>Canon &amp; Session Overrides</span></div>
+        ${overridesHtml}
+        <div class="story-drawer-section-label"><i class="ph-light ph-path"></i><span>${story.originType === 'wiki' ? 'Arc Timeline' : 'Event Deck &amp; Rules'}</span></div>
+        ${timelineHtml}
+        ${loreHtml}
+      `;
+    }
+
+    if (storyDrawerMemoriesPanel) {
+      const pins = (session?.messages || []).filter(m => m.isPinned);
+      const directorBeats = (session?.messages || [])
+        .filter(m => m.metadata?.directorBeat?.beatType && m.metadata.directorBeat.beatType !== 'none')
+        .slice(-8)
+        .reverse();
+      const storyMemories = Array.isArray(story.memories) ? story.memories : [];
+
+      const pinsHtml = pins.length === 0
+        ? `<p class="story-drawer-empty">No pinned turns yet. Pin any message to lock it in story context.</p>`
+        : pins.map(p => `
+            <div class="story-drawer-card">
+              <div class="story-drawer-card-meta">${p.role === 'user' ? 'Player' : escapeHtml(story.title || 'Director')}</div>
+              <div class="story-drawer-card-body">${escapeHtml((p.content || '').slice(0, 140))}</div>
+            </div>
+          `).join('');
+
+      const beatsHtml = directorBeats.length === 0
+        ? `<p class="story-drawer-empty">No Director beats triggered yet.</p>`
+        : directorBeats.map(m => `
+            <div class="story-drawer-card">
+              <div class="story-drawer-card-head">
+                <span class="story-drawer-card-title">${escapeHtml(m.metadata.directorBeat.label || m.metadata.directorBeat.beatType)}</span>
+                <span class="story-drawer-card-meta">${escapeHtml(String(m.metadata.directorBeat.beatType))}</span>
+              </div>
+              <div class="story-drawer-card-body">${escapeHtml((m.content || '').slice(0, 120))}</div>
+            </div>
+          `).join('');
+
+      const memEntriesHtml = storyMemories.length === 0
+        ? ''
+        : `
+          <div class="story-drawer-section-label"><i class="ph-light ph-database"></i><span>Recorded Milestones</span></div>
+          ${storyMemories.slice(0, 15).map(mem => `
+            <div class="story-drawer-card">
+              <div class="story-drawer-card-meta">${escapeHtml(String(mem.kind || 'event').toUpperCase())}</div>
+              <div class="story-drawer-card-body">${escapeHtml(mem.content || '')}</div>
+            </div>
+          `).join('')}
+        `;
+
+      storyDrawerMemoriesPanel.innerHTML = `
+        <div class="story-drawer-section-label"><i class="ph-light ph-push-pin"></i><span>Pinned Context</span></div>
+        ${pinsHtml}
+        <div class="story-drawer-section-label"><i class="ph-light ph-film-slate"></i><span>Director Beats</span></div>
+        ${beatsHtml}
+        ${memEntriesHtml}
+      `;
+    }
+
+    if (drawerSessionsList) {
+      let storySessions = [];
+      try {
+        const allSessions = Array.isArray(appState.sessions) && appState.sessions.length > 0
+          ? appState.sessions
+          : await api.getChatSessions();
+        storySessions = (Array.isArray(allSessions) ? allSessions : []).filter(
+          s => (s.mode === 'story' || (!s.characterId && Boolean(s.storyId))) && s.storyId === story.id
+        );
+      } catch {
+        storySessions = [];
+      }
+      if (appState.activeStory?.id !== story.id) return;
+      drawerSessionsList.innerHTML = storySessions.length === 0
+        ? `<p class="story-drawer-empty">No other playthroughs yet.</p>`
+        : storySessions.map(s => `
+            <div class="memory-item" style="cursor: pointer; ${s.id === session?.id ? 'border-color: var(--accent);' : ''}" data-switch-story-session="${escapeHtml(s.id)}">
+              <div>
+                <div style="font-weight: 600; color: var(--text-primary);">${escapeHtml(s.title || story.title)} (${s.messageCount ?? 0} turns)</div>
+                <div style="font-size: 0.75rem; color: var(--text-secondary); margin-top: 2px;">
+                  ${escapeHtml((s.lastMessage || '').replace(/\*/g, '').slice(0, 70))}
+                </div>
+                <div style="font-family: var(--font-mono); font-size: 0.65rem; color: var(--text-muted); margin-top: 3px;">
+                  ${new Date(s.updatedAt || s.createdAt).toLocaleString()}
+                </div>
+              </div>
+            </div>
+          `).join('');
+
+      drawerSessionsList.querySelectorAll('[data-switch-story-session]').forEach(item => {
+        item.addEventListener('click', () => {
+          openChatWithStory(story.id, item.dataset.switchStorySession);
+        });
+      });
+    }
+  }
+
+  async function handleAutoPlay() {
+    if (isSending || !isStoryMode() || !appState.activeStory || !appState.activeSession) return;
+    const story = appState.activeStory;
+    const session = appState.activeSession;
+    autoAgreePreviousTakes();
+    closeSlashPalette(false);
+
+    isSending = true;
+    setComposerBusy(true, true);
+
+    const avatarUrl = safeImageUrl(story.coverImage, '/favicon.svg');
+    const storyTitle = story.title || 'Story Director';
+    const modelRow = document.createElement('div');
+    modelRow.className = 'msg-row model';
+    modelRow.innerHTML = `
+      <img class="msg-avatar is-generating" src="${escapeHtml(avatarUrl)}" alt="${escapeHtml(storyTitle)}" onerror="this.onerror=null;this.src='/favicon.svg'" />
+      <div class="msg-body">
+        <div class="msg-sender-line">
+          <span class="msg-sender-name">${escapeHtml(storyTitle)}</span>
+        </div>
+        <div class="msg-bubble streaming-bubble">
+          <span class="stream-text"><em>*The Story Director advances the scene<span class="typing-dots"><span></span><span></span><span></span></span>*</em></span><span class="stream-cursor">▌</span>
+        </div>
+      </div>
+    `;
+    streamInner.appendChild(modelRow);
+    scrollToBottom();
+
+    const streamTextEl = modelRow.querySelector('.stream-text');
+    let accumulatedText = '';
+    let isFinished = false;
+
+    try {
+      const provider = aiProviderSelect?.value || 'gemini';
+      const personaId = chatPersonaSelect?.value || appState.activePersona?.id;
+      const historyPayload = (session.messages || []).slice(-60).map(m => ({
+        role: m.role,
+        content: (m.variants && m.variants[m.selectedVariantIndex]?.text) || m.content
+      }));
+
+      const payload = {
+        storyId: story.id,
+        sessionId: session.id,
+        personaId,
+        provider,
+        message: '',
+        autoPlay: true,
+        memory: historyPayload
+      };
+
+      const onDirector = (beat) => {
+        renderStreamingDirectorBanner(modelRow, beat);
+        scrollToBottom();
+      };
+
+      const onToken = (token) => {
+        setComposerBusy(true, false);
+        accumulatedText += token;
+        if (streamTextEl) {
+          streamTextEl.innerHTML = formatStoryMessageHtml(accumulatedText, appState.activeStory || story);
+        }
+        scrollToBottom();
+      };
+
+      const onDone = async (donePayload) => {
+        isFinished = true;
+        let nextSession = null;
+        if ((donePayload.aiMessage || donePayload.response) && appState.activeSession) {
+          sessionModel.setSession(appState.activeSession);
+          const finalized = sessionModel.applyStreamDone(donePayload, { accumulatedText });
+          nextSession = finalized?.session;
+        }
+        if (!nextSession) {
+          nextSession = await api.getChatSession(donePayload.sessionId || session.id);
+        }
+        appState.activeSession = nextSession;
+        renderChatStream(appState.activeStory || story, nextSession);
+        renderStoryHud(appState.activeStory || story, nextSession);
+        updateLocalSessionPreview(nextSession.id, donePayload.response || accumulatedText);
+        refreshStoryDrawer(appState.activeStory || story, nextSession).catch(() => {});
+
+        const lastModelRow = streamInner?.querySelector('.msg-row.model:last-of-type');
+        const lastModelBubble = lastModelRow?.querySelector('.msg-bubble');
+        if (lastModelBubble) {
+          lastModelBubble.classList.add('take-reveal');
+        }
+      };
+
+      if (typeof api.sendStoryTurnStream === 'function') {
+        await api.sendStoryTurnStream(payload, { onDirector, onToken, onDone });
+      } else {
+        await api.sendChatMessageStream(payload, onToken, onDone, { onDirector });
+      }
+
+      if (!isFinished) {
+        const updatedSession = await api.getChatSession(session.id);
+        appState.activeSession = updatedSession;
+        renderChatStream(appState.activeStory || story, updatedSession);
+        renderStoryHud(appState.activeStory || story, updatedSession);
+        updateLocalSessionPreview(updatedSession.id, accumulatedText);
+        refreshStoryDrawer(appState.activeStory || story, updatedSession).catch(() => {});
+      }
+    } catch (err) {
+      try {
+        const updatedSession = await api.getChatSession(session.id);
+        appState.activeSession = updatedSession;
+        renderChatStream(appState.activeStory || story, updatedSession);
+        renderStoryHud(appState.activeStory || story, updatedSession);
+      } catch {
+        modelRow.remove();
+      }
+      showToast(err.message || 'Auto-Play interrupted.');
+    } finally {
+      isSending = false;
+      setComposerBusy(false);
+    }
+  }
+
+  function renderSlashPalette(items, headingText = 'Director Commands') {
+    if (!storySlashPalette) return;
+    slashPaletteItems = items;
+    if (!items.length) {
+      closeSlashPalette(false);
+      return;
+    }
+    if (slashSelectedIdx < 0 || slashSelectedIdx >= items.length) {
+      slashSelectedIdx = 0;
+    }
+
+    const headHtml = `<div class="story-slash-palette-head">${escapeHtml(headingText)}</div>`;
+    const rowsHtml = items.map((item, idx) => {
+      const selected = idx === slashSelectedIdx;
+      if (item.kind === 'cast') {
+        const avatar = item.avatar ? safeImageUrl(item.avatar, '') : '';
+        return `
+          <button type="button" class="story-slash-item" role="option" aria-selected="${selected ? 'true' : 'false'}" data-slash-idx="${idx}">
+            <span class="story-slash-item-left">
+              ${avatar
+                ? `<img class="story-slash-item-avatar" src="${escapeHtml(avatar)}" alt="" onerror="this.style.display='none'" />`
+                : `<span class="story-cast-pill-initials" aria-hidden="true">${escapeHtml(getInitials(item.name, 'NP'))}</span>`}
+              <span class="story-slash-cmd">${escapeHtml(item.name)}</span>
+              <span class="story-slash-desc">${escapeHtml(item.roleTier || 'cast')}</span>
+            </span>
+            <span class="story-slash-badge ${item.isDormant ? 'is-dormant' : ''}">${item.isDormant ? 'Dormant' : 'In scene'}</span>
+          </button>
+        `;
+      }
+      return `
+        <button type="button" class="story-slash-item" role="option" aria-selected="${selected ? 'true' : 'false'}" data-slash-idx="${idx}">
+          <span class="story-slash-item-left">
+            <span class="story-slash-cmd">${escapeHtml(item.usage)}</span>
+            <span class="story-slash-desc">${escapeHtml(item.desc)}</span>
+          </span>
+        </button>
+      `;
+    }).join('');
+
+    storySlashPalette.innerHTML = headHtml + rowsHtml;
+    storySlashPalette.classList.remove('hidden');
+
+    storySlashPalette.querySelectorAll('[data-slash-idx]').forEach(btn => {
+      btn.addEventListener('mousedown', (e) => {
+        e.preventDefault();
+      });
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.slashIdx);
+        applySlashSelection(idx);
+      });
+    });
+  }
+
+  function moveSlashSelection(delta) {
+    if (!slashPaletteItems.length || !storySlashPalette) return;
+    slashSelectedIdx = (slashSelectedIdx + delta + slashPaletteItems.length) % slashPaletteItems.length;
+    storySlashPalette.querySelectorAll('[data-slash-idx]').forEach((btn, idx) => {
+      const selected = idx === slashSelectedIdx;
+      btn.setAttribute('aria-selected', String(selected));
+      if (selected) btn.scrollIntoView({ block: 'nearest' });
+    });
+  }
+
+  function applySlashSelection(idx = slashSelectedIdx) {
+    const item = slashPaletteItems[idx];
+    if (!item || !chatInput) return;
+
+    if (item.kind === 'cast') {
+      chatInput.value = `/${item.cmdVerb} ${item.name} `;
+      closeSlashPalette(false);
+    } else if (item.hasCastAutocomplete) {
+      chatInput.value = `${item.cmd} `;
+      slashSelectedIdx = 0;
+      updateSlashPaletteFromInput(true);
+    } else if (item.cmd === '/recap') {
+      chatInput.value = '/recap';
+      closeSlashPalette(false);
+    } else {
+      chatInput.value = `${item.cmd} `;
+      closeSlashPalette(false);
+    }
+    chatInput.style.height = 'auto';
+    chatInput.style.height = Math.min(chatInput.scrollHeight, 140) + 'px';
+    chatInput.focus();
+  }
+
+  function updateSlashPaletteFromInput(forceShow = false) {
+    if (!isStoryMode() || !chatInput) {
+      closeSlashPalette(false);
+      return;
+    }
+    const raw = chatInput.value || '';
+    const castMatch = raw.match(/^\/(summon|meanwhile)\s+(.*)$/i) || (raw.match(/^\/(summon|meanwhile)\s+$/i));
+    if (castMatch) {
+      const verb = castMatch[1].toLowerCase();
+      const query = (castMatch[2] || '').trim().toLowerCase();
+      const story = appState.activeStory;
+      const storyState = appState.activeSession?.narrativeState?.story || {};
+      const presentIds = Array.isArray(storyState.presentCastIds) ? storyState.presentCastIds : [];
+      const presentNames = Array.isArray(storyState.presentCastNames) ? storyState.presentCastNames : [];
+      const cast = Array.isArray(story?.cast) ? story.cast : [];
+
+      const castItems = cast
+        .map(member => {
+          const isPresent = presentIds.includes(member.id)
+            || presentNames.some(n => String(n).toLowerCase() === String(member.name || '').toLowerCase());
+          return {
+            kind: 'cast',
+            cmdVerb: verb,
+            name: member.name,
+            avatar: member.avatar || '',
+            roleTier: member.roleTier || 'cast',
+            isDormant: !isPresent
+          };
+        })
+        .filter(c => !query || String(c.name || '').toLowerCase().includes(query))
+        .sort((a, b) => Number(b.isDormant) - Number(a.isDormant));
+
+      if (!castItems.length) {
+        closeSlashPalette(false);
+        return;
+      }
+      slashSelectedIdx = 0;
+      renderSlashPalette(castItems, `Select Cast for /${verb}`);
+      return;
+    }
+
+    if (raw.startsWith('/') && !raw.includes(' ')) {
+      const q = raw.toLowerCase();
+      const matched = STORY_SLASH_COMMANDS
+        .filter(c => c.cmd.startsWith(q))
+        .map(c => ({ kind: 'command', ...c }));
+      slashSelectedIdx = 0;
+      renderSlashPalette(matched, 'Story Director Commands');
+      return;
+    }
+
+    if (forceShow && !raw.trim()) {
+      slashSelectedIdx = 0;
+      renderSlashPalette(
+        STORY_SLASH_COMMANDS.map(c => ({ kind: 'command', ...c })),
+        'Story Director Commands'
+      );
+      return;
+    }
+
+    closeSlashPalette(false);
+  }
+
   if (addMemoryForm) {
     addMemoryForm.addEventListener('submit', async (e) => {
       e.preventDefault();
@@ -2148,9 +3549,42 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
     chatInput.addEventListener('input', () => {
       chatInput.style.height = 'auto';
       chatInput.style.height = Math.min(chatInput.scrollHeight, 140) + 'px';
+      if (isStoryMode()) {
+        updateSlashPaletteFromInput(false);
+      }
     });
 
     chatInput.addEventListener('keydown', (e) => {
+      const paletteOpen = isStoryMode() && storySlashPalette && !storySlashPalette.classList.contains('hidden') && slashPaletteItems.length > 0;
+      if (paletteOpen) {
+        if (e.key === 'ArrowDown') {
+          e.preventDefault();
+          moveSlashSelection(1);
+          return;
+        }
+        if (e.key === 'ArrowUp') {
+          e.preventDefault();
+          moveSlashSelection(-1);
+          return;
+        }
+        if (e.key === 'Tab') {
+          e.preventDefault();
+          applySlashSelection(slashSelectedIdx);
+          return;
+        }
+        if (e.key === 'Enter' && !e.shiftKey) {
+          const val = (chatInput.value || '').trim();
+          const selected = slashPaletteItems[slashSelectedIdx];
+          const isExactRecap = val.toLowerCase() === '/recap' && selected?.cmd === '/recap';
+          const isCompletedCast = selected?.kind === 'cast' && val.toLowerCase() === `/${selected.cmdVerb} ${selected.name}`.toLowerCase();
+          if (!isExactRecap && !isCompletedCast) {
+            e.preventDefault();
+            applySlashSelection(slashSelectedIdx);
+            return;
+          }
+        }
+      }
+
       if (e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault();
         handleSendOrContinue();
@@ -2166,6 +3600,26 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
     continueBtn.addEventListener('click', () => handleContinueScene());
   }
 
+  if (autoPlayBtn) {
+    autoPlayBtn.addEventListener('click', () => handleAutoPlay());
+  }
+
+  if (storySlashHintBtn && chatInput) {
+    storySlashHintBtn.addEventListener('click', () => {
+      if (!isStoryMode()) return;
+      const isOpen = storySlashPalette && !storySlashPalette.classList.contains('hidden');
+      if (isOpen) {
+        closeSlashPalette(true);
+        return;
+      }
+      if (!chatInput.value.trim()) {
+        chatInput.value = '/';
+      }
+      chatInput.focus();
+      updateSlashPaletteFromInput(true);
+    });
+  }
+
   if (updateCmdBtn && chatInput) {
     updateCmdBtn.addEventListener('click', () => {
       chatInput.value = '/update personality: ';
@@ -2175,6 +3629,10 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
 
   if (newSessionBtn) {
     newSessionBtn.addEventListener('click', () => {
+      if (isStoryMode() && appState.activeStory) {
+        openChatWithStory(appState.activeStory.id, null, true);
+        return;
+      }
       if (!appState.activeCharacter) return;
       openChatWithCharacter(appState.activeCharacter.id, null, true);
     });
@@ -2183,6 +3641,7 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
   return {
     loadAllSessions,
     openChatWithCharacter,
+    openChatWithStory,
     toggleHistoryDrawer,
     renderCharacterHistory
   };
@@ -2196,6 +3655,7 @@ export class ChatRoomController {
     const controller = initChatModule(appState, navigateTo, openStudioForEdit, showToast);
     this.loadAllSessions = controller.loadAllSessions;
     this.openChatWithCharacter = controller.openChatWithCharacter;
+    this.openChatWithStory = controller.openChatWithStory;
     this.toggleHistoryDrawer = controller.toggleHistoryDrawer;
     this.renderCharacterHistory = controller.renderCharacterHistory;
   }

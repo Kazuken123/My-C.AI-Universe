@@ -59,8 +59,17 @@ export const config = {
     'wikipedia.org',
     'fandom.com',
     'wikibooks.org',
-    'wikia.com'
+    'wikia.com',
+    'wiki.gg',
+    'miraheze.org'
   ],
+
+  // Story Mode & Bounded Wiki Universe Crawler Limits
+  WIKI_MAX_CAST_DISCOVER: 24,
+  WIKI_MAX_CAST_COMPILE: 15,
+  WIKI_MAX_ARCS: 10,
+  WIKI_MAX_LORE_DISCOVER: 12,
+  WIKI_CRAWL_CONCURRENCY: 3,
 
   // Limits
   MAX_MESSAGE_LENGTH: 4000,

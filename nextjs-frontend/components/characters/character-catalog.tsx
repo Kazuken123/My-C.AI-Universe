@@ -75,7 +75,11 @@ export function CharacterCatalog() {
     <div className="content-container orbit-discover">
       <header className="discover-topbar universe-searchbar">
         <div className="topbar-title-group"><span className="topbar-index">YOUR UNIVERSE</span><span className="topbar-heading">Discover</span></div>
-        <div className="search-controls">
+        <div className="search-controls" style={{ gap: '10px', flexWrap: 'wrap' }}>
+          <Link href="/stories" className="btn-secondary btn-sm">
+            <i className="ph-light ph-book-open-text" aria-hidden="true" />
+            <span>Story Worlds</span>
+          </Link>
           <div className="search-box">
             <i className="ph-light ph-magnifying-glass search-icon" aria-hidden="true" />
             <input ref={searchInputRef} type="search" id="discoverSearch" value={search} onChange={event => setSearch(event.target.value)} aria-label="Search characters" placeholder="Search characters, worlds, stories..." autoComplete="off" />

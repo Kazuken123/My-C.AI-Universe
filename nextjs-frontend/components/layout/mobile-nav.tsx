@@ -3,7 +3,7 @@
 import React from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Compass, Sparkles, MessagesSquare, Contact2, LayoutGrid } from 'lucide-react';
+import { Compass, BookOpen, Sparkles, MessagesSquare, Contact2, LayoutGrid } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 interface MobileNavProps {
@@ -15,6 +15,7 @@ export function MobileNav({ onOpenMenu }: MobileNavProps) {
 
   const tabs = [
     { label: 'Discover', href: '/', icon: Compass },
+    { label: 'Stories', href: '/stories', icon: BookOpen },
     { label: 'Studio', href: '/create', icon: Sparkles },
     { label: 'Chats', href: '/chats', icon: MessagesSquare },
     { label: 'Personas', href: '/personas', icon: Contact2 },

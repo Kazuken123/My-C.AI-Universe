@@ -10,6 +10,7 @@ import './orbit.css';
 import './atlas.css';
 import './atlas-scene.css';
 import './atlas-chat.css';
+import './story-studio.css';
 import { AuthProvider } from '@/context/auth-context';
 import { AmbientCanvas } from '@/components/layout/ambient-canvas';
 import { ShellLayout } from '@/components/layout/shell-layout';

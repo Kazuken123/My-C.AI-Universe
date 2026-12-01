@@ -1,4 +1,5 @@
 import type { Character } from './character';
+import type { StorySessionConfig, StoryNarrativeState } from './story';
 
 export interface MessageVariant {
   id: string;
@@ -14,6 +15,7 @@ export interface ChatMessage {
   variants: MessageVariant[];
   isPinned: boolean;
   rating: number;
+  metadata?: Record<string, any>;
   createdAt: string;
 }
 
@@ -30,10 +32,15 @@ export interface RelationshipMetrics {
 export interface ChatSessionSummary {
   id: string;
   userId?: string | null;
+  mode?: 'character' | 'story';
   characterId: string;
   characterName: string;
   characterAvatar: string;
   characterTagline: string;
+  storyId?: string | null;
+  storyTitle?: string;
+  storyCoverImage?: string;
+  storyOriginType?: 'wiki' | 'original' | string;
   personaId?: string;
   title: string;
   provider: string;
@@ -55,10 +62,16 @@ export interface ChatSessionSummary {
 export interface ChatSession {
   id: string;
   userId?: string | null;
+  mode?: 'character' | 'story';
   characterId: string;
   characterName?: string;
   characterAvatar?: string;
   characterTagline?: string;
+  storyId?: string | null;
+  storyTitle?: string;
+  storyCoverImage?: string;
+  storyOriginType?: 'wiki' | 'original' | string;
+  storyConfig?: StorySessionConfig;
   personaId?: string;
   title: string;
   provider: string;
@@ -72,7 +85,12 @@ export interface ChatSession {
   voiceIdOverride?: string;
   voice_name_override?: string;
   voiceNameOverride?: string;
-  narrativeState?: { lastChange?: string; emotion?: { intensity?: number }; memories?: Array<{kind:string;content:string;evidence:string;messageId:string}> };
+  narrativeState?: {
+    lastChange?: string;
+    emotion?: { intensity?: number };
+    memories?: Array<{ kind: string; content: string; evidence: string; messageId: string }>;
+    story?: StoryNarrativeState;
+  };
   revision?: number;
   createdAt: string;
   updatedAt?: string;
@@ -107,9 +125,11 @@ export interface UpdateRelationshipPayload {
 }
 
 export interface SendChatMessagePayload {
-  charId: string;
+  charId?: string;
+  storyId?: string;
   sessionId?: string;
-  message: string;
+  message?: string;
+  autoPlay?: boolean;
   memory?: Array<{ role: string; content: string }>;
   personaId?: string;
   provider?: string;
@@ -131,6 +151,8 @@ export interface SendChatMessageResponse {
   characterUpdated?: Character;
   memoriesUsed?: number;
   relationship?: RelationshipMetrics;
+  storyState?: StoryNarrativeState | null;
+  messageMetadata?: Record<string, any>;
 }
 
 export interface ChatStreamTokenChunk {
@@ -144,6 +166,8 @@ export interface ChatStreamDoneChunk {
   aiMessage?: ChatMessage;
   response: string;
   relationship?: RelationshipMetrics;
+  storyState?: StoryNarrativeState | null;
+  messageMetadata?: Record<string, any>;
 }
 
 export type ChatStreamChunk = ChatStreamTokenChunk | ChatStreamDoneChunk;

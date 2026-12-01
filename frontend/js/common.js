@@ -70,9 +70,13 @@ export function initTheme() {
 }
 
 export {
+  getSessionScopeKey,
   getActiveSessionForCharacter,
   setActiveSessionForCharacter,
   clearActiveSessionForCharacter,
+  getActiveSessionForStory,
+  setActiveSessionForStory,
+  clearActiveSessionForStory,
   removeSessionById,
   deduplicateSessionsByCharacter,
 } from './shared/session-store.js';
@@ -143,6 +147,7 @@ export async function initSidebar(activePage = 'discover') {
         else if (e.key === '2' || e.code === 'Digit2' || e.code === 'Numpad2') { window.location.href = '/create'; e.preventDefault(); }
         else if (e.key === '3' || e.code === 'Digit3' || e.code === 'Numpad3') { window.location.href = '/chats'; e.preventDefault(); }
         else if (e.key === '4' || e.code === 'Digit4' || e.code === 'Numpad4') { window.location.href = '/personas'; e.preventDefault(); }
+        else if (e.key === '5' || e.code === 'Digit5' || e.code === 'Numpad5') { window.location.href = '/stories'; e.preventDefault(); }
       }
     });
     window.addEventListener('keyup', (e) => {
@@ -153,6 +158,23 @@ export async function initSidebar(activePage = 'discover') {
     window.addEventListener('blur', () => {
       document.body.classList.remove('show-nav-kbd');
     });
+  }
+
+  const sidebarNav = document.querySelector('.sidebar-nav');
+  if (sidebarNav && !sidebarNav.querySelector('[data-page="stories"]')) {
+    const storiesLink = document.createElement('a');
+    storiesLink.href = '/stories';
+    storiesLink.className = 'nav-item';
+    storiesLink.dataset.page = 'stories';
+    storiesLink.innerHTML = '<i class="ph-light ph-book-open-text"></i><span>Stories</span>';
+    const discoverLink = sidebarNav.querySelector('[data-page="discover"]');
+    if (discoverLink && discoverLink.nextSibling) {
+      sidebarNav.insertBefore(storiesLink, discoverLink.nextSibling);
+    } else if (discoverLink) {
+      sidebarNav.appendChild(storiesLink);
+    } else {
+      sidebarNav.prepend(storiesLink);
+    }
   }
 
   document.querySelectorAll('.sidebar a, .sidebar button').forEach(control => {
@@ -216,17 +238,36 @@ export async function initSidebar(activePage = 'discover') {
             </div>
           `;
         } else {
-          recentList.innerHTML = sessions.slice(0, 8).map(s => `
-            <a href="/chat?id=${encodeURIComponent(s.characterId)}&session=${encodeURIComponent(s.id)}" class="recent-chat-item">
-              <span class="recent-chat-avatar-wrap">
-                <img class="recent-chat-avatar" src="${escapeHtml(s.characterAvatar || '')}" alt="${escapeHtml(s.characterName)}" onerror="this.src='https://api.dicebear.com/9.x/adventurer/svg?seed=Fallback'" />
-              </span>
-              <div class="recent-chat-meta">
-                <div class="recent-chat-name">${escapeHtml(s.characterName)}</div>
-                <div class="recent-chat-preview">${escapeHtml((s.lastMessage || '').replace(/\*/g, '').slice(0, 42))}</div>
-              </div>
-            </a>
-          `).join('');
+          recentList.innerHTML = sessions.slice(0, 8).map(s => {
+            const isStory = s.mode === 'story' || (!s.characterId && Boolean(s.storyId));
+            const href = isStory
+              ? `/chat?story=${encodeURIComponent(s.storyId)}&session=${encodeURIComponent(s.id)}`
+              : `/chat?id=${encodeURIComponent(s.characterId)}&session=${encodeURIComponent(s.id)}`;
+            const displayName = isStory
+              ? (s.storyTitle || s.title || 'Story')
+              : (s.characterName || s.title || 'Character');
+            const rawAvatar = isStory
+              ? (s.storyCoverImage || '/favicon.svg')
+              : (s.characterAvatar || '');
+            const avatarSrc = isSafeImageSrc(rawAvatar)
+              ? rawAvatar
+              : (isStory ? '/favicon.svg' : 'https://api.dicebear.com/9.x/adventurer/svg?seed=Fallback');
+            const fallbackSrc = isStory ? '/favicon.svg' : 'https://api.dicebear.com/9.x/adventurer/svg?seed=Fallback';
+            return `
+              <a href="${href}" class="recent-chat-item">
+                <span class="recent-chat-avatar-wrap">
+                  <img class="recent-chat-avatar" src="${escapeHtml(avatarSrc)}" alt="${escapeHtml(displayName)}" onerror="this.onerror=null;this.src='${fallbackSrc}'" />
+                </span>
+                <div class="recent-chat-meta">
+                  <div class="recent-chat-name-row">
+                    <div class="recent-chat-name">${escapeHtml(displayName)}</div>
+                    ${isStory ? '<span class="recent-chat-badge">Story</span>' : ''}
+                  </div>
+                  <div class="recent-chat-preview">${escapeHtml((s.lastMessage || '').replace(/\*/g, '').slice(0, 42))}</div>
+                </div>
+              </a>
+            `;
+          }).join('');
         }
       } catch {
         // ignore

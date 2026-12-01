@@ -7,6 +7,7 @@ import { applyTurnStateMigration } from './migrations/20261028-turn-state.js';
 import { applyMemoryPrivacyMigration } from './migrations/20261027-memory-privacy.js';
 import { applyCharacterVoiceMigration } from './migrations/20261030-character-voice.js';
 import { applyResponseLabMigration } from './migrations/20261102-response-lab.js';
+import { applyStoryModeMigration } from './migrations/20261127-story-mode.js';
 
 const DEFAULT_SQLITE_PATH = path.join(DB_DIR, 'universe.sqlite');
 const SCHEMA_SQL_PATH = path.join(DB_DIR, 'schema.sql');
@@ -271,6 +272,7 @@ export class DatabaseConnection {
     await applyTurnStateMigration(raw);
     await applyCharacterVoiceMigration(raw);
     await applyResponseLabMigration(raw);
+    await applyStoryModeMigration(raw);
 
     try {
       // Check if characters table is empty

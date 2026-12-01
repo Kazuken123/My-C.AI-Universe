@@ -288,6 +288,129 @@ export class UniverseClient {
     return this.generateCharacterAI(concept);
   }
 
+  // Stories (Wiki Universe & Original Story Mode)
+  getStories(params = {}) {
+    const qs = new URLSearchParams();
+    if (params.origin && String(params.origin).toLowerCase() !== 'all') {
+      qs.set('origin', params.origin);
+    }
+    const q = params.q ?? params.search;
+    if (q) qs.set('q', q);
+    if (params.mine) qs.set('mine', 'true');
+    if (params.sort) qs.set('sort', params.sort);
+    const queryStr = qs.toString();
+    return this.request(`/api/stories${queryStr ? `?${queryStr}` : ''}`);
+  }
+
+  getStory(id) {
+    return this.request(`/api/stories/${encodeURIComponent(id)}`);
+  }
+
+  createStory(payload) {
+    return this.request('/api/stories', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  updateStory(id, payload) {
+    return this.request(`/api/stories/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  deleteStory(id) {
+    return this.request(`/api/stories/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+  }
+
+  toggleStoryLike(id, options = {}) {
+    return this.request(`/api/stories/${encodeURIComponent(id)}/like`, {
+      method: 'POST',
+      silent: true,
+      ...options,
+    });
+  }
+
+  discoverWikiUniverse(urlOrPayload) {
+    const body = typeof urlOrPayload === 'string' ? { url: urlOrPayload } : (urlOrPayload || {});
+    return this.request('/api/stories/wiki/discover', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  }
+
+  async compileWikiUniverseStream(payload, onProgressOrCallbacks, onDone, options = {}) {
+    const isCbObj = Boolean(onProgressOrCallbacks && typeof onProgressOrCallbacks === 'object');
+    const cbOpts = isCbObj ? onProgressOrCallbacks : (options || {});
+    const onProgress = isCbObj ? cbOpts.onProgress : onProgressOrCallbacks;
+    const finalOnDone = isCbObj ? (cbOpts.onDone ?? onDone) : onDone;
+    const abortController = cbOpts.abortController || new AbortController();
+    const token = this.getToken();
+    const headers = {
+      'Content-Type': 'application/json',
+      Accept: 'text/event-stream',
+      ...(token ? { Authorization: `Bearer ${token}`, 'x-auth-token': token } : {}),
+    };
+
+    const response = await this._fetch(`${this.baseUrl}/api/stories/wiki/compile`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+      signal: abortController.signal,
+    });
+
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      throw ApiError.fromResponse(data, response.status, `HTTP ${response.status}: Wiki compile stream failed`);
+    }
+
+    await consumeSseStream(response, {
+      onProgress,
+      onDone: finalOnDone,
+      onError: cbOpts.onError,
+      onEvent: cbOpts.onEvent,
+      requireDone: cbOpts.requireDone ?? true,
+      incompleteStreamMessage: cbOpts.incompleteStreamMessage || 'Wiki compile stream ended before completion',
+      inactivityTimeoutMs: cbOpts.inactivityTimeoutMs ?? 120000,
+      abortController,
+      onTimeout: cbOpts.onTimeout ?? (() => console.warn('[API SSE] Wiki compile inactivity timeout reached')),
+    });
+  }
+
+  applyWikiCanonOverrides(payload) {
+    return this.request('/api/stories/wiki/apply-overrides', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  assistOriginalStory(stepOrPayload, contextArg = {}) {
+    const body = typeof stepOrPayload === 'string'
+      ? { step: stepOrPayload, context: contextArg || {} }
+      : (stepOrPayload || {});
+    return this.request('/api/stories/assist', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+  }
+
+  createStorySession(storyIdOrPayload, payload = {}) {
+    let storyId = storyIdOrPayload;
+    let body = payload;
+    if (storyIdOrPayload && typeof storyIdOrPayload === 'object') {
+      const { storyId: extractedId, ...rest } = storyIdOrPayload;
+      storyId = extractedId;
+      body = rest;
+    }
+    return this.request(`/api/stories/${encodeURIComponent(storyId)}/sessions`, {
+      method: 'POST',
+      body: JSON.stringify(body || {}),
+    });
+  }
+
   // Chat Sessions & Messages
   getChatSessions(characterId = null) {
     const qs = characterId ? `?characterId=${encodeURIComponent(characterId)}` : '';
@@ -374,8 +497,17 @@ export class UniverseClient {
     });
   }
 
-  async sendChatMessageStream(payload, onToken, onDone) {
-    const abortController = new AbortController();
+  async sendChatMessageStream(payload, onTokenOrCallbacks, onDone, extraCallbacks = {}) {
+    const isCbObj = Boolean(onTokenOrCallbacks && typeof onTokenOrCallbacks === 'object');
+    const cb = isCbObj
+      ? onTokenOrCallbacks
+      : {
+          ...(extraCallbacks || {}),
+          onToken: onTokenOrCallbacks,
+          onDone: onDone ?? extraCallbacks?.onDone,
+        };
+
+    const abortController = cb.abortController || new AbortController();
     const token = this.getToken();
     const headers = {
       'Content-Type': 'application/json',
@@ -396,11 +528,23 @@ export class UniverseClient {
     }
 
     await consumeSseStream(response, {
-      onToken,
-      onDone,
+      onDirector: cb.onDirector,
+      onProgress: cb.onProgress,
+      onEvent: cb.onEvent,
+      onToken: cb.onToken,
+      onDone: cb.onDone,
+      onError: cb.onError,
+      inactivityTimeoutMs: cb.inactivityTimeoutMs,
       abortController,
-      onTimeout: () => console.warn('[API SSE] Client 60s inactivity timeout reached'),
+      onTimeout: cb.onTimeout ?? (() => console.warn('[API SSE] Client 60s inactivity timeout reached')),
     });
+  }
+
+  sendStoryTurnStream(payload, callbacks = {}, onDoneArg) {
+    if (typeof callbacks === 'function') {
+      return this.sendChatMessageStream(payload, callbacks, onDoneArg);
+    }
+    return this.sendChatMessageStream(payload, callbacks);
   }
 
   updateChatMessage(sessionId, messageId, payload) {

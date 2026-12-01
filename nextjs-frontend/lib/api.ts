@@ -48,6 +48,22 @@ import type {
   CharacterMemory,
   MemoriesResponse,
 } from '@/types/memory';
+import type {
+  CanonOverride,
+  CreateStorySessionPayload,
+  Story,
+  StoryAssistPayload,
+  StoryListParams,
+  StoryMemoryItem,
+  StorySummaryWithLike,
+  StoryTurnDoneEvent,
+  StoryTurnStreamCallbacks,
+  StoryTurnStreamPayload,
+  StoryWithLike,
+  WikiCompileDoneEvent,
+  WikiCompileProgressEvent,
+  WikiDiscoverResponse,
+} from '@/types/story';
 
 export interface RequestOptions extends RequestInit {
   silent?: boolean;
@@ -198,9 +214,107 @@ export class ApiClient {
   sendChatMessageStream(
     payload: SendChatMessagePayload,
     onToken: (token: string) => void,
-    onDone?: (doneChunk: ChatStreamDoneChunk) => Promise<void> | void
+    onDone?: (doneChunk: ChatStreamDoneChunk) => Promise<void> | void,
+    extraCallbacks?: Omit<StoryTurnStreamCallbacks, 'onToken' | 'onDone'>
   ): Promise<void> {
-    return this.client.sendChatMessageStream(payload, onToken, onDone);
+    return this.client.sendChatMessageStream(payload, onToken, onDone, extraCallbacks);
+  }
+
+  // Story Mode
+  getStories(params: StoryListParams = {}): Promise<{ stories: StorySummaryWithLike[] }> {
+    return this.client.getStories(params) as Promise<{ stories: StorySummaryWithLike[] }>;
+  }
+
+  getStory(id: string): Promise<{ story: StoryWithLike }> {
+    return this.client.getStory(id) as Promise<{ story: StoryWithLike }>;
+  }
+
+  createStory(payload: Partial<Story>): Promise<{ story: StoryWithLike }> {
+    return this.client.createStory(payload) as Promise<{ story: StoryWithLike }>;
+  }
+
+  updateStory(id: string, payload: Partial<Story>): Promise<{ story: StoryWithLike }> {
+    return this.client.updateStory(id, payload) as Promise<{ story: StoryWithLike }>;
+  }
+
+  deleteStory(id: string): Promise<{ deleted: boolean; id: string }> {
+    return this.client.deleteStory(id);
+  }
+
+  toggleStoryLike(id: string): Promise<{ liked: boolean; likes: number }> {
+    return this.client.toggleStoryLike(id);
+  }
+
+  discoverWikiUniverse(urlOrPayload: string | { url: string }): Promise<WikiDiscoverResponse> {
+    return this.client.discoverWikiUniverse(urlOrPayload);
+  }
+
+  compileWikiUniverseStream(
+    payload: Record<string, any>,
+    onProgress: (progress: WikiCompileProgressEvent) => Promise<void> | void,
+    onDone?: (doneChunk: WikiCompileDoneEvent) => Promise<void> | void,
+    options?: {
+      onError?: (error: Error) => void;
+      onEvent?: (event: Record<string, unknown>) => Promise<void> | void;
+      abortController?: AbortController;
+    }
+  ): Promise<void> {
+    return this.client.compileWikiUniverseStream(payload, onProgress, onDone, options);
+  }
+
+  applyWikiCanonOverrides(payload: {
+    draft: Partial<Story>;
+    canonOverrides: CanonOverride[];
+  }): Promise<{ draft: Story; summary: string }> {
+    return this.client.applyWikiCanonOverrides(payload);
+  }
+
+  assistOriginalStory(
+    stepOrPayload: StoryAssistPayload | StoryAssistPayload['step'],
+    context?: Record<string, any>
+  ): Promise<{ suggestion: Record<string, any> }> {
+    if (typeof stepOrPayload === 'string') {
+      return this.client.assistOriginalStory(stepOrPayload, context);
+    }
+    return this.client.assistOriginalStory(stepOrPayload);
+  }
+
+  createStorySession(
+    storyId: string,
+    payload: CreateStorySessionPayload = {}
+  ): Promise<{ session: ChatSession; story: StoryWithLike }> {
+    return this.client.createStorySession(storyId, payload) as Promise<{
+      session: ChatSession;
+      story: StoryWithLike;
+    }>;
+  }
+
+  sendStoryTurnStream(
+    payload: StoryTurnStreamPayload,
+    callbacks?: StoryTurnStreamCallbacks<StoryTurnDoneEvent>
+  ): Promise<void>;
+  sendStoryTurnStream(
+    payload: StoryTurnStreamPayload,
+    onToken: (token: string) => void,
+    onDone?: (doneChunk: StoryTurnDoneEvent) => Promise<void> | void
+  ): Promise<void>;
+  sendStoryTurnStream(
+    payload: StoryTurnStreamPayload,
+    callbacksOrOnToken: StoryTurnStreamCallbacks<StoryTurnDoneEvent> | ((token: string) => void) = {},
+    onDone?: (doneChunk: StoryTurnDoneEvent) => Promise<void> | void
+  ): Promise<void> {
+    if (typeof callbacksOrOnToken === 'function') {
+      return this.client.sendStoryTurnStream(payload, callbacksOrOnToken, onDone);
+    }
+    return this.client.sendStoryTurnStream(payload, callbacksOrOnToken);
+  }
+
+  getStoryMemories(sessionId: string): Promise<{
+    memories: StoryMemoryItem[];
+    count: number;
+    storySummary: string;
+  }> {
+    return this.request(`/api/memories?sessionId=${encodeURIComponent(sessionId)}`);
   }
 
   updateChatMessage(

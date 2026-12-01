@@ -196,7 +196,10 @@ export class ApplicationServer {
       '/login.html': '/auth',
       '/profile-setup.html': '/profile-setup',
       '/reset-password.html': '/reset-password',
-      '/characters.html': '/characters'
+      '/characters.html': '/characters',
+      '/stories.html': '/stories',
+      '/create-story.html': '/create-story',
+      '/story.html': '/story'
     };
 
     this.app.use((req, res, next) => {
@@ -260,6 +263,22 @@ export class ApplicationServer {
 
     this.app.get('/characters', (_req, res) => {
       res.sendFile(path.join(frontendDir, 'index.html'));
+    });
+
+    this.app.get('/stories', (_req, res) => {
+      res.sendFile(path.join(frontendDir, 'index.html'));
+    });
+
+    this.app.get('/create-story', (_req, res, next) => {
+      const filePath = path.join(frontendDir, 'create-story.html');
+      if (!fs.existsSync(filePath)) return next();
+      return res.sendFile(filePath);
+    });
+
+    this.app.get('/story', (_req, res, next) => {
+      const filePath = path.join(frontendDir, 'story.html');
+      if (!fs.existsSync(filePath)) return next();
+      return res.sendFile(filePath);
     });
 
     this.app.get(['/admin', '/admin.html'], requireAdminWebAccess, (_req, res) => {

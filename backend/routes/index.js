@@ -7,6 +7,7 @@ import authRoutes from './auth.route.js';
 import adminRoutes from './admin.route.js';
 import voiceRoutes from './voice.route.js';
 import responseLabRoutes from './response-lab.route.js';
+import storyRoutes from './story.route.js';
 
 const router = express.Router();
 
@@ -27,5 +28,6 @@ router.use(personaRoutes);
 router.use(memoryRoutes);
 router.use(voiceRoutes);
 router.use(responseLabRoutes);
+router.use(storyRoutes);
 
 export default router;

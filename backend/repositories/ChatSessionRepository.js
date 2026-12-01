@@ -37,9 +37,28 @@ export class ChatSessionRepository extends BaseRepository {
       .run(JSON.stringify(session.narrativeState || {}), session.affinity, session.trust, session.strain, session.relationshipStage, session.relationshipMood, session.id);
 
     if (invalidateEventsFrom !== undefined) {
+      let cutoffAt = opts.storyMemoryCutoffAt ?? null;
+      const eventMinRow = await db.prepare('SELECT MIN(created_at) AS min_at FROM chat_state_events WHERE session_id = ? AND position >= ?')
+        .get(session.id, invalidateEventsFrom);
+      const msgMinRow = await db.prepare('SELECT MIN(created_at) AS min_at FROM chat_messages WHERE session_id = ? AND position >= ?')
+        .get(session.id, invalidateEventsFrom);
+      const candidates = [cutoffAt, eventMinRow?.min_at, msgMinRow?.min_at].filter(Boolean).sort();
+      cutoffAt = candidates[0] || null;
+
       await db.prepare('DELETE FROM chat_state_events WHERE session_id = ? AND position >= ?').run(session.id, invalidateEventsFrom);
       await db.prepare("DELETE FROM character_memories WHERE session_id = ? AND source IN ('conversation','story_summary')").run(session.id);
       await db.prepare('DELETE FROM chat_summary_checkpoints WHERE session_id = ?').run(session.id);
+
+      if (invalidateEventsFrom <= 0) {
+        await db.prepare('DELETE FROM story_memories WHERE session_id = ?').run(session.id);
+      } else if (cutoffAt) {
+        await db.prepare('DELETE FROM story_memories WHERE session_id = ? AND created_at >= ?').run(session.id, cutoffAt);
+      } else {
+        const lastKeptMsg = Array.isArray(session.messages) ? session.messages[invalidateEventsFrom - 1] : null;
+        if (lastKeptMsg?.createdAt) {
+          await db.prepare('DELETE FROM story_memories WHERE session_id = ? AND created_at > ?').run(session.id, lastKeptMsg.createdAt);
+        }
+      }
     } else if (invalidateSummary) {
       await db.prepare("DELETE FROM character_memories WHERE session_id = ? AND source = 'story_summary'").run(session.id);
       await db.prepare('DELETE FROM chat_summary_checkpoints WHERE session_id = ?').run(session.id);
@@ -202,6 +221,36 @@ export class ChatSessionRepository extends BaseRepository {
   }
 
   /**
+   * Find all story sessions for a given storyId and optional userId
+   * @param {string} storyId
+   * @param {string|null} userId
+   * @param {Object} [targetDb]
+   * @returns {Promise<ChatSession[]>}
+   */
+  async findAllByStory(storyId, userId = null, targetDb = null) {
+    if (!storyId) return [];
+    const conn = targetDb || this.db;
+    let query = "SELECT * FROM chat_sessions WHERE mode = 'story' AND story_id = ?";
+    const params = [storyId];
+
+    if (userId) {
+      query += ' AND user_id = ?';
+      params.push(userId);
+    } else {
+      query += ' AND user_id IS NULL';
+    }
+
+    query += ' ORDER BY updated_at DESC';
+    const rows = await conn.prepare(query).all(...params);
+    const hydratedSessions = [];
+    for (const row of rows) {
+      const s = await this._hydrateSession(row, conn);
+      if (s) hydratedSessions.push(s);
+    }
+    return hydratedSessions;
+  }
+
+  /**
    * O(1) Atomic update for session voice override
    * @param {string} sessionId
    * @param {Object} param1
@@ -230,10 +279,13 @@ export class ChatSessionRepository extends BaseRepository {
   async findAllLean(characterId = null, userId = null) {
     let query = `
       SELECT
-        s.id, s.user_id, s.character_id, s.persona_id,
+        s.id, s.user_id, s.character_id, s.mode, s.story_id, s.story_config_json, s.persona_id,
         s.title, s.provider, s.affinity, s.trust, s.strain,
         s.relationship_stage, s.relationship_mood,
         s.created_at, s.updated_at,
+        st.title AS story_title,
+        st.cover_image AS story_cover_image,
+        st.origin_type AS story_origin_type,
         COUNT(m.id) AS message_count,
         (
           SELECT cm.content FROM chat_messages cm
@@ -242,6 +294,7 @@ export class ChatSessionRepository extends BaseRepository {
           LIMIT 1
         ) AS last_message
       FROM chat_sessions s
+      LEFT JOIN stories st ON st.id = s.story_id
       LEFT JOIN chat_messages m ON m.session_id = s.id
       WHERE 1=1
     `;
@@ -301,19 +354,25 @@ export class ChatSessionRepository extends BaseRepository {
     const targetDb = isDb ? targetDbOrOptions : null;
     const resolvedStateOptions = isDb ? stateOptions : (targetDbOrOptions || stateOptions);
     const session = sessionObj instanceof ChatSession ? sessionObj : new ChatSession(sessionObj);
+    session.validate();
 
     const persistInConn = async (db) => {
       await this.claimRevision(db, session);
       await db.prepare(`
         INSERT INTO chat_sessions (
-          id, user_id, character_id, persona_id, title, provider,
+          id, user_id, character_id, mode, story_id, story_config_json,
+          persona_id, title, provider,
           affinity, trust, strain, relationship_stage, relationship_mood,
           voice_id_override, voice_name_override,
           created_at, updated_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           user_id = COALESCE(excluded.user_id, chat_sessions.user_id),
+          character_id = excluded.character_id,
+          mode = excluded.mode,
+          story_id = excluded.story_id,
+          story_config_json = excluded.story_config_json,
           persona_id = excluded.persona_id,
           title = excluded.title,
           provider = excluded.provider,
@@ -328,7 +387,10 @@ export class ChatSessionRepository extends BaseRepository {
       `).run(
         session.id,
         session.userId || null,
-        session.characterId,
+        session.mode === 'story' ? null : (session.characterId || null),
+        session.mode || 'character',
+        session.storyId || null,
+        JSON.stringify(session.storyConfig || {}),
         session.personaId || null,
         session.title,
         session.provider,
@@ -343,6 +405,15 @@ export class ChatSessionRepository extends BaseRepository {
         session.updatedAt
       );
 
+      let storyMemoryCutoffAt = resolvedStateOptions?.storyMemoryCutoffAt ?? null;
+      const invFrom = resolvedStateOptions?.invalidateEventsFrom ?? session.invalidateEventsFrom;
+      if (!storyMemoryCutoffAt && invFrom !== undefined) {
+        const minRow = await db.prepare(
+          'SELECT MIN(created_at) AS min_at FROM chat_messages WHERE session_id = ? AND position >= ?'
+        ).get(session.id, invFrom);
+        if (minRow?.min_at) storyMemoryCutoffAt = minRow.min_at;
+      }
+
       // Only remove messages that are no longer part of this session (e.g. on rewind)
       const currentMsgIds = session.messages.map(m => m.id);
       if (currentMsgIds.length > 0) {
@@ -354,15 +425,16 @@ export class ChatSessionRepository extends BaseRepository {
 
       const upsertMsgStmt = db.prepare(`
         INSERT INTO chat_messages (
-          id, session_id, role, content, selected_variant_index, is_pinned, rating, position, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+          id, session_id, role, content, selected_variant_index, is_pinned, rating, position, metadata_json, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           role = excluded.role,
           content = excluded.content,
           selected_variant_index = excluded.selected_variant_index,
           is_pinned = excluded.is_pinned,
           rating = excluded.rating,
-          position = excluded.position
+          position = excluded.position,
+          metadata_json = excluded.metadata_json
       `);
       const upsertVarStmt = db.prepare(`
         INSERT INTO message_variants (id, message_id, variant_index, text, created_at)
@@ -383,6 +455,7 @@ export class ChatSessionRepository extends BaseRepository {
           msg.isPinned ? 1 : 0,
           msg.rating,
           posIdx,
+          JSON.stringify(msg.metadata || {}),
           msg.createdAt
         );
 
@@ -399,7 +472,7 @@ export class ChatSessionRepository extends BaseRepository {
           }
         }
       }
-      await this.writeState(db, session, resolvedStateOptions);
+      await this.writeState(db, session, { ...resolvedStateOptions, storyMemoryCutoffAt });
     };
 
     if (targetDb) {
@@ -424,19 +497,25 @@ export class ChatSessionRepository extends BaseRepository {
     if (!newMessages || newMessages.length === 0) {
       return await this.save(session, null, stateOptions);
     }
+    session.validate();
 
     await this.runInTransaction(async (db) => {
       await this.claimRevision(db, session);
       await db.prepare(`
         INSERT INTO chat_sessions (
-          id, user_id, character_id, persona_id, title, provider,
+          id, user_id, character_id, mode, story_id, story_config_json,
+          persona_id, title, provider,
           affinity, trust, strain, relationship_stage, relationship_mood,
           voice_id_override, voice_name_override,
           created_at, updated_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           user_id = COALESCE(excluded.user_id, chat_sessions.user_id),
+          character_id = excluded.character_id,
+          mode = excluded.mode,
+          story_id = excluded.story_id,
+          story_config_json = excluded.story_config_json,
           persona_id = excluded.persona_id,
           title = excluded.title,
           provider = excluded.provider,
@@ -451,7 +530,10 @@ export class ChatSessionRepository extends BaseRepository {
       `).run(
         session.id,
         session.userId || null,
-        session.characterId,
+        session.mode === 'story' ? null : (session.characterId || null),
+        session.mode || 'character',
+        session.storyId || null,
+        JSON.stringify(session.storyConfig || {}),
         session.personaId || null,
         session.title,
         session.provider,
@@ -468,15 +550,16 @@ export class ChatSessionRepository extends BaseRepository {
 
       const upsertMsgStmt = db.prepare(`
         INSERT INTO chat_messages (
-          id, session_id, role, content, selected_variant_index, is_pinned, rating, position, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+          id, session_id, role, content, selected_variant_index, is_pinned, rating, position, metadata_json, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           role = excluded.role,
           content = excluded.content,
           selected_variant_index = excluded.selected_variant_index,
           is_pinned = excluded.is_pinned,
           rating = excluded.rating,
-          position = excluded.position
+          position = excluded.position,
+          metadata_json = excluded.metadata_json
       `);
 
       const upsertVarStmt = db.prepare(`
@@ -500,6 +583,7 @@ export class ChatSessionRepository extends BaseRepository {
           msg.isPinned ? 1 : 0,
           msg.rating,
           finalPos,
+          JSON.stringify(msg.metadata || {}),
           msg.createdAt
         );
 

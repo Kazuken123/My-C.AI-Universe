@@ -1,5 +1,5 @@
 import { api } from './api.js';
-import { initSidebar, showToast, initCustomSelects } from './common.js';
+import { initSidebar, showToast, initCustomSelects, escapeHtml } from './common.js';
 import { initChatModule } from './chat.js';
 
 class ChatPageApp {
@@ -11,6 +11,7 @@ class ChatPageApp {
       personas: [],
       activePersona: null,
       activeCharacter: null,
+      activeStory: null,
       activeSession: null
     };
     this.chatController = null;
@@ -35,7 +36,7 @@ class ChatPageApp {
       const personaSelect = document.getElementById('chatPersonaSelect');
       if (personaSelect) {
         personaSelect.innerHTML = this.state.personas.map(p => `
-          <option value="${p.id}" ${p.isDefault ? 'selected' : ''}>${p.name}</option>
+          <option value="${escapeHtml(p.id)}" ${p.isDefault ? 'selected' : ''}>${escapeHtml(p.name)}</option>
         `).join('');
         initCustomSelects(personaSelect.closest('.select-wrap') || document);
       }
@@ -57,15 +58,19 @@ class ChatPageApp {
 
     const navFn = (target) => {
       if (target === 'discover') window.location.href = '/';
+      else if (target === 'stories') window.location.href = '/stories';
       else if (target === 'create') window.location.href = '/create';
       else if (target === 'chats') window.location.href = '/chats';
       else if (target === 'personas') window.location.href = '/personas';
     };
 
-    const editFn = (char) => {
-      if (char?.id) {
-        window.location.href = `/create?id=${encodeURIComponent(char.id)}`;
+    const editFn = (item) => {
+      if (!item?.id) return;
+      if (item.originType || (this.state.activeStory && this.state.activeStory.id === item.id)) {
+        window.location.href = `/create-story?id=${encodeURIComponent(item.id)}`;
+        return;
       }
+      window.location.href = `/create?id=${encodeURIComponent(item.id)}`;
     };
 
     this.chatController = initChatModule(
@@ -77,6 +82,7 @@ class ChatPageApp {
 
     const params = new URLSearchParams(window.location.search);
     const charId = params.get('id');
+    const storyId = params.get('story');
     const sessionId = params.get('session');
 
     const opener = params.get('opener')?.trim().slice(0, 1000);
@@ -89,8 +95,23 @@ class ChatPageApp {
       window.history.replaceState(window.history.state, '', url);
     }
 
-    if (charId) {
+    if (storyId) {
+      await this.chatController.openChatWithStory(storyId, sessionId);
+    } else if (charId) {
       await this.chatController.openChatWithCharacter(charId, sessionId);
+    } else if (sessionId) {
+      try {
+        const sess = await api.getChatSession(sessionId);
+        if (sess && (sess.mode === 'story' || (!sess.characterId && sess.storyId))) {
+          await this.chatController.openChatWithStory(sess.storyId, sess.id, false, sess);
+        } else if (sess?.characterId) {
+          await this.chatController.openChatWithCharacter(sess.characterId, sess.id);
+        } else {
+          this.renderStartupError();
+        }
+      } catch (err) {
+        this.renderStartupError();
+      }
     } else {
       // Find latest character or fallback to first seeded character
       try {

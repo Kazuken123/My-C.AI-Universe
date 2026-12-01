@@ -24,6 +24,238 @@ export interface UniverseRequestOptions extends RequestInit {
   token?: string | null;
 }
 
+export interface CanonOverride {
+  id: string;
+  type: 'delete_event' | 'alter_event' | 'add_fact' | 'alter_relationship';
+  target: string;
+  replacement: string;
+  note?: string;
+}
+
+export interface StoryCastMember {
+  id: string;
+  storyId: string;
+  sourceCharacterId?: string | null;
+  name: string;
+  roleTier: 'lead' | 'supporting' | 'antagonist' | 'minor';
+  avatar: string;
+  appearance: string;
+  personality: string;
+  motivation: string;
+  frictionTrigger: string;
+  speechStyle: string;
+  canonArcIntro: string;
+  keywords: string[];
+  isPlayableCanon: boolean;
+  wikiUrl: string;
+  sortOrder: number;
+}
+
+export interface StoryLorebookEntry {
+  id: string;
+  storyId: string;
+  title: string;
+  category: 'location' | 'faction' | 'rule' | 'event' | 'arc' | 'item';
+  keywords: string[];
+  content: string;
+  priority: number;
+  cooldownTurns: number;
+  arcScope: string;
+}
+
+export interface StoryArc {
+  id: string;
+  title: string;
+  summary: string;
+  startingScene: string;
+  canonMilestones: string[];
+  activeCastNames: string[];
+}
+
+export interface StoryEventSeed {
+  id?: string;
+  title: string;
+  description: string;
+  triggerHint?: string;
+  weight?: number;
+}
+
+export interface StartingHook {
+  id?: string;
+  title: string;
+  summary: string;
+  openingScene: string;
+  activeCastNames?: string[];
+}
+
+export interface StorySummary {
+  id: string;
+  originType: 'wiki' | 'original';
+  title: string;
+  tagline: string;
+  coverImage: string;
+  wikiSourceUrl: string;
+  genreTags: string[];
+  toneStyle: string;
+  visibility: 'public' | 'draft';
+  creator: string;
+  ownerUserId: string | null;
+  interactions: number;
+  likes: number;
+  createdAt: string;
+  updatedAt: string;
+  castCount?: number;
+  arcCount?: number;
+  hookCount?: number;
+  cast?: StoryCastMember[];
+  arcs?: StoryArc[];
+  startingHooks?: StartingHook[];
+}
+
+export interface Story extends StorySummary {
+  worldPremise: string;
+  worldRules: string;
+  arcs: StoryArc[];
+  eventDeck: StoryEventSeed[];
+  canonOverrides: CanonOverride[];
+  startingHooks: StartingHook[];
+  cast?: StoryCastMember[];
+  lorebooks?: StoryLorebookEntry[];
+}
+
+export interface StorySessionConfig {
+  startingArcId?: string | null;
+  playerRoleType?: 'oc' | 'canon';
+  canonCastId?: string | null;
+  canonStrictness?: 'faithful' | 'butterfly' | 'au';
+  openingHookIndex?: number;
+  sessionOverrides?: CanonOverride[];
+}
+
+export interface StoryNpcRelationState {
+  name: string;
+  trust: number;
+  affinity: number;
+  disposition: string;
+  note?: string;
+}
+
+export interface StoryActiveEventState {
+  title: string;
+  description?: string;
+  ttlTurns?: number;
+}
+
+export interface StoryNarrativeState {
+  turnIndex: number;
+  turnsSinceLastBeat: number;
+  location: string;
+  timeLabel: string;
+  arcId: string | null;
+  arcTitle: string;
+  presentCastIds: string[];
+  presentCastNames: string[];
+  activeEvents: StoryActiveEventState[];
+  npcRelations: Record<string, StoryNpcRelationState>;
+  loreCooldowns: Record<string, number>;
+  npcCooldowns: Record<string, number>;
+  canonDivergence: number;
+  tensionLevel: number;
+  triggeredMilestones: string[];
+  lastBeat?: { beatType: string; label?: string; eventHook?: any } | null;
+}
+
+export interface WikiDiscoverCandidate {
+  title: string;
+  pageId?: number;
+  summary?: string;
+  url?: string;
+  image?: string;
+  selected?: boolean;
+  roleHint?: string;
+}
+
+export interface WikiDiscoverResponse {
+  siteOrigin: string;
+  sourceUrl: string;
+  title: string;
+  tagline: string;
+  coverImage: string;
+  fallbackSinglePage: boolean;
+  castCandidates: WikiDiscoverCandidate[];
+  arcCandidates: WikiDiscoverCandidate[];
+  loreCandidates: WikiDiscoverCandidate[];
+}
+
+export interface WikiCompileProgressEvent {
+  step: string;
+  completed: number;
+  total: number;
+  message: string;
+  [key: string]: any;
+}
+
+export interface WikiCompileDoneEvent {
+  done: true;
+  draft: Story;
+  [key: string]: any;
+}
+
+export interface StoryAssistPayload {
+  step: 'premise' | 'cast' | 'lore' | 'opening';
+  context: Record<string, any>;
+}
+
+export interface CreateStorySessionPayload extends StorySessionConfig {
+  personaId?: string;
+  provider?: string;
+}
+
+export interface StoryTurnStreamPayload {
+  sessionId: string;
+  storyId?: string;
+  charId?: string;
+  message?: string;
+  autoPlay?: boolean;
+  continue?: boolean;
+  regenerate?: boolean;
+  messageId?: string;
+  provider?: string;
+  personaId?: string;
+  memory?: Array<{ role: string; content: string }>;
+}
+
+export interface StoryTurnDirectorEvent {
+  beatType: string;
+  label?: string;
+  eventHook?: any;
+  [key: string]: any;
+}
+
+export interface StoryTurnDoneEvent {
+  done: true;
+  sessionId: string;
+  response?: string;
+  userMessage?: any;
+  aiMessage?: any;
+  storyState?: StoryNarrativeState | null;
+  messageMetadata?: Record<string, any>;
+  relationship?: any;
+  [key: string]: any;
+}
+
+export interface StoryTurnStreamCallbacks<TDone = StoryTurnDoneEvent> {
+  onDirector?: (director: StoryTurnDirectorEvent, frame?: Record<string, unknown>) => Promise<void> | void;
+  onProgress?: (progress: WikiCompileProgressEvent) => Promise<void> | void;
+  onEvent?: (event: Record<string, unknown>) => Promise<void> | void;
+  onToken?: (token: string) => void;
+  onDone?: (doneChunk: TDone) => Promise<void> | void;
+  onError?: (error: Error) => void;
+  inactivityTimeoutMs?: number;
+  abortController?: AbortController;
+  onTimeout?: () => void;
+}
+
 export class UniverseClient {
   baseUrl: string;
 
@@ -60,6 +292,64 @@ export class UniverseClient {
   generateCharacterAI(concept: string): Promise<any>;
   generateCharacter(concept: string): Promise<any>;
 
+  getStories(params?: {
+    origin?: 'all' | 'wiki' | 'original' | string;
+    q?: string;
+    search?: string;
+    mine?: boolean;
+    sort?: string;
+  }): Promise<{ stories: StorySummary[] }>;
+  getStory(id: string): Promise<{ story: Story }>;
+  createStory(payload: Partial<Story>): Promise<{ story: Story }>;
+  updateStory(id: string, payload: Partial<Story>): Promise<{ story: Story }>;
+  deleteStory(id: string): Promise<{ deleted: boolean; id: string }>;
+  toggleStoryLike(id: string, options?: UniverseRequestOptions): Promise<{ liked: boolean; likes: number }>;
+  discoverWikiUniverse(urlOrPayload: string | { url: string }): Promise<WikiDiscoverResponse>;
+  compileWikiUniverseStream(
+    payload: Record<string, any>,
+    onProgress: (progress: WikiCompileProgressEvent) => Promise<void> | void,
+    onDone?: (doneChunk: WikiCompileDoneEvent) => Promise<void> | void,
+    options?: {
+      onError?: (error: Error) => void;
+      onEvent?: (event: Record<string, unknown>) => Promise<void> | void;
+      requireDone?: boolean;
+      incompleteStreamMessage?: string;
+      abortController?: AbortController;
+      inactivityTimeoutMs?: number;
+      onTimeout?: () => void;
+    }
+  ): Promise<void>;
+  compileWikiUniverseStream(
+    payload: Record<string, any>,
+    callbacks: {
+      onProgress?: (progress: WikiCompileProgressEvent) => Promise<void> | void;
+      onDone?: (doneChunk: WikiCompileDoneEvent) => Promise<void> | void;
+      onError?: (error: Error) => void;
+      onEvent?: (event: Record<string, unknown>) => Promise<void> | void;
+      requireDone?: boolean;
+      incompleteStreamMessage?: string;
+      abortController?: AbortController;
+      inactivityTimeoutMs?: number;
+      onTimeout?: () => void;
+    }
+  ): Promise<void>;
+  applyWikiCanonOverrides(payload: {
+    draft: Partial<Story>;
+    canonOverrides: CanonOverride[];
+  }): Promise<{ draft: Story; summary: string }>;
+  assistOriginalStory(payload: StoryAssistPayload): Promise<{ suggestion: Record<string, any> }>;
+  assistOriginalStory(
+    step: StoryAssistPayload['step'],
+    context?: Record<string, any>
+  ): Promise<{ suggestion: Record<string, any> }>;
+  createStorySession(
+    storyId: string,
+    payload?: CreateStorySessionPayload
+  ): Promise<{ session: any; story: Story }>;
+  createStorySession(
+    payload: CreateStorySessionPayload & { storyId: string }
+  ): Promise<{ session: any; story: Story }>;
+
   getChatSessions(characterId?: string | null): Promise<any>;
   createChatSession(payload: unknown): Promise<any>;
   getChatSession(sessionId: string): Promise<any>;
@@ -75,7 +365,21 @@ export class UniverseClient {
   sendChatMessageStream(
     payload: unknown,
     onToken: (token: string) => void,
-    onDone?: (doneChunk: any) => Promise<void> | void
+    onDone?: (doneChunk: any) => Promise<void> | void,
+    extraCallbacks?: Omit<StoryTurnStreamCallbacks, 'onToken' | 'onDone'>
+  ): Promise<void>;
+  sendChatMessageStream(
+    payload: unknown,
+    callbacks: StoryTurnStreamCallbacks
+  ): Promise<void>;
+  sendStoryTurnStream(
+    payload: StoryTurnStreamPayload,
+    callbacks?: StoryTurnStreamCallbacks
+  ): Promise<void>;
+  sendStoryTurnStream(
+    payload: StoryTurnStreamPayload,
+    onToken: (token: string) => void,
+    onDone?: (doneChunk: StoryTurnDoneEvent) => Promise<void> | void
   ): Promise<void>;
   updateChatMessage(sessionId: string, messageId: string, payload: unknown): Promise<any>;
   rewindChatSession(sessionId: string, messageId: string): Promise<any>;
