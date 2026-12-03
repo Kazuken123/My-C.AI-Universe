@@ -26,7 +26,6 @@ const EXCLUDED_PATH_PATTERNS = [
   /^data\/training\//,
   /^cloud_training\//,
   /^scripts\/eval\/results\//,
-  /^docs\/audits\//,
   /^(?:docs\/)?how-my-website-works\.html$/,
   /^repomix-/,
   /^\.notebooklm-packs\//,
@@ -60,20 +59,66 @@ function countWords(text) {
   return trimmed ? trimmed.split(/\s+/).length : 0;
 }
 
-function getTrackedFiles(repoRoot) {
-  const out = execFileSync('git', ['ls-files'], {
-    cwd: repoRoot,
-    encoding: 'utf8',
-    windowsHide: true,
-    maxBuffer: 16 * 1024 * 1024
-  });
+function getRepoFiles(repoRoot) {
+  // Include both tracked files and newly created non-gitignored files so packs stay current before `git add`.
+  const out = execFileSync(
+    'git',
+    ['ls-files', '--cached', '--others', '--exclude-standard'],
+    {
+      cwd: repoRoot,
+      encoding: 'utf8',
+      windowsHide: true,
+      maxBuffer: 16 * 1024 * 1024
+    }
+  );
   return out
     .split(/\r?\n/)
     .map((line) => line.trim().replace(/\\/g, '/'))
     .filter(Boolean);
 }
 
+function getGitHistoryMarkdown(repoRoot) {
+  try {
+    const logOut = execFileSync(
+      'git',
+      ['log', '--date=short', '--format=### %h (%ad) %s', '--stat'],
+      {
+        cwd: repoRoot,
+        encoding: 'utf8',
+        windowsHide: true,
+        maxBuffer: 16 * 1024 * 1024
+      }
+    );
+    const trimmed = logOut.replace(/\r\n/g, '\n').trim();
+    if (!trimmed) return null;
+    return {
+      relPath: 'git-history.log',
+      text: `## Generated: \`git log --stat\` (Repository Commit History)\n\n${trimmed}\n\n`,
+      words: countWords(trimmed)
+    };
+  } catch {
+    return null;
+  }
+}
+
+const AUDIT_ROOT_FILES = new Set([
+  'SECURITY_AUDIT.md',
+  'SECURITY_CODE_REVIEW.md',
+  'TEST_INFRA.md',
+  'TEST_READY.md'
+]);
+
 const PACK_GROUPS = [
+  {
+    id: '06-audits-mistakes-and-history',
+    title: '06 - Audits, Vulnerabilities, Project Mistakes & Git History',
+    includeGitHistory: true,
+    match: (f) =>
+      AUDIT_ROOT_FILES.has(f) ||
+      f === 'docs/audit-history.md' ||
+      f === 'docs/project-mistakes.md' ||
+      f.startsWith('docs/audits/')
+  },
   {
     id: '01-core-docs-and-rules',
     title: '01 - Core Docs, Rules & Graphify Report',
@@ -184,15 +229,16 @@ export function buildNotebookLmPacks({
     (previousManifest.packs || []).map((p) => [p.fileName, p.sha256])
   );
 
-  const tracked = getTrackedFiles(repoRoot).filter(isTextFile);
+  const repoFiles = getRepoFiles(repoRoot).filter(isTextFile);
   const extraLocalDocs = ['graphify-out/GRAPH_REPORT.md'].filter((rel) =>
     fs.existsSync(path.join(repoRoot, rel))
   );
-  const allCandidates = Array.from(new Set([...tracked, ...extraLocalDocs])).sort();
+  const allCandidates = Array.from(new Set([...repoFiles, ...extraLocalDocs])).sort();
 
   const assigned = new Set();
   const generatedPacks = [];
 
+  // Process groups in order; audit/history group claims audit files before docs/ catches docs/*.
   for (const group of PACK_GROUPS) {
     const groupFiles = allCandidates.filter((rel) => {
       if (assigned.has(rel)) return false;
@@ -209,10 +255,17 @@ export function buildNotebookLmPacks({
       sections.push({ relPath, text, words: countWords(text) });
     }
 
+    if (group.includeGitHistory) {
+      const gitHistory = getGitHistoryMarkdown(repoRoot);
+      if (gitHistory) sections.push(gitHistory);
+    }
+
     if (sections.length === 0) continue;
     const parts = splitSectionsIntoParts(group, sections, maxWordsPerPart);
     generatedPacks.push(...parts);
   }
+
+  generatedPacks.sort((a, b) => a.fileName.localeCompare(b.fileName));
 
   // Remove stale .md packs that are no longer part of the current manifest.
   const nextNames = new Set(generatedPacks.map((p) => p.fileName));
