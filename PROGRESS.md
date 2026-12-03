@@ -1,5 +1,12 @@
 # 📈 Project Progress & Architecture Log — My C.AI Universe
 
+## 2026-12-03 - NotebookLM Knowledge Base Migration (Replacing Repomix While Retaining Graphify)
+
+- **Changes Implemented**:
+  - **NotebookLM Source Pack Pipeline (`scripts/sync-notebooklm-packs.mjs`, `package.json`, `tests/notebooklm-packs.test.mjs`)**: Added `npm run notebook:pack` to bundle tracked project docs, `.agents/rules/*.md` (including `graphify.md`), `graphify-out/GRAPH_REPORT.md`, backend, Express frontend, Next.js frontend, scripts, and tests into 5 word-budgeted Markdown packs (`<= 300,000` words per part, excluding `.jsonl` training dumps, vendor assets, and binaries) under gitignored `.notebooklm-packs/` with SHA-256 change tracking in `manifest.json`.
+  - **NotebookLM Provisioning & Rules (`.agents/rules/notebooklm.md`, `.agents/rules/project_workflow.md`, `.agents/workflows/tiered-dev.md`, `AGENTS.md`)**: Created NotebookLM notebook `My C.AI Universe — Codebase & Docs` (`9855fc42-7c86-4519-9e68-987bb83f5575`), replaced Repomix (`npm run audit:pack` / `repomix-output.xml`) rules with NotebookLM query-first + pack-sync rules, and kept `.agents/rules/graphify.md` active both locally and inside NotebookLM.
+  - **Commit Hygiene (`.gitignore`, `.agents/hooks/pre-commit-gate.mjs`)**: Ignored and commit-blocked `.notebooklm-packs/` so generated packs stay local-only.
+
 ## 2026-12-03 - Google Sign-In & Turso Cloud Migration Fix Across Express and Next.js
 
 - **Root Causes Diagnosed**:

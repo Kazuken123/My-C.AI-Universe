@@ -1,6 +1,6 @@
 ---
 trigger: always_on
-description: Core workflow rules for My C.AI Universe: Git sync, PROGRESS.md updates, graphify maintenance, and test verification.
+description: Core workflow rules for My C.AI Universe: Git sync, PROGRESS.md updates, graphify & NotebookLM sync, and test verification.
 ---
 
 # 🚀 My C.AI Universe — Mandatory Project Workflow Rules
@@ -37,12 +37,12 @@ Whenever working on this codebase in any session, you **MUST ALWAYS** follow the
 
 ---
 
-### 4. 📦 Always Update Repomix Codebase Package
-- After modifying or updating any code files, features, tests, or configurations in this session, always re-pack the repository:
+### 4. 📓 Always Sync NotebookLM Knowledge Base
+- After modifying or updating any code files, features, tests, docs, or configurations in this session, regenerate the Markdown packs and update changed sources in NotebookLM (`9855fc42-7c86-4519-9e68-987bb83f5575`):
   ```bash
-  npm run audit:pack
+  npm run notebook:pack
   ```
-- This ensures `repomix-output.xml` and `AUDIT_PROMPT.md` are always synchronized with the latest codebase state for Gemini Web Argon.
+- Then replace any pack marked `UPDATED` (`changed: true` in `.notebooklm-packs/manifest.json`) in the NotebookLM notebook via `notebooklm-mcp` (`source_delete` + `source_add`), keeping `graphify-out/GRAPH_REPORT.md` and `.agents/rules/graphify.md` synced inside NotebookLM as well.
 
 ---
 

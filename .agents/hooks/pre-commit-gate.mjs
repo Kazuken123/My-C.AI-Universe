@@ -25,7 +25,8 @@ const FORBIDDEN_STAGED_PATTERNS = [
   /(?:^|\/)(?:__pycache__|[^/]+\.py[cod])$/i,
   /(?:^|\/)(?:PLAN|gratify)\.md$/i,
   /\.pptx$/i,
-  /^repomix-output\./i
+  /^repomix-output\./i,
+  /^\.notebooklm-packs\//i
 ];
 
 const input = readStdin();

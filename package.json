@@ -12,6 +12,7 @@
     "db:sync:stats": "node scripts/sync-real-stats.js",
     "db:assets:sync": "node scripts/migrate-media-assets.js",
     "setup-memory": "node scripts/setup-memory.js",
+    "notebook:pack": "node scripts/sync-notebooklm-packs.mjs",
     "audit:pack": "node scripts/prepare-audit.js",
     "check": "node scripts/check-syntax.js",
     "test:unit": "node scripts/run-tests.js --unit",

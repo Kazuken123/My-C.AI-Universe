@@ -18,5 +18,5 @@ description: Run a quota-efficient multi-agent feature or refactor workflow usin
 5. **Repo Finalization Checklist**:
    - Update `PROGRESS.md`.
    - Run `graphify update .`.
-   - Run `npm run audit:pack`.
+   - Run `npm run notebook:pack` and sync changed `.md` packs in NotebookLM (`9855fc42-7c86-4519-9e68-987bb83f5575`).
    - Run `npm test` after final edits, then commit and push `origin main`.

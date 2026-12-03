@@ -55,7 +55,8 @@ nextjs-frontend/public/assets/avatars/avatar_*
 
 
 
-# Audit & temporary diff files
+# Audit, NotebookLM packs & temporary diff files
 *.diff
 repomix-output.*
 repomix-*.xml
+.notebooklm-packs/
