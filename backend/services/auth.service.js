@@ -329,22 +329,33 @@ export class AuthService {
       verifiedProviderId = String(providerId || '').trim();
     } else if (cleanProvider === 'google') {
       const cleanToken = token.trim();
-      let tokenRes;
-      try {
-        const isJwtIdToken = cleanToken.split('.').length === 3 && /^eyJ/i.test(cleanToken);
-        const verifyEndpoint = isJwtIdToken
-          ? `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(cleanToken)}`
-          : `https://www.googleapis.com/oauth2/v3/userinfo`;
-        const fetchOpts = isJwtIdToken
-          ? {}
-          : { headers: { Authorization: `Bearer ${cleanToken}` } };
+      const isJwtIdToken = cleanToken.split('.').length === 3 && /^eyJ/i.test(cleanToken);
 
-        tokenRes = await fetch(verifyEndpoint, fetchOpts);
+      let tokenRes;
+      let tokenInfoRes = null;
+      try {
+        if (isJwtIdToken) {
+          tokenRes = await fetch(
+            `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(cleanToken)}`
+          );
+        } else {
+          const userinfoPromise = fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+            headers: { Authorization: `Bearer ${cleanToken}` }
+          });
+          if (config.GOOGLE_CLIENT_ID) {
+            const tokenInfoPromise = fetch(
+              `https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(cleanToken)}`
+            );
+            [tokenRes, tokenInfoRes] = await Promise.all([userinfoPromise, tokenInfoPromise]);
+          } else {
+            tokenRes = await userinfoPromise;
+          }
+        }
       } catch {
         throw new AuthenticationError('Failed to contact Google OAuth verification service');
       }
 
-      if (!tokenRes.ok) {
+      if (!tokenRes.ok || (tokenInfoRes && !tokenInfoRes.ok)) {
         throw new AuthenticationError('Invalid or expired Google OAuth token');
       }
 
@@ -358,8 +369,21 @@ export class AuthService {
         throw new AuthenticationError('Google account email is not verified');
       }
 
-      if (payload.aud && config.GOOGLE_CLIENT_ID && payload.aud !== config.GOOGLE_CLIENT_ID) {
-        throw new AuthenticationError('Google OAuth token audience mismatch');
+      if (config.GOOGLE_CLIENT_ID) {
+        if (isJwtIdToken) {
+          if (payload.aud !== config.GOOGLE_CLIENT_ID) {
+            throw new AuthenticationError('Google OAuth token audience mismatch');
+          }
+        } else {
+          const tokenInfo = await tokenInfoRes.json().catch(() => null);
+          const tokenClientId = tokenInfo?.aud || tokenInfo?.azp;
+          if (!tokenClientId || (tokenInfo?.aud !== config.GOOGLE_CLIENT_ID && tokenInfo?.azp !== config.GOOGLE_CLIENT_ID)) {
+            throw new AuthenticationError('Google OAuth token audience mismatch');
+          }
+          if (tokenInfo?.sub && payload.sub && String(tokenInfo.sub) !== String(payload.sub)) {
+            throw new AuthenticationError('Google OAuth token subject mismatch');
+          }
+        }
       }
 
       verifiedEmail = String(payload.email).trim().toLowerCase();

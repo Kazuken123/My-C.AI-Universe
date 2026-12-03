@@ -163,9 +163,10 @@ test('3. POST /api/auth/social handles Google id_token, audience validation, and
     seenUrls.push({ url: urlStr, headers: init?.headers || {} });
 
     if (urlStr.startsWith('https://oauth2.googleapis.com/tokeninfo')) {
-      if (urlStr.includes('bad-aud')) {
+      if (urlStr.includes('bad-aud') || urlStr.includes('third_party')) {
         return new Response(JSON.stringify({
           aud: 'wrong-client.apps.googleusercontent.com',
+          azp: 'wrong-client.apps.googleusercontent.com',
           email: 'pilot@example.com',
           email_verified: 'true',
           sub: 'sub-1'
@@ -173,6 +174,7 @@ test('3. POST /api/auth/social handles Google id_token, audience validation, and
       }
       return new Response(JSON.stringify({
         aud: 'unit-test-google-client.apps.googleusercontent.com',
+        azp: 'unit-test-google-client.apps.googleusercontent.com',
         email: 'gguser@example.com',
         email_verified: 'true',
         name: 'GG Pilot',
@@ -217,7 +219,7 @@ test('3. POST /api/auth/social handles Google id_token, audience validation, and
     assert.equal(createBody.user.email, 'gguser@example.com');
     assert.ok(createBody.token);
 
-    // 3c. Opaque access_token containing 2 dots must route to userinfo (not tokeninfo) and sign in existing user (200)
+    // 3c. Opaque access_token containing 2 dots must verify BOTH userinfo and tokeninfo audience -> 200
     const opaqueRes = await fetch(`${baseUrl}/api/auth/social`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -228,9 +230,23 @@ test('3. POST /api/auth/social handles Google id_token, audience validation, and
     assert.equal(opaqueBody.isNewUser, false);
     assert.equal(opaqueBody.user.id, createBody.user.id);
 
-    const lastCall = seenUrls[seenUrls.length - 1];
-    assert.equal(lastCall.url, 'https://www.googleapis.com/oauth2/v3/userinfo');
-    assert.equal(lastCall.headers.Authorization, 'Bearer ya29.opaque.token_with_dots');
+    const userinfoCall = seenUrls.find(c => c.url === 'https://www.googleapis.com/oauth2/v3/userinfo');
+    assert.ok(userinfoCall);
+    assert.equal(userinfoCall.headers.Authorization, 'Bearer ya29.opaque.token_with_dots');
+    assert.ok(
+      seenUrls.some(c => c.url === 'https://oauth2.googleapis.com/tokeninfo?access_token=ya29.opaque.token_with_dots'),
+      'Opaque access_token must also verify aud/azp via tokeninfo'
+    );
+
+    // 3d. Opaque access_token issued to a third-party app must be rejected with 401 audience mismatch
+    const wrongAppOpaqueRes = await fetch(`${baseUrl}/api/auth/social`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ provider: 'google', token: 'ya29.third_party.token' })
+    });
+    assert.equal(wrongAppOpaqueRes.status, 401);
+    const wrongAppBody = await wrongAppOpaqueRes.json();
+    assert.match(wrongAppBody.error.message, /audience mismatch/i);
   } finally {
     globalThis.fetch = origFetch;
     config.GOOGLE_CLIENT_ID = prevClientId;
@@ -282,10 +298,12 @@ test('4. Shared google-auth helper & Express / Next.js /auth pages wire OAuth er
   const expressAuthSrc = readFileSync(path.resolve('frontend/js/auth-page.js'), 'utf8');
   assert.match(expressAuthSrc, /createGoogleOAuthSession/);
   assert.match(expressAuthSrc, /googleBtn\.onclick/);
+  assert.match(expressAuthSrc, /if\s*\(!isLoggedIn\)\s*\{\s*ensureGoogleSession\(\{\s*enableOneTap:\s*true\s*\}\)/);
 
   const nextAuthSrc = readFileSync(path.resolve('nextjs-frontend/app/auth/page.tsx'), 'utf8');
   assert.equal(nextAuthSrc.includes('Google OAuth client integration initialized'), false, 'Next.js /auth must not retain the stub notice');
   assert.match(nextAuthSrc, /createNextGoogleOAuthSession/);
+  assert.match(nextAuthSrc, /handleGoogleTokenRef\.current\(token\)/);
   assert.match(nextAuthSrc, /socialAuth\(/);
 
   const nextAuthCtxSrc = readFileSync(path.resolve('nextjs-frontend/context/auth-context.tsx'), 'utf8');

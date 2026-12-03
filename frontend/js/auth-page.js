@@ -106,10 +106,12 @@ class AuthPageController {
             setTimeout(() => window.location.reload(), 300);
           };
         }
+        return true;
       }
     } catch {
       // not logged in, show form
     }
+    return false;
   }
 
   init() {
@@ -263,9 +265,6 @@ class AuthPageController {
       };
     }
 
-    // Proactively initialize GSI & One Tap in background without failing loudly if ad-blocked until clicked
-    ensureGoogleSession({ enableOneTap: true }).catch(() => {});
-
     const fbBtn = document.getElementById('btnFacebookAuth');
     if (fbBtn) {
       fbBtn.onclick = () => {
@@ -274,7 +273,14 @@ class AuthPageController {
       };
     }
 
-    this.checkCurrentSession();
+    // Proactively initialize GSI & One Tap only when user is not already signed in
+    this.checkCurrentSession()
+      .then((isLoggedIn) => {
+        if (!isLoggedIn) {
+          ensureGoogleSession({ enableOneTap: true }).catch(() => {});
+        }
+      })
+      .catch(() => {});
   }
 }
 

@@ -106,6 +106,9 @@ function AuthContent() {
     [returnUrl, router, socialAuth]
   );
 
+  const handleGoogleTokenRef = useRef(handleGoogleToken);
+  handleGoogleTokenRef.current = handleGoogleToken;
+
   const ensureGoogleSession = useCallback(
     async (enableOneTap: boolean): Promise<GoogleOAuthSession> => {
       if (googleSessionRef.current) return googleSessionRef.current;
@@ -113,7 +116,7 @@ function AuthContent() {
 
       const initPromise = createNextGoogleOAuthSession({
         enableOneTap,
-        onToken: handleGoogleToken,
+        onToken: (token) => handleGoogleTokenRef.current(token),
         onError: (msg) => {
           setGoogleLoading(false);
           setSocialError(msg);
@@ -130,7 +133,7 @@ function AuthContent() {
         throw err;
       }
     },
-    [handleGoogleToken]
+    []
   );
 
   useEffect(() => {
