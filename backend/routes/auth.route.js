@@ -5,6 +5,7 @@ import { uploadRateLimiter, authRateLimiter } from '../middlewares/security.js';
 
 const router = express.Router();
 
+router.get('/auth/config', authController.getAuthConfig);
 router.post('/auth/register', authRateLimiter.middleware(), authController.register);
 router.post('/auth/login', authRateLimiter.middleware(), authController.login);
 router.post('/auth/social', authRateLimiter.middleware(), authController.socialAuth);

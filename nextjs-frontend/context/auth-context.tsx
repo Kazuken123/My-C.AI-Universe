@@ -3,7 +3,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react';
 import { api } from '@/lib/api';
 import { getAuthToken, removeAuthToken, TOKEN_STORAGE_KEY } from '@/lib/auth';
-import type { User, LoginCredentials, RegisterPayload, UpdateProfilePayload } from '@/types/auth';
+import type { AuthResponse, User, LoginCredentials, RegisterPayload, SocialAuthPayload, UpdateProfilePayload } from '@/types/auth';
 
 export interface AuthContextType {
   user: User | null;
@@ -12,6 +12,7 @@ export interface AuthContextType {
   isAuthenticated: boolean;
   login: (credentials: LoginCredentials) => Promise<User>;
   register: (payload: RegisterPayload) => Promise<User>;
+  socialAuth: (payload: SocialAuthPayload) => Promise<AuthResponse>;
   logout: () => Promise<void>;
   refreshUser: () => Promise<User | null>;
   updateProfile: (payload: UpdateProfilePayload) => Promise<User>;
@@ -66,6 +67,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return res.user;
   }, []);
 
+  const socialAuth = useCallback(async (payload: SocialAuthPayload): Promise<AuthResponse> => {
+    const res = await api.socialAuth(payload);
+    setTokenState(res.token);
+    setUser(res.user);
+    return res;
+  }, []);
+
   const logout = useCallback(async (): Promise<void> => {
     try {
       await api.logout();
@@ -109,6 +117,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     isAuthenticated: Boolean(user && token),
     login,
     register,
+    socialAuth,
     logout,
     refreshUser,
     updateProfile,

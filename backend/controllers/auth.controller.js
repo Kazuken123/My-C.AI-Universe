@@ -13,6 +13,7 @@ export class AuthController extends BaseController {
 
     this.register = this.register.bind(this);
     this.login = this.login.bind(this);
+    this.getAuthConfig = this.getAuthConfig.bind(this);
     this.me = this.me.bind(this);
     this.updateProfile = this.updateProfile.bind(this);
     this.socialAuth = this.socialAuth.bind(this);
@@ -21,6 +22,12 @@ export class AuthController extends BaseController {
     this.resetPassword = this.resetPassword.bind(this);
     this.uploadAvatar = this.uploadAvatar.bind(this);
     this.logout = this.logout.bind(this);
+  }
+
+  async getAuthConfig(_req, res) {
+    return this.sendJson(res, {
+      googleClientId: config.GOOGLE_CLIENT_ID || ''
+    }, 200);
   }
 
   async socialAuth(req, res) {

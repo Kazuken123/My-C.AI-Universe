@@ -148,6 +148,14 @@ export class UniverseClient {
     return res;
   }
 
+  getAuthConfig(options = {}) {
+    return this.request('/api/auth/config', {
+      ...options,
+      method: 'GET',
+      silent: true,
+    });
+  }
+
   socialLogin(payload) {
     return this.socialAuth(payload);
   }

@@ -123,6 +123,13 @@ export interface UploadAvatarResponse {
 }
 
 /**
+ * Public OAuth client configuration returned by GET /api/auth/config
+ */
+export interface AuthConfigResponse {
+  googleClientId: string;
+}
+
+/**
  * Logout response
  */
 export interface LogoutResponse {

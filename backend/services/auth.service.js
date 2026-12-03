@@ -328,15 +328,16 @@ export class AuthService {
       verifiedAvatar = String(avatar || '').trim();
       verifiedProviderId = String(providerId || '').trim();
     } else if (cleanProvider === 'google') {
+      const cleanToken = token.trim();
       let tokenRes;
       try {
-        const isJwtIdToken = token.split('.').length === 3;
+        const isJwtIdToken = cleanToken.split('.').length === 3 && /^eyJ/i.test(cleanToken);
         const verifyEndpoint = isJwtIdToken
-          ? `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(token)}`
+          ? `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(cleanToken)}`
           : `https://www.googleapis.com/oauth2/v3/userinfo`;
         const fetchOpts = isJwtIdToken
           ? {}
-          : { headers: { Authorization: `Bearer ${token}` } };
+          : { headers: { Authorization: `Bearer ${cleanToken}` } };
 
         tokenRes = await fetch(verifyEndpoint, fetchOpts);
       } catch {

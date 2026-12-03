@@ -268,6 +268,7 @@ export class UniverseClient {
   register(payload: unknown): Promise<any>;
   login(payload: unknown): Promise<any>;
   socialAuth(payload: unknown): Promise<any>;
+  getAuthConfig(options?: UniverseRequestOptions): Promise<{ googleClientId: string }>;
   socialLogin(payload: unknown): Promise<any>;
   forgotPassword(payloadOrEmail: unknown): Promise<any>;
   verifyResetCode(payload: unknown): Promise<any>;

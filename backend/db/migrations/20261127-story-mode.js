@@ -145,12 +145,25 @@ export async function applyStoryModeMigration(raw) {
       'updated_at'
     ].join(', ');
 
-    // Execute as a single multi-statement batch so PRAGMAs stay pinned on the same connection
-    // and incoming FKs on chat_messages / chat_state_events are never rewritten or cascaded.
+    // Drop and restore triggers inside the atomic rebuild so SQLite/Turso Hrana
+    // validates `ALTER TABLE ... RENAME TO chat_sessions` without requiring
+    // `PRAGMA legacy_alter_table` (which Turso HTTP rejects with 400).
+    const trigRows = (await raw.execute("SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND sql IS NOT NULL")).rows || [];
+    const dropTrigsSql = trigRows
+      .map(r => `DROP TRIGGER IF EXISTS "${String(r.name).replace(/"/g, '""')}";`)
+      .join('\n      ');
+    const restoreExtraTrigsSql = trigRows
+      .filter(r => !['memory_privacy_delete_session', 'story_memories_delete_session'].includes(r.name))
+      .map(r => `${String(r.sql).trim().replace(/;+\s*$/, '')};`)
+      .join('\n      ');
+
+    // Execute as a single multi-statement batch so PRAGMA foreign_keys stays pinned
+    // on the same connection and child FK definitions are preserved intact.
     await raw.executeMultiple(`
       PRAGMA foreign_keys = OFF;
-      PRAGMA legacy_alter_table = ON;
       BEGIN IMMEDIATE;
+
+      ${dropTrigsSql}
 
       CREATE TABLE chat_sessions_v2 (
         id TEXT PRIMARY KEY,
@@ -208,8 +221,9 @@ export async function applyStoryModeMigration(raw) {
           DELETE FROM story_memories WHERE session_id = OLD.id;
         END;
 
+      ${restoreExtraTrigsSql}
+
       COMMIT;
-      PRAGMA legacy_alter_table = OFF;
       PRAGMA foreign_keys = ON;
     `);
   } else {

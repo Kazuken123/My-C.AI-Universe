@@ -1,5 +1,20 @@
 # 📈 Project Progress & Architecture Log — My C.AI Universe
 
+## 2026-12-03 - Google Sign-In & Turso Cloud Migration Fix Across Express and Next.js
+
+- **Root Causes Diagnosed**:
+  - **Turso Cloud HTTP 400 Startup/Auth Failure**: `backend/db/migrations/20261127-story-mode.js` sent `PRAGMA legacy_alter_table = ON/OFF` inside `executeMultiple`, which Turso Cloud's remote Hrana protocol rejects with `SERVER_ERROR: Server returned HTTP status 400`. Because `DatabaseConnection.ensureReady()` calls `applyStoryModeMigration` outside the migration notice `try/catch`, every database query failed on Turso Cloud, surfacing `500 Social authentication failed` from `AuthController.socialAuth` when signing in with Google.
+  - **Next.js `/auth` Stub**: `nextjs-frontend/app/auth/page.tsx` only displayed a placeholder banner (`"Google OAuth client integration initialized..."`) and `AuthContext` lacked a `socialAuth` action.
+  - **Frontend / Header Gaps**: `backend/middlewares/security.js` omitted `https://accounts.google.com` in CSP `style-src`, `https://www.googleapis.com` in `connect-src`, and `Cross-Origin-Opener-Policy: same-origin-allow-popups`; `frontend/js/auth-page.js` dropped button clicks after 4s if GSI failed to load and omitted `error_callback` for blocked/closed popups; `AuthService.socialAuth` treated any 3-part dot string as a JWT ID token instead of checking the JWT header prefix (`/^eyJ/i`).
+- **Fixes Implemented**:
+  - **Turso-Safe Trigger Rebuild (`backend/db/migrations/20261127-story-mode.js`)**: Replaced `PRAGMA legacy_alter_table` with atomic `DROP TRIGGER IF EXISTS` + table rebuild + trigger restoration inside the transaction (`PRAGMA foreign_keys = OFF ... COMMIT`), verified cleanly against live Turso Cloud (`schema_migrations: ['20261027-memory-privacy', '20261127-story-mode']`, `foreign_key_check = 0`, 6 triggers preserved).
+  - **Backend Auth Config & Hardening (`backend/controllers/auth.controller.js`, `backend/routes/auth.route.js`, `backend/services/auth.service.js`, `backend/middlewares/security.js`)**: Added `GET /api/auth/config` exposing only public `googleClientId`, tightened Google JWT vs opaque access token detection (`/^eyJ/i`), added `Cross-Origin-Opener-Policy: same-origin-allow-popups`, and allowed Google GSI `style-src` / `connect-src`.
+  - **Shared Google OAuth Client & Cross-Frontend Parity (`frontend/js/shared/{google-auth.{js,d.ts},universe-client.{js,d.ts},index.{js,d.ts}}`, `frontend/js/auth-page.js`, `nextjs-frontend/`)**: Extracted shared GSI script loader, config resolver, One Tap + `oauth2.initTokenClient` with `error_callback`; wired `AuthContext.socialAuth`, `api.getAuthConfig()`, COOP header in `next.config.mjs`, and real Google Sign-In on `nextjs-frontend/app/auth/page.tsx`.
+- **Verification**:
+  - `npm run check`: `215` JavaScript files checked, `0` failed.
+  - `npm test`: **`68/68` test files passed, `0` failed** (including new `tests/google-auth.test.mjs`).
+  - `nextjs-frontend`: `test` (`19/19` passed), `typecheck` (`0` errors), and `next build` (`14/14` routes built cleanly) passed.
+
 ## 2026-12-01 - Full-Stack Story Mode: Wiki Universe Canon Overrides Studio, Original Story Architect, Hybrid Two-Tier Ensemble Director & Next.js Parity
 
 - **Dual-Path Architecture (`stories`, `story_cast`, `story_lorebooks`, `story_memories`, `story_likes`, `chat_sessions.mode = 'story' | 'character'`)**:

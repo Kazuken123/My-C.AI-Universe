@@ -1,5 +1,12 @@
 import { api } from './api.js';
 import { initTheme, bindSpotlightHover, showToast, renderUserAvatar, sanitizeReturnUrl } from './common.js';
+import {
+  DEFAULT_GOOGLE_CLIENT_ID,
+  resolveGoogleClientId,
+  ensureGoogleGsiScript,
+  createGoogleOAuthSession,
+  formatGoogleAuthError,
+} from './shared/google-auth.js';
 
 class AuthPageController {
   constructor() {
@@ -173,10 +180,17 @@ class AuthPageController {
       });
     }
 
-    const GOOGLE_CLIENT_ID = '254873060516-vtieqsbihjcle1lqgpqfp3u5lpgocf7g.apps.googleusercontent.com';
+    const googleBtn = document.getElementById('btnGoogleAuth');
+    const setGoogleBtnBusy = (busy) => {
+      if (!googleBtn) return;
+      googleBtn.disabled = Boolean(busy);
+      googleBtn.style.opacity = busy ? '0.65' : '1';
+      googleBtn.setAttribute('aria-busy', busy ? 'true' : 'false');
+    };
 
     const loginWithGoogleToken = async (token) => {
       this.clearAlert();
+      setGoogleBtnBusy(true);
       try {
         showToast('Authenticating with Google');
         const authResult = await api.socialLogin({
@@ -192,69 +206,65 @@ class AuthPageController {
         }, 400);
       } catch (err) {
         this.showAlert(err.message || 'Google sign-in failed.');
+        setGoogleBtnBusy(false);
       }
     };
 
-    const setupGoogleAuth = () => {
-      if (!window.google?.accounts) return false;
+    let googleSession = null;
+    let googleInitPromise = null;
+
+    const ensureGoogleSession = async ({ enableOneTap = true } = {}) => {
+      if (googleSession) return googleSession;
+      if (googleInitPromise) return googleInitPromise;
+
+      googleInitPromise = (async () => {
+        const [clientId, accounts] = await Promise.all([
+          resolveGoogleClientId({
+            fetchConfig: () => api.getAuthConfig(),
+            fallbackClientId: DEFAULT_GOOGLE_CLIENT_ID,
+          }),
+          ensureGoogleGsiScript({ timeoutMs: 8000 }),
+        ]);
+
+        googleSession = createGoogleOAuthSession({
+          accounts,
+          clientId,
+          enableOneTap,
+          onToken: loginWithGoogleToken,
+          onError: (msg) => {
+            setGoogleBtnBusy(false);
+            this.showAlert(msg);
+          },
+        });
+        return googleSession;
+      })();
 
       try {
-        window.google.accounts.id.initialize({
-          client_id: GOOGLE_CLIENT_ID,
-          callback: async (response) => {
-            if (response?.credential) {
-              await loginWithGoogleToken(response.credential);
-            }
-          }
-        });
-        window.google.accounts.id.prompt();
-      } catch {
-        // One Tap fallback
+        return await googleInitPromise;
+      } catch (err) {
+        googleInitPromise = null;
+        throw err;
       }
-
-      let tokenClient = null;
-      try {
-        tokenClient = window.google.accounts.oauth2.initTokenClient({
-          client_id: GOOGLE_CLIENT_ID,
-          scope: 'email profile openid',
-          callback: async (tokenResponse) => {
-            if (tokenResponse?.error) {
-              this.showAlert(`Google authentication error: ${tokenResponse.error}`);
-              return;
-            }
-            if (tokenResponse?.access_token) {
-              await loginWithGoogleToken(tokenResponse.access_token);
-            }
-          }
-        });
-      } catch {
-        // tokenClient fallback
-      }
-
-      const googleBtn = document.getElementById('btnGoogleAuth');
-      if (googleBtn) {
-        googleBtn.onclick = () => {
-          this.clearAlert();
-          if (tokenClient) {
-            tokenClient.requestAccessToken();
-          } else if (window.google?.accounts?.id) {
-            window.google.accounts.id.prompt();
-          } else {
-            this.showAlert('Google Sign-In is unavailable. Please check your network connection.');
-          }
-        };
-      }
-      return true;
     };
 
-    if (!setupGoogleAuth()) {
-      const checkGsi = setInterval(() => {
-        if (setupGoogleAuth()) {
-          clearInterval(checkGsi);
+    // Bind button handler immediately so clicks never silently drop while GSI loads
+    if (googleBtn) {
+      googleBtn.onclick = async () => {
+        this.clearAlert();
+        setGoogleBtnBusy(true);
+        try {
+          const session = await ensureGoogleSession({ enableOneTap: false });
+          setGoogleBtnBusy(false);
+          session.triggerSignIn();
+        } catch (err) {
+          setGoogleBtnBusy(false);
+          this.showAlert(formatGoogleAuthError(err));
         }
-      }, 150);
-      setTimeout(() => clearInterval(checkGsi), 4000);
+      };
     }
+
+    // Proactively initialize GSI & One Tap in background without failing loudly if ad-blocked until clicked
+    ensureGoogleSession({ enableOneTap: true }).catch(() => {});
 
     const fbBtn = document.getElementById('btnFacebookAuth');
     if (fbBtn) {

@@ -2,6 +2,7 @@ import { UniverseClient } from '../../frontend/js/shared/universe-client.js';
 import { getAuthToken, setAuthToken, removeAuthToken } from './auth';
 import { ApiError, HealthResponse, SystemPingResponse, AdminOverviewResponse } from '@/types/api';
 import type {
+  AuthConfigResponse,
   AuthResponse,
   AuthMeResponse,
   LoginCredentials,
@@ -99,6 +100,10 @@ export class ApiClient {
 
   socialAuth(payload: SocialAuthPayload): Promise<AuthResponse> {
     return this.client.socialAuth(payload);
+  }
+
+  getAuthConfig(): Promise<AuthConfigResponse> {
+    return this.client.getAuthConfig();
   }
 
   getMe(token?: string): Promise<AuthMeResponse> {

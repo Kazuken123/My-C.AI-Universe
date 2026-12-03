@@ -1,13 +1,19 @@
 'use client';
 
-import React, { useState, useEffect, useRef, Suspense } from 'react';
-import { useSearchParams } from 'next/navigation';
+import React, { useState, useEffect, useRef, useCallback, Suspense } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { useAuth } from '@/hooks/use-auth';
 import { DoubleBezel } from '@/components/ui/double-bezel';
 import { LoginForm } from '@/components/auth/login-form';
 import { RegisterForm } from '@/components/auth/register-form';
-import { ArrowLeft, ArrowRight, LogOut, Loader2 } from 'lucide-react';
+import { ApiError } from '@/types/api';
+import {
+  createNextGoogleOAuthSession,
+  formatGoogleAuthError,
+  type GoogleOAuthSession,
+} from '@/lib/google-auth';
+import { AlertCircle, ArrowLeft, ArrowRight, LogOut, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 function AuthPageSkeleton() {
@@ -34,15 +40,20 @@ function isSafeImageUrl(val?: string | null): boolean {
 }
 
 function AuthContent() {
+  const router = useRouter();
   const searchParams = useSearchParams();
-  const { user, isAuthenticated, loading, logout } = useAuth();
+  const { user, isAuthenticated, loading, socialAuth, logout } = useAuth();
 
   const modeParam = searchParams.get('mode');
   const returnUrl = sanitizeReturnUrl(searchParams.get('return'));
 
   const [activeTab, setActiveTab] = useState<'signin' | 'signup'>('signin');
   const [socialNotice, setSocialNotice] = useState<string | null>(null);
+  const [socialError, setSocialError] = useState<string | null>(null);
+  const [googleLoading, setGoogleLoading] = useState<boolean>(false);
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const googleSessionRef = useRef<GoogleOAuthSession | null>(null);
+  const googleInitPromiseRef = useRef<Promise<GoogleOAuthSession> | null>(null);
 
   useEffect(() => {
     if (modeParam === 'signup') {
@@ -61,6 +72,7 @@ function AuthContent() {
   }, []);
 
   const showTemporarySocialNotice = (msg: string) => {
+    setSocialError(null);
     if (noticeTimerRef.current) {
       clearTimeout(noticeTimerRef.current);
     }
@@ -71,8 +83,75 @@ function AuthContent() {
     }, 4000);
   };
 
-  const handleGoogleAuth = () => {
-    showTemporarySocialNotice('Google OAuth client integration initialized. Connecting with Identity Provider...');
+  const handleGoogleToken = useCallback(
+    async (token: string) => {
+      setSocialError(null);
+      setSocialNotice(null);
+      setGoogleLoading(true);
+      try {
+        await socialAuth({
+          provider: 'google',
+          token,
+        });
+        router.push(returnUrl || '/');
+      } catch (err: unknown) {
+        if (err instanceof ApiError) {
+          setSocialError(err.message || 'Google sign-in failed.');
+        } else {
+          setSocialError(formatGoogleAuthError(err));
+        }
+        setGoogleLoading(false);
+      }
+    },
+    [returnUrl, router, socialAuth]
+  );
+
+  const ensureGoogleSession = useCallback(
+    async (enableOneTap: boolean): Promise<GoogleOAuthSession> => {
+      if (googleSessionRef.current) return googleSessionRef.current;
+      if (googleInitPromiseRef.current) return googleInitPromiseRef.current;
+
+      const initPromise = createNextGoogleOAuthSession({
+        enableOneTap,
+        onToken: handleGoogleToken,
+        onError: (msg) => {
+          setGoogleLoading(false);
+          setSocialError(msg);
+        },
+      });
+      googleInitPromiseRef.current = initPromise;
+
+      try {
+        const session = await initPromise;
+        googleSessionRef.current = session;
+        return session;
+      } catch (err) {
+        googleInitPromiseRef.current = null;
+        throw err;
+      }
+    },
+    [handleGoogleToken]
+  );
+
+  useEffect(() => {
+    if (loading || isAuthenticated) return;
+    ensureGoogleSession(true).catch(() => {
+      // Passive One Tap preload failure stays silent until explicit user click
+    });
+  }, [loading, isAuthenticated, ensureGoogleSession]);
+
+  const handleGoogleAuth = async () => {
+    setSocialError(null);
+    setSocialNotice(null);
+    setGoogleLoading(true);
+    try {
+      const session = await ensureGoogleSession(false);
+      setGoogleLoading(false);
+      session.triggerSignIn();
+    } catch (err: unknown) {
+      setGoogleLoading(false);
+      setSocialError(formatGoogleAuthError(err));
+    }
   };
 
   const handleFacebookAuth = () => {
@@ -239,27 +318,32 @@ function AuthContent() {
               <button
                 type="button"
                 onClick={handleGoogleAuth}
-                className="flex items-center justify-center gap-3 w-full py-2.5 px-4 rounded-xl bg-white/[0.04] border border-border-subtle hover:bg-white/[0.08] hover:border-white/25 text-xs font-semibold text-text-primary transition-all duration-200 cursor-pointer"
+                disabled={googleLoading}
+                className="flex items-center justify-center gap-3 w-full py-2.5 px-4 rounded-xl bg-white/[0.04] border border-border-subtle hover:bg-white/[0.08] hover:border-white/25 disabled:opacity-60 disabled:cursor-not-allowed text-xs font-semibold text-text-primary transition-all duration-200 cursor-pointer"
               >
-                <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24">
-                  <path
-                    fill="#4285F4"
-                    d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.66-5.17 3.66-9.17z"
-                  />
-                  <path
-                    fill="#34A853"
-                    d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.1-6.72-4.93H1.25v3.15C3.27 21.36 7.34 24 12 24z"
-                  />
-                  <path
-                    fill="#FBBC05"
-                    d="M5.28 14.27c-.25-.72-.38-1.49-.38-2.27s.13-1.55.38-2.27V6.58H1.25C.45 8.18 0 9.99 0 12s.45 3.82 1.25 5.42l4.03-3.15z"
-                  />
-                  <path
-                    fill="#EA4335"
-                    d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.34 0 3.27 2.64 1.25 6.58l4.03 3.15c.95-2.83 3.6-4.98 6.72-4.98z"
-                  />
-                </svg>
-                <span>Continue with Google</span>
+                {googleLoading ? (
+                  <Loader2 className="h-4 w-4 shrink-0 animate-spin text-accent" />
+                ) : (
+                  <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24">
+                    <path
+                      fill="#4285F4"
+                      d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.66-5.17 3.66-9.17z"
+                    />
+                    <path
+                      fill="#34A853"
+                      d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.1-6.72-4.93H1.25v3.15C3.27 21.36 7.34 24 12 24z"
+                    />
+                    <path
+                      fill="#FBBC05"
+                      d="M5.28 14.27c-.25-.72-.38-1.49-.38-2.27s.13-1.55.38-2.27V6.58H1.25C.45 8.18 0 9.99 0 12s.45 3.82 1.25 5.42l4.03-3.15z"
+                    />
+                    <path
+                      fill="#EA4335"
+                      d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.34 0 3.27 2.64 1.25 6.58l4.03 3.15c.95-2.83 3.6-4.98 6.72-4.98z"
+                    />
+                  </svg>
+                )}
+                <span>{googleLoading ? 'Connecting with Google...' : 'Continue with Google'}</span>
               </button>
 
               <button
@@ -273,6 +357,16 @@ function AuthContent() {
                 <span>Continue with Facebook</span>
               </button>
             </div>
+
+            {socialError && (
+              <div
+                className="flex items-center gap-2.5 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-300"
+                role="alert"
+              >
+                <AlertCircle className="h-4 w-4 shrink-0 text-red-400" />
+                <span>{socialError}</span>
+              </div>
+            )}
 
             {socialNotice && (
               <div className="p-3 rounded-lg border border-accent/30 bg-accent/10 text-xs text-accent">
