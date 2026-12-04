@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Sidebar } from '@/components/layout/sidebar';
+import { SettingsModal } from '@/components/layout/settings-modal';
 import { useNavigationShortcuts } from '@/hooks/use-navigation-shortcuts';
 import { cn } from '@/lib/utils';
 
@@ -14,6 +15,8 @@ export function ShellLayout({ children }: { children: React.ReactNode }) {
   const [isDesktop, setIsDesktop] = useState(true);
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [isCollapsed, setIsCollapsed] = useState(false);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [profileVersion, setProfileVersion] = useState(0);
 
   useEffect(() => {
     let savedCollapsed = false;
@@ -100,7 +103,17 @@ export function ShellLayout({ children }: { children: React.ReactNode }) {
           </span>
           <span className="brand-title">C.AI Universe</span>
         </Link>
-        <div className="mobile-header-actions" />
+        <div className="mobile-header-actions">
+          <button
+            type="button"
+            className="icon-btn mobile-settings-btn"
+            aria-label="Open Settings"
+            title="Settings"
+            onClick={() => setIsSettingsOpen(true)}
+          >
+            <i className="ph-light ph-gear" />
+          </button>
+        </div>
       </header>
 
       {/* Main Two-Column App Shell */}
@@ -110,12 +123,20 @@ export function ShellLayout({ children }: { children: React.ReactNode }) {
           onMobileClose={() => setIsMobileOpen(false)}
           isCollapsed={isCollapsed && isDesktop}
           onToggleCollapse={isDesktop ? handleToggleCollapse : () => setIsMobileOpen(true)}
+          onOpenSettings={() => setIsSettingsOpen(true)}
+          profileVersion={profileVersion}
         />
 
         <main className="main-workspace" id="main-workspace">
           {children}
         </main>
       </div>
+
+      <SettingsModal
+        isOpen={isSettingsOpen}
+        onClose={() => setIsSettingsOpen(false)}
+        onSaved={() => setProfileVersion((v) => v + 1)}
+      />
 
       {/* Mobile Sidebar Backdrop */}
       <div

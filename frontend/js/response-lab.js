@@ -327,6 +327,7 @@ async function init() {
 }
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  import('./settings-modal.js').then((m) => m.initSettingsModal()).catch(() => {});
   const app = createResponseLabApp();
   app.init().catch(error => {
     const noticeEl = document.getElementById('notice');

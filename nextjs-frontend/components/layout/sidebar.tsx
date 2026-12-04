@@ -15,6 +15,8 @@ interface SidebarProps {
   onMobileClose: () => void;
   isCollapsed: boolean;
   onToggleCollapse: () => void;
+  onOpenSettings?: () => void;
+  profileVersion?: number;
 }
 
 export function Sidebar({
@@ -22,10 +24,13 @@ export function Sidebar({
   onMobileClose,
   isCollapsed,
   onToggleCollapse,
+  onOpenSettings,
+  profileVersion = 0,
 }: SidebarProps) {
   const pathname = usePathname();
   const { user, logout } = useAuth();
   const [sessions, setSessions] = useState<DedupedChatSession[]>([]);
+  const [storylineFilter, setStorylineFilter] = useState('');
   const [activePersona, setActivePersona] = useState<{ name: string; avatar: string }>({
     name: 'Traveler',
     avatar: 'TR',
@@ -63,7 +68,17 @@ export function Sidebar({
     return () => {
       isCancelled = true;
     };
-  }, [user, pathname]);
+  }, [user, pathname, profileVersion]);
+
+  const trimmedFilter = storylineFilter.trim().toLowerCase();
+  const filteredSessions = trimmedFilter
+    ? sessions.filter((s) => {
+        const isStory = s.mode === 'story' || (!s.characterId && Boolean(s.storyId));
+        const title = isStory ? (s.storyTitle || s.title || '') : (s.characterName || '');
+        const preview = s.lastMessage || '';
+        return title.toLowerCase().includes(trimmedFilter) || preview.toLowerCase().includes(trimmedFilter);
+      })
+    : sessions;
 
   return (
     <>
@@ -197,10 +212,46 @@ export function Sidebar({
       {/* 4. Active Storylines Section */}
       <div className="sidebar-section-header">
         <span>Active Storylines</span>
-        <span className="mono-counter" id="sidebar-session-count">
-          {sessions.length}
+        <span className="sidebar-section-meta">
+          <span className="mono-counter" id="sidebar-session-count">
+            {sessions.length}
+          </span>
+          <Link href="/chats" onClick={onMobileClose} className="sidebar-section-all-link" title="View all saved chats">
+            All ↗
+          </Link>
         </span>
       </div>
+
+      {user && sessions.length > 0 && (
+        <div className="sidebar-storylines-search" id="sidebar-storylines-search">
+          <i className="ph-light ph-magnifying-glass sidebar-storylines-search-icon" aria-hidden="true" />
+          <input
+            type="search"
+            id="sidebar-storylines-filter"
+            className="sidebar-storylines-filter-input"
+            placeholder="Find storyline..."
+            aria-label="Filter active storylines"
+            value={storylineFilter}
+            onChange={(e) => setStorylineFilter(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape' && storylineFilter) {
+                e.stopPropagation();
+                setStorylineFilter('');
+              }
+            }}
+          />
+          {storylineFilter && (
+            <button
+              type="button"
+              className="sidebar-storylines-filter-clear"
+              aria-label="Clear filter"
+              onClick={() => setStorylineFilter('')}
+            >
+              <i className="ph-light ph-x" />
+            </button>
+          )}
+        </div>
+      )}
 
       <div className="recent-chats-list" id="sidebar-recent-chats">
         {!user ? (
@@ -235,8 +286,23 @@ export function Sidebar({
             <br />
             Select any character to begin!
           </div>
+        ) : filteredSessions.length === 0 ? (
+          <div
+            className="sidebar-empty-threads"
+            style={{
+              padding: '12px 10px',
+              fontSize: '0.76rem',
+              color: 'var(--text-muted)',
+              lineHeight: 1.4,
+              border: '1px dashed var(--border-subtle)',
+              borderRadius: 'var(--radius-sm)',
+              margin: '4px 0',
+            }}
+          >
+            No storylines match &ldquo;{storylineFilter.trim()}&rdquo;.
+          </div>
         ) : (
-          sessions.slice(0, 8).map((s) => {
+          filteredSessions.map((s) => {
             const isStory = s.mode === 'story' || (!s.characterId && Boolean(s.storyId));
             const title = isStory ? (s.storyTitle || s.title || 'Story World') : (s.characterName || 'Character');
             const avatar = isStory
@@ -361,6 +427,22 @@ export function Sidebar({
             </div>
             <i className="ph-light ph-caret-up-down persona-caret" />
           </Link>
+        </div>
+
+        <div className="sidebar-footer-controls">
+          <button
+            type="button"
+            className="sidebar-settings-link"
+            title="Account & Identity Settings"
+            aria-label="Settings"
+            onClick={() => {
+              onMobileClose();
+              onOpenSettings?.();
+            }}
+          >
+            <i className="ph-light ph-gear" />
+            <span>Settings</span>
+          </button>
         </div>
       </div>
     </aside>

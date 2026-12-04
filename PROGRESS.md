@@ -1,5 +1,20 @@
 # 📈 Project Progress & Architecture Log — My C.AI Universe
 
+## 2026-12-03 - Global Settings Popup Modal & Ergonomic Active Storylines Sidebar
+
+- **Problems Addressed**:
+  - **Settings Navigation Friction**: Clicking `Settings` navigated away to `/profile-setup` (Express) or `/profile` (Next.js), interrupting active chats/forms, and was scrolled below the fold on laptop viewports (and absent from Next.js sidebar footer).
+  - **Cramped Active Storylines Rail**: Oversized top nav items (`min-height: 46px` across 7 items), generous vertical margins, nested `.sidebar` + `.recent-chats-list` scrolling, an 8-item display cap, and no inline search left only ~1.5 storylines visible on 768–800px screens.
+- **Changes Implemented**:
+  - **Shared Sidebar Ergonomics & Settings Modal Styles (`frontend/css/atlas.css`)**: Locked `.sidebar` to `overflow: hidden` with compact header/nav/footer vertical rhythm so Header+Nav stay pinned top, Account+Settings stay pinned bottom (expanded and collapsed), and `.recent-chats-list` owns a dedicated, comfortable scrollable viewport (`flex: 1 1 0; min-height: 120px; scrollbar-width: thin`) with active storyline highlighting (`.recent-chat-item.active`) and full `.settings-modal-*` dialog styling.
+  - **Express Global Settings Popup & Searchable Storylines (`frontend/js/settings-modal.js`, `frontend/js/common.js`, `frontend/admin.html`, `frontend/js/admin-page.js`, `frontend/response-lab.html`, `frontend/js/response-lab.js`)**: Created accessible Settings popup modal (`Account` + `Active Persona` tabs, avatar cropper + presets, live sidebar DOM sync without page reload, guest sign-in prompt, `Escape`/backdrop close) triggered by `.sidebar-settings-link` and `[data-open-settings]` across every workspace page, mobile header, Admin SOC, and Response Lab. Upgraded Active Storylines with an inline `#sidebar-storylines-filter` search bar, `All ↗` link to `/chats`, active chat highlighting, and removed the 8-item truncation cap.
+  - **Next.js Full Parity (`nextjs-frontend/components/layout/{settings-modal.tsx,sidebar.tsx,shell-layout.tsx}`)**: Added `<SettingsModal />` in `ShellLayout` (with Settings buttons in `Sidebar` footer and mobile header), inline storyline filter + `All ↗` link, and removed the 8-item cap.
+- **Verification**:
+  - Added `tests/settings-popup-and-sidebar.test.mjs` covering CSS layout invariants, Express popup/filter wiring, and Next.js parity.
+  - `npm run check`: `219` JavaScript files checked, `0` failed.
+  - `npm test`: **`70/70` test files passed, `0` failed**.
+  - `nextjs-frontend`: `test` (`19/19`), `typecheck` (`0` errors), and `next build` passed.
+
 ## 2026-12-03 - NotebookLM Knowledge Base Migration (Replacing Repomix While Retaining Graphify)
 
 - **Changes Implemented**:

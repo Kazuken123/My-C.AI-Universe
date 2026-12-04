@@ -1,5 +1,5 @@
 import { api } from './api.js';
-import { showToast, escapeHtml } from './common.js';
+import { showToast, escapeHtml, initSettingsModal } from './common.js';
 
 class AdminPageController {
   constructor() {
@@ -21,6 +21,7 @@ class AdminPageController {
   }
 
   async init() {
+    initSettingsModal();
     try {
       this.currentUser = await api.getCurrentUser();
       if (!this.currentUser || this.currentUser.role !== 'admin') {

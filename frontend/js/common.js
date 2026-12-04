@@ -1,6 +1,8 @@
 import { api } from './api.js';
+import { initSettingsModal, openSettingsModal } from './settings-modal.js';
 export { loadingBar } from './loading-bar.js';
 export { ambientCanvas } from './ambient-canvas.js';
+export { initSettingsModal, openSettingsModal };
 
 export const SKILL_THEMES = [
   { id: 'higgsfield', label: 'Cosmos' }
@@ -214,12 +216,55 @@ export async function initSidebar(activePage = 'discover') {
     // offline or loading
   }
 
+  // Global Settings Popup Modal (intercepts Settings clicks on any page)
+  initSettingsModal();
+
   // Load recent storyline threads into sidebar
   const recentList = document.getElementById('sidebar-recent-chats');
   const sessionCount = document.getElementById('sidebar-session-count');
+  const sectionHeader = recentList?.previousElementSibling?.classList?.contains('sidebar-section-header')
+    ? recentList.previousElementSibling
+    : document.querySelector('.sidebar-section-header');
+
+  if (sectionHeader && sessionCount && !sectionHeader.querySelector('.sidebar-section-meta')) {
+    const metaWrap = document.createElement('span');
+    metaWrap.className = 'sidebar-section-meta';
+    const allLink = document.createElement('a');
+    allLink.href = '/chats';
+    allLink.className = 'sidebar-section-all-link';
+    allLink.textContent = 'All ↗';
+    allLink.title = 'View all saved chats';
+    sessionCount.parentNode?.insertBefore(metaWrap, sessionCount);
+    metaWrap.appendChild(sessionCount);
+    metaWrap.appendChild(allLink);
+  }
+
+  let filterWrap = document.getElementById('sidebar-storylines-search');
+  if (recentList && !filterWrap) {
+    filterWrap = document.createElement('div');
+    filterWrap.id = 'sidebar-storylines-search';
+    filterWrap.className = 'sidebar-storylines-search';
+    filterWrap.innerHTML = `
+      <i class="ph-light ph-magnifying-glass sidebar-storylines-search-icon" aria-hidden="true"></i>
+      <input
+        type="search"
+        id="sidebar-storylines-filter"
+        class="sidebar-storylines-filter-input"
+        placeholder="Find storyline..."
+        aria-label="Filter active storylines"
+        autocomplete="off"
+      />
+      <button type="button" id="sidebar-storylines-filter-clear" class="sidebar-storylines-filter-clear" aria-label="Clear filter" hidden>
+        <i class="ph-light ph-x"></i>
+      </button>
+    `;
+    recentList.parentNode?.insertBefore(filterWrap, recentList);
+  }
+
   if (recentList) {
     if (!api.getToken()) {
       if (sessionCount) sessionCount.textContent = '0';
+      if (filterWrap) filterWrap.hidden = true;
       recentList.innerHTML = `
         <div class="sidebar-empty-threads" style="padding: 14px 12px; font-size: 0.78rem; color: var(--text-muted); line-height: 1.4; border: 1px dashed var(--border-subtle); border-radius: var(--radius-sm); margin: 6px 0;">
           Sign in to access your chat history.
@@ -230,15 +275,44 @@ export async function initSidebar(activePage = 'discover') {
         const rawSessions = await api.getChatSessions();
         const sessions = deduplicateSessionsByCharacter(rawSessions);
         if (sessionCount) sessionCount.textContent = String(sessions.length);
+        if (filterWrap) filterWrap.hidden = sessions.length === 0;
 
-        if (sessions.length === 0) {
-          recentList.innerHTML = `
-            <div class="sidebar-empty-threads" style="padding: 14px 12px; font-size: 0.78rem; color: var(--text-muted); line-height: 1.4; border: 1px dashed var(--border-subtle); border-radius: var(--radius-sm); margin: 6px 0;">
-              No active storylines yet.<br>Select any character to begin!
-            </div>
-          `;
-        } else {
-          recentList.innerHTML = sessions.slice(0, 8).map(s => {
+        const currentParams = new URLSearchParams(window.location.search);
+        const activeCharId = currentParams.get('id') || '';
+        const activeStoryId = currentParams.get('story') || '';
+        const activeSessionId = currentParams.get('session') || '';
+        const isChatPath = window.location.pathname.startsWith('/chat');
+
+        const renderStorylineRows = (query = '') => {
+          const needle = String(query || '').trim().toLowerCase();
+          const filtered = needle
+            ? sessions.filter((s) => {
+                const isStory = s.mode === 'story' || (!s.characterId && Boolean(s.storyId));
+                const name = isStory ? (s.storyTitle || s.title || '') : (s.characterName || s.title || '');
+                const preview = s.lastMessage || '';
+                return name.toLowerCase().includes(needle) || preview.toLowerCase().includes(needle);
+              })
+            : sessions;
+
+          if (sessions.length === 0) {
+            recentList.innerHTML = `
+              <div class="sidebar-empty-threads" style="padding: 14px 12px; font-size: 0.78rem; color: var(--text-muted); line-height: 1.4; border: 1px dashed var(--border-subtle); border-radius: var(--radius-sm); margin: 6px 0;">
+                No active storylines yet.<br>Select any character to begin!
+              </div>
+            `;
+            return;
+          }
+
+          if (filtered.length === 0) {
+            recentList.innerHTML = `
+              <div class="sidebar-empty-threads" style="padding: 12px 10px; font-size: 0.76rem; color: var(--text-muted); line-height: 1.4; border: 1px dashed var(--border-subtle); border-radius: var(--radius-sm); margin: 4px 0;">
+                No storylines match "${escapeHtml(query.trim())}".
+              </div>
+            `;
+            return;
+          }
+
+          recentList.innerHTML = filtered.map(s => {
             const isStory = s.mode === 'story' || (!s.characterId && Boolean(s.storyId));
             const href = isStory
               ? `/chat?story=${encodeURIComponent(s.storyId)}&session=${encodeURIComponent(s.id)}`
@@ -253,8 +327,13 @@ export async function initSidebar(activePage = 'discover') {
               ? rawAvatar
               : (isStory ? '/favicon.svg' : 'https://api.dicebear.com/9.x/adventurer/svg?seed=Fallback');
             const fallbackSrc = isStory ? '/favicon.svg' : 'https://api.dicebear.com/9.x/adventurer/svg?seed=Fallback';
+            const isActive = isChatPath && (
+              (activeSessionId && s.id === activeSessionId) ||
+              (isStory && activeStoryId && s.storyId === activeStoryId) ||
+              (!isStory && activeCharId && s.characterId === activeCharId)
+            );
             return `
-              <a href="${href}" class="recent-chat-item">
+              <a href="${href}" class="recent-chat-item${isActive ? ' active' : ''}"${isActive ? ' aria-current="page"' : ''}>
                 <span class="recent-chat-avatar-wrap">
                   <img class="recent-chat-avatar" src="${escapeHtml(avatarSrc)}" alt="${escapeHtml(displayName)}" onerror="this.onerror=null;this.src='${fallbackSrc}'" />
                 </span>
@@ -268,6 +347,38 @@ export async function initSidebar(activePage = 'discover') {
               </a>
             `;
           }).join('');
+        };
+
+        renderStorylineRows('');
+
+        const filterInput = document.getElementById('sidebar-storylines-filter');
+        const filterClear = document.getElementById('sidebar-storylines-filter-clear');
+        if (filterInput && !filterInput.__filterBound) {
+          filterInput.__filterBound = true;
+          filterInput.addEventListener('input', () => {
+            const val = filterInput.value;
+            if (filterClear) filterClear.hidden = val.length === 0;
+            renderStorylineRows(val);
+          });
+          filterInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape' && filterInput.value) {
+              e.stopPropagation();
+              filterInput.value = '';
+              if (filterClear) filterClear.hidden = true;
+              renderStorylineRows('');
+            }
+          });
+        }
+        if (filterClear && !filterClear.__clearBound) {
+          filterClear.__clearBound = true;
+          filterClear.addEventListener('click', () => {
+            if (filterInput) {
+              filterInput.value = '';
+              filterInput.focus();
+            }
+            filterClear.hidden = true;
+            renderStorylineRows('');
+          });
         }
       } catch {
         // ignore
@@ -415,6 +526,18 @@ export function initMobileNavigation(activePage = 'discover') {
     if (menuBtn && !menuBtn.__mobileBound) {
       menuBtn.__mobileBound = true;
       menuBtn.addEventListener('click', openSidebar);
+    }
+
+    const mobileHeaderActions = mobileHeader.querySelector('.mobile-header-actions');
+    if (mobileHeaderActions && !mobileHeaderActions.querySelector('[data-open-settings]')) {
+      const settingsBtn = document.createElement('button');
+      settingsBtn.type = 'button';
+      settingsBtn.className = 'icon-btn mobile-settings-btn';
+      settingsBtn.setAttribute('data-open-settings', '');
+      settingsBtn.setAttribute('aria-label', 'Open Settings');
+      settingsBtn.title = 'Settings';
+      settingsBtn.innerHTML = '<i class="ph-light ph-gear"></i>';
+      mobileHeaderActions.appendChild(settingsBtn);
     }
 
     // 4. Ensure Mobile Bottom Navigation exists
