@@ -17,6 +17,9 @@ import { applyTurnStateMigration } from '../backend/db/migrations/20261028-turn-
 import { applyCharacterVoiceMigration } from '../backend/db/migrations/20261030-character-voice.js';
 import { applyResponseLabMigration } from '../backend/db/migrations/20261102-response-lab.js';
 import { applyStoryModeMigration } from '../backend/db/migrations/20261127-story-mode.js';
+import { applyOshiNoKoStoryMigration } from '../backend/db/migrations/20261204-oshi-no-ko-story.js';
+import { applyStoryMediaAssetsMigration } from '../backend/db/migrations/20261204-story-media-assets.js';
+import { applyCharacterExpressionsMigration } from '../backend/db/migrations/20261204-character-expressions.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -47,7 +50,7 @@ export const MIGRATION_TABLES = [
     name: 'characters',
     pk: 'id',
     cols: [
-      'id', 'name', 'tagline', 'avatar', 'greeting', 'personality', 'appearance', 'abilities',
+      'id', 'name', 'tagline', 'avatar', 'expressions_json', 'greeting', 'personality', 'appearance', 'abilities',
       'background', 'speaking_style', 'example_dialogues', 'initial_memory',
       'initial_affinity', 'initial_relationship_stage', 'relationship_dynamic',
       'voice_provider', 'voice_id', 'voice_name',
@@ -160,6 +163,7 @@ export async function syncDatabaseToTurso(localClient, remoteClient, { logger = 
   await applyCharacterVoiceMigration(remoteClient);
   await applyResponseLabMigration(remoteClient);
   await applyStoryModeMigration(remoteClient);
+  await applyCharacterExpressionsMigration(remoteClient);
   logger.log?.('✅ Schema and migrations initialized successfully.');
 
   // 2. Sync Tables in Dependency Order
@@ -207,6 +211,10 @@ export async function syncDatabaseToTurso(localClient, remoteClient, { logger = 
     const countRes = await remoteClient.execute(`SELECT COUNT(*) AS c FROM ${name}`);
     logger.log?.(`✅ Table [${name}]: ${countRes.rows[0].c} rows confirmed on Turso Cloud.`);
   }
+
+  // Seed after the copy so the import can carry over a previously applied content migration.
+  await applyOshiNoKoStoryMigration(remoteClient);
+  await applyStoryMediaAssetsMigration(remoteClient);
 }
 
 export async function migrate() {

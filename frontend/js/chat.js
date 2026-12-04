@@ -5,6 +5,7 @@ import { deduplicateSessionsByCharacter, setActiveSessionForCharacter, getActive
 import { openVoicePickerModal } from './voice-picker.js';
 import { stripStreamingRelState, sanitizeTextForSpeech } from './shared/text-sanitize.js';
 import { ChatSessionModel } from './shared/chat-session-model.js';
+import { resolveCharacterExpressionAvatar } from './shared/character-expressions.js';
 import { getSessionScopeKey, getActiveSessionForStory, setActiveSessionForStory, clearActiveSessionForStory } from './shared/session-store.js';
 
 export { stripStreamingRelState };
@@ -931,6 +932,12 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
     if (chatRelMoodPill) {
       chatRelMoodPill.textContent = mood;
     }
+    if (!isStoryMode(sess) && char) {
+      const exprAvatar = resolveCharacterExpressionAvatar(char, mood) ||
+        `https://api.dicebear.com/9.x/adventurer/svg?seed=${encodeURIComponent(char.name || 'Character')}`;
+      if (headerAvatar && headerAvatar.src !== exprAvatar) headerAvatar.src = exprAvatar;
+      if (drawerCharAvatar && drawerCharAvatar.src !== exprAvatar) drawerCharAvatar.src = exprAvatar;
+    }
     if (chatRelProgressFill) {
       chatRelProgressFill.style.width = `${Math.abs(percent-50)}%`;
       chatRelProgressFill.style.marginLeft = `${Math.min(percent,50)}%`;
@@ -1808,7 +1815,9 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
     if (storyHeaderOriginBadge) {
       storyHeaderOriginBadge.classList.add('hidden');
     }
-    const avatarUrl = character.avatar || `https://api.dicebear.com/9.x/adventurer/svg?seed=${encodeURIComponent(character.name)}`;
+    const activeMood = session?.relationshipMood || 'Calm';
+    const avatarUrl = resolveCharacterExpressionAvatar(character, activeMood) ||
+      `https://api.dicebear.com/9.x/adventurer/svg?seed=${encodeURIComponent(character.name)}`;
     if (headerAvatar) headerAvatar.src = avatarUrl;
     if (headerName) headerName.textContent = character.name;
     if (headerSub) {
@@ -2922,7 +2931,8 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
     if (!character) return;
 
     if (drawerCharAvatar) {
-      drawerCharAvatar.src = character.avatar || 'https://api.dicebear.com/9.x/adventurer/svg?seed=Default';
+      const activeMood = session?.relationshipMood || 'Calm';
+      drawerCharAvatar.src = resolveCharacterExpressionAvatar(character, activeMood) || 'https://api.dicebear.com/9.x/adventurer/svg?seed=Default';
     }
     if (drawerCharName) {
       drawerCharName.textContent = character.name || 'Character';

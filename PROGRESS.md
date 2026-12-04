@@ -1,5 +1,23 @@
 # 📈 Project Progress & Architecture Log — My C.AI Universe
 
+## 2026-12-04 - Oshi no Ko Story Mode Polish, DB Media Storage, Free-Tier AI Image Gen & Character Expressions
+
+- **Story Lobby Portrait Bounds Fix (`frontend/css/story-studio.css`, `frontend/js/story-lobby.js`, `nextjs-frontend/components/story/story-lobby.tsx`)**:
+  - Fixed oversized Story Lobby portraits and fallback icons (`favicon.svg`) across Express and Next.js by enforcing explicit dimensions (`64px × 64px` max `72px` on `.story-role-portrait`, `44px × 44px` on `.lobby-cast-dossier-head img`, `220px × 280px` on `.story-lobby-cover img`) plus explicit HTML `width`/`height` attributes.
+- **Generalized Durable DB Media Storage & Oshi no Ko Asset Seeding (`backend/services/media-asset.store.js`, `backend/db/migrations/20261204-story-media-assets.js`, `server.js`, `nextjs-frontend/next.config.mjs`)**:
+  - Extended `MediaAssetStore` with `saveImage({ dataUrl, buffer, filename, category })` and `resolveMedia(category, relPath)` across `avatars`, `expressions`, and `story` namespaces, backing every image in SQL (`media_assets`), R2 (when configured), and self-healing local disk cache with path-traversal protection and magic-byte validation.
+  - Added Express 5 routes (`/assets/expressions/:filename`, `/assets/story/*relPath`) and Next.js rewrites, and added idempotent `applyStoryMediaAssetsMigration` (wired into `DatabaseConnection` and `scripts/migrate-to-turso.js`) to seed all 5 Oshi no Ko `.webp` artworks into `media_assets`.
+- **Free-Tier AI Portrait & Expression Generation (`backend/services/image-generation.service.js`, `backend/controllers/character.controller.js`, `backend/routes/character.route.js`)**:
+  - Added `ImageGenerationService` using Hugging Face Serverless Inference (`black-forest-labs/FLUX.1-schnell`) when `HF_TOKEN` is configured with automatic zero-key fallback to Pollinations.ai (`flux`), deterministic character seed consistency, magic-byte validation, and direct persistence into `media_assets`.
+  - Added `requireAuth` + rate-limited endpoints `POST /api/character/generate-image` and `POST /api/character/generate-expressions`.
+- **Character Facial Expressions & Live Chat Mood Switching (`frontend/js/shared/character-expressions.js`, `backend/db/migrations/20261204-character-expressions.js`, `backend/models/Character.js`, `backend/repositories/CharacterRepository.js`, `frontend/`, `nextjs-frontend/`)**:
+  - Added `characters.expressions_json` column migration, strict URL/key sanitization for `neutral`, `happy`, `blushing`, `angry`, `sad`, and `surprised`, and `mapMoodToExpression` / `resolveCharacterExpressionAvatar` mapping all 19 canonical relationship moods.
+  - Wired **"Generate AI Portrait"** and 6-slot **"Facial Expressions"** studio panels (`AI`, `Upload`, `Clear`, click-to-preview) in both Express (`create.html`, `studio-page.js`, `studio.css`) and Next.js (`character-studio.tsx`), plus live mood-reactive portrait updates in Express (`chat.js`) and Next.js (`chat-header.tsx`, `chat-messages.tsx`, `chat-view.tsx`).
+- **Verification**:
+  - `npm run check`: `232/232` JS files passed (`0` failed).
+  - `npm test`: `72/72` test files passed (`0` failed, including `tests/media-and-expressions.test.mjs`, `tests/story-migration.test.mjs`, `tests/story-api.test.mjs`, `tests/story-engine.test.mjs`, and `tests/media-asset-store.test.mjs`).
+  - `nextjs-frontend`: `npm test` (`19/19`), `npm run typecheck` (`0` errors), and `npm run build` (`15/15` routes) passed.
+
 ## 2026-12-04 - Fully Cloud GLM-5.3-Flash (Colab G4 RTX PRO 6000) Integration
 
 - **Architecture & Cloud Workflow**:

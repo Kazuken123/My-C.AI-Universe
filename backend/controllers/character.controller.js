@@ -4,6 +4,7 @@ import { characterRepository } from '../repositories/index.js';
 import { wikiScraperService } from '../services/wiki.service.js';
 import { memoryService } from '../services/memory.service.js';
 import { geminiProvider } from '../ai/providers/index.js';
+import { imageGenerationService } from '../services/image-generation.service.js';
 import { ValidationError, NotFoundError } from '../ai/errors.js';
 import { AuthService } from '../services/auth.service.js';
 
@@ -16,13 +17,15 @@ export class CharacterController extends BaseController {
     repository = characterRepository,
     wikiService = wikiScraperService,
     memService = memoryService,
-    aiGenerator = geminiProvider
+    aiGenerator = geminiProvider,
+    imageGenerator = imageGenerationService
   ) {
     super();
     this.repository = repository;
     this.wikiService = wikiService;
     this.memoryService = memService;
     this.aiGenerator = aiGenerator;
+    this.imageGenerator = imageGenerator;
 
     // Bind route handlers to instance
     this.createCharacter = this.createCharacter.bind(this);
@@ -33,6 +36,8 @@ export class CharacterController extends BaseController {
     this.toggleLikeCharacter = this.toggleLikeCharacter.bind(this);
     this.parseWikiPreview = this.parseWikiPreview.bind(this);
     this.generateCharacterAI = this.generateCharacterAI.bind(this);
+    this.generateCharacterImage = this.generateCharacterImage.bind(this);
+    this.generateCharacterExpressions = this.generateCharacterExpressions.bind(this);
   }
 
   async createCharacter(req, res) {
@@ -55,6 +60,9 @@ export class CharacterController extends BaseController {
       if (avatar && typeof avatar === 'string' && !AuthService.isSafeAvatar(avatar.trim())) {
         throw new ValidationError('Invalid avatar image format', 'avatar');
       }
+      const expressions = req.body?.expressions !== undefined
+        ? Character.sanitizeExpressions(req.body.expressions, { strict: true })
+        : {};
 
       if (!req.user || !req.user.id) {
         return this.sendError(res, 'Authentication required to create a character', 401);
@@ -80,6 +88,7 @@ export class CharacterController extends BaseController {
         name: (name && name.trim()) || wikiData.name || 'Unnamed Character',
         tagline: (tagline && tagline.trim()) || wikiData.tagline || 'AI Roleplay Character',
         avatar: (avatar && avatar.trim()) || wikiData.avatar || '',
+        expressions,
         greeting: (req.body.greeting && req.body.greeting.trim()) || wikiData.greeting || '',
         personality: (req.body.personality && req.body.personality.trim()) || wikiData.personality || '',
         appearance: (req.body.appearance && req.body.appearance.trim()) || wikiData.appearance || '',
@@ -159,12 +168,15 @@ export class CharacterController extends BaseController {
         'relationship_dynamic', 'relationshipDynamic',
         'voice_provider', 'voiceProvider',
         'voice_id', 'voiceId',
-        'voice_name', 'voiceName'
+        'voice_name', 'voiceName',
+        'expressions'
       ];
 
       for (const field of updatableFields) {
         if (req.body[field] !== undefined) {
-          if (field === 'categories' && Array.isArray(req.body[field])) {
+          if (field === 'expressions') {
+            character.expressions = Character.sanitizeExpressions(req.body.expressions, { strict: true });
+          } else if (field === 'categories' && Array.isArray(req.body[field])) {
             character.categories = req.body[field].map(c => String(c).slice(0, 50));
           } else if (field === 'initial_affinity' || field === 'initialAffinity') {
             character.initialAffinity = Math.max(-100, Math.min(100, Number(req.body[field]) || 0));
@@ -264,6 +276,30 @@ export class CharacterController extends BaseController {
       return this.handleError(res, error, 'Failed to generate character with AI');
     }
   }
+
+  async generateCharacterImage(req, res) {
+    try {
+      if (!req.user || !req.user.id) {
+        return this.sendError(res, 'Authentication required to generate AI images', 401);
+      }
+      const result = await this.imageGenerator.generateCharacterPortrait(req.body || {});
+      return this.sendJson(res, result);
+    } catch (error) {
+      return this.handleError(res, error, 'Failed to generate character portrait');
+    }
+  }
+
+  async generateCharacterExpressions(req, res) {
+    try {
+      if (!req.user || !req.user.id) {
+        return this.sendError(res, 'Authentication required to generate character expressions', 401);
+      }
+      const result = await this.imageGenerator.generateCharacterExpressionSet(req.body || {});
+      return this.sendJson(res, result);
+    } catch (error) {
+      return this.handleError(res, error, 'Failed to generate character expressions');
+    }
+  }
 }
 
 export const characterController = new CharacterController();
@@ -276,5 +312,7 @@ export const {
   deleteCharacter,
   toggleLikeCharacter,
   parseWikiPreview,
-  generateCharacterAI
+  generateCharacterAI,
+  generateCharacterImage,
+  generateCharacterExpressions
 } = characterController;

@@ -17,8 +17,12 @@ import {
   Mic,
   X,
 } from 'lucide-react';
-import type { CharacterCreatePayload } from '@/types/character';
+import type { CharacterCreatePayload, CharacterExpressionsMap } from '@/types/character';
 import { api } from '@/lib/api';
+import {
+  CHARACTER_EXPRESSIONS,
+  type CharacterExpressionKey,
+} from '../../../frontend/js/shared/character-expressions.js';
 import { useAuth } from '@/context/auth-context';
 import { DoubleBezel } from '@/components/ui/double-bezel';
 import { VoicePickerModal } from '@/components/characters/voice-picker-modal';
@@ -47,6 +51,13 @@ export function CharacterStudio() {
   const [categories, setCategories] = useState('Roleplay, Anime');
   const [greeting, setGreeting] = useState('');
   const [avatar, setAvatar] = useState('');
+  const [expressions, setExpressions] = useState<CharacterExpressionsMap>({});
+  const [previewExpressionKey, setPreviewExpressionKey] = useState<CharacterExpressionKey | ''>('');
+  const [isGeneratingAvatarAI, setIsGeneratingAvatarAI] = useState(false);
+  const [isGeneratingPackAI, setIsGeneratingPackAI] = useState(false);
+  const [generatingExprKey, setGeneratingExprKey] = useState<string | null>(null);
+  const exprUploadRef = React.useRef<HTMLInputElement>(null);
+  const [uploadTargetKey, setUploadTargetKey] = useState<CharacterExpressionKey | null>(null);
   const [personality, setPersonality] = useState('');
   const [appearance, setAppearance] = useState('');
   const [abilities, setAbilities] = useState('');
@@ -83,6 +94,8 @@ export function CharacterStudio() {
       );
       setGreeting(char.greeting || '');
       setAvatar(char.avatar || '');
+      setExpressions(char.expressions && typeof char.expressions === 'object' ? char.expressions : {});
+      setPreviewExpressionKey('');
       setPersonality(char.personality || '');
       setAppearance(char.appearance || '');
       setAbilities(char.abilities || '');
@@ -189,6 +202,106 @@ export function CharacterStudio() {
     const randomSeed = PRESET_AVATAR_SEEDS[Math.floor(Math.random() * PRESET_AVATAR_SEEDS.length)] + '_' + Math.floor(Math.random() * 1000);
     const newAvatar = `https://api.dicebear.com/9.x/adventurer/svg?seed=${encodeURIComponent(randomSeed)}`;
     setAvatar(newAvatar);
+    setPreviewExpressionKey('');
+  };
+
+  const buildImageGenPayload = (expression?: CharacterExpressionKey) => ({
+    name: name.trim(),
+    tagline: tagline.trim(),
+    appearance: appearance.trim(),
+    personality: personality.trim(),
+    ...(expression ? { expression } : {}),
+  });
+
+  const handleGenerateAvatarAI = async () => {
+    if (!name.trim() && !appearance.trim() && !tagline.trim()) {
+      setStatusMessage({ type: 'error', text: 'Enter a character name or appearance before generating an AI portrait.' });
+      return;
+    }
+    setIsGeneratingAvatarAI(true);
+    setStatusMessage(null);
+    try {
+      const res = await api.generateCharacterImage(buildImageGenPayload());
+      if (res?.url) {
+        setAvatar(res.url);
+        setPreviewExpressionKey('');
+        setStatusMessage({ type: 'success', text: `Generated AI portrait and saved to DB (${res.provider}).` });
+      }
+    } catch (err: unknown) {
+      setStatusMessage({ type: 'error', text: err instanceof Error ? err.message : 'AI portrait generation failed' });
+    } finally {
+      setIsGeneratingAvatarAI(false);
+    }
+  };
+
+  const handleGenerateExpressionSlot = async (key: CharacterExpressionKey) => {
+    if (!name.trim() && !appearance.trim() && !tagline.trim()) {
+      setStatusMessage({ type: 'error', text: 'Enter a character name or appearance first.' });
+      return;
+    }
+    setGeneratingExprKey(key);
+    setStatusMessage(null);
+    try {
+      const res = await api.generateCharacterImage(buildImageGenPayload(key));
+      if (res?.url) {
+        setExpressions((prev) => ({ ...prev, [key]: res.url }));
+        setPreviewExpressionKey(key);
+        if (key === 'neutral' && !avatar.trim()) setAvatar(res.url);
+        setStatusMessage({ type: 'success', text: `Generated ${key} expression (${res.provider}).` });
+      }
+    } catch (err: unknown) {
+      setStatusMessage({ type: 'error', text: err instanceof Error ? err.message : `Failed to generate ${key}` });
+    } finally {
+      setGeneratingExprKey(null);
+    }
+  };
+
+  const handleGenerateExpressionPack = async () => {
+    if (!name.trim() && !appearance.trim() && !tagline.trim()) {
+      setStatusMessage({ type: 'error', text: 'Enter a character name or appearance first.' });
+      return;
+    }
+    setIsGeneratingPackAI(true);
+    setStatusMessage(null);
+    try {
+      const res = await api.generateCharacterExpressions(buildImageGenPayload());
+      if (res?.expressions) {
+        setExpressions((prev) => ({ ...prev, ...res.expressions }));
+        if (res.avatar && !avatar.trim()) setAvatar(res.avatar);
+        const firstKey = (res.expressions.neutral ? 'neutral' : Object.keys(res.expressions)[0] || '') as CharacterExpressionKey | '';
+        setPreviewExpressionKey(firstKey);
+        setStatusMessage({
+          type: 'success',
+          text: `Generated ${Object.keys(res.expressions).length} facial expressions (${res.provider}).`,
+        });
+      }
+    } catch (err: unknown) {
+      setStatusMessage({ type: 'error', text: err instanceof Error ? err.message : 'Expression pack generation failed' });
+    } finally {
+      setIsGeneratingPackAI(false);
+    }
+  };
+
+  const handleExpressionFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    const targetKey = uploadTargetKey;
+    e.target.value = '';
+    if (!file || !targetKey) return;
+    const reader = new FileReader();
+    reader.onload = async () => {
+      try {
+        const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+        if (!dataUrl) return;
+        const uploaded = await api.uploadAvatar(dataUrl);
+        if (uploaded?.url) {
+          setExpressions((prev) => ({ ...prev, [targetKey]: uploaded.url }));
+          setPreviewExpressionKey(targetKey);
+        }
+      } catch (err: unknown) {
+        setStatusMessage({ type: 'error', text: err instanceof Error ? err.message : 'Expression upload failed' });
+      }
+    };
+    reader.readAsDataURL(file);
   };
 
   // Stage Preset change syncs affinity
@@ -221,6 +334,7 @@ export function CharacterStudio() {
       name: name.trim(),
       tagline: tagline.trim(),
       avatar: avatar.trim() || undefined,
+      expressions,
       greeting: greeting.trim(),
       categories: parsedCategories.length > 0 ? parsedCategories : ['Roleplay'],
       personality: personality.trim(),
@@ -424,23 +538,34 @@ export function CharacterStudio() {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
                   <label className="font-mono text-xs text-text-secondary">
                     Avatar URL
                   </label>
-                  <button
-                    type="button"
-                    onClick={handleRandomAvatar}
-                    className="inline-flex items-center gap-1 font-mono text-[11px] text-accent hover:underline"
-                  >
-                    <Shuffle className="h-3 w-3" />
-                    Procedural Seed
-                  </button>
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={handleGenerateAvatarAI}
+                      disabled={isGeneratingAvatarAI}
+                      className="inline-flex items-center gap-1 font-mono text-[11px] text-accent hover:underline disabled:opacity-50"
+                    >
+                      {isGeneratingAvatarAI ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
+                      {isGeneratingAvatarAI ? 'Generating...' : 'AI Portrait'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleRandomAvatar}
+                      className="inline-flex items-center gap-1 font-mono text-[11px] text-accent hover:underline"
+                    >
+                      <Shuffle className="h-3 w-3" />
+                      Procedural Seed
+                    </button>
+                  </div>
                 </div>
                 <input
                   type="text"
                   value={avatar}
-                  onChange={(e) => setAvatar(e.target.value)}
+                  onChange={(e) => { setAvatar(e.target.value); setPreviewExpressionKey(''); }}
                   placeholder="https://... or Dicebear seed"
                   className="w-full rounded-lg border border-border-hairline bg-input px-3 py-2 text-sm text-text-primary focus:border-accent focus:outline-none"
                 />
@@ -457,6 +582,107 @@ export function CharacterStudio() {
                   placeholder="Roleplay, Anime, Sci-Fi"
                   className="w-full rounded-lg border border-border-hairline bg-input px-3 py-2 text-sm text-text-primary focus:border-accent focus:outline-none"
                 />
+              </div>
+            </div>
+
+            {/* Facial Expressions Panel */}
+            <div className="rounded-xl border border-border-hairline bg-white/[0.02] p-4 space-y-3">
+              <input
+                ref={exprUploadRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/gif"
+                className="hidden"
+                onChange={handleExpressionFileChange}
+              />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="font-mono text-xs font-semibold text-text-primary">
+                    Facial Expressions
+                  </div>
+                  <p className="text-[11px] text-text-muted">
+                    Portraits switch automatically in chat when mood changes. Persisted in DB.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleGenerateExpressionPack}
+                  disabled={isGeneratingPackAI}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-accent/35 bg-accent/10 px-3 py-1.5 text-xs font-semibold text-accent hover:bg-accent/20 disabled:opacity-50"
+                >
+                  {isGeneratingPackAI ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
+                  <span>{isGeneratingPackAI ? 'Generating 6...' : 'Generate Expression Pack (AI)'}</span>
+                </button>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                {CHARACTER_EXPRESSIONS.map((item) => {
+                  const url = expressions[item.key] || '';
+                  const isActive = previewExpressionKey === item.key;
+                  return (
+                    <div
+                      key={item.key}
+                      className={cn(
+                        'rounded-xl border p-2.5 space-y-2 bg-input',
+                        isActive ? 'border-accent bg-accent/10' : 'border-border-hairline'
+                      )}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <button
+                          type="button"
+                          onClick={() => setPreviewExpressionKey(isActive ? '' : item.key)}
+                          className="h-14 w-14 shrink-0 rounded-lg overflow-hidden border border-border-subtle bg-core flex items-center justify-center"
+                          title={`Preview ${item.label}`}
+                        >
+                          {url ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img src={url} alt={item.label} width={56} height={56} className="h-14 w-14 object-cover object-top" />
+                          ) : (
+                            <User className="h-5 w-5 text-text-muted" />
+                          )}
+                        </button>
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-text-primary truncate">{item.label}</div>
+                          <div className="font-mono text-[10px] text-text-muted">{url ? 'Saved in DB' : 'Not set'}</div>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <button
+                          type="button"
+                          disabled={generatingExprKey === item.key}
+                          onClick={() => handleGenerateExpressionSlot(item.key)}
+                          className="rounded border border-border-hairline bg-white/5 px-2 py-1 text-[11px] font-medium text-text-primary hover:border-accent disabled:opacity-50"
+                        >
+                          {generatingExprKey === item.key ? '...' : 'AI'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setUploadTargetKey(item.key);
+                            exprUploadRef.current?.click();
+                          }}
+                          className="rounded border border-border-hairline bg-white/5 px-2 py-1 text-[11px] font-medium text-text-secondary hover:text-text-primary"
+                        >
+                          Upload
+                        </button>
+                        {url && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setExpressions((prev) => {
+                                const next = { ...prev };
+                                delete next[item.key];
+                                return next;
+                              });
+                              if (isActive) setPreviewExpressionKey('');
+                            }}
+                            className="rounded px-1.5 py-1 text-[11px] text-text-muted hover:text-text-primary"
+                          >
+                            Clear
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
 
@@ -730,7 +956,7 @@ export function CharacterStudio() {
               <div className="relative h-16 w-16 shrink-0 rounded-2xl overflow-hidden border border-accent/40 bg-core-elevated shadow-md">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
-                  src={resolveAvatarUrl(avatar, name || 'New Character')}
+                  src={resolveAvatarUrl((previewExpressionKey && expressions[previewExpressionKey]) || avatar, name || 'New Character')}
                   alt={name || 'Preview'}
                   className="h-full w-full object-cover"
                 />

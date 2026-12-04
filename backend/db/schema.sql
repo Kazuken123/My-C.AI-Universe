@@ -70,6 +70,7 @@ CREATE TABLE IF NOT EXISTS characters (
     name TEXT NOT NULL,
     tagline TEXT NOT NULL DEFAULT '',
     avatar TEXT NOT NULL DEFAULT '',
+    expressions_json TEXT NOT NULL DEFAULT '{}',
     greeting TEXT NOT NULL DEFAULT '',
     personality TEXT NOT NULL DEFAULT '',
     appearance TEXT NOT NULL DEFAULT '',

@@ -149,6 +149,14 @@ function getNpcRoster(story = {}, storyConfig = {}) {
   });
 }
 
+function availableEventSeeds(story, storyState, overrides) {
+  const activeTitles = new Set((storyState.activeEvents || []).map(event => normalizeText(event?.title || event)));
+  return (Array.isArray(story.eventDeck) ? story.eventDeck : []).filter(event =>
+    event?.title && !activeTitles.has(normalizeText(event.title)) &&
+    (story.originType !== 'wiki' || !isMilestoneErased(event.title, overrides))
+  );
+}
+
 function resolveStartingArcOrHook(story = {}, storyConfig = {}) {
   const arcs = Array.isArray(story?.arcs) ? story.arcs : [];
   const hooks = Array.isArray(story?.startingHooks) ? story.startingHooks : [];
@@ -429,11 +437,17 @@ export class StoryDirectorService {
       }
       lines.push('Wiki Rule: Never schedule erased milestones; weave reactions around altered canon truths.');
     } else {
-      const activeTitles = new Set((nextState.activeEvents || []).map(e => String(e?.title || e || '').toLowerCase()));
-      const unusedDeck = (Array.isArray(story.eventDeck) ? story.eventDeck : [])
-        .filter(e => e?.title && !activeTitles.has(String(e.title).toLowerCase()))
-        .map(e => `${e.title}${e.description ? `: ${e.description}` : ''}`);
       lines.push(`Tension Level: ${nextState.tensionLevel ?? 25}/100`);
+    }
+
+    const unusedDeck = availableEventSeeds(story, nextState, mergedOverrides).map(event => {
+      const description = event.description ? `: ${event.description}` : '';
+      const cue = event.triggerHint ? ` (Cue: ${event.triggerHint})` : '';
+      return `${event.title}${description}${cue}`;
+    });
+    if (story.originType === 'wiki' && unusedDeck.length) {
+      lines.push(`Optional World Event Deck Seeds (use when relevant to the scene): ${unusedDeck.join(' | ')}`);
+    } else if (story.originType !== 'wiki') {
       lines.push(`Event Deck Seeds: ${unusedDeck.join(' | ') || 'None'}`);
     }
 
@@ -454,7 +468,7 @@ export class StoryDirectorService {
     return lines.join('\n\n');
   }
 
-  #buildDeterministicFallbackBeat({ story, nextState, npcRoster, storyConfig, slashCommand, autoPlay, allowedMilestones }) {
+  #buildDeterministicFallbackBeat({ story, nextState, npcRoster, storyConfig, slashCommand, autoPlay, allowedMilestones, mergedOverrides }) {
     if (slashCommand?.command === 'summon') {
       const playerCastId = resolvePlayerCastId(storyConfig);
       if (playerCastId && slashCommand.args) {
@@ -532,17 +546,23 @@ export class StoryDirectorService {
     }
 
     if (slashCommand?.command === 'event') {
-      const eventTitle = slashCommand.args ||
-        (story.originType === 'wiki' ? allowedMilestones?.[0] : story.eventDeck?.[0]?.title) ||
-        'Unexpected Turning Point';
+      const seeds = availableEventSeeds(story, nextState, mergedOverrides);
+      const seed = slashCommand.args
+        ? seeds.find(event => normalizeText(event.title) === normalizeText(slashCommand.args))
+        : seeds[0];
+      const isWiki = story.originType === 'wiki';
+      const eventTitle = seed?.title || slashCommand.args ||
+        (isWiki ? allowedMilestones?.[0] : story.eventDeck?.[0]?.title) || 'Unexpected Turning Point';
+      const isCanonMilestone = isWiki && allowedMilestones?.includes(eventTitle);
+      const isCanonEvent = isWiki && (isCanonMilestone || !seed);
       return {
-        beatType: story.originType === 'wiki' ? 'canon_event' : 'world_event',
+        beatType: isCanonEvent ? 'canon_event' : 'world_event',
         label: eventTitle,
         activatedCastIds: [],
-        eventHook: { title: eventTitle, description: slashCommand.args || `Triggered event: ${eventTitle}`, ttlTurns: 3 },
+        eventHook: { title: eventTitle, description: seed?.description || slashCommand.args || `Triggered event: ${eventTitle}`, ttlTurns: 3 },
         directorDirective: `Introduce the event "${eventTitle}" organically into the current scene.`,
-        triggeredMilestone: story.originType === 'wiki' && allowedMilestones?.includes(eventTitle) ? eventTitle : null,
-        divergenceDelta: story.originType === 'wiki' ? 2 : 0,
+        triggeredMilestone: isCanonMilestone ? eventTitle : null,
+        divergenceDelta: isCanonEvent ? 2 : 0,
         tensionDelta: 5
       };
     }
@@ -778,7 +798,8 @@ export class StoryDirectorService {
         storyConfig,
         slashCommand,
         autoPlay,
-        allowedMilestones: tier1.allowedMilestones || []
+        allowedMilestones: tier1.allowedMilestones || [],
+        mergedOverrides
       });
     }
 

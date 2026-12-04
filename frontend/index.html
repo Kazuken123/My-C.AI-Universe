@@ -224,6 +224,12 @@
         </header>
 
 
+        <nav class="atlas-discover-mode-toggle" id="discover-mode-toggle" aria-label="Discover mode">
+          <a href="/" class="discover-mode-btn active" data-discover-mode="characters" aria-current="page">Characters</a>
+          <a href="/stories" class="discover-mode-btn" data-discover-mode="stories">Stories</a>
+        </nav>
+        <div id="featured-story" hidden></div>
+
       <section class="orbit-hero universe-hero" aria-labelledby="orbit-title">
         <div class="orbit-art universe-art" aria-hidden="true">
           <div class="universe-scene" data-universe-scene>
@@ -263,10 +269,6 @@
         <!-- Category Filter Pills & Bento Character Roster -->
         <section class="section-block orbit-roster" id="character-roster" aria-labelledby="roster-heading"><div class="orbit-section-heading"><div><h2 id="roster-heading">Discover your next connection</h2><p id="roster-status" role="status">A familiar face. An unexpected adventure.</p></div>
           <div class="discover-mode-row">
-            <div class="atlas-discover-mode-toggle" id="discover-mode-toggle" role="group" aria-label="Catalogue Mode">
-              <button type="button" class="discover-mode-btn active" data-discover-mode="characters" aria-pressed="true">Characters</button>
-              <button type="button" class="discover-mode-btn" data-discover-mode="stories" aria-pressed="false">Stories</button>
-            </div>
             <a href="/create-story" class="btn-secondary btn-sm discover-create-story-btn" id="btnDiscoverCreateStory">
               <i class="ph-light ph-plus" aria-hidden="true"></i>
               <span>Create Story</span>

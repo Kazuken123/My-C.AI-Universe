@@ -27,6 +27,9 @@ import type {
   CharacterLikeResponse,
   WikiParseResponse,
   AIGenerateCharacterResponse,
+  GenerateCharacterImagePayload,
+  GenerateCharacterImageResponse,
+  GenerateCharacterExpressionsResponse,
 } from '@/types/character';
 import type {
   ChatSession,
@@ -165,6 +168,14 @@ export class ApiClient {
 
   generateCharacterAI(concept: string): Promise<AIGenerateCharacterResponse> {
     return this.client.generateCharacterAI(concept);
+  }
+
+  generateCharacterImage(payload: GenerateCharacterImagePayload): Promise<GenerateCharacterImageResponse> {
+    return this.client.generateCharacterImage(payload);
+  }
+
+  generateCharacterExpressions(payload: GenerateCharacterImagePayload): Promise<GenerateCharacterExpressionsResponse> {
+    return this.client.generateCharacterExpressions(payload);
   }
 
   // Personas

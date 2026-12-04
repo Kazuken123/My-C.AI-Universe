@@ -9,6 +9,9 @@ import { applyCharacterVoiceMigration } from './migrations/20261030-character-vo
 import { applyResponseLabMigration } from './migrations/20261102-response-lab.js';
 import { applyStoryModeMigration } from './migrations/20261127-story-mode.js';
 import { applyRuntimeSettingsMigration } from './migrations/20261204-runtime-settings.js';
+import { applyOshiNoKoStoryMigration } from './migrations/20261204-oshi-no-ko-story.js';
+import { applyStoryMediaAssetsMigration } from './migrations/20261204-story-media-assets.js';
+import { applyCharacterExpressionsMigration } from './migrations/20261204-character-expressions.js';
 
 const DEFAULT_SQLITE_PATH = path.join(DB_DIR, 'universe.sqlite');
 const SCHEMA_SQL_PATH = path.join(DB_DIR, 'schema.sql');
@@ -188,6 +191,9 @@ export class DatabaseConnection {
   }
 
   async ensureReady() {
+    if (!this.#rawClient) {
+      this.connect();
+    }
     if (!this.#initPromise) {
       this.#initPromise = this.#runMigrationsAndSeed();
     }
@@ -275,6 +281,9 @@ export class DatabaseConnection {
     await applyResponseLabMigration(raw);
     await applyStoryModeMigration(raw);
     await applyRuntimeSettingsMigration(raw);
+    await applyOshiNoKoStoryMigration(raw);
+    await applyStoryMediaAssetsMigration(raw);
+    await applyCharacterExpressionsMigration(raw);
 
     try {
       // Check if characters table is empty

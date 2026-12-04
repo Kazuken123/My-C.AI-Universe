@@ -600,6 +600,48 @@ describe('Slice D: StoryDirectorService (Slash Commands, Cooldowns, Tier-1/Tier-
     assert.deepEqual(t2Res.directorBeat.activatedCastIds, ['c_ruby', 'c_mem']);
   });
 
+  it('offers available Wiki deck seeds and can launch one locally as a world event', async () => {
+    let capturedPrompt = '';
+    const director = new StoryDirectorService({
+      ai: {
+        async generateStructured({ prompt }) {
+          capturedPrompt = prompt;
+          return null;
+        }
+      }
+    });
+    const story = {
+      ...wikiStory,
+      eventDeck: [
+        { title: 'Camera Check', description: 'Review the first take.' },
+        { title: 'Playback Cue Mismatch', description: 'The edit starts on a different count.', triggerHint: 'After choosing a section.' },
+        { title: 'Delayed Interview', description: 'The press arrives late.' }
+      ]
+    };
+    const storyConfig = {
+      startingArcId: 'arc_1',
+      sessionOverrides: [{ type: 'delete_event', target: 'Delayed Interview', replacement: 'The interview is cancelled.' }]
+    };
+    const storyState = initStoryState(story, storyConfig);
+    storyState.activeEvents = [{ title: 'Camera Check', ttlTurns: 3 }];
+
+    const result = await director.evaluateStoryBeat({
+      story,
+      storyState,
+      session: { storyConfig },
+      slashCommand: parseStoryCommand('/event')
+    });
+
+    const seedLine = capturedPrompt.split('\n').find(line => line.startsWith('Optional World Event Deck Seeds'));
+    assert.match(seedLine, /Playback Cue Mismatch.*After choosing a section/);
+    assert.doesNotMatch(seedLine, /Camera Check|Delayed Interview/);
+    assert.equal(result.directorBeat.beatType, 'world_event');
+    assert.equal(result.directorBeat.label, 'Playback Cue Mismatch');
+    assert.equal(result.directorBeat.triggeredMilestone, null);
+    assert.equal(result.storyState.canonDivergence, storyState.canonDivergence);
+    assert.equal(result.storyState.activeEvents[1].description, 'The edit starts on a different count.');
+  });
+
   it('Original mode uses eventDeck & tensionLevel, and degrades gracefully when AI fails', async () => {
     let capturedPrompt = '';
     const directorWithAI = new StoryDirectorService({

@@ -7,24 +7,57 @@ import { mediaAssetRepository } from '../repositories/index.js';
 import { ValidationError, MediaPersistenceError } from '../ai/errors.js';
 
 const SAFE_AVATAR_FILENAME = /^[a-zA-Z0-9_-]+\.(png|jpg|jpeg|webp|gif)$/i;
+const SAFE_MEDIA_REL_PATH = /^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*\.(png|jpg|jpeg|webp|gif)$/i;
+const ALLOWED_MEDIA_CATEGORIES = new Set(['avatars', 'expressions', 'story']);
 const SAFE_3D_FILENAME = /^[a-zA-Z0-9_.-]+\.(vrm|glb)$/i;
 const ALLOWED_AVATAR_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
 const GLTF_BINARY_MAGIC = 0x46546c67; // 'glTF' little-endian
 
 /**
  * MediaAssetStore
- * Unified binary asset store for avatars, voice audio, and Phase 2 3D models.
- * Enforces durable persistence (R2 or SQL) for avatars and R2-only storage for 3D models.
+ * Unified binary asset store for avatars, expressions, story media, voice audio, and Phase 2 3D models.
+ * Enforces durable persistence (R2 or SQL) for raster images and R2-only storage for 3D models.
  */
 export class MediaAssetStore {
   constructor({
     r2 = r2StorageService,
     mediaAssetRepo = mediaAssetRepository,
-    avatarsDir = fileURLToPath(new URL('../../frontend/assets/avatars', import.meta.url))
+    avatarsDir = fileURLToPath(new URL('../../frontend/assets/avatars', import.meta.url)),
+    assetsDir = null
   } = {}) {
     this.r2 = r2;
     this.mediaAssetRepo = mediaAssetRepo;
     this.avatarsDir = avatarsDir;
+    this.assetsDir = assetsDir || path.dirname(avatarsDir);
+  }
+
+  #normalizeCategory(category) {
+    const cat = String(category || 'avatars').trim().toLowerCase();
+    if (!ALLOWED_MEDIA_CATEGORIES.has(cat)) {
+      throw new ValidationError('Invalid media category', 'category');
+    }
+    return cat;
+  }
+
+  #normalizeRelPath(rawRelPath) {
+    const normalized = String(rawRelPath || '').replace(/\\/g, '/').replace(/^\/+/, '');
+    if (!SAFE_MEDIA_REL_PATH.test(normalized)) {
+      throw new ValidationError('Invalid media filename', 'filename');
+    }
+    return normalized;
+  }
+
+  #getCategoryDir(category) {
+    return category === 'avatars' ? this.avatarsDir : path.join(this.assetsDir, category);
+  }
+
+  #resolveLocalPath(category, relPath) {
+    const baseDir = path.resolve(this.#getCategoryDir(category));
+    const targetPath = path.resolve(baseDir, relPath);
+    if (!targetPath.startsWith(baseDir + path.sep)) {
+      throw new ValidationError('Invalid media path', 'filename');
+    }
+    return targetPath;
   }
 
   static detectRasterMagicBytes(buffer) {
@@ -45,20 +78,27 @@ export class MediaAssetStore {
   }
 
   async saveAvatar({ dataUrl }) {
-    if (!dataUrl || typeof dataUrl !== 'string') {
-      throw new ValidationError('Valid base64 image data is required', 'image');
-    }
+    return this.saveImage({ dataUrl, category: 'avatars' });
+  }
 
-    const match = dataUrl.match(/^data:image\/(png|jpeg|jpg|webp|gif);base64,([A-Za-z0-9+/=\s]+)$/i);
-    if (!match) {
-      throw new ValidationError('Only PNG, JPEG, WEBP, and GIF raster images are allowed', 'image');
-    }
+  async saveImage({ dataUrl, buffer: rawBuffer, filename: requestedFilename, category = 'avatars' }) {
+    const safeCategory = this.#normalizeCategory(category);
+    let buffer;
 
-    const base64Data = match[2].replace(/\s+/g, '');
-    const buffer = Buffer.from(base64Data, 'base64');
+    if (Buffer.isBuffer(rawBuffer)) {
+      buffer = rawBuffer;
+    } else if (dataUrl && typeof dataUrl === 'string') {
+      const match = dataUrl.match(/^data:image\/(png|jpeg|jpg|webp|gif);base64,([A-Za-z0-9+/=\s]+)$/i);
+      if (!match) {
+        throw new ValidationError('Only PNG, JPEG, WEBP, and GIF raster images are allowed', 'image');
+      }
+      buffer = Buffer.from(match[2].replace(/\s+/g, ''), 'base64');
+    } else {
+      throw new ValidationError('Valid image buffer or base64 data URL is required', 'image');
+    }
 
     if (buffer.length > 5 * 1024 * 1024) {
-      throw new ValidationError('Avatar image size must be under 5MB', 'image');
+      throw new ValidationError('Image size must be under 5MB', 'image');
     }
 
     const detected = MediaAssetStore.detectRasterMagicBytes(buffer);
@@ -67,8 +107,14 @@ export class MediaAssetStore {
     }
 
     const { ext, mimeType } = detected;
-    const filename = `avatar_${Date.now()}_${crypto.randomBytes(8).toString('hex')}.${ext}`;
-    const fallbackUrl = `/assets/avatars/${filename}`;
+    const prefix = safeCategory === 'expressions' ? 'expr' : (safeCategory === 'story' ? 'story' : 'avatar');
+    const safeRelPath = requestedFilename
+      ? this.#normalizeRelPath(requestedFilename)
+      : `${prefix}_${Date.now()}_${crypto.randomBytes(8).toString('hex')}.${ext}`;
+    const storageKey = safeCategory === 'avatars' ? safeRelPath : `${safeCategory}/${safeRelPath}`;
+    const r2Key = `${safeCategory}/${safeRelPath}`;
+    const fallbackUrl = `/assets/${safeCategory}/${safeRelPath}`;
+    const base64Data = buffer.toString('base64');
 
     // 1. Persist to Cloudflare R2 (durable)
     let r2Ok = false;
@@ -76,7 +122,7 @@ export class MediaAssetStore {
     if (this.r2 && typeof this.r2.putObject === 'function') {
       try {
         const res = await this.r2.putObject({
-          key: `avatars/${filename}`,
+          key: r2Key,
           buffer,
           mimeType
         });
@@ -85,17 +131,16 @@ export class MediaAssetStore {
           r2PublicUrl = res.publicUrl || null;
         }
       } catch (err) {
-        console.warn('[MediaAssetStore] R2 avatar upload notice:', err.message);
+        console.warn('[MediaAssetStore] R2 image upload notice:', err.message);
       }
     }
 
     // 2. Cache to local filesystem (ephemeral)
     let diskOk = false;
     try {
-      if (!fs.existsSync(this.avatarsDir)) {
-        fs.mkdirSync(this.avatarsDir, { recursive: true });
-      }
-      fs.writeFileSync(path.join(this.avatarsDir, filename), buffer);
+      const localFilePath = this.#resolveLocalPath(safeCategory, safeRelPath);
+      fs.mkdirSync(path.dirname(localFilePath), { recursive: true });
+      fs.writeFileSync(localFilePath, buffer);
       diskOk = true;
     } catch (err) {
       console.warn('[MediaAssetStore] Local disk cache write notice:', err.message);
@@ -107,27 +152,28 @@ export class MediaAssetStore {
       try {
         await this.mediaAssetRepo.saveAsset({
           id: `asset_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`,
-          filename,
+          filename: storageKey,
           mimeType,
           dataBase64: base64Data,
           size: buffer.length
         });
         sqlOk = true;
       } catch (err) {
-        console.warn('[MediaAssetStore] SQL avatar persistence notice:', err.message);
+        console.warn('[MediaAssetStore] SQL image persistence notice:', err.message);
       }
     }
 
     if (!r2Ok && !sqlOk) {
       throw new MediaPersistenceError(
-        'Failed to persist avatar to any durable storage tier (R2 and SQL both failed)',
+        'Failed to persist image to any durable storage tier (R2 and SQL both failed)',
         { r2: r2Ok, disk: diskOk, sql: sqlOk }
       );
     }
 
     return {
       url: r2Ok && r2PublicUrl && r2PublicUrl.startsWith('http') ? r2PublicUrl : fallbackUrl,
-      filename,
+      filename: safeRelPath,
+      storageKey,
       size: buffer.length,
       mimeType,
       tiers: { r2: r2Ok, disk: diskOk, sql: sqlOk }
@@ -136,9 +182,7 @@ export class MediaAssetStore {
 
   #healDiskCache(localFilePath, buffer) {
     try {
-      if (!fs.existsSync(this.avatarsDir)) {
-        fs.mkdirSync(this.avatarsDir, { recursive: true });
-      }
+      fs.mkdirSync(path.dirname(localFilePath), { recursive: true });
       fs.writeFileSync(localFilePath, buffer);
     } catch {}
   }
@@ -148,8 +192,14 @@ export class MediaAssetStore {
     if (!SAFE_AVATAR_FILENAME.test(filename)) {
       throw new ValidationError('Invalid avatar filename', 'filename');
     }
+    return this.resolveMedia('avatars', filename);
+  }
 
-    const localFilePath = path.join(this.avatarsDir, filename);
+  async resolveMedia(category, rawRelPath) {
+    const safeCategory = this.#normalizeCategory(category);
+    const relPath = this.#normalizeRelPath(rawRelPath);
+    const localFilePath = this.#resolveLocalPath(safeCategory, relPath);
+
     if (fs.existsSync(localFilePath)) {
       const buffer = fs.readFileSync(localFilePath);
       const detected = MediaAssetStore.detectRasterMagicBytes(buffer);
@@ -160,30 +210,34 @@ export class MediaAssetStore {
       };
     }
 
+    const r2Key = `${safeCategory}/${relPath}`;
     if (this.r2 && typeof this.r2.getObject === 'function') {
       try {
-        const cloudAsset = await this.r2.getObject(`avatars/${filename}`, 'image/png');
+        const cloudAsset = await this.r2.getObject(r2Key, 'image/png');
         if (cloudAsset && cloudAsset.buffer) {
           this.#healDiskCache(localFilePath, cloudAsset.buffer);
           const safeMime = ALLOWED_AVATAR_MIMES.has(cloudAsset.mimeType) ? cloudAsset.mimeType : 'image/png';
           return { buffer: cloudAsset.buffer, mimeType: safeMime, source: 'r2' };
         }
       } catch (err) {
-        console.warn('[MediaAssetStore] R2 avatar fetch notice:', err.message);
+        console.warn('[MediaAssetStore] R2 media fetch notice:', err.message);
       }
     }
 
     if (this.mediaAssetRepo && typeof this.mediaAssetRepo.findByFilename === 'function') {
-      try {
-        const asset = await this.mediaAssetRepo.findByFilename(filename);
-        if (asset && asset.data_base64) {
-          const buffer = Buffer.from(asset.data_base64, 'base64');
-          this.#healDiskCache(localFilePath, buffer);
-          const safeMime = ALLOWED_AVATAR_MIMES.has(asset.mime_type) ? asset.mime_type : 'application/octet-stream';
-          return { buffer, mimeType: safeMime, source: 'sql' };
+      const keysToTry = safeCategory === 'avatars' ? [relPath, `${safeCategory}/${relPath}`] : [`${safeCategory}/${relPath}`];
+      for (const lookupKey of keysToTry) {
+        try {
+          const asset = await this.mediaAssetRepo.findByFilename(lookupKey);
+          if (asset && asset.data_base64) {
+            const buffer = Buffer.from(asset.data_base64, 'base64');
+            this.#healDiskCache(localFilePath, buffer);
+            const safeMime = ALLOWED_AVATAR_MIMES.has(asset.mime_type) ? asset.mime_type : 'application/octet-stream';
+            return { buffer, mimeType: safeMime, source: 'sql' };
+          }
+        } catch (err) {
+          console.warn('[MediaAssetStore] SQL media fetch notice:', err.message);
         }
-      } catch (err) {
-        console.warn('[MediaAssetStore] SQL avatar fetch notice:', err.message);
       }
     }
 

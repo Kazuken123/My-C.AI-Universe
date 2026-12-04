@@ -296,6 +296,20 @@ export class UniverseClient {
     return this.generateCharacterAI(concept);
   }
 
+  generateCharacterImage(payload) {
+    return this.request('/api/character/generate-image', {
+      method: 'POST',
+      body: JSON.stringify(payload || {}),
+    });
+  }
+
+  generateCharacterExpressions(payload) {
+    return this.request('/api/character/generate-expressions', {
+      method: 'POST',
+      body: JSON.stringify(payload || {}),
+    });
+  }
+
   // Stories (Wiki Universe & Original Story Mode)
   getStories(params = {}) {
     const qs = new URLSearchParams();

@@ -19,6 +19,7 @@ import type { RelationshipMetrics } from '@/types/chat';
 import type { UserPersona } from '@/types/persona';
 import type { GlmEndpointStatus } from '@/types/api';
 import { resolveAvatarUrl } from '@/lib/character-utils';
+import { resolveCharacterExpressionAvatar } from '../../../frontend/js/shared/character-expressions.js';
 import {
   calculateAffinityPercent,
   getAvailableProviders,
@@ -99,6 +100,7 @@ export function ChatHeader({
   const stage = relationship.relationshipStage || 'Stranger / Neutral';
   const mood = relationship.relationshipMood || 'Calm';
   const percent = calculateAffinityPercent(affinityVal);
+  const portraitSrc = resolveAvatarUrl(resolveCharacterExpressionAvatar(character, mood) || character.avatar, character.name);
 
   return (
     <header className="sticky top-0 z-30 border-b border-border-hairline bg-rail/90 backdrop-blur-xl px-4 py-2.5">
@@ -116,7 +118,7 @@ export function ChatHeader({
           <div className="relative h-10 w-10 shrink-0 rounded-xl overflow-hidden border border-border-subtle bg-core-elevated">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
-              src={resolveAvatarUrl(character.avatar, character.name)}
+              src={portraitSrc}
               alt={character.name}
               className={cn(
                 'h-full w-full object-cover transition-transform',

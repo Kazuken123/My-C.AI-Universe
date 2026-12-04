@@ -4,6 +4,10 @@ import { ValidationError } from '../ai/errors.js';
 import { compileCharacterSystemPrompt, generateDefaultGreeting } from '../ai/prompt/characterPrompt.js';
 import { RESERVED_USERNAMES } from '../config/index.js';
 import { resolveProviderForCharacter } from '../ai/ai-gateway.js';
+import { CHARACTER_EXPRESSION_KEYS } from '../../frontend/js/shared/character-expressions.js';
+
+const ALLOWED_EXPRESSION_KEY_SET = new Set(CHARACTER_EXPRESSION_KEYS);
+const SAFE_EXPRESSION_IMAGE_REGEX = /^(https?:\/\/|\/(?!\/)|data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=\s]+$)/i;
 
 /**
  * Character Domain Entity Class
@@ -16,7 +20,8 @@ export class Character extends BaseEntity {
   static ALLOWED_UPDATE_FIELDS = [
     'name', 'tagline', 'greeting', 'personality', 'appearance',
     'abilities', 'background', 'summary', 'speaking_style', 'initial_memory',
-    'initial_affinity', 'initial_relationship_stage', 'relationship_dynamic', 'voice_provider', 'voice_id', 'voice_name'
+    'initial_affinity', 'initial_relationship_stage', 'relationship_dynamic', 'voice_provider', 'voice_id', 'voice_name',
+    'expressions'
   ];
 
   constructor(props = {}) {
@@ -29,6 +34,7 @@ export class Character extends BaseEntity {
     this.name = (props.name || '').trim() || 'Unnamed Character';
     this.tagline = (props.tagline || '').trim() || 'AI Roleplay Character';
     this.avatar = (props.avatar || '').trim() || Character.buildDefaultAvatar(this.name);
+    this.expressions = Character.sanitizeExpressions(props.expressions ?? props.expressions_json);
     this.greeting = (props.greeting || '').trim();
     this.personality = (props.personality || '').trim();
     this.appearance = (props.appearance || '').trim();
@@ -119,6 +125,44 @@ export class Character extends BaseEntity {
     return false;
   }
 
+  static sanitizeExpressions(raw, { strict = false } = {}) {
+    let parsed = raw;
+    if (typeof raw === 'string') {
+      const trimmed = raw.trim();
+      if (!trimmed) return {};
+      try {
+        parsed = JSON.parse(trimmed);
+      } catch {
+        if (strict) {
+          throw new ValidationError('Invalid character expressions payload', 'expressions');
+        }
+        return {};
+      }
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      if (strict && raw !== undefined && raw !== null) {
+        throw new ValidationError('Expressions must be an object keyed by expression name', 'expressions');
+      }
+      return {};
+    }
+    const clean = {};
+    for (const [rawKey, rawVal] of Object.entries(parsed)) {
+      const key = String(rawKey || '').trim().toLowerCase();
+      if (!ALLOWED_EXPRESSION_KEY_SET.has(key)) continue;
+      if (typeof rawVal !== 'string') continue;
+      const val = rawVal.trim();
+      if (!val) continue;
+      if (!SAFE_EXPRESSION_IMAGE_REGEX.test(val)) {
+        if (strict) {
+          throw new ValidationError(`Invalid image URL for expression '${key}'`, 'expressions');
+        }
+        continue;
+      }
+      clean[key] = val;
+    }
+    return clean;
+  }
+
   static buildDefaultAvatar(name) {
     const seed = encodeURIComponent((name || 'Character').replace(/\s+/g, ''));
     return `https://api.dicebear.com/9.x/adventurer/svg?seed=${seed}&backgroundColor=b6e3f4,c0aede,d1d4f9,ffd5dc,ffdfbf`;
@@ -172,6 +216,16 @@ export class Character extends BaseEntity {
     }
     if (this.example_dialogues && this.example_dialogues.length > 5000) {
       throw new ValidationError('Example dialogues too long (max 5000 characters)', 'example_dialogues');
+    }
+    if (this.expressions && typeof this.expressions === 'object') {
+      for (const [key, val] of Object.entries(this.expressions)) {
+        if (!ALLOWED_EXPRESSION_KEY_SET.has(key)) {
+          throw new ValidationError(`Unsupported expression key '${key}'`, 'expressions');
+        }
+        if (typeof val !== 'string' || !SAFE_EXPRESSION_IMAGE_REGEX.test(val)) {
+          throw new ValidationError(`Invalid image URL for expression '${key}'`, 'expressions');
+        }
+      }
     }
     return true;
   }
@@ -234,6 +288,7 @@ export class Character extends BaseEntity {
       name: row.name,
       tagline: row.tagline,
       avatar: row.avatar,
+      expressions: row.expressions_json,
       greeting: row.greeting,
       personality: row.personality,
       appearance: row.appearance,
@@ -269,6 +324,7 @@ export class Character extends BaseEntity {
       defaultProvider: resolveProviderForCharacter(this),
       tagline: this.tagline,
       avatar: this.avatar,
+      expressions: this.expressions,
       greeting: this.greeting,
       personality: this.personality,
       appearance: this.appearance,

@@ -16,6 +16,14 @@ const nextConfig = {
         source: '/assets/avatars/:path*',
         destination: `${BACKEND_URL}/assets/avatars/:path*`,
       },
+      {
+        source: '/assets/expressions/:path*',
+        destination: `${BACKEND_URL}/assets/expressions/:path*`,
+      },
+      {
+        source: '/assets/story/:path*',
+        destination: `${BACKEND_URL}/assets/story/:path*`,
+      },
     ];
   },
   async headers() {

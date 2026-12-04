@@ -18,10 +18,12 @@ import type { Character } from '@/types/character';
 import type { ChatMessage } from '@/types/chat';
 import { resolveAvatarUrl } from '@/lib/character-utils';
 import { getInitials, stripStreamingRelState } from '@/lib/chat-utils';
+import { resolveCharacterExpressionAvatar } from '../../../frontend/js/shared/character-expressions.js';
 import { cn } from '@/lib/utils';
 
 export interface ChatMessagesProps {
   character: Character;
+  relationshipMood?: string;
   messages: ChatMessage[];
   userPersonaName?: string;
   isStreaming: boolean;
@@ -91,6 +93,7 @@ function FormattedRoleplayText({ text }: { text: string }) {
 
 export function ChatMessages({
   character,
+  relationshipMood = 'Calm',
   messages,
   userPersonaName = 'Traveler',
   isStreaming,
@@ -158,7 +161,10 @@ export function ChatMessages({
     setEditingId(null);
   };
 
-  const avatarUrl = resolveAvatarUrl(character.avatar, character.name);
+  const avatarUrl = resolveAvatarUrl(
+    resolveCharacterExpressionAvatar(character, relationshipMood) || character.avatar,
+    character.name
+  );
   const userInitials = getInitials(userPersonaName);
 
   return (

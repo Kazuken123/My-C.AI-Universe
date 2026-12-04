@@ -2,6 +2,8 @@
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
+import { sortStoryCatalog } from '../../../frontend/js/shared/story-catalog.js';
+import { DiscoverModeNav } from '@/components/layout/discover-mode-nav';
 import type { StorySummaryWithLike } from '@/types/story';
 import { api } from '@/lib/api';
 import { formatCount } from '@/lib/character-utils';
@@ -41,7 +43,6 @@ export function StoryCatalog() {
         origin: originFilter === 'wiki' || originFilter === 'original' ? originFilter : 'all',
         mine: originFilter === 'mine' ? true : undefined,
         q: search.trim() || undefined,
-        sort,
       });
       if (req !== requestId.current) return;
       setStories(Array.isArray(res?.stories) ? res.stories : []);
@@ -51,7 +52,7 @@ export function StoryCatalog() {
     } finally {
       if (req === requestId.current) setLoading(false);
     }
-  }, [originFilter, search, sort]);
+  }, [originFilter, search]);
 
   useEffect(() => {
     const timer = window.setTimeout(fetchStories, 160);
@@ -112,6 +113,11 @@ export function StoryCatalog() {
 
   const hasFilters = Boolean(search.trim() || originFilter !== 'all');
 
+  const featured = !hasFilters && sort === 'popular' && !loading && !error
+    ? stories.find(story => story.id === 'oshi-no-ko')
+    : undefined;
+  const gridStories = sortStoryCatalog(featured ? stories.filter(story => story.id !== featured.id) : stories, sort);
+
   return (
     <div className="content-container atlas-workspace">
       <header className="discover-topbar universe-searchbar">
@@ -136,10 +142,6 @@ export function StoryCatalog() {
             <kbd className="search-kbd">/</kbd>
           </div>
 
-          <Link href="/" className="btn-ghost btn-sm">
-            <i className="ph-light ph-users-three" aria-hidden="true" />
-            <span>1:1 Characters</span>
-          </Link>
           <Link href="/stories/create?mode=wiki" className="btn-secondary btn-sm">
             <i className="ph-light ph-globe-hemisphere-west" aria-hidden="true" />
             <span>Import Wiki</span>
@@ -153,6 +155,17 @@ export function StoryCatalog() {
         </div>
       </header>
 
+      <DiscoverModeNav active="stories" />
+      {featured && (
+        <Link href={`/stories/${encodeURIComponent(featured.id)}`} className="story-feature">
+          <img className="story-feature-cover" src={safeImageSrc(featured.coverImage)} alt="" />
+          <div className="story-feature-copy">
+            <h2>{featured.title}</h2>
+            <p>{featured.tagline}</p>
+            <span className="story-feature-action">Enter story <span aria-hidden="true">↗</span></span>
+          </div>
+        </Link>
+      )}
       <section className="section-block" aria-labelledby="stories-heading">
         <div className="orbit-section-heading" style={{ marginBottom: '1rem' }}>
           <div>
@@ -264,7 +277,7 @@ export function StoryCatalog() {
           </div>
         ) : (
           <div className="bento-character-grid">
-            {stories.map((story) => {
+            {gridStories.map((story) => {
               const isWiki = story.originType === 'wiki';
               const safeCover = safeImageSrc(story.coverImage, '/favicon.svg');
               const castList = Array.isArray(story.cast) ? story.cast : [];

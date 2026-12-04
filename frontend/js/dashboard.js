@@ -1,4 +1,5 @@
 import { api } from './api.js';
+import { sortStoryCatalog } from './shared/story-catalog.js';
 import { initSidebar, showToast, escapeHtml, formatCount, bindSpotlightHover, deduplicateSessionsByCharacter, isSafeImageSrc } from './common.js';
 
 class DashboardApp {
@@ -8,6 +9,7 @@ class DashboardApp {
     this.sortSelect = document.getElementById('discoverSort');
     this.categoryBar = document.getElementById('category-pills');
     this.storyOriginBar = document.getElementById('story-origin-pills');
+    this.featuredStory = document.getElementById('featured-story');
     this.modeToggle = document.getElementById('discover-mode-toggle');
     this.continueSection = document.getElementById('continue-chatting-section');
     this.continueRow = document.getElementById('continue-chatting-row');
@@ -200,7 +202,7 @@ class DashboardApp {
     }
   }
 
-  setDiscoverMode(mode, { updateUrl = true } = {}) {
+  setDiscoverMode(mode) {
     const nextMode = mode === 'stories' ? 'stories' : 'characters';
     this.discoverMode = nextMode;
 
@@ -208,7 +210,8 @@ class DashboardApp {
       this.modeToggle.querySelectorAll('[data-discover-mode]').forEach(btn => {
         const active = btn.dataset.discoverMode === nextMode;
         btn.classList.toggle('active', active);
-        btn.setAttribute('aria-pressed', String(active));
+        if (active) btn.setAttribute('aria-current', 'page');
+        else btn.removeAttribute('aria-current');
       });
     }
 
@@ -236,12 +239,9 @@ class DashboardApp {
       }
     });
 
-    if (updateUrl && typeof window !== 'undefined' && window.history?.replaceState) {
-      const targetPath = nextMode === 'stories' ? '/stories' : '/';
-      if (window.location.pathname !== targetPath || window.location.search) {
-        window.history.replaceState(null, '', targetPath);
-      }
-    }
+    this.searchInput?.setAttribute('aria-label', nextMode === 'stories' ? 'Search stories' : 'Search characters');
+    this.sortSelect?.setAttribute('aria-label', nextMode === 'stories' ? 'Sort stories' : 'Sort characters');
+    this.clearFeaturedStory();
 
     this.discoverGrid?.scrollTo({ left: 0, behavior: 'instant' });
     if (nextMode === 'stories') {
@@ -288,7 +288,16 @@ class DashboardApp {
     }
   }
 
+  clearFeaturedStory() {
+    if (this.featuredStory) {
+      this.featuredStory.hidden = true;
+      this.featuredStory.replaceChildren();
+    }
+    this.discoverGrid?.closest('.character-rail')?.removeAttribute('hidden');
+  }
+
   async loadStories() {
+    this.clearFeaturedStory();
     const requestId = ++this.requestId;
     const status = document.getElementById('roster-status');
     this.discoverGrid?.setAttribute('aria-busy', 'true');
@@ -320,16 +329,8 @@ class DashboardApp {
 
       const res = await api.getStories(queryParams);
       if (requestId !== this.requestId || this.discoverMode !== 'stories') return;
-      const list = Array.isArray(res?.stories) ? [...res.stories] : (Array.isArray(res) ? [...res] : []);
-
-      list.sort((a, b) => {
-        if (sort === 'likes') return (Number(b.likes) || 0) - (Number(a.likes) || 0);
-        if (sort === 'newest') return String(b.createdAt || b.updatedAt || '').localeCompare(String(a.createdAt || a.updatedAt || ''));
-        if (sort === 'name') return String(a.title || '').localeCompare(String(b.title || ''));
-        return (Number(b.interactions) || 0) - (Number(a.interactions) || 0);
-      });
-
-      this.stories = list;
+      const list = Array.isArray(res?.stories) ? res.stories : (Array.isArray(res) ? res : []);
+      this.stories = sortStoryCatalog(list, sort);
       const render = () => { if (requestId === this.requestId) this.renderStoriesGrid(this.stories); };
       if (window.orbitViewTransition) window.orbitViewTransition(render);
       else render();
@@ -393,7 +394,24 @@ class DashboardApp {
       return;
     }
 
-    this.discoverGrid.innerHTML = stories.map(s => this.buildStoryCardHtml(s)).join('');
+    const showFeature = this.activeStoryOrigin === 'all' && !this.searchInput?.value.trim() && this.sortSelect?.value === 'popular';
+    const featured = showFeature && stories.find(story => story.id === 'oshi-no-ko');
+    let gridStories = stories;
+    if (featured && this.featuredStory) {
+      this.featuredStory.innerHTML = `
+        <a class="story-feature" href="/story?id=${encodeURIComponent(featured.id)}">
+          <img class="story-feature-cover" src="${escapeHtml(isSafeImageSrc(featured.coverImage) ? featured.coverImage : '/favicon.svg')}" alt="" />
+          <div class="story-feature-copy">
+            <h2>${escapeHtml(featured.title)}</h2>
+            <p>${escapeHtml(featured.tagline || '')}</p>
+            <span class="story-feature-action">Enter story <span aria-hidden="true">↗</span></span>
+          </div>
+        </a>`;
+      this.featuredStory.hidden = false;
+      gridStories = stories.filter(story => story.id !== featured.id);
+      this.discoverGrid.closest('.character-rail')?.toggleAttribute('hidden', gridStories.length === 0);
+    }
+    this.discoverGrid.innerHTML = gridStories.map(s => this.buildStoryCardHtml(s)).join('');
     bindSpotlightHover(this.discoverGrid);
 
     this.discoverGrid.querySelectorAll('[data-story-card]').forEach(card => {
@@ -624,17 +642,6 @@ class DashboardApp {
       this.currentUser = await api.getCurrentUser().catch(() => null);
     }
 
-    if (this.modeToggle) {
-      this.modeToggle.querySelectorAll('[data-discover-mode]').forEach(btn => {
-        btn.addEventListener('click', () => {
-          const nextMode = btn.dataset.discoverMode;
-          if (nextMode && nextMode !== this.discoverMode) {
-            this.setDiscoverMode(nextMode, { updateUrl: true });
-          }
-        });
-      });
-    }
-
     const btnCreateStory = document.getElementById('btnDiscoverCreateStory');
     if (btnCreateStory) {
       btnCreateStory.addEventListener('click', (e) => {
@@ -725,7 +732,7 @@ class DashboardApp {
     });
 
     await Promise.all([
-      this.setDiscoverMode(initialMode, { updateUrl: false }),
+      this.setDiscoverMode(initialMode),
       this.loadActiveStorylines(),
       sidebarReady
     ]);

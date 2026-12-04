@@ -318,6 +318,43 @@ export class UniverseClient {
   parseWiki(url: string): Promise<any>;
   generateCharacterAI(concept: string): Promise<any>;
   generateCharacter(concept: string): Promise<any>;
+  generateCharacterImage(payload: {
+    name?: string;
+    appearance?: string;
+    personality?: string;
+    tagline?: string;
+    style?: string;
+    expression?: string;
+    prompt?: string;
+    seed?: number;
+  }): Promise<{
+    url: string;
+    filename: string;
+    storageKey: string;
+    mimeType: string;
+    size: number;
+    expression: string | null;
+    seed: number;
+    provider: string;
+    model: string;
+  }>;
+  generateCharacterExpressions(payload: {
+    name?: string;
+    appearance?: string;
+    personality?: string;
+    tagline?: string;
+    style?: string;
+    prompt?: string;
+    seed?: number;
+    expressions?: string[];
+  }): Promise<{
+    expressions: Record<string, string>;
+    avatar: string;
+    seed: number;
+    provider: string;
+    model: string;
+    errors?: Record<string, string>;
+  }>;
 
   getStories(params?: {
     origin?: 'all' | 'wiki' | 'original' | string;

@@ -716,6 +716,7 @@ export function ChatView({
       <ChatMessages
         key={session?.id}
         character={character}
+        relationshipMood={relationship.relationshipMood}
         messages={session?.messages || []}
         userPersonaName={personaDisplayName}
         isStreaming={isStreaming}

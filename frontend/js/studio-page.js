@@ -1,5 +1,6 @@
 import { api } from './api.js';
-import { initSidebar, showToast, escapeHtml } from './common.js';
+import { initSidebar, showToast, escapeHtml, isSafeImageSrc } from './common.js';
+import { CHARACTER_EXPRESSIONS } from './shared/character-expressions.js';
 import { openImageCropper } from './cropper.js';
 import { openVoicePickerModal } from './voice-picker.js';
 
@@ -44,8 +45,13 @@ class StudioPageApp {
     this.aiConceptInput = document.getElementById('aiConceptInput');
     this.btnGenerateAI = document.getElementById('btnGenerateAI');
     this.btnRandomAvatar = document.getElementById('btnRandomAvatar');
+    this.btnGenerateAvatarAI = document.getElementById('btnGenerateAvatarAI');
+    this.btnGenerateExpressionsAI = document.getElementById('btnGenerateExpressionsAI');
+    this.expressionsGrid = document.getElementById('studio-expressions-grid');
     this.btnUploadAvatar = document.getElementById('btnUploadStudioAvatar');
     this.btnReset = document.getElementById('btnResetStudio');
+    this.expressions = {};
+    this.previewExpressionKey = '';
 
     // Live preview elements
     this.previewAvatar = document.getElementById('preview-avatar');
@@ -68,7 +74,10 @@ class StudioPageApp {
   updatePreview() {
     const name = this.nameInput?.value.trim() || 'New Character';
     const tagline = this.taglineInput?.value.trim() || 'AI Roleplay Character';
-    const avatar = this.avatarInput?.value.trim() || `https://api.dicebear.com/9.x/adventurer/svg?seed=${encodeURIComponent(name)}`;
+    const previewExprUrl = this.previewExpressionKey && this.expressions[this.previewExpressionKey]
+      ? this.expressions[this.previewExpressionKey]
+      : '';
+    const avatar = previewExprUrl || this.avatarInput?.value.trim() || `https://api.dicebear.com/9.x/adventurer/svg?seed=${encodeURIComponent(name)}`;
     const greeting = this.greetingInput?.value.trim() || '*Scene awaits first line...*';
     const creator = this.creatorInput?.value.trim() || this.creatorHandle || '@community';
     const categories = (this.categoriesInput?.value.trim() || 'Anime, Roleplay')
@@ -123,6 +132,73 @@ class StudioPageApp {
       this.previewVoiceText.textContent = activeVoiceId
         ? `Seiyuu: ${activeVoiceName || activeVoiceId}`
         : 'Default Browser Speech';
+    }
+    this.renderExpressionsGrid();
+  }
+
+  getImageGenerationPayload(expression = '') {
+    return {
+      name: this.nameInput?.value.trim() || '',
+      tagline: this.taglineInput?.value.trim() || '',
+      appearance: this.appearanceInput?.value.trim() || '',
+      personality: this.personalityInput?.value.trim() || '',
+      expression: expression || undefined
+    };
+  }
+
+  renderExpressionsGrid() {
+    if (!this.expressionsGrid) return;
+    this.expressionsGrid.innerHTML = CHARACTER_EXPRESSIONS.map((item) => {
+      const url = this.expressions[item.key] || '';
+      const safeUrl = url && isSafeImageSrc(url) ? url : '';
+      const activeClass = this.previewExpressionKey === item.key ? ' is-active' : '';
+      return `
+        <div class="studio-expression-card${activeClass}" data-expr-card="${escapeHtml(item.key)}">
+          <div class="studio-expression-top">
+            <button type="button" class="studio-expression-thumb" data-expr-preview="${escapeHtml(item.key)}" title="Preview ${escapeHtml(item.label)} portrait">
+              ${safeUrl
+                ? `<img src="${escapeHtml(safeUrl)}" alt="${escapeHtml(item.label)}" width="64" height="64" />`
+                : `<i class="ph-light ${escapeHtml(item.icon)}" aria-hidden="true"></i>`}
+            </button>
+            <div class="studio-expression-meta">
+              <span class="studio-expression-label">${escapeHtml(item.label)}</span>
+              <span class="studio-expression-status">${safeUrl ? 'Saved in DB' : 'Not set'}</span>
+            </div>
+          </div>
+          <div class="studio-expression-actions">
+            <button type="button" class="btn-secondary" data-expr-gen="${escapeHtml(item.key)}">AI</button>
+            <button type="button" class="btn-secondary" data-expr-upload="${escapeHtml(item.key)}">Upload</button>
+            ${safeUrl ? `<button type="button" class="btn-ghost" data-expr-clear="${escapeHtml(item.key)}">Clear</button>` : ''}
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  async generateExpressionSlot(key, btnEl = null) {
+    if (!this.nameInput?.value.trim() && !this.appearanceInput?.value.trim() && !this.taglineInput?.value.trim()) {
+      showToast('Enter a character name or appearance before generating an image.');
+      return;
+    }
+    if (btnEl) {
+      btnEl.disabled = true;
+      btnEl.textContent = '...';
+    }
+    try {
+      const res = await api.generateCharacterImage(this.getImageGenerationPayload(key));
+      if (res?.url) {
+        this.expressions[key] = res.url;
+        this.previewExpressionKey = key;
+        if (key === 'neutral' && this.avatarInput && !this.avatarInput.value.trim()) {
+          this.avatarInput.value = res.url;
+        }
+        this.updatePreview();
+        showToast(`Generated ${key} expression (${res.provider || 'AI'}).`);
+      }
+    } catch (err) {
+      showToast(`Failed to generate ${key}: ${err.message}`);
+    } finally {
+      this.renderExpressionsGrid();
     }
   }
 
@@ -186,6 +262,8 @@ class StudioPageApp {
     if (this.charIdInput) this.charIdInput.value = '';
     if (this.voiceIdInput) this.voiceIdInput.value = '';
     if (this.voiceNameInput) this.voiceNameInput.value = '';
+    this.expressions = {};
+    this.previewExpressionKey = '';
     if (this.heading) this.heading.textContent = 'Character Studio';
     const btnSaveText = document.getElementById('btnSaveText');
     if (btnSaveText) btnSaveText.textContent = 'Save and start scene';
@@ -245,6 +323,10 @@ class StudioPageApp {
       if (this.voiceNameInput) {
         this.voiceNameInput.value = char.voiceName || char.voice_name || '';
       }
+      this.expressions = (char.expressions && typeof char.expressions === 'object')
+        ? { ...char.expressions }
+        : {};
+      this.previewExpressionKey = '';
 
       this.updatePreview();
     } catch (err) {
@@ -323,8 +405,104 @@ class StudioPageApp {
         const seed = Math.random().toString(36).substring(2, 9);
         const url = `https://api.dicebear.com/9.x/adventurer/svg?seed=${seed}`;
         if (this.avatarInput) this.avatarInput.value = url;
+        this.previewExpressionKey = '';
         this.updatePreview();
         showToast('Generated procedural avatar seed.');
+      });
+    }
+
+    if (this.btnGenerateAvatarAI) {
+      this.btnGenerateAvatarAI.addEventListener('click', async () => {
+        if (!this.nameInput?.value.trim() && !this.appearanceInput?.value.trim() && !this.taglineInput?.value.trim()) {
+          showToast('Enter a character name or appearance first.');
+          return;
+        }
+        this.btnGenerateAvatarAI.disabled = true;
+        this.btnGenerateAvatarAI.innerHTML = `<i class="ph-light ph-spinner-gap"></i> <span>Generating...</span>`;
+        try {
+          const res = await api.generateCharacterImage(this.getImageGenerationPayload());
+          if (res?.url && this.avatarInput) {
+            this.avatarInput.value = res.url;
+            this.previewExpressionKey = '';
+            this.updatePreview();
+            showToast(`Portrait saved to DB (${res.provider || 'AI'}).`);
+          }
+        } catch (err) {
+          showToast('AI portrait generation failed: ' + err.message);
+        } finally {
+          this.btnGenerateAvatarAI.disabled = false;
+          this.btnGenerateAvatarAI.innerHTML = `<i class="ph-light ph-sparkle"></i> <span>Generate AI Portrait</span>`;
+        }
+      });
+    }
+
+    if (this.btnGenerateExpressionsAI) {
+      this.btnGenerateExpressionsAI.addEventListener('click', async () => {
+        if (!this.nameInput?.value.trim() && !this.appearanceInput?.value.trim() && !this.taglineInput?.value.trim()) {
+          showToast('Enter a character name or appearance first.');
+          return;
+        }
+        this.btnGenerateExpressionsAI.disabled = true;
+        this.btnGenerateExpressionsAI.innerHTML = `<i class="ph-light ph-spinner-gap"></i> <span>Generating 6 expressions...</span>`;
+        try {
+          const res = await api.generateCharacterExpressions(this.getImageGenerationPayload());
+          if (res?.expressions && typeof res.expressions === 'object') {
+            this.expressions = { ...this.expressions, ...res.expressions };
+            if (res.avatar && this.avatarInput && !this.avatarInput.value.trim()) {
+              this.avatarInput.value = res.avatar;
+            }
+            this.previewExpressionKey = res.expressions.neutral ? 'neutral' : Object.keys(res.expressions)[0] || '';
+            this.updatePreview();
+            const count = Object.keys(res.expressions).length;
+            showToast(`Generated ${count} facial expressions (${res.provider || 'AI'}).`);
+          }
+        } catch (err) {
+          showToast('Expression pack generation failed: ' + err.message);
+        } finally {
+          this.btnGenerateExpressionsAI.disabled = false;
+          this.btnGenerateExpressionsAI.innerHTML = `<i class="ph-light ph-magic-wand"></i> <span>Generate Expression Pack (AI)</span>`;
+        }
+      });
+    }
+
+    if (this.expressionsGrid) {
+      this.expressionsGrid.addEventListener('click', (e) => {
+        const previewBtn = e.target.closest('[data-expr-preview]');
+        if (previewBtn) {
+          const key = previewBtn.dataset.exprPreview;
+          this.previewExpressionKey = this.previewExpressionKey === key ? '' : key;
+          this.updatePreview();
+          return;
+        }
+        const genBtn = e.target.closest('[data-expr-gen]');
+        if (genBtn) {
+          this.generateExpressionSlot(genBtn.dataset.exprGen, genBtn);
+          return;
+        }
+        const uploadBtn = e.target.closest('[data-expr-upload]');
+        if (uploadBtn) {
+          const key = uploadBtn.dataset.exprUpload;
+          openImageCropper({
+            initialImage: this.expressions[key] || null,
+            title: `Upload ${key} expression`,
+            shape: 'rect',
+            onCrop: ({ url }) => {
+              if (url) {
+                this.expressions[key] = url;
+                this.previewExpressionKey = key;
+                this.updatePreview();
+              }
+            }
+          });
+          return;
+        }
+        const clearBtn = e.target.closest('[data-expr-clear]');
+        if (clearBtn) {
+          const key = clearBtn.dataset.exprClear;
+          delete this.expressions[key];
+          if (this.previewExpressionKey === key) this.previewExpressionKey = '';
+          this.updatePreview();
+        }
       });
     }
 
@@ -434,6 +612,7 @@ class StudioPageApp {
           name,
           tagline: this.taglineInput?.value.trim(),
           avatar: this.avatarInput?.value.trim() || `https://api.dicebear.com/9.x/adventurer/svg?seed=${encodeURIComponent(name)}`,
+          expressions: { ...this.expressions },
           categories: (this.categoriesInput?.value.trim() || 'Roleplay')
             .split(',')
             .map(s => s.trim())

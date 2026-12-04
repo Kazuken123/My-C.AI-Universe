@@ -303,6 +303,8 @@ export function StoryLobby({ storyId }: { storyId: string }) {
           <img
             src={safeCover}
             alt={story.title}
+            width={220}
+            height={280}
             onError={(e) => {
               e.currentTarget.onerror = null;
               e.currentTarget.src = '/favicon.svg';
@@ -383,7 +385,7 @@ export function StoryLobby({ storyId }: { storyId: string }) {
                 <input type="radio" name="story-role" value={member.id} checked={playerRoleType === 'canon' && canonCastId === member.id}
                   onChange={() => { setCanonCastId(member.id); setPlayerRoleType('canon'); }} />
                 {member.avatar ? (
-                  <img className="story-role-portrait" src={safeImageSrc(member.avatar)} alt="" onError={e => { e.currentTarget.onerror = null; e.currentTarget.src = '/favicon.svg'; }} />
+                  <img className="story-role-portrait" src={safeImageSrc(member.avatar)} alt="" width={64} height={64} onError={e => { e.currentTarget.onerror = null; e.currentTarget.src = '/favicon.svg'; }} />
                 ) : (
                   <span className="story-role-portrait story-role-persona" aria-hidden="true">{member.name.slice(0, 1)}</span>
                 )}
@@ -401,7 +403,7 @@ export function StoryLobby({ storyId }: { storyId: string }) {
         <div className="studio-left-col">
           {isWiki ? (
             <>
-              {/* 1. Starting Canon Arc */}
+              {/* Starting Canon Arc */}
               <div className="double-bezel-shell">
                 <div className="double-bezel-core studio-card">
                   <div className="card-header-row">
@@ -481,7 +483,7 @@ export function StoryLobby({ storyId }: { storyId: string }) {
                 </div>
               </div>
 
-              {/* 3. Canon Strictness */}
+              {/* Canon Strictness */}
               <div className="double-bezel-shell">
                 <div className="double-bezel-core studio-card">
                   <div className="card-header-row">
@@ -506,7 +508,7 @@ export function StoryLobby({ storyId }: { storyId: string }) {
                 </div>
               </div>
 
-              {/* 4. Personal What-If Rules */}
+              {/* Personal What-If Rules */}
               <div className="double-bezel-shell">
                 <div className="double-bezel-core studio-card">
                   <div className="card-header-row" style={{ flexWrap: 'wrap' }}>
@@ -718,6 +720,8 @@ export function StoryLobby({ storyId }: { storyId: string }) {
                               <img
                                 src={avatarSrc}
                                 alt={c.name}
+                                width={44}
+                                height={44}
                                 onError={(e) => {
                                   e.currentTarget.onerror = null;
                                   e.currentTarget.src = '/favicon.svg';

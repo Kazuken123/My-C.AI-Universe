@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
+import { DiscoverModeNav } from '@/components/layout/discover-mode-nav';
 import { flushSync } from 'react-dom';
 import type { Character, CharacterSortOption } from '@/types/character';
 import { CharacterCard } from './character-card';
@@ -76,10 +77,6 @@ export function CharacterCatalog() {
       <header className="discover-topbar universe-searchbar">
         <div className="topbar-title-group"><span className="topbar-index">YOUR UNIVERSE</span><span className="topbar-heading">Discover</span></div>
         <div className="search-controls" style={{ gap: '10px', flexWrap: 'wrap' }}>
-          <Link href="/stories" className="btn-secondary btn-sm">
-            <i className="ph-light ph-book-open-text" aria-hidden="true" />
-            <span>Story Worlds</span>
-          </Link>
           <div className="search-box">
             <i className="ph-light ph-magnifying-glass search-icon" aria-hidden="true" />
             <input ref={searchInputRef} type="search" id="discoverSearch" value={search} onChange={event => setSearch(event.target.value)} aria-label="Search characters" placeholder="Search characters, worlds, stories..." autoComplete="off" />
@@ -87,6 +84,7 @@ export function CharacterCatalog() {
           </div>
         </div>
       </header>
+      <DiscoverModeNav active="characters" />
       {!hasFilters && <OrbitHero />}
       <section className="section-block orbit-roster" id="character-roster" aria-labelledby="roster-heading">
         <div className="orbit-section-heading">

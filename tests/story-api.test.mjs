@@ -148,6 +148,106 @@ describe('Story Mode API Integration (CRUD, Pipeline, Director, Memory & 1:1 Iso
     charId = chars.data[0].id;
   });
 
+  test('the public Oshi no Ko world opens and resumes each of its four canon roles and a custom persona', async () => {
+    resetLimiters();
+    const catalog = await jsonReq('/api/stories?origin=wiki&q=Oshi%20no%20Ko');
+    assert.equal(catalog.status, 200);
+    assert.ok(catalog.data.stories.some(story => story.id === 'oshi-no-ko'));
+
+    const storyPath = '/api/stories/oshi-no-ko';
+    const detail = await jsonReq(storyPath);
+    assert.equal(detail.status, 200);
+    const { story } = detail.data;
+    assert.equal(story.coverImage, '/assets/story/oshi-no-ko/cover.webp');
+    assert.equal(story.ownerUserId, null);
+    assert.deepEqual(story.cast.map(member => member.name), ['Ruby Hoshino', 'Kana Arima', 'MEM-cho', 'Aqua Hoshino']);
+    assert.ok(story.cast.every(member => member.isPlayableCanon));
+    assert.match(story.arcs[0].startingScene, /camera take.*three minutes/s);
+    assert.match(story.arcs[0].startingScene, /Aqua’s review monitor/);
+    assert.ok(story.eventDeck.some(event => event.title === 'Tight Camera Frame' && event.triggerHint));
+
+    const guestLaunch = await jsonReq(`${storyPath}/sessions`, { method: 'POST', body: {} });
+    assert.equal(guestLaunch.status, 401);
+    const unauthorizedEdit = await jsonReq(storyPath, {
+      method: 'PUT',
+      token: ownerToken,
+      body: { title: 'Changed title' }
+    });
+    assert.equal(unauthorizedEdit.status, 403);
+
+    const sessionIds = new Set();
+    for (const member of story.cast) {
+      const launch = await jsonReq(`${storyPath}/sessions`, {
+        method: 'POST',
+        token: ownerToken,
+        body: { playerRoleType: 'canon', canonCastId: member.id, startingArcId: story.arcs[0].id }
+      });
+      assert.equal(launch.status, 201);
+      const { session } = launch.data;
+      sessionIds.add(session.id);
+      assert.equal(session.storyConfig.playerRoleType, 'canon');
+      assert.equal(session.storyConfig.canonCastId, member.id);
+      assert.equal(session.messages[0].content, story.arcs[0].startingScene);
+      const npcIds = story.cast.filter(castMember => castMember.id !== member.id).map(castMember => castMember.id);
+      assert.deepEqual(session.narrativeState.story.presentCastIds, npcIds);
+      assert.deepEqual(Object.keys(session.narrativeState.story.npcRelations), npcIds);
+
+      const resumed = await jsonReq(`/api/chats/${session.id}`, { token: ownerToken });
+      assert.equal(resumed.status, 200);
+      assert.equal(resumed.data.storyConfig.canonCastId, member.id);
+    }
+    assert.equal(sessionIds.size, 4);
+
+    const persona = await jsonReq('/api/personas', {
+      method: 'POST',
+      token: ownerToken,
+      body: { name: 'Festival Sound Technician', description: 'Helps with the soundcheck.' }
+    });
+    assert.equal(persona.status, 201);
+    const originalRole = await jsonReq(`${storyPath}/sessions`, {
+      method: 'POST',
+      token: ownerToken,
+      body: { playerRoleType: 'oc', personaId: persona.data.id }
+    });
+    assert.equal(originalRole.status, 201);
+    assert.equal(originalRole.data.session.storyConfig.playerRoleType, 'oc');
+    assert.equal(originalRole.data.session.storyConfig.canonCastId, null);
+    assert.equal(originalRole.data.session.personaId, persona.data.id);
+    assert.deepEqual(originalRole.data.session.narrativeState.story.presentCastIds, story.cast.map(member => member.id));
+  });
+
+  test('mixed canon rosters enforce playable marks while unmarked legacy rosters remain usable', async () => {
+    resetLimiters();
+    const created = await jsonReq('/api/stories', {
+      method: 'POST',
+      token: ownerToken,
+      body: {
+        title: 'Canon Eligibility',
+        originType: 'wiki',
+        cast: [
+          { name: 'Playable Lead', isPlayableCanon: true },
+          { name: 'Supporting Cast', isPlayableCanon: false }
+        ]
+      }
+    });
+    assert.equal(created.status, 201);
+    const { story } = created.data;
+    const sessionsPath = `/api/stories/${story.id}/sessions`;
+    const canonRequest = id => ({ method: 'POST', token: ownerToken, body: { playerRoleType: 'canon', canonCastId: id } });
+
+    assert.equal((await jsonReq(sessionsPath, canonRequest(story.cast[0].id))).status, 201);
+    assert.equal((await jsonReq(sessionsPath, canonRequest(story.cast[1].id))).status, 400);
+    assert.equal((await jsonReq(sessionsPath, canonRequest('oshi-no-ko-ruby'))).status, 400);
+
+    const unmarked = await jsonReq(`/api/stories/${story.id}`, {
+      method: 'PUT',
+      token: ownerToken,
+      body: { cast: story.cast.map(member => ({ ...member, isPlayableCanon: false })) }
+    });
+    assert.equal(unmarked.status, 200);
+    assert.equal((await jsonReq(sessionsPath, canonRequest(story.cast[1].id))).status, 201);
+  });
+
   test('Story CRUD + Canon Overrides + owner RBAC', async () => {
     const createRes = await jsonReq('/api/stories', {
       method: 'POST',

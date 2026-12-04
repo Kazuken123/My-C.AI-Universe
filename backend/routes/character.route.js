@@ -7,7 +7,9 @@ import {
   deleteCharacter,
   toggleLikeCharacter,
   parseWikiPreview,
-  generateCharacterAI
+  generateCharacterAI,
+  generateCharacterImage,
+  generateCharacterExpressions
 } from '../controllers/character.controller.js';
 
 import { optionalAuth, requireAuth } from '../middlewares/auth.js';
@@ -17,6 +19,8 @@ const router = express.Router();
 // Wiki preview & AI generation endpoints
 router.post('/character/parse-wiki', parseWikiPreview);
 router.post('/character/generate', generateCharacterAI);
+router.post('/character/generate-image', requireAuth, generateCharacterImage);
+router.post('/character/generate-expressions', requireAuth, generateCharacterExpressions);
 
 // Character CRUD endpoints (supporting both /character and /characters conventions)
 router.post('/character', optionalAuth, createCharacter);

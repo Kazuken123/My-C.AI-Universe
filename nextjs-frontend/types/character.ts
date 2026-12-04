@@ -18,6 +18,10 @@ export interface CharacterListParams {
   sort?: CharacterSortOption;
 }
 
+export type CharacterExpressionsMap = Partial<
+  Record<'neutral' | 'happy' | 'blushing' | 'angry' | 'sad' | 'surprised', string>
+>;
+
 /**
  * Core Character entity supporting dual casing from SQL serialization
  */
@@ -26,6 +30,7 @@ export interface Character {
   name: string;
   tagline: string;
   avatar: string;
+  expressions?: CharacterExpressionsMap;
   greeting: string;
   personality: string;
   appearance?: string;
@@ -70,6 +75,7 @@ export interface CharacterCreatePayload {
   name: string;
   tagline?: string;
   avatar?: string;
+  expressions?: CharacterExpressionsMap;
   greeting?: string;
   personality?: string;
   appearance?: string;
@@ -129,4 +135,37 @@ export interface AIGenerateCharacterResponse {
   background: string;
   categories: string[];
   avatar: string;
+}
+
+export interface GenerateCharacterImagePayload {
+  name?: string;
+  tagline?: string;
+  appearance?: string;
+  personality?: string;
+  style?: string;
+  expression?: string;
+  prompt?: string;
+  seed?: number;
+  expressions?: string[];
+}
+
+export interface GenerateCharacterImageResponse {
+  url: string;
+  filename: string;
+  storageKey: string;
+  mimeType: string;
+  size: number;
+  expression: string | null;
+  seed: number;
+  provider: string;
+  model: string;
+}
+
+export interface GenerateCharacterExpressionsResponse {
+  expressions: CharacterExpressionsMap;
+  avatar: string;
+  seed: number;
+  provider: string;
+  model: string;
+  errors?: Record<string, string>;
 }

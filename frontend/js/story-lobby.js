@@ -119,7 +119,7 @@ class StoryLobbyApp {
     this.root.innerHTML = `
       <section class="story-lobby-hero ${isWiki ? 'is-wiki' : ''}" aria-label="Story Overview">
         <div class="story-lobby-cover">
-          <img src="${escapeHtml(safeCover)}" alt="${escapeHtml(s.title)}" onerror="this.onerror=null;this.src='/favicon.svg'" />
+          <img src="${escapeHtml(safeCover)}" alt="${escapeHtml(s.title)}" width="220" height="280" onerror="this.onerror=null;this.src='/favicon.svg'" />
         </div>
         <div class="story-lobby-hero-copy">
           <div>
@@ -194,7 +194,7 @@ class StoryLobbyApp {
             <label class="story-role-option">
               <input type="radio" name="story-role" value="${escapeHtml(member.id)}" ${this.playerRoleType === 'canon' && this.canonCastId === member.id ? 'checked' : ''} />
               ${isSafeImageSrc(member.avatar)
-                ? `<img class="story-role-portrait" src="${escapeHtml(member.avatar)}" alt="" onerror="this.onerror=null;this.src='/favicon.svg'" />`
+                ? `<img class="story-role-portrait" src="${escapeHtml(member.avatar)}" alt="" width="64" height="64" onerror="this.onerror=null;this.src='/favicon.svg'" />`
                 : `<span class="story-role-portrait story-role-persona" aria-hidden="true">${escapeHtml(member.name.slice(0, 1))}</span>`}
               <span>${escapeHtml(member.name)}</span>
             </label>
@@ -211,7 +211,7 @@ class StoryLobbyApp {
     const creatorOverrides = Array.isArray(s.canonOverrides) ? s.canonOverrides : [];
 
     return `
-      <!-- 1. Starting Canon Arc -->
+      <!-- Starting Canon Arc -->
       <div class="double-bezel-shell">
         <div class="double-bezel-core studio-card">
           <div class="card-header-row">
@@ -264,7 +264,7 @@ class StoryLobbyApp {
         </div>
       </div>
 
-      <!-- 3. Canon Strictness -->
+      <!-- Canon Strictness -->
       <div class="double-bezel-shell">
         <div class="double-bezel-core studio-card">
           <div class="card-header-row">
@@ -281,7 +281,7 @@ class StoryLobbyApp {
         </div>
       </div>
 
-      <!-- 4. Personal What-If Overrides & Creator Overrides -->
+      <!-- Personal What-If Overrides & Creator Overrides -->
       <div class="double-bezel-shell">
         <div class="double-bezel-core studio-card">
           <div class="card-header-row" style="flex-wrap:wrap;">
@@ -402,7 +402,7 @@ class StoryLobbyApp {
                 return `
                   <div class="lobby-cast-dossier">
                     <div class="lobby-cast-dossier-head">
-                      <img src="${escapeHtml(avatarSrc)}" alt="${escapeHtml(c.name)}" onerror="this.onerror=null;this.src='/favicon.svg'" />
+                      <img src="${escapeHtml(avatarSrc)}" alt="${escapeHtml(c.name)}" width="44" height="44" onerror="this.onerror=null;this.src='/favicon.svg'" />
                       <div style="min-width:0;">
                         <strong style="display:block;color:var(--text-primary);font-size:.88rem;">${escapeHtml(c.name)}</strong>
                         <span class="mono-tag">${escapeHtml(c.roleTier || 'supporting')}</span>

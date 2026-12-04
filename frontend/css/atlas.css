@@ -904,3 +904,74 @@
     justify-content: flex-end;
   }
 }
+
+/* Route links above the catalog hero are shared by both Discover modes. */
+nav.atlas-discover-mode-toggle {
+  width: fit-content;
+  margin: 0 0 1rem;
+  align-self: start;
+}
+nav.atlas-discover-mode-toggle a {
+  min-height: 42px;
+  padding-inline: 1.2rem;
+  text-decoration: none;
+}
+nav.atlas-discover-mode-toggle a:focus-visible,
+.story-feature:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.story-feature {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  align-items: flex-end;
+  min-height: clamp(220px, 28vw, 340px);
+  margin-bottom: 1.25rem;
+  border-radius: var(--radius-lg);
+  background: #151421;
+  color: #fff9f4;
+  text-decoration: none;
+}
+.story-feature::after,
+.story-feature-cover {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -1;
+}
+.story-feature-cover {
+  object-fit: cover;
+  object-position: center 38%;
+}
+.story-feature::after {
+  content: '';
+  background: linear-gradient(82deg, rgb(12 10 24 / 95%) 0%, rgb(12 10 24 / 80%) 33%, transparent 78%);
+}
+.story-feature-copy {
+  max-width: min(100%, 36rem);
+  padding: clamp(1.25rem, 4vw, 3rem);
+}
+.story-feature-copy h2 {
+  font: 500 clamp(2.3rem, 5vw, 4.2rem)/1.05 var(--font-serif, Georgia);
+  margin: 0 0 .5rem;
+  color: inherit;
+}
+.story-feature-copy p { margin: 0 0 1.2rem; max-width: 40ch; line-height: 1.5; }
+.story-feature-action {
+  display: inline-flex;
+  align-items: center;
+  gap: .8rem;
+  padding: .6rem 1rem;
+  border-radius: var(--radius-pill);
+  color: #21172a;
+  background: #f3e8fc;
+  font-weight: 700;
+}
+.character-rail[hidden], #featured-story[hidden] { display: none !important; }
+@media (max-width: 600px) {
+  .story-feature { min-height: 245px; }
+  .story-feature::after { background: linear-gradient(0deg, rgb(12 10 24 / 96%), rgb(12 10 24 / 78%) 40%, transparent 100%); }
+}

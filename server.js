@@ -86,7 +86,7 @@ export class ApplicationServer {
 
     // Apply global rate limiting to all /api routes
     this.app.use('/api', globalRateLimiter.middleware());
-    this.app.use(['/api/chat', '/api/chats', '/api/character/generate', '/api/character/parse-wiki'], sensitiveEndpointLimiter.middleware());
+    this.app.use(['/api/chat', '/api/chats', '/api/character/generate', '/api/character/generate-image', '/api/character/generate-expressions', '/api/character/parse-wiki'], sensitiveEndpointLimiter.middleware());
 
     this.app.use(express.json({ limit: '7mb' }));
   }
@@ -130,9 +130,9 @@ export class ApplicationServer {
 
     const frontendDir = path.join(__dirname, 'frontend');
 
-    this.app.get('/assets/avatars/:filename', async (req, res) => {
+    const sendMediaAsset = async (category, relPath, res) => {
       try {
-        const resolved = await mediaAssetStore.resolveAvatar(req.params.filename);
+        const resolved = await mediaAssetStore.resolveMedia(category, relPath);
         if (!resolved) {
           return res.status(404).end();
         }
@@ -147,6 +147,13 @@ export class ApplicationServer {
         }
         return res.status(500).end();
       }
+    };
+
+    this.app.get('/assets/avatars/:filename', (req, res) => sendMediaAsset('avatars', req.params.filename, res));
+    this.app.get('/assets/expressions/:filename', (req, res) => sendMediaAsset('expressions', req.params.filename, res));
+    this.app.get('/assets/story/*relPath', (req, res) => {
+      const rel = Array.isArray(req.params.relPath) ? req.params.relPath.join('/') : req.params.relPath;
+      return sendMediaAsset('story', rel, res);
     });
 
     // Admin Operations Center & Security Assets Gatekeeper

@@ -1,0 +1,274 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createClient } from '@libsql/client';
+
+if (!process.env.SQLITE_PATH || !process.env.DATA_DIR) {
+  throw new Error('Use scripts/run-tests.js for isolated storage.');
+}
+
+const PNG_1X1 = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+  'base64'
+);
+
+test('MediaAssetStore.saveImage & resolveMedia handle story/expressions with SQL fallback and traversal guard', async () => {
+  const { MediaAssetStore } = await import('../backend/services/media-asset.store.js');
+  const { MediaAssetRepository } = await import('../backend/repositories/MediaAssetRepository.js');
+  const { DatabaseConnection } = await import('../backend/db/database.js');
+  const dbConn = DatabaseConnection.getInstance();
+  dbConn.connect();
+  await dbConn.ensureReady();
+
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'media-store-test-'));
+  try {
+    const repo = new MediaAssetRepository();
+    const store = new MediaAssetStore({
+      r2: null,
+      mediaAssetRepo: repo,
+      avatarsDir: path.join(tempDir, 'avatars'),
+      assetsDir: tempDir
+    });
+
+    const savedExpr = await store.saveImage({
+      buffer: PNG_1X1,
+      category: 'expressions',
+      filename: 'test_happy.png'
+    });
+    assert.equal(savedExpr.url, '/assets/expressions/test_happy.png');
+    assert.equal(savedExpr.storageKey, 'expressions/test_happy.png');
+    assert.equal(savedExpr.tiers.sql, true);
+    assert.equal(savedExpr.tiers.disk, true);
+
+    const savedStory = await store.saveImage({
+      buffer: PNG_1X1,
+      category: 'story',
+      filename: 'demo/cover.png'
+    });
+    assert.equal(savedStory.url, '/assets/story/demo/cover.png');
+    assert.equal(savedStory.storageKey, 'story/demo/cover.png');
+    assert.equal(savedStory.tiers.sql, true);
+
+    // Delete disk cache to verify SQL recovery & disk self-healing
+    fs.rmSync(path.join(tempDir, 'expressions', 'test_happy.png'));
+    const fromSql = await store.resolveMedia('expressions', 'test_happy.png');
+    assert.ok(fromSql);
+    assert.equal(fromSql.source, 'sql');
+    assert.equal(fromSql.mimeType, 'image/png');
+    assert.deepEqual(fromSql.buffer, PNG_1X1);
+    assert.equal(fs.existsSync(path.join(tempDir, 'expressions', 'test_happy.png')), true);
+
+    await assert.rejects(store.resolveMedia('story', '../secret.png'), /Invalid media filename/);
+    await assert.rejects(store.resolveMedia('invalid', 'test.png'), /Invalid media category/);
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('applyStoryMediaAssetsMigration seeds Oshi no Ko webp assets idempotently into media_assets', async () => {
+  const { applyStoryMediaAssetsMigration } = await import('../backend/db/migrations/20261204-story-media-assets.js');
+  const schemaSql = fs.readFileSync(path.resolve('backend/db/schema.sql'), 'utf8');
+  const client = createClient({ url: `file:${path.join(process.env.DATA_DIR, 'oshi-media-mig.sqlite')}` });
+
+  try {
+    await client.executeMultiple(schemaSql);
+    await applyStoryMediaAssetsMigration(client);
+    await applyStoryMediaAssetsMigration(client);
+
+    const rows = (await client.execute(
+      "SELECT filename, mime_type, size FROM media_assets WHERE filename LIKE 'story/oshi-no-ko/%' ORDER BY filename"
+    )).rows;
+    assert.deepEqual(
+      rows.map(r => r.filename),
+      [
+        'story/oshi-no-ko/aqua.webp',
+        'story/oshi-no-ko/cover.webp',
+        'story/oshi-no-ko/kana.webp',
+        'story/oshi-no-ko/memcho.webp',
+        'story/oshi-no-ko/ruby.webp'
+      ]
+    );
+    assert.ok(rows.every(r => r.mime_type === 'image/webp' && Number(r.size) > 1000));
+  } finally {
+    client.close();
+  }
+});
+
+test('applyCharacterExpressionsMigration + Character model/repo persist and sanitize expressions', async () => {
+  const { applyCharacterExpressionsMigration } = await import('../backend/db/migrations/20261204-character-expressions.js');
+  const { Character } = await import('../backend/models/Character.js');
+  const { characterRepository } = await import('../backend/repositories/index.js');
+  const { DatabaseConnection } = await import('../backend/db/database.js');
+  await DatabaseConnection.getInstance().ensureReady();
+
+  // Verify idempotent ALTER TABLE migration on legacy table without expressions_json
+  const client = createClient({ url: `file:${path.join(process.env.DATA_DIR, 'char-expr-legacy.sqlite')}` });
+  try {
+    await client.execute(`
+      CREATE TABLE characters (
+        id TEXT PRIMARY KEY,
+        name TEXT NOT NULL,
+        system_prompt TEXT NOT NULL DEFAULT ''
+      )
+    `);
+    await applyCharacterExpressionsMigration(client);
+    await applyCharacterExpressionsMigration(client);
+    const cols = (await client.execute('PRAGMA table_info(characters)')).rows.map(r => r.name);
+    assert.ok(cols.includes('expressions_json'));
+  } finally {
+    client.close();
+  }
+
+  // Strict sanitization rejects invalid keys/unsafe URLs
+  assert.throws(
+    () => Character.sanitizeExpressions({ happy: 'javascript:alert(1)' }, { strict: true }),
+    /Invalid image URL/
+  );
+  const clean = Character.sanitizeExpressions({
+    happy: '/assets/expressions/happy.png',
+    unknownKey: '/assets/expressions/x.png',
+    blushing: '  /assets/expressions/blush.png  '
+  });
+  assert.deepEqual(clean, {
+    happy: '/assets/expressions/happy.png',
+    blushing: '/assets/expressions/blush.png'
+  });
+
+  // Repository roundtrip persistence
+  const char = new Character({
+    id: 'expr-test-char-1',
+    name: 'Test Expressive Char',
+    avatar: '/assets/avatars/base.png',
+    expressions: {
+      neutral: '/assets/expressions/neutral.png',
+      happy: '/assets/expressions/happy.png',
+      angry: '/assets/expressions/angry.png'
+    }
+  });
+  await characterRepository.save(char);
+  const loaded = await characterRepository.findById('expr-test-char-1');
+  assert.ok(loaded);
+  assert.deepEqual(loaded.expressions, {
+    neutral: '/assets/expressions/neutral.png',
+    happy: '/assets/expressions/happy.png',
+    angry: '/assets/expressions/angry.png'
+  });
+});
+
+test('mapMoodToExpression & resolveCharacterExpressionAvatar cover all 19 canonical moods', async () => {
+  const { RELATIONSHIP_MOODS } = await import('../frontend/js/relationship-contract.js');
+  const {
+    CHARACTER_EXPRESSION_KEYS,
+    mapMoodToExpression,
+    resolveCharacterExpressionAvatar
+  } = await import('../frontend/js/shared/character-expressions.js');
+
+  const keySet = new Set(CHARACTER_EXPRESSION_KEYS);
+  for (const mood of RELATIONSHIP_MOODS) {
+    const expr = mapMoodToExpression(mood);
+    assert.ok(keySet.has(expr), `Mood "${mood}" mapped to invalid expression "${expr}"`);
+  }
+
+  assert.equal(mapMoodToExpression('Flustered'), 'blushing');
+  assert.equal(mapMoodToExpression('Hostile'), 'angry');
+  assert.equal(mapMoodToExpression('Melancholic'), 'sad');
+  assert.equal(mapMoodToExpression('Afraid'), 'surprised');
+  assert.equal(mapMoodToExpression('Warm'), 'happy');
+  assert.equal(mapMoodToExpression('Calm'), 'neutral');
+
+  const character = {
+    avatar: '/assets/avatars/default.png',
+    expressions: {
+      neutral: '/assets/expressions/n.png',
+      blushing: '/assets/expressions/b.png'
+    }
+  };
+  assert.equal(resolveCharacterExpressionAvatar(character, 'Flustered'), '/assets/expressions/b.png');
+  assert.equal(resolveCharacterExpressionAvatar(character, 'Hostile'), '/assets/expressions/n.png');
+  assert.equal(resolveCharacterExpressionAvatar({ avatar: '/assets/avatars/default.png' }, 'Hostile'), '/assets/avatars/default.png');
+});
+
+test('ImageGenerationService supports HF primary, Pollinations fallback, magic-byte validation, and DB storage', async () => {
+  const { ImageGenerationService } = await import('../backend/services/image-generation.service.js');
+  const { MediaAssetStore } = await import('../backend/services/media-asset.store.js');
+  const { MediaAssetRepository } = await import('../backend/repositories/MediaAssetRepository.js');
+  const { DatabaseConnection } = await import('../backend/db/database.js');
+  await DatabaseConnection.getInstance().ensureReady();
+
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'imggen-test-'));
+  try {
+    const repo = new MediaAssetRepository();
+    const store = new MediaAssetStore({
+      r2: null,
+      mediaAssetRepo: repo,
+      avatarsDir: path.join(tempDir, 'avatars'),
+      assetsDir: tempDir
+    });
+
+    // 1. Hugging Face primary when HF_TOKEN is set
+    let calledUrl = '';
+    const hfSvc = new ImageGenerationService({
+      mediaStore: store,
+      env: { HF_TOKEN: 'hf_test_token' },
+      fetchImpl: async (url) => {
+        calledUrl = url;
+        return new Response(PNG_1X1, { status: 200, headers: { 'Content-Type': 'image/png' } });
+      }
+    });
+    const hfRes = await hfSvc.generateCharacterPortrait({ name: 'Kana', appearance: 'red hair beret' });
+    assert.ok(calledUrl.includes('huggingface.co'));
+    assert.equal(hfRes.provider, 'huggingface');
+    assert.equal(hfRes.tiers.sql, true);
+    assert.ok(hfRes.url.startsWith('/assets/avatars/'));
+
+    // 2. Pollinations fallback when HF fails
+    const calls = [];
+    const fallbackSvc = new ImageGenerationService({
+      mediaStore: store,
+      env: { HF_TOKEN: 'hf_test_token' },
+      fetchImpl: async (url) => {
+        calls.push(url);
+        if (url.includes('huggingface.co')) {
+          return new Response('rate limit', { status: 429 });
+        }
+        return new Response(PNG_1X1, { status: 200, headers: { 'Content-Type': 'image/png' } });
+      }
+    });
+    const fbRes = await fallbackSvc.generateCharacterExpressionSet({
+      name: 'Ruby',
+      expressions: ['neutral', 'happy']
+    });
+    assert.ok(calls.some(u => u.includes('huggingface.co')));
+    assert.ok(calls.some(u => u.includes('image.pollinations.ai')));
+    assert.equal(fbRes.provider, 'pollinations');
+    assert.ok(fbRes.expressions.neutral.startsWith('/assets/expressions/'));
+    assert.ok(fbRes.expressions.happy.startsWith('/assets/expressions/'));
+
+    // 3. Reject non-raster / invalid magic bytes from upstream
+    const badSvc = new ImageGenerationService({
+      mediaStore: store,
+      env: {},
+      fetchImpl: async () => new Response('<html>not an image</html>', { status: 200 })
+    });
+    await assert.rejects(
+      badSvc.generateCharacterPortrait({ prompt: 'anime idol' }),
+      /Free-tier AI image generation failed/
+    );
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test('Story Lobby CSS and templates enforce explicit portrait size bounds', () => {
+  const css = fs.readFileSync(path.resolve('frontend/css/story-studio.css'), 'utf8');
+  const lobbyJs = fs.readFileSync(path.resolve('frontend/js/story-lobby.js'), 'utf8');
+  const lobbyTsx = fs.readFileSync(path.resolve('nextjs-frontend/components/story/story-lobby.tsx'), 'utf8');
+
+  assert.match(css, /\.story-role-portrait\s*\{[\s\S]*width:\s*64px;[\s\S]*height:\s*64px;[\s\S]*max-width:\s*72px;/);
+  assert.match(css, /\.lobby-cast-dossier-head\s+img\s*\{[\s\S]*width:\s*44px;[\s\S]*height:\s*44px;/);
+  assert.match(css, /\.story-lobby-cover\s+img\s*\{[\s\S]*max-width:\s*220px;[\s\S]*max-height:\s*280px;/);
+  assert.match(lobbyJs, /class="story-role-portrait"[^>]*width="64"\s+height="64"/);
+  assert.match(lobbyTsx, /className="story-role-portrait"[^>]*width=\{64\}\s+height=\{64\}/);
+});

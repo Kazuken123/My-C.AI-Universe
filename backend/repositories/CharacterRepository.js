@@ -85,17 +85,18 @@ export class CharacterRepository extends BaseRepository {
 
     const stmt = conn.prepare(`
       INSERT INTO characters (
-        id, name, tagline, avatar, greeting, personality, appearance, abilities,
+        id, name, tagline, avatar, expressions_json, greeting, personality, appearance, abilities,
         background, speaking_style, example_dialogues, initial_memory,
         initial_affinity, initial_relationship_stage, relationship_dynamic,
         voice_provider, voice_id, voice_name,
         system_prompt, wiki, wiki_url, categories_json, creator, owner_user_id,
         interactions, likes, is_liked, created_at, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(id) DO UPDATE SET
         name = excluded.name,
         tagline = excluded.tagline,
         avatar = excluded.avatar,
+        expressions_json = excluded.expressions_json,
         greeting = excluded.greeting,
         personality = excluded.personality,
         appearance = excluded.appearance,
@@ -127,6 +128,7 @@ export class CharacterRepository extends BaseRepository {
       char.name,
       char.tagline,
       char.avatar,
+      JSON.stringify(char.expressions || {}),
       char.greeting,
       char.personality,
       char.appearance,

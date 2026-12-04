@@ -269,6 +269,10 @@
                   <label for="charAvatarInput">Portrait Image URL</label>
                   <div class="inline-input-group">
                     <input type="text" class="form-input" id="charAvatarInput" placeholder="https://... (Leave blank for procedural portrait)" />
+                    <button type="button" class="btn-secondary" id="btnGenerateAvatarAI" title="Generate free-tier AI portrait and save to DB">
+                      <i class="ph-light ph-sparkle"></i>
+                      <span>Generate AI Portrait</span>
+                    </button>
                     <button type="button" class="btn-secondary" id="btnUploadStudioAvatar" title="Upload and crop image">
                       <i class="ph-light ph-crop"></i>
                       <span>Upload &amp; Crop</span>
@@ -277,6 +281,22 @@
                       <i class="ph-light ph-shuffle"></i>
                       <span>Generate Seed</span>
                     </button>
+                  </div>
+                </div>
+
+                <div class="form-group">
+                  <div class="studio-expressions-panel">
+                    <div class="studio-expressions-head">
+                      <div>
+                        <label style="margin: 0;">Facial Expressions</label>
+                        <p class="hint" style="margin: 2px 0 0;">Portraits switch automatically in chat based on mood. Stored in database.</p>
+                      </div>
+                      <button type="button" class="btn-secondary btn-sm" id="btnGenerateExpressionsAI">
+                        <i class="ph-light ph-magic-wand"></i>
+                        <span>Generate Expression Pack (AI)</span>
+                      </button>
+                    </div>
+                    <div class="studio-expressions-grid" id="studio-expressions-grid"></div>
                   </div>
                 </div>
 

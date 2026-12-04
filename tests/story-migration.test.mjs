@@ -23,6 +23,7 @@ const { applyTurnStateMigration } = await import('../backend/db/migrations/20261
 const { applyCharacterVoiceMigration } = await import('../backend/db/migrations/20261030-character-voice.js');
 const { applyResponseLabMigration } = await import('../backend/db/migrations/20261102-response-lab.js');
 const { applyStoryModeMigration } = await import('../backend/db/migrations/20261127-story-mode.js');
+const { applyOshiNoKoStoryMigration } = await import('../backend/db/migrations/20261204-oshi-no-ko-story.js');
 const tursoSyncMod = await import('../scripts/migrate-to-turso.js');
 
 const tempDirs = [];
@@ -151,6 +152,63 @@ after(() => {
     } catch {
       // scripts/run-tests.js removes the parent DATA_DIR once the child process exits
     }
+  }
+});
+
+test('Oshi no Ko content upgrades an existing database once and preserves same-title user stories', async () => {
+  const { client } = makeTempClient('oshi-no-ko-upgrade.sqlite');
+  const timestamp = '2026-11-30T00:00:00.000Z';
+  try {
+    await client.executeMultiple(LEGACY_PRE_STORY_SQL);
+    await applyStoryModeMigration(client);
+    await client.execute({
+      sql: 'INSERT INTO users (id, username, password_hash, display_name, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+      args: ['owner', 'player', 'placeholder', 'Player', timestamp, timestamp]
+    });
+    await client.execute({
+      sql: 'INSERT INTO stories (id, title, owner_user_id, world_premise, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+      args: ['player-story', 'Oshi no Ko', 'owner', 'An existing custom world.', timestamp, timestamp]
+    });
+    await client.execute("INSERT INTO story_cast (id, story_id, name) VALUES ('player-cast', 'player-story', 'Existing Character')");
+
+    await client.execute(`CREATE TRIGGER fail_seed_asset BEFORE INSERT ON story_lorebooks
+      WHEN NEW.story_id = 'oshi-no-ko' BEGIN SELECT RAISE(ABORT, 'Injected lorebook failure'); END`);
+    await assert.rejects(applyOshiNoKoStoryMigration(client), /Injected lorebook failure/);
+    assert.equal((await client.execute("SELECT id FROM stories WHERE id = 'oshi-no-ko'")).rows.length, 0);
+    assert.equal((await client.execute("SELECT id FROM story_cast WHERE story_id = 'oshi-no-ko'")).rows.length, 0);
+    assert.equal((await client.execute("SELECT name FROM schema_migrations WHERE name = '20261204-oshi-no-ko-story'")).rows.length, 0);
+    await client.execute('DROP TRIGGER fail_seed_asset');
+
+    await applyOshiNoKoStoryMigration(client);
+
+    const stories = (await client.execute('SELECT id, title, owner_user_id, visibility, creator, world_premise FROM stories ORDER BY id')).rows;
+    assert.equal(stories.length, 2);
+    assert.equal(stories[0].id, 'oshi-no-ko');
+    assert.equal(stories[0].visibility, 'public');
+    assert.equal(stories[0].creator, '@universe');
+    assert.equal(stories[0].owner_user_id, null);
+    assert.equal(stories[1].title, 'Oshi no Ko');
+    assert.equal(stories[1].owner_user_id, 'owner');
+    assert.equal(stories[1].world_premise, 'An existing custom world.');
+    const cast = (await client.execute("SELECT id, is_playable_canon FROM story_cast WHERE story_id = 'oshi-no-ko' ORDER BY sort_order")).rows;
+    assert.deepEqual(cast.map(member => member.id), [
+      'oshi-no-ko-ruby', 'oshi-no-ko-kana', 'oshi-no-ko-memcho', 'oshi-no-ko-aqua'
+    ]);
+    assert.ok(cast.every(member => member.is_playable_canon === 1));
+
+    await client.execute("UPDATE stories SET interactions = 9 WHERE id = 'oshi-no-ko'");
+    await client.execute("UPDATE story_cast SET motivation = 'Editorial update' WHERE id = 'oshi-no-ko-ruby'");
+    await applyOshiNoKoStoryMigration(client);
+
+    assert.equal((await client.execute("SELECT interactions FROM stories WHERE id = 'oshi-no-ko'")).rows[0].interactions, 9);
+    assert.equal((await client.execute("SELECT motivation FROM story_cast WHERE id = 'oshi-no-ko-ruby'")).rows[0].motivation, 'Editorial update');
+    assert.equal((await client.execute("SELECT name FROM story_cast WHERE id = 'player-cast'")).rows[0].name, 'Existing Character');
+    assert.equal((await client.execute("SELECT COUNT(*) AS count FROM story_cast WHERE story_id = 'oshi-no-ko'")).rows[0].count, 4);
+    assert.equal((await client.execute("SELECT COUNT(*) AS count FROM story_lorebooks WHERE story_id = 'oshi-no-ko'")).rows[0].count, 4);
+    assert.equal((await client.execute("SELECT COUNT(*) AS count FROM schema_migrations WHERE name = '20261204-oshi-no-ko-story'")).rows[0].count, 1);
+    assert.deepEqual((await client.execute('PRAGMA foreign_key_check')).rows, []);
+  } finally {
+    client.close();
   }
 });
 
@@ -347,9 +405,10 @@ test('Slice A2: schema.sql parity, SQL CHECK/CASCADE constraints, and Turso sync
 
     await tursoSyncMod.syncDatabaseToTurso(localSrc, remoteDst);
 
-    assert.equal((await remoteDst.execute("SELECT COUNT(*) AS n FROM stories")).rows[0].n, 1);
-    assert.equal((await remoteDst.execute("SELECT COUNT(*) AS n FROM story_cast")).rows[0].n, 1);
-    assert.equal((await remoteDst.execute("SELECT COUNT(*) AS n FROM story_lorebooks")).rows[0].n, 1);
+    assert.equal((await remoteDst.execute("SELECT COUNT(*) AS n FROM stories")).rows[0].n, 2);
+    assert.equal((await remoteDst.execute("SELECT COUNT(*) AS n FROM story_cast")).rows[0].n, 5);
+    assert.equal((await remoteDst.execute("SELECT COUNT(*) AS n FROM story_lorebooks")).rows[0].n, 5);
+    assert.equal((await remoteDst.execute("SELECT title FROM stories WHERE id = 'oshi-no-ko'")).rows[0].title, 'Oshi no Ko');
     assert.equal((await remoteDst.execute("SELECT COUNT(*) AS n FROM character_memories")).rows[0].n, 1);
     assert.equal((await remoteDst.execute("SELECT COUNT(*) AS n FROM story_memories")).rows[0].n, 1);
     assert.equal((await remoteDst.execute("SELECT COUNT(*) AS n FROM chat_summary_checkpoints")).rows[0].n, 1);
