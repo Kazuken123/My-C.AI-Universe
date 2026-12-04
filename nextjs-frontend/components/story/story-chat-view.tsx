@@ -20,13 +20,17 @@ import type { StoryNarrativeState, StoryTurnDirectorEvent, StoryWithLike } from 
 import type { UserPersona } from '@/types/persona';
 import { api } from '@/lib/api';
 import {
-  AI_PROVIDERS,
   clearActiveSessionForStory,
   getActiveSessionForStory,
+  getAvailableProviders,
   getInitials,
+  GLM_REASONING_LEVELS,
+  normalizeReasoningLevel,
   resolveSupportedProvider,
   setActiveSessionForStory,
+  type GlmReasoningLevel,
 } from '@/lib/chat-utils';
+import type { GlmEndpointStatus } from '@/types/api';
 import { ChatSessionModel } from '../../../frontend/js/shared/chat-session-model.js';
 import { useAuth } from '@/context/auth-context';
 import { StoryHud } from './story-hud';
@@ -42,6 +46,7 @@ export interface StoryChatViewProps {
 
 export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps) {
   const { user, loading: authLoading } = useAuth();
+  const isAdmin = user?.role === 'admin';
 
   const [story, setStory] = useState<StoryWithLike | null>(null);
   const [session, setSession] = useState<ChatSession | null>(null);
@@ -50,6 +55,8 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
   const [personas, setPersonas] = useState<UserPersona[]>([]);
   const [activePersonaId, setActivePersonaId] = useState<string>('persona_default');
   const [aiProvider, setAiProvider] = useState<string>('gemini');
+  const [reasoningLevel, setReasoningLevel] = useState<GlmReasoningLevel>('off');
+  const [glmStatus, setGlmStatus] = useState<GlmEndpointStatus | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -92,14 +99,31 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
       setActiveDirectorBeat(st.activeDirectorBeat || null);
       setIsStreaming(Boolean(st.isStreaming));
       setStreamingBuffer(st.streamingBuffer || '');
-      if (st.provider) setAiProvider(resolveSupportedProvider(st.provider));
+      if (st.provider) setAiProvider(resolveSupportedProvider(st.provider, isAdmin));
+      if (st.reasoningLevel) setReasoningLevel(normalizeReasoningLevel(st.reasoningLevel));
       if (st.activePersonaId) setActivePersonaId(st.activePersonaId);
     });
     return () => {
       unsub();
       model.destroy();
     };
-  }, []);
+  }, [isAdmin]);
+
+  useEffect(() => {
+    if (!isAdmin) {
+      setGlmStatus(null);
+      return;
+    }
+    let cancelled = false;
+    api.getColabGlmStatus({ silent: true })
+      .then((status) => {
+        if (!cancelled) setGlmStatus(status);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isAdmin]);
 
   useLayoutEffect(() => {
     const el = transcriptRef.current;
@@ -146,6 +170,7 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
 
       modelRef.current?.setStory(loadedStory);
       modelRef.current?.setSession(nextSession, { defaultPersonaId });
+      modelRef.current?.setProvider(resolveSupportedProvider(nextSession.provider, isAdmin));
       setStory(loadedStory);
       setPersonas(nextPersonas);
       setActiveSessionForStory(storyId, nextSession.id);
@@ -155,7 +180,7 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
     } finally {
       if (req === sessionRequestRef.current) setLoading(false);
     }
-  }, [storyId, initialSessionId]);
+  }, [storyId, initialSessionId, isAdmin]);
 
   useEffect(() => {
     if (!authLoading && user) {
@@ -289,19 +314,52 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
             aria-label="AI Engine"
             value={aiProvider}
             onChange={(e) => {
-              const nextProv = resolveSupportedProvider(e.target.value);
+              const nextProv = resolveSupportedProvider(e.target.value, isAdmin);
               setAiProvider(nextProv);
               modelRef.current?.setProvider(nextProv);
             }}
             className="select-control"
             style={{ minHeight: '34px', fontSize: '.76rem', width: 'auto' }}
           >
-            {AI_PROVIDERS.map((p) => (
+            {getAvailableProviders(isAdmin).map((p) => (
               <option key={p.id} value={p.id}>
-                {p.label}
+                {p.id === 'colab_glm'
+                  ? `${p.label} (${glmStatus?.online ? `● Online ${glmStatus.quantTier || '3.05'} bpw` : '○ Offline'})`
+                  : p.label}
               </option>
             ))}
           </select>
+
+          {isAdmin && (
+            <span
+              className={`font-mono text-[11px] ${glmStatus?.online ? 'text-emerald-400' : 'text-text-muted'}`}
+              title="Colab G4 Endpoint Status"
+            >
+              {glmStatus?.online
+                ? `● Online (${glmStatus.quantTier || '3.05'} bpw)`
+                : '○ Offline'}
+            </span>
+          )}
+
+          {isAdmin && aiProvider === 'colab_glm' && (
+            <select
+              aria-label="GLM Reasoning Level"
+              value={reasoningLevel}
+              onChange={(e) => {
+                const nextLvl = normalizeReasoningLevel(e.target.value);
+                setReasoningLevel(nextLvl);
+                modelRef.current?.setReasoningLevel(nextLvl);
+              }}
+              className="select-control"
+              style={{ minHeight: '34px', fontSize: '.76rem', width: 'auto' }}
+            >
+              {GLM_REASONING_LEVELS.map((lvl) => (
+                <option key={lvl.id} value={lvl.id}>
+                  Reasoning: {lvl.label}
+                </option>
+              ))}
+            </select>
+          )}
 
           <Link
             href={`/stories/${encodeURIComponent(story.id)}`}

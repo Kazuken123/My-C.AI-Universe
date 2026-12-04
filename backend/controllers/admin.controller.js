@@ -14,6 +14,7 @@ import {
 } from '../middlewares/security.js';
 import { ValidationError, NotFoundError } from '../ai/errors.js';
 import { config } from '../config/index.js';
+import { colabGlmService } from '../services/colab-glm.service.js';
 
 const SECURITY_CHECKLIST = Object.freeze([
   {
@@ -88,6 +89,11 @@ export class AdminController extends BaseController {
     this.deleteCharacter = this.deleteCharacter.bind(this);
     this.getRateLimitStatus = this.getRateLimitStatus.bind(this);
     this.unblockClient = this.unblockClient.bind(this);
+    this.registerColabGlmWebhook = this.registerColabGlmWebhook.bind(this);
+    this.unregisterColabGlmWebhook = this.unregisterColabGlmWebhook.bind(this);
+    this.getGlmEndpoint = this.getGlmEndpoint.bind(this);
+    this.updateGlmEndpoint = this.updateGlmEndpoint.bind(this);
+    this.deleteGlmEndpoint = this.deleteGlmEndpoint.bind(this);
   }
 
   #formatMemoryUsage() {
@@ -396,6 +402,86 @@ export class AdminController extends BaseController {
       });
     } catch (error) {
       return this.handleError(res, error, 'Failed to unblock client');
+    }
+  }
+
+  /**
+   * Webhook: Register live Colab G4 Cloudflare tunnel endpoint
+   */
+  async registerColabGlmWebhook(req, res) {
+    try {
+      const { endpointUrl, modelName, quantTier, maxContext } = req.body || {};
+      const record = await colabGlmService.registerEndpoint({
+        endpointUrl,
+        modelName,
+        quantTier,
+        maxContext,
+        source: 'webhook'
+      });
+      return this.sendJson(res, { success: true, endpoint: record });
+    } catch (error) {
+      return this.handleError(res, error, 'Failed to register Colab GLM endpoint');
+    }
+  }
+
+  /**
+   * Webhook: Unregister active Colab G4 endpoint
+   */
+  async unregisterColabGlmWebhook(_req, res) {
+    try {
+      const result = await colabGlmService.unregisterEndpoint();
+      return this.sendJson(res, { success: true, ...result });
+    } catch (error) {
+      return this.handleError(res, error, 'Failed to unregister Colab GLM endpoint');
+    }
+  }
+
+  /**
+   * Admin: Get live Colab G4 GLM endpoint health and configuration (without apiKey)
+   */
+  async getGlmEndpoint(req, res) {
+    try {
+      this.#assertAdminActor(req);
+      const force = String(req.query?.force || '').toLowerCase() === 'true';
+      const status = await colabGlmService.checkHealth({ force });
+      return this.sendJson(res, status);
+    } catch (error) {
+      return this.handleError(res, error, 'Failed to check Colab GLM endpoint');
+    }
+  }
+
+  /**
+   * Admin: Register or update Colab G4 GLM endpoint manually
+   */
+  async updateGlmEndpoint(req, res) {
+    try {
+      this.#assertAdminActor(req);
+      const { endpointUrl, modelName, quantTier, maxContext } = req.body || {};
+      await colabGlmService.registerEndpoint({
+        endpointUrl,
+        modelName,
+        quantTier,
+        maxContext,
+        source: 'admin'
+      });
+      const status = await colabGlmService.checkHealth({ force: true });
+      return this.sendJson(res, { success: true, ...status });
+    } catch (error) {
+      return this.handleError(res, error, 'Failed to update Colab GLM endpoint');
+    }
+  }
+
+  /**
+   * Admin: Clear Colab G4 GLM endpoint
+   */
+  async deleteGlmEndpoint(req, res) {
+    try {
+      this.#assertAdminActor(req);
+      await colabGlmService.unregisterEndpoint();
+      const status = await colabGlmService.checkHealth({ force: true });
+      return this.sendJson(res, { success: true, ...status });
+    } catch (error) {
+      return this.handleError(res, error, 'Failed to clear Colab GLM endpoint');
     }
   }
 }

@@ -664,4 +664,23 @@ export class UniverseClient {
       body: JSON.stringify({ key, limiter }),
     });
   }
+
+  getColabGlmStatus(options = {}) {
+    const force = Boolean(options?.force);
+    const { force: _f, ...reqOptions } = options || {};
+    return this.request(`/api/admin/glm-endpoint${force ? '?force=true' : ''}`, reqOptions);
+  }
+
+  updateColabGlmEndpoint(payload) {
+    return this.request('/api/admin/glm-endpoint', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  clearColabGlmEndpoint() {
+    return this.request('/api/admin/glm-endpoint', {
+      method: 'DELETE',
+    });
+  }
 }

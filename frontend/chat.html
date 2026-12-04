@@ -569,6 +569,7 @@
                   <div class="drawer-menu-row-left">
                     <i class="ph-light ph-sparkle"></i>
                     <span>Phong cách</span>
+                    <span class="mono-tag hidden" id="glmStatusBadge" style="margin-left:6px;font-size:0.68rem;"></span>
                   </div>
                   <div class="drawer-menu-row-right select-wrap-container">
                     <div class="select-wrap select-compact select-provider-wrap">
@@ -576,6 +577,25 @@
                         <option value="gemini" selected>Gemini 3.5 Flash Lite</option>
                         <option value="modal_gemma">Gemma 4 31B Fine-Tuned (Modal GPU)</option>
                         <option value="ollama">Ollama Local</option>
+                      </select>
+                    </div>
+                    <i class="ph-bold ph-caret-right"></i>
+                  </div>
+                </div>
+
+                <!-- 7. GLM Reasoning Level (Admin-only, visible when colab_glm active) -->
+                <div class="drawer-menu-row drawer-menu-select-row hidden" id="glmReasoningRow">
+                  <div class="drawer-menu-row-left">
+                    <i class="ph-light ph-brain"></i>
+                    <span>Reasoning</span>
+                  </div>
+                  <div class="drawer-menu-row-right select-wrap-container">
+                    <div class="select-wrap select-compact select-provider-wrap">
+                      <select class="select-control drawer-select" id="glmReasoningLevel" title="GLM Reasoning Effort" aria-label="GLM Reasoning Effort">
+                        <option value="off" selected>Off</option>
+                        <option value="low">Low</option>
+                        <option value="medium">Medium</option>
+                        <option value="high">High</option>
                       </select>
                     </div>
                     <i class="ph-bold ph-caret-right"></i>

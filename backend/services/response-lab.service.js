@@ -1,11 +1,11 @@
 import { randomUUID, createHash, randomInt } from 'node:crypto';
 import { responseLabRepository } from '../repositories/ResponseLabRepository.js';
-import { characterRepository, personaRepository, chatSessionRepository } from '../repositories/index.js';
+import { characterRepository, personaRepository, chatSessionRepository, userRepository } from '../repositories/index.js';
 import { memoryService } from './memory.service.js';
 import { prepareResponseContext, snapshot, prepareNarrativeState } from './chat-turn.pipeline.js';
 import { responsePreferencesService } from './response-preferences.service.js';
 import { ChatMessage } from '../models/ChatSession.js';
-import { geminiProvider, ollamaProvider } from '../ai/providers/index.js';
+import { geminiProvider, ollamaProvider, colabGlmProvider, normalizeReasoningLevel } from '../ai/providers/index.js';
 import { parseLabCandidates } from './response-lab-candidates.js';
 import { responseTournamentScreening, screenInitialCandidates } from './response-tournament-screening.js';
 import { withRequestDeadline, labFailure } from '../ai/request-deadline.js';
@@ -15,7 +15,7 @@ import { config } from '../config/index.js';
 import { normalizeProviderName } from '../ai/providerSelection.js';
 import { RELATIONSHIP_PRESETS } from '../../frontend/js/relationship-contract.js';
 import { ValidationError, NotFoundError, ConflictError } from '../ai/errors.js';
-import { aiGateway, resolveModel, defaultTimeoutFor } from '../ai/index.js';
+import { aiGateway, resolveModel, defaultTimeoutFor, enforceProviderAccess } from '../ai/index.js';
 
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 function text(value, name, max, optional = false) {
@@ -27,13 +27,13 @@ function requireIdle(trial) { if (trial.status === 'generating') throw new Confl
 
 export class ResponseLabService {
   constructor({ repo = responseLabRepository, chars = characterRepository, personas = personaRepository,
-    sessions = chatSessionRepository, memories = memoryService, prepare = prepareResponseContext,
-    providers = { gemini: geminiProvider, ollama: ollamaProvider, modal_gemma: aiGateway.providers.get('modal_gemma') }, preferences = responsePreferencesService,
+    sessions = chatSessionRepository, users = userRepository, memories = memoryService, prepare = prepareResponseContext,
+    providers = { gemini: geminiProvider, ollama: ollamaProvider, modal_gemma: aiGateway.providers.get('modal_gemma'), colab_glm: colabGlmProvider }, preferences = responsePreferencesService,
     screening = responseTournamentScreening, generationTimeoutMs = 45000 } = {}) {
-    Object.assign(this, { repo, chars, personas, sessions, memories, prepare, providers, preferences, screening, generationTimeoutMs });
+    Object.assign(this, { repo, chars, personas, sessions, users, memories, prepare, providers, preferences, screening, generationTimeoutMs });
     this.jobs = new Map();
   }
-  async create(userId, input) {
+  async create(userId, input, user = null) {
     let source = null;
     if (input.sourceSessionId) {
       source = await this.sessions.findById(text(input.sourceSessionId, 'Chat ID', 150), userId);
@@ -59,9 +59,13 @@ export class ResponseLabService {
     ]);
     const characterData = character.toJSON();
     delete characterData.avatar; // Image data is unrelated to response generation.
+    const rawProvider = normalizeProviderName(source?.provider || input.provider || config.AI_PROVIDER);
+    const actor = user || (rawProvider === 'colab_glm' && userId ? await this.users?.findById?.(userId).catch(() => null) : null);
+    const effectiveProvider = enforceProviderAccess(rawProvider, actor);
+    const reasoningLevel = normalizeReasoningLevel(input.reasoningLevel);
     const lab = { id: randomUUID(), title: text(input.title, 'Title', 100, true) || `${character.name} · Response Lab`, createdAt: new Date().toISOString(),
       snapshot: { character: characterData, persona: persona ? { id: persona.id, name: persona.name, description: persona.description } : null,
-        provider: normalizeProviderName(source?.provider || input.provider || config.AI_PROVIDER),
+        provider: effectiveProvider, reasoningLevel,
         state, history: source ? source.messages.slice(-config.MAX_MEMORY_MESSAGES).map(m => ({ role: m.role, content: m.variants?.[m.selectedVariantIndex]?.text || m.content })) : [{ role: 'model', content: character.greeting }],
         pinnedMessages: [...(source ? source.getPinnedMessages().map(m => ({ role: m.role, content: m.content })) : []), ...(setup ? [{ role: 'user', content: setup }] : [])],
         memories: memories.slice(-100), storySummary, setup, sourceSessionId: source?.id || null }
@@ -81,7 +85,7 @@ export class ResponseLabService {
     return this.repo.createTrial({ id, labId, message, context: lab.snapshot, contextHash: hash({ snapshot: lab.snapshot, message }),
       createdAt: new Date().toISOString(), batches: [], prepared: null }, userId);
   }
-  async start(userId, trialId, input) {
+  async start(userId, trialId, input, user = null) {
     await this.repo.expire(userId);
     let current = await this.repo.trial(trialId, userId);
     const requestId = text(input.requestId, 'Request ID', 100);
@@ -97,23 +101,29 @@ export class ResponseLabService {
         comparison: input.mode === 'comparison', diversityVersion: input.mode === 'comparison' ? 'blind-character-v1' : 'joint-v4-narration', candidates: [], feedback: null,
         ...(round || {}) });
     });
-    const job = this.generate(userId, claimed).catch(error => console.error('[RESPONSE LAB] Worker failed:', error.message));
+    const job = this.generate(userId, claimed, user).catch(error => console.error('[RESPONSE LAB] Worker failed:', error.message));
     this.jobs.set(trialId, job);
     job.finally(() => this.jobs.delete(trialId));
     return claimed;
   }
-  async generate(userId, trial) {
+  async generate(userId, trial, user = null) {
     try {
       const c = trial.context;
+      let effectiveProviderName = c.provider;
+      if (effectiveProviderName === 'colab_glm') {
+        const actor = user || (userId ? await this.users?.findById?.(userId).catch(() => null) : null);
+        effectiveProviderName = enforceProviderAccess(effectiveProviderName, actor);
+      }
+      const reasoningLevel = normalizeReasoningLevel(c.reasoningLevel);
       if (!trial.prepared) {
         const query = trial.message.length < 30 ? `${c.history.at(-1)?.content?.slice(-200) || ''} ${trial.message}` : trial.message;
         const memories = [...c.memories].sort((a, b) => this.memories.computeSimilarity(query, b.content) - this.memories.computeSimilarity(query, a.content)).slice(0, 4);
-        const prepared = await this.prepare({ character: c.character, session: { ...c.state, provider: c.provider },
+        const prepared = await this.prepare({ character: c.character, session: { ...c.state, provider: effectiveProviderName },
           message: trial.message, query, history: c.history, persona: c.persona, pinnedMessages: c.pinnedMessages,
-          memories, storySummary: c.storySummary, provider: c.provider });
+          memories, storySummary: c.storySummary, provider: effectiveProviderName, reasoningLevel });
         trial = await this.repo.mutate(trial.id, userId, trial.revision, t => { t.prepared = prepared; });
       }
-      const provider = this.providers[c.provider] || aiGateway.providers.get(c.provider);
+      const provider = this.providers[effectiveProviderName] || aiGateway.providers.get(effectiveProviderName);
       // Refresh on each batch, then freeze for both arms. Keep appraisal/story preparation unchanged.
       // Tournament selection supersedes older example retrieval. Feeding an old
       // positive back here can resurrect a style the latest round eliminated.
@@ -124,8 +134,8 @@ export class ResponseLabService {
         Object.assign(t.batches.at(-1), { writingPreferences, preferenceFingerprint: writingPreferences?.fingerprint || null,
           preferenceReviewCount: writingPreferences?.groups.reduce((sum, group) => sum + (group.reviewedBatchCount || 1), 0) || 0 });
       });
-      const model = (c.provider === 'gemini' && provider?.modelName) ? provider.modelName : resolveModel({ provider: c.provider });
-      if (trial.batches.at(-1).tournament) return await this.generateTournament(userId, trial, provider, model, writingPreferences);
+      const model = (effectiveProviderName === 'gemini' && provider?.modelName) ? provider.modelName : resolveModel({ provider: effectiveProviderName });
+      if (trial.batches.at(-1).tournament) return await this.generateTournament(userId, trial, provider, model, writingPreferences, effectiveProviderName, reasoningLevel);
       const comparison = trial.batches.at(-1).comparison === true;
       const arms = comparison ? ['current-v4', 'character-v1'] : ['current-v4'];
       if (comparison && randomInt(2)) arms.reverse();
@@ -135,19 +145,20 @@ export class ResponseLabService {
         for (let i = order.length - 1; i > 0; i--) { const j = randomInt(i + 1); [order[i], order[j]] = [order[j], order[i]]; }
         const prior = comparison ? [] : trial.batches.flatMap(b => b.candidates).filter(x => x.status === 'complete');
         // Compare abstract moves, not earlier prose: negative examples were being copied.
-        const timeoutMs = c.provider === 'modal_gemma' ? Math.max(this.generationTimeoutMs, defaultTimeoutFor('modal_gemma')) : this.generationTimeoutMs;
-        const options = { ...structuredClone(trial.prepared.aiOptions), writingPreferences: structuredClone(writingPreferences), requireComplete: true, timeout: c.provider === 'modal_gemma' ? defaultTimeoutFor('modal_gemma') : 45000,
-          modelOverride: model, isRegenerate: true, ...(arm === 'character-v1' ? { labPromptVersion: arm } : {}),
+        const isExtendedTimeout = effectiveProviderName === 'modal_gemma' || effectiveProviderName === 'colab_glm';
+        const timeoutMs = isExtendedTimeout ? Math.max(this.generationTimeoutMs, defaultTimeoutFor(effectiveProviderName)) : this.generationTimeoutMs;
+        const options = { ...structuredClone(trial.prepared.aiOptions), writingPreferences: structuredClone(writingPreferences), requireComplete: true, timeout: isExtendedTimeout ? defaultTimeoutFor(effectiveProviderName) : 45000,
+          modelOverride: model, reasoningLevel, isRegenerate: true, ...(arm === 'character-v1' ? { labPromptVersion: arm } : {}),
           labAlternatives: { approaches: order, previousMoves: prior.map(x => x.move).filter(Boolean).slice(-10) } };
         const started = Date.now();
         let candidates;
         try {
           const rawReply = await withRequestDeadline(signal => provider.generateReply(structuredClone(c.character), trial.message, structuredClone(c.history), { ...options, signal }), timeoutMs);
-          candidates = parseLabCandidates(rawReply, { character: c.character, provider: c.provider, model, options, arm, prior, comparison, started });
+          candidates = parseLabCandidates(rawReply, { character: c.character, provider: effectiveProviderName, model, options, arm, prior, comparison, started });
         } catch {
           candidates = [{ id: randomUUID(), status: 'failed', text: '',
             error: 'The batch failed or did not return five valid answers. This option cannot be rated.',
-            model, provider: c.provider, ms: Date.now() - started }];
+            model, provider: effectiveProviderName, ms: Date.now() - started }];
         }
         allCandidates.push(...candidates);
       }
@@ -155,7 +166,7 @@ export class ResponseLabService {
       let published = allCandidates;
       if (comparison) {
         if (published.length !== 10 || published.some(c => c.status !== 'complete') || new Set(published.map(c => c.text.trim().toLowerCase())).size !== 10) {
-          published = [{ id: randomUUID(), status: 'failed', text: '', error: 'The comparison did not complete both sets. Request another comparison.', model, provider: c.provider }];
+          published = [{ id: randomUUID(), status: 'failed', text: '', error: 'The comparison did not complete both sets. Request another comparison.', model, provider: effectiveProviderName }];
         } else {
           for (let i = published.length - 1; i > 0; i--) { const j = randomInt(i + 1); [published[i], published[j]] = [published[j], published[i]]; }
         }
@@ -166,7 +177,7 @@ export class ResponseLabService {
       try { await this.repo.mutate(trial.id, userId, trial.revision, t => { t.status = 'interrupted'; }); } catch { /* lease recovery handles restarts/races */ }
     }
   }
-  async generateTournament(userId, trial, provider, model, writingPreferences) {
+  async generateTournament(userId, trial, provider, model, writingPreferences, effectiveProviderName = trial.context?.provider, reasoningLevel = 'off') {
     const c = trial.context, batch = trial.batches.at(-1);
     const otherReviews = this.repo.reviewsForTournament ? await this.repo.reviewsForTournament({ userId, contextHash: trial.contextHash }) : [];
     const memory = collectTournamentMemory(trial, otherReviews);
@@ -188,9 +199,10 @@ export class ResponseLabService {
       screening.attempts++;
       const order = [...RESPONSE_LAB_APPROACHES];
       for (let i = order.length - 1; i > 0; i--) { const j = randomInt(i + 1); [order[i], order[j]] = [order[j], order[i]]; }
-      const tournamentTimeoutMs = c.provider === 'modal_gemma' ? Math.max(this.generationTimeoutMs, defaultTimeoutFor('modal_gemma')) : this.generationTimeoutMs;
+      const isExtendedTimeout = effectiveProviderName === 'modal_gemma' || effectiveProviderName === 'colab_glm';
+      const tournamentTimeoutMs = isExtendedTimeout ? Math.max(this.generationTimeoutMs, defaultTimeoutFor(effectiveProviderName)) : this.generationTimeoutMs;
       const options = { ...structuredClone(trial.prepared.aiOptions), writingPreferences: structuredClone(writingPreferences),
-        requireComplete: true, timeout: c.provider === 'modal_gemma' ? defaultTimeoutFor('modal_gemma') : 45000, modelOverride: model, isRegenerate: true,
+        requireComplete: true, timeout: isExtendedTimeout ? defaultTimeoutFor(effectiveProviderName) : 45000, modelOverride: model, reasoningLevel, isRegenerate: true,
         labAlternatives: { approaches: order, previousMoves: [] },
         labTournament: {
           survivors: [...carried, ...challengers].map(x => x.move).filter(Boolean).slice(-50),
@@ -205,7 +217,7 @@ export class ResponseLabService {
           screening.reusedGeneratedSet = true;
         } else {
           const raw = await withRequestDeadline(signal => provider.generateReply(structuredClone(c.character), trial.message, structuredClone(c.history), { ...options, signal }), tournamentTimeoutMs);
-          generated = parseLabCandidates(raw, { character: c.character, provider: c.provider, model, options, arm: 'current-v4', started });
+          generated = parseLabCandidates(raw, { character: c.character, provider: effectiveProviderName, model, options, arm: 'current-v4', started });
         }
       } catch (error) {
         screening.generationFailed = true;
@@ -218,7 +230,7 @@ export class ResponseLabService {
       let result;
       try {
         const initialSet = !memory.rejected.length && !memory.accepted.length && !carried.length && !challengers.length;
-        result = initialSet ? screenInitialCandidates(generated) : await this.screening.screen({ provider: c.provider, model,
+        result = initialSet ? screenInitialCandidates(generated) : await this.screening.screen({ provider: effectiveProviderName, model,
           context: { setup: c.setup, message: trial.message, characterName: c.character.name,
             story: { history: c.history, persona: c.persona,
               profile: Object.fromEntries(['name', 'personality', 'background', 'speaking_style'].map(key => [key, c.character[key] || ''])),

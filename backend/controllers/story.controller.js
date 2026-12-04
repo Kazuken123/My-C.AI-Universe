@@ -16,7 +16,7 @@ import {
 import { wikiScraperService } from '../services/wiki.service.js';
 import { wikiUniverseService } from '../services/wiki-universe.service.js';
 import { AuthService } from '../services/auth.service.js';
-import { normalizeProviderName } from '../ai/index.js';
+import { normalizeProviderName, enforceProviderAccess } from '../ai/index.js';
 import { config } from '../config/index.js';
 import { ValidationError, NotFoundError } from '../ai/errors.js';
 
@@ -469,9 +469,13 @@ export class StoryController extends BaseController {
       let canonCastMember = null;
       if (playerRoleType === 'canon') {
         const canonCastId = String(body.canonCastId || '').trim();
-        canonCastMember = (story.cast || []).find(c => c.id === canonCastId) || null;
+        const cast = story.cast || [];
+        const markedPlayable = cast.filter(member => member.isPlayableCanon);
+        // Older stories without any playable marks exposed their entire cast.
+        const playable = markedPlayable.length ? markedPlayable : cast;
+        canonCastMember = playable.find(member => member.id === canonCastId) || null;
         if (!canonCastMember) {
-          throw new ValidationError('Valid canonCastId in story cast is required when playing as a canon character', 'canonCastId');
+          throw new ValidationError('Choose a playable canon character from this story', 'canonCastId');
         }
       }
 
@@ -486,7 +490,8 @@ export class StoryController extends BaseController {
       }
 
       const sessionOverrides = body.sessionOverrides !== undefined ? sanitizeOverrides(body.sessionOverrides) : [];
-      const provider = body.provider ? normalizeProviderName(body.provider) : (config.AI_PROVIDER || 'gemini');
+      const rawProvider = body.provider ? normalizeProviderName(body.provider) : (config.AI_PROVIDER || 'gemini');
+      const provider = enforceProviderAccess(rawProvider, req.user);
 
       let activePersona = null;
       if (body.personaId) {

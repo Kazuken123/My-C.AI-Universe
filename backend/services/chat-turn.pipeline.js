@@ -13,7 +13,8 @@ import {
   personaRepository,
   storyRepository
 } from '../repositories/index.js';
-import { aiOrchestrator } from '../ai/index.js';
+import { aiOrchestrator, enforceProviderAccess } from '../ai/index.js';
+import { normalizeReasoningLevel } from '../ai/providers/colabGlm.js';
 import { memoryService } from './memory.service.js';
 import { appraisalService } from './appraisal.service.js';
 import { relationshipService, createStreamSanitizer } from './relationship.service.js';
@@ -81,6 +82,7 @@ export async function prepareResponseContext({
   memories,
   storySummary,
   provider,
+  reasoningLevel = 'off',
   evaluate = true,
   userId = null,
   appraiser = appraisalService,
@@ -124,6 +126,7 @@ export async function prepareResponseContext({
       narrativeContext: { ...context, scene: appraisal?.scene || context.scene },
       appraisal,
       provider,
+      reasoningLevel: normalizeReasoningLevel(reasoningLevel),
       persona,
       pinnedMessages,
       memories,
@@ -231,7 +234,7 @@ export class ChatTurnPipeline {
     });
   }
 
-  async createSession({ userId = null, characterId, personaId = null, provider: requestedProvider, title = '' }) {
+  async createSession({ userId = null, user = null, characterId, personaId = null, provider: requestedProvider, title = '' }) {
     const provider = requestedProvider === undefined ? undefined : normalizeProviderName(requestedProvider);
     if (!characterId) {
       throw new ValidationError('characterId is required', 'characterId');
@@ -246,7 +249,7 @@ export class ChatTurnPipeline {
       throw new NotFoundError('Character not found');
     }
 
-    const resolvedProvider = resolveProviderForCharacter(character, provider);
+    const resolvedProvider = enforceProviderAccess(resolveProviderForCharacter(character, provider), user);
     const { session, initialEvent } = this.#buildNewSessionEntity(
       character,
       activePersona ? activePersona.id : 'persona_default',
@@ -269,6 +272,7 @@ export class ChatTurnPipeline {
       messageId,
       personaId,
       provider: requestedProvider,
+      reasoningLevel: rawReasoningLevel,
       message,
       memory: clientMemory,
       regenerate = false,
@@ -282,6 +286,7 @@ export class ChatTurnPipeline {
     } = input;
 
     const provider = requestedProvider === undefined ? undefined : normalizeProviderName(requestedProvider);
+    const reasoningLevel = normalizeReasoningLevel(rawReasoningLevel);
 
     const sessionById = sessionId ? await this.sessionsRepo.findById(sessionId, userId) : null;
     if (sessionId && !sessionById) {
@@ -297,10 +302,12 @@ export class ChatTurnPipeline {
       return await this.#executeStoryTurn(
         {
           ...input,
+          user,
           userId,
           storyId: storyId || sessionById?.storyId || null,
           sessionId,
           provider,
+          reasoningLevel,
           autoPlay: Boolean(autoPlay)
         },
         sessionById,
@@ -379,7 +386,7 @@ export class ChatTurnPipeline {
       const created = this.#buildNewSessionEntity(
         character,
         activePersona ? activePersona.id : 'persona_default',
-        resolveProviderForCharacter(character, provider || config.AI_PROVIDER),
+        enforceProviderAccess(resolveProviderForCharacter(character, provider || config.AI_PROVIDER), user),
         '',
         userId
       );
@@ -389,7 +396,11 @@ export class ChatTurnPipeline {
     }
 
     if (personaId && activePersona) session.personaId = activePersona.id;
-    if (provider) session.provider = resolveProviderForCharacter(character, provider);
+    const effectiveProvider = enforceProviderAccess(
+      resolveProviderForCharacter(character, provider ?? resolveStoredProviderName(session.provider)),
+      user
+    );
+    session.provider = effectiveProvider;
 
     if (stream && !regenerate && !isContinue && typeof onReady === 'function') {
       await onReady();
@@ -431,7 +442,8 @@ export class ChatTurnPipeline {
       pinnedMessages,
       memories: relevantMemories,
       storySummary,
-      provider: resolveProviderForCharacter(character, provider ?? resolveStoredProviderName(session.provider)),
+      provider: effectiveProvider,
+      reasoningLevel,
       evaluate: !regenerate && !isContinue
     });
 
@@ -717,12 +729,14 @@ ${existingVariants.length > 0 ? `- Do NOT repeat previous takes:\n${existingVari
 
   async #executeStoryTurn(input, existingSession = null, { onReady, onToken, onThought, onDirector } = {}) {
     const {
+      user = null,
       userId = null,
       storyId,
       sessionId,
       messageId,
       personaId,
       provider: requestedProvider,
+      reasoningLevel: rawReasoningLevel,
       message = '',
       regenerate = false,
       previousResponse,
@@ -732,6 +746,8 @@ ${existingVariants.length > 0 ? `- Do NOT repeat previous takes:\n${existingVari
       excludeVariants,
       stream = false
     } = input;
+
+    const reasoningLevel = normalizeReasoningLevel(rawReasoningLevel);
 
     const isAutoAdvance = Boolean(autoPlay || isContinue);
     const trimmedMessage = typeof message === 'string' ? message.trim() : '';
@@ -800,7 +816,7 @@ ${existingVariants.length > 0 ? `- Do NOT repeat previous takes:\n${existingVari
         storyConfig,
         personaId: activePersona ? activePersona.id : 'persona_default',
         title: story.title,
-        provider: requestedProvider || config.AI_PROVIDER || 'gemini',
+        provider: enforceProviderAccess(requestedProvider ? normalizeProviderName(requestedProvider) : (config.AI_PROVIDER || 'gemini'), user),
         narrativeState: { story: initialStoryState }
       });
 
@@ -823,9 +839,10 @@ ${existingVariants.length > 0 ? `- Do NOT repeat previous takes:\n${existingVari
     }
 
     if (personaId && activePersona) session.personaId = activePersona.id;
-    const resolvedProvider = requestedProvider
+    const rawResolvedProvider = requestedProvider
       ? normalizeProviderName(requestedProvider)
       : resolveStoredProviderName(session.provider || config.AI_PROVIDER || 'gemini');
+    const resolvedProvider = enforceProviderAccess(rawResolvedProvider, user);
     session.provider = resolvedProvider;
 
     const pinnedMessages = session.getPinnedMessages().map(m => m.toJSON());
@@ -879,6 +896,7 @@ ${existingVariants.length > 0 ? `- Do NOT repeat previous takes:\n${existingVari
         storyMemories,
         memories: storyMemories,
         provider: resolvedProvider,
+        reasoningLevel,
         fallbackContinuationPrompt: isAutoOrigin,
         isRegenerate: true,
         excludeVariants: existingVariants,
@@ -966,6 +984,7 @@ ${existingVariants.length > 0 ? `- Do NOT repeat previous takes:\n${existingVari
       memories: storyMemories,
       userMsg: isAutoAdvance ? '' : trimmedMessage,
       provider: resolvedProvider,
+      reasoningLevel,
       onLorebookResolved: (res) => {
         triggeredLoreIds = Array.isArray(res?.triggeredLoreIds) ? res.triggeredLoreIds : [];
       }

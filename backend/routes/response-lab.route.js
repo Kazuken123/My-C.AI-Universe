@@ -19,7 +19,7 @@ const route = fn => async (req, res) => {
 };
 router.use('/response-lab', requireAuth);
 router.get('/response-lab', route(req => service.repo.list(req.user.id)));
-router.post('/response-lab', route(req => service.create(req.user.id, req.body)));
+router.post('/response-lab', route(req => service.create(req.user.id, req.body, req.user)));
 router.get('/response-lab/labs/:id', route(async req => ({ lab: await service.repo.get(req.params.id, req.user.id), trials: (await service.repo.trials(req.params.id, req.user.id)).map(reviewTrial) })));
 router.delete('/response-lab/labs/:id', route(async req => { await service.repo.remove(req.params.id, req.user.id); return { deleted: true }; }));
 router.get('/response-lab/labs/:id/export', route(req => service.export(req.user.id, req.params.id)));
@@ -28,7 +28,7 @@ router.get('/response-lab/trials/:id', route(async req => {
   await service.repo.expire(req.user.id);
   return reviewTrial(await service.repo.trial(req.params.id, req.user.id));
 }));
-router.post('/response-lab/trials/:id/batches', route(async req => reviewTrial(await service.start(req.user.id, req.params.id, req.body))));
+router.post('/response-lab/trials/:id/batches', route(async req => reviewTrial(await service.start(req.user.id, req.params.id, req.body, req.user))));
 router.put('/response-lab/trials/:id/batches/:batchId/feedback', route(async req => reviewTrial(await service.feedback(req.user.id, req.params.id, req.params.batchId, req.body))));
 router.post('/response-lab/trials/:id/branch', route(req => service.branch(req.user.id, req.params.id, req.body)));
 export default router;

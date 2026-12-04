@@ -19,6 +19,12 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
     applied_at TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS runtime_settings (
+    key TEXT PRIMARY KEY,
+    value_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
 -- 0. USER Table
 CREATE TABLE IF NOT EXISTS users (
     id TEXT PRIMARY KEY,

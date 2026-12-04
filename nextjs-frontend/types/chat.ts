@@ -133,6 +133,7 @@ export interface SendChatMessagePayload {
   memory?: Array<{ role: string; content: string }>;
   personaId?: string;
   provider?: string;
+  reasoningLevel?: 'off' | 'low' | 'medium' | 'high';
   regenerate?: boolean;
   messageId?: string;
   excludeVariants?: string[];

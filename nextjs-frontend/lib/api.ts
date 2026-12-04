@@ -1,6 +1,6 @@
 import { UniverseClient } from '../../frontend/js/shared/universe-client.js';
 import { getAuthToken, setAuthToken, removeAuthToken } from './auth';
-import { ApiError, HealthResponse, SystemPingResponse, AdminOverviewResponse } from '@/types/api';
+import { ApiError, HealthResponse, SystemPingResponse, AdminOverviewResponse, GlmEndpointStatus, UpdateGlmEndpointPayload } from '@/types/api';
 import type {
   AuthConfigResponse,
   AuthResponse,
@@ -378,6 +378,18 @@ export class ApiClient {
 
   unblockClient(key: string, limiter = 'all'): Promise<{ success: boolean; key: string; message: string }> {
     return this.client.unblockClient(key, limiter);
+  }
+
+  getColabGlmStatus(options: { force?: boolean; silent?: boolean } = {}): Promise<GlmEndpointStatus> {
+    return this.client.getColabGlmStatus(options);
+  }
+
+  updateColabGlmEndpoint(payload: UpdateGlmEndpointPayload): Promise<GlmEndpointStatus & { success?: boolean }> {
+    return this.client.updateColabGlmEndpoint(payload);
+  }
+
+  clearColabGlmEndpoint(): Promise<GlmEndpointStatus & { success?: boolean }> {
+    return this.client.clearColabGlmEndpoint();
   }
 
   // System Health

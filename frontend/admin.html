@@ -139,6 +139,51 @@
             <!-- Dynamically populated -->
           </div>
 
+          <!-- Colab G4 GLM-5.3-Flash Cloud Engine Card -->
+          <div class="admin-section" id="colabGlmSection" style="margin-bottom: 1.5rem;">
+            <div class="admin-section-header" style="flex-wrap: wrap; gap: 0.75rem;">
+              <div style="display: flex; align-items: center; gap: 0.75rem;">
+                <h3 class="admin-section-title" style="margin: 0;">
+                  <i class="ph-light ph-lightning"></i> Colab G4 · GLM-5.3-Flash Cloud Engine
+                </h3>
+                <span class="badge-pill badge-info" id="glmAdminBadge">Checking...</span>
+              </div>
+              <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+                <button type="button" id="btnGlmTest" class="btn-admin-action">
+                  <i class="ph-light ph-arrows-clockwise"></i> Test Connection
+                </button>
+                <button type="button" id="btnGlmClear" class="btn-admin-action btn-admin-danger">
+                  <i class="ph-light ph-plugs"></i> Disconnect / Clear
+                </button>
+              </div>
+            </div>
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0.75rem; margin-bottom: 0.9rem;">
+              <div class="kpi-card" style="padding: 0.85rem;">
+                <span class="kpi-label">Active Endpoint</span>
+                <span style="font-size: 0.82rem; font-family: monospace; word-break: break-all; color: #fff;" id="glmEndpointDisplay">Unconfigured</span>
+                <span class="kpi-sub" id="glmSourceDisplay">Source: --</span>
+              </div>
+              <div class="kpi-card" style="padding: 0.85rem;">
+                <span class="kpi-label">Model &amp; Quant</span>
+                <span style="font-size: 0.88rem; font-weight: 600; color: #fff;" id="glmModelDisplay">--</span>
+                <span class="kpi-sub" id="glmContextDisplay">Context: --</span>
+              </div>
+              <div class="kpi-card" style="padding: 0.85rem;">
+                <span class="kpi-label">Probe Telemetry</span>
+                <span style="font-size: 0.88rem; font-weight: 600; color: #fff;" id="glmLatencyDisplay">--</span>
+                <span class="kpi-sub" id="glmErrorDisplay">Ready</span>
+              </div>
+            </div>
+            <form id="glmEndpointForm" style="display: flex; flex-wrap: wrap; gap: 0.6rem; align-items: center;">
+              <input type="url" id="glmEndpointInput" class="admin-search-input" style="flex: 2 1 260px;" placeholder="https://xxxx.trycloudflare.com" />
+              <input type="text" id="glmQuantInput" class="admin-search-input" style="flex: 0 1 110px;" placeholder="3.05" value="3.05" />
+              <input type="number" id="glmContextInput" class="admin-search-input" style="flex: 0 1 130px;" placeholder="131072" value="131072" />
+              <button type="submit" id="btnGlmSave" class="btn-admin-action btn-admin-success">
+                <i class="ph-light ph-floppy-disk"></i> Save Endpoint
+              </button>
+            </form>
+          </div>
+
           <!-- Rate Limiter Sentinel & Throttled Clients -->
           <div class="admin-section">
             <div class="admin-section-header">

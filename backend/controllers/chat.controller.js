@@ -159,6 +159,7 @@ export class ChatController extends BaseController {
     try {
       const { characterId, personaId, provider, title } = req.body;
       const session = await this.pipeline.createSession({
+        user: req.user || null,
         userId: req.user ? req.user.id : null,
         characterId,
         personaId,

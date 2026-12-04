@@ -184,7 +184,75 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
   const selectVoiceLabel = document.getElementById('chatVoiceBtnLabel');
   const ttsAutoBtn = document.getElementById('btnToggleTTS');
   const aiProviderSelect = document.getElementById('aiProvider');
+  const glmReasoningRow = document.getElementById('glmReasoningRow');
+  const glmReasoningSelect = document.getElementById('glmReasoningLevel');
+  const glmStatusBadge = document.getElementById('glmStatusBadge');
   const chatPersonaSelect = document.getElementById('chatPersonaSelect');
+  const isAdminUser = appState.currentUser?.role === 'admin';
+  let glmStatus = null;
+
+  const syncGlmProviderUi = () => {
+    if (aiProviderSelect) {
+      const existingOpt = aiProviderSelect.querySelector('option[value="colab_glm"]');
+      if (isAdminUser) {
+        const statusLabel = glmStatus?.online
+          ? `● Online (${glmStatus.quantTier || '3.05'} bpw)`
+          : '○ Offline';
+        const optionText = `GLM-5.3-Flash (Colab G4) · ${statusLabel}`;
+        if (!existingOpt) {
+          const opt = document.createElement('option');
+          opt.value = 'colab_glm';
+          opt.textContent = optionText;
+          aiProviderSelect.appendChild(opt);
+        } else {
+          existingOpt.textContent = optionText;
+        }
+      } else {
+        if (existingOpt) existingOpt.remove();
+        if (aiProviderSelect.value === 'colab_glm') {
+          aiProviderSelect.value = 'gemini';
+        }
+      }
+      if (aiProviderSelect.__customSelect) {
+        aiProviderSelect.__customSelect.sync();
+      } else {
+        initCustomSelects(aiProviderSelect.closest('.drawer-menu-row') || document);
+      }
+    }
+
+    const isGlmActive = Boolean(isAdminUser && aiProviderSelect?.value === 'colab_glm');
+    if (glmReasoningRow) {
+      glmReasoningRow.classList.toggle('hidden', !isGlmActive);
+      if (isGlmActive && glmReasoningSelect) {
+        if (glmReasoningSelect.__customSelect) {
+          glmReasoningSelect.__customSelect.sync();
+        } else {
+          initCustomSelects(glmReasoningRow);
+        }
+      }
+    }
+    if (glmStatusBadge) {
+      if (isAdminUser && glmStatus) {
+        glmStatusBadge.classList.remove('hidden');
+        glmStatusBadge.textContent = glmStatus.online
+          ? `● Online (${glmStatus.quantTier || '3.05'} bpw)`
+          : '○ Offline';
+        glmStatusBadge.style.color = glmStatus.online ? '#34d399' : '#9ca3af';
+      } else {
+        glmStatusBadge.classList.add('hidden');
+      }
+    }
+  };
+
+  syncGlmProviderUi();
+  if (isAdminUser) {
+    api.getColabGlmStatus({ silent: true })
+      .then((status) => {
+        glmStatus = status;
+        syncGlmProviderUi();
+      })
+      .catch(() => {});
+  }
 
   // Right Drawer Elements
   const rightDrawer = document.getElementById('chat-right-drawer');
@@ -555,9 +623,20 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
 
   if (aiProviderSelect) {
     aiProviderSelect.addEventListener('change', () => {
+      if (!isAdminUser && aiProviderSelect.value === 'colab_glm') {
+        aiProviderSelect.value = 'gemini';
+      }
       if (appState.activeSession) {
         appState.activeSession.provider = aiProviderSelect.value;
       }
+      sessionModel.setProvider(aiProviderSelect.value);
+      syncGlmProviderUi();
+    });
+  }
+
+  if (glmReasoningSelect) {
+    glmReasoningSelect.addEventListener('change', () => {
+      sessionModel.setReasoningLevel(glmReasoningSelect.value);
     });
   }
 
@@ -1609,7 +1688,9 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
       chatInput.placeholder = `Act in ${story.title || 'the story'}... (Type / for Director commands, or Enter on empty to continue)`;
     }
     if (aiProviderSelect) {
-      aiProviderSelect.value = session?.provider || 'gemini';
+      const nextProv = session?.provider || 'gemini';
+      aiProviderSelect.value = (!isAdminUser && nextProv === 'colab_glm') ? 'gemini' : nextProv;
+      syncGlmProviderUi();
     }
   }
 
@@ -1738,7 +1819,9 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
     }
     if (aiProviderSelect) {
       const isKanaFallback = Boolean(character && (character.id === '1766394139616' || String(character.name).toLowerCase().includes('kana')));
-      aiProviderSelect.value = session?.provider || character?.defaultProvider || (isKanaFallback ? 'modal_gemma' : 'gemini');
+      const nextProv = session?.provider || character?.defaultProvider || (isKanaFallback ? 'modal_gemma' : 'gemini');
+      aiProviderSelect.value = (!isAdminUser && nextProv === 'colab_glm') ? 'gemini' : nextProv;
+      syncGlmProviderUi();
     }
     if (selectVoiceBtn && selectVoiceLabel) {
       const hasOverride = Boolean(session?.voiceIdOverride || session?.voice_id_override);
@@ -1837,6 +1920,15 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
         </div>
       </div>
     `;
+  }
+
+  function getPlayerIdentity(session) {
+    if (isStoryMode(session) && session.storyConfig?.playerRoleType === 'canon') {
+      const role = appState.activeStory?.cast?.find(member => member.id === session.storyConfig.canonCastId);
+      if (role) return role;
+    }
+    return appState.personas?.find(persona => persona.id === session.personaId)
+      || appState.activePersona || { name: 'Traveler' };
   }
 
   function buildMessageRowHtml(msg, idx, totalCount, userPersona, subject, lastModelIdx) {
@@ -1955,7 +2047,7 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
 
     requestAnimationFrame(() => {
       const messages = session.messages || [];
-      const userPersona = appState.personas?.find(p => p.id === session.personaId) || appState.activePersona || { name: 'Traveler', avatar: 'TR' };
+      const userPersona = getPlayerIdentity(session);
       const lastModelIdx = messages.map(m => m.role).lastIndexOf('model');
 
       const newStartIndex = Math.max(0, visibleMessageStartIndex - CHAT_PAGE_SIZE);
@@ -2012,7 +2104,7 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
   function renderChatStream(subject, session) {
     if (!streamInner) return;
     const messages = session.messages || [];
-    const userPersona = appState.personas?.find(p => p.id === session.personaId) || appState.activePersona || { name: 'Traveler', avatar: 'TR' };
+    const userPersona = getPlayerIdentity(session);
     const lastModelIdx = messages.map(m => m.role).lastIndexOf('model');
 
     if (messages.length <= CHAT_PAGE_SIZE) {
@@ -2353,7 +2445,7 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
     chatInput.style.height = 'auto';
     setComposerBusy(true, true);
 
-    const userPersona = appState.personas?.find(p => p.id === session.personaId) || appState.activePersona || { name: 'Traveler' };
+    const userPersona = getPlayerIdentity(session);
     const userMonogram = getInitials(userPersona.name, 'TR');
     const subjectName = storyMode ? (story.title || 'Story Director') : character.name;
     const avatarUrl = storyMode
@@ -2394,7 +2486,10 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
     let isFinished = false;
 
     try {
-      const provider = aiProviderSelect?.value || 'gemini';
+      const provider = (!isAdminUser && aiProviderSelect?.value === 'colab_glm')
+        ? 'gemini'
+        : (aiProviderSelect?.value || 'gemini');
+      const reasoningLevel = provider === 'colab_glm' ? (glmReasoningSelect?.value || 'off') : undefined;
       const personaId = chatPersonaSelect?.value || appState.activePersona?.id;
       const historyPayload = (session.messages || []).slice(-60).map(m => ({
         role: m.role,
@@ -2407,6 +2502,7 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
             sessionId: session.id,
             personaId,
             provider,
+            ...(reasoningLevel ? { reasoningLevel } : {}),
             message: text,
             memory: historyPayload
           }
@@ -2415,6 +2511,7 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
             sessionId: session.id,
             personaId,
             provider,
+            ...(reasoningLevel ? { reasoningLevel } : {}),
             message: text,
             memory: historyPayload
           };
@@ -2603,11 +2700,13 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
 
     try {
       const activeVariantText = (targetModelMsg.variants && targetModelMsg.variants[targetModelMsg.selectedVariantIndex]?.text) || targetModelMsg.content;
+      const regenProvider = (!isAdminUser && aiProviderSelect?.value === 'colab_glm') ? 'gemini' : (aiProviderSelect?.value || 'gemini');
       const result = await api.sendChatMessage({
         ...(storyMode ? { storyId: subject.id } : { charId: subject.id }),
         sessionId: session.id,
         messageId: targetModelMsg.id,
-        provider: aiProviderSelect?.value || 'gemini',
+        provider: regenProvider,
+        ...(regenProvider === 'colab_glm' ? { reasoningLevel: glmReasoningSelect?.value || 'off' } : {}),
         message: precedingUserMsg,
         regenerate: true,
         isContinuation,
@@ -2705,10 +2804,12 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
 
     try {
       const lastContent = (lastMsg.variants && lastMsg.variants[lastMsg.selectedVariantIndex]?.text) || lastMsg.content;
+      const contProvider = (!isAdminUser && aiProviderSelect?.value === 'colab_glm') ? 'gemini' : (aiProviderSelect?.value || 'gemini');
       const result = await api.sendChatMessage({
         ...(storyMode ? { storyId: subject.id } : { charId: subject.id }),
         sessionId: session.id,
-        provider: aiProviderSelect?.value || 'gemini',
+        provider: contProvider,
+        ...(contProvider === 'colab_glm' ? { reasoningLevel: glmReasoningSelect?.value || 'off' } : {}),
         message: '',
         continue: true,
         continueFromAssistant: true,
@@ -3295,7 +3396,7 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
     let isFinished = false;
 
     try {
-      const provider = aiProviderSelect?.value || 'gemini';
+      const provider = (!isAdminUser && aiProviderSelect?.value === 'colab_glm') ? 'gemini' : (aiProviderSelect?.value || 'gemini');
       const personaId = chatPersonaSelect?.value || appState.activePersona?.id;
       const historyPayload = (session.messages || []).slice(-60).map(m => ({
         role: m.role,
@@ -3307,6 +3408,7 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
         sessionId: session.id,
         personaId,
         provider,
+        ...(provider === 'colab_glm' ? { reasoningLevel: glmReasoningSelect?.value || 'off' } : {}),
         message: '',
         autoPlay: true,
         memory: historyPayload

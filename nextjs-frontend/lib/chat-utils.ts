@@ -65,8 +65,42 @@ export const AI_PROVIDERS = [
   { id: 'ollama', label: 'Ollama Local' },
 ] as const;
 
-export function resolveSupportedProvider(provider?: string | null): 'gemini' | 'modal_gemma' | 'ollama' {
+export const COLAB_GLM_PROVIDER = {
+  id: 'colab_glm',
+  label: 'GLM-5.3-Flash (Colab G4)',
+} as const;
+
+export const GLM_REASONING_LEVELS = [
+  { id: 'off', label: 'Off' },
+  { id: 'low', label: 'Low' },
+  { id: 'medium', label: 'Medium' },
+  { id: 'high', label: 'High' },
+] as const;
+
+export type GlmReasoningLevel = (typeof GLM_REASONING_LEVELS)[number]['id'];
+
+export function getAvailableProviders(isAdmin = false) {
+  if (!isAdmin) return [...AI_PROVIDERS];
+  return [
+    AI_PROVIDERS[0],
+    AI_PROVIDERS[1],
+    COLAB_GLM_PROVIDER,
+    AI_PROVIDERS[2],
+  ];
+}
+
+export function normalizeReasoningLevel(level?: string | null): GlmReasoningLevel {
+  const clean = typeof level === 'string' ? level.trim().toLowerCase() : '';
+  if (clean === 'low' || clean === 'medium' || clean === 'high') return clean;
+  return 'off';
+}
+
+export function resolveSupportedProvider(
+  provider?: string | null,
+  isAdmin = false
+): 'gemini' | 'modal_gemma' | 'ollama' | 'colab_glm' {
   const normalized = typeof provider === 'string' ? provider.trim().toLowerCase() : '';
+  if (normalized === 'colab_glm') return isAdmin ? 'colab_glm' : 'gemini';
   if (normalized === 'modal_gemma') return 'modal_gemma';
   if (normalized === 'ollama') return 'ollama';
   return 'gemini';

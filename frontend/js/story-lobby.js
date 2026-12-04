@@ -1,4 +1,5 @@
 import { api } from './api.js';
+import { playableStoryCast, storySignInUrl } from './shared/story-role.js';
 import {
   initSidebar,
   showToast,
@@ -50,6 +51,7 @@ class StoryLobbyApp {
     this.openingHookIndex = 0;
     this.personaId = '';
     this.provider = 'gemini';
+    this.glmStatus = null;
     this.sessionOverrides = [];
     this.isLaunching = false;
     this.isDeletingStory = false;
@@ -86,8 +88,7 @@ class StoryLobbyApp {
 
   getPlayableCanonCast() {
     const cast = Array.isArray(this.story?.cast) ? this.story.cast : [];
-    const playable = cast.filter(c => c.isPlayableCanon !== false);
-    return playable.length > 0 ? playable : cast;
+    return playableStoryCast(cast);
   }
 
   getArcOverridesCount(arc) {
@@ -116,7 +117,7 @@ class StoryLobbyApp {
     const wikiUrlSafe = s.wikiSourceUrl && /^https?:\/\//i.test(s.wikiSourceUrl) ? s.wikiSourceUrl : '';
 
     this.root.innerHTML = `
-      <section class="story-lobby-hero" aria-label="Story Overview">
+      <section class="story-lobby-hero ${isWiki ? 'is-wiki' : ''}" aria-label="Story Overview">
         <div class="story-lobby-cover">
           <img src="${escapeHtml(safeCover)}" alt="${escapeHtml(s.title)}" onerror="this.onerror=null;this.src='/favicon.svg'" />
         </div>
@@ -161,6 +162,8 @@ class StoryLobbyApp {
         </div>
       </section>
 
+      ${isWiki ? this.renderRoleShelf() : ''}
+
       <div class="story-lobby-grid">
         <div class="studio-left-col">
           ${isWiki ? this.renderWikiLobbyLeftHtml() : this.renderOriginalLobbyLeftHtml()}
@@ -177,11 +180,34 @@ class StoryLobbyApp {
     initCustomSelects(this.root);
   }
 
+  renderRoleShelf() {
+    return `
+      <section class="story-role-section" aria-labelledby="story-role-title">
+        <h2 id="story-role-title">Play as</h2>
+        <div class="story-role-shelf" role="radiogroup" aria-labelledby="story-role-title">
+          <label class="story-role-option">
+            <input type="radio" name="story-role" value="" ${this.playerRoleType === 'oc' ? 'checked' : ''} />
+            <span class="story-role-portrait story-role-persona" aria-hidden="true"><i class="ph-light ph-identification-card"></i></span>
+            <span>Custom persona</span>
+          </label>
+          ${this.getPlayableCanonCast().map(member => `
+            <label class="story-role-option">
+              <input type="radio" name="story-role" value="${escapeHtml(member.id)}" ${this.playerRoleType === 'canon' && this.canonCastId === member.id ? 'checked' : ''} />
+              ${isSafeImageSrc(member.avatar)
+                ? `<img class="story-role-portrait" src="${escapeHtml(member.avatar)}" alt="" onerror="this.onerror=null;this.src='/favicon.svg'" />`
+                : `<span class="story-role-portrait story-role-persona" aria-hidden="true">${escapeHtml(member.name.slice(0, 1))}</span>`}
+              <span>${escapeHtml(member.name)}</span>
+            </label>
+          `).join('')}
+        </div>
+        ${this.playerRoleType === 'oc' ? this.renderPersonaSelectHtml() : ''}
+      </section>`;
+  }
+
   renderWikiLobbyLeftHtml() {
     const s = this.story;
     const arcs = Array.isArray(s.arcs) ? s.arcs : [];
     const selectedArc = arcs.find(a => a.id === this.startingArcId) || arcs[0] || null;
-    const playableCast = this.getPlayableCanonCast();
     const creatorOverrides = Array.isArray(s.canonOverrides) ? s.canonOverrides : [];
 
     return `
@@ -189,7 +215,7 @@ class StoryLobbyApp {
       <div class="double-bezel-shell">
         <div class="double-bezel-core studio-card">
           <div class="card-header-row">
-            <h2 class="card-heading">1. Starting Canon Arc</h2>
+            <h2 class="card-heading">Starting Canon Arc</h2>
             <span class="mono-tag">${arcs.length} ${arcs.length === 1 ? 'Arc' : 'Arcs'}</span>
           </div>
           <p class="card-hint">Choose where on the timeline your playthrough begins. Creator canon overrides are highlighted.</p>
@@ -238,53 +264,11 @@ class StoryLobbyApp {
         </div>
       </div>
 
-      <!-- 2. Play as Canon Character or Custom OC -->
-      <div class="double-bezel-shell">
-        <div class="double-bezel-core studio-card">
-          <div class="card-header-row">
-            <h2 class="card-heading">2. Choose Your Role</h2>
-            <span class="mono-tag">${this.playerRoleType === 'canon' ? 'Canon Character' : 'Custom OC / Persona'}</span>
-          </div>
-          <div class="lobby-role-toggle" role="group" aria-label="Player Role Type">
-            <button type="button" class="lobby-role-btn" data-role-type="oc" aria-pressed="${this.playerRoleType === 'oc'}">
-              <i class="ph-light ph-identification-card"></i>
-              <span>Custom OC / Persona</span>
-            </button>
-            <button type="button" class="lobby-role-btn" data-role-type="canon" aria-pressed="${this.playerRoleType === 'canon'}">
-              <i class="ph-light ph-mask-happy"></i>
-              <span>Step into Canon Character</span>
-            </button>
-          </div>
-
-          ${this.playerRoleType === 'oc' ? this.renderPersonaSelectHtml() : `
-            <div style="margin-top:8px;">
-              ${playableCast.length === 0 ? '<p class="hint">No canon cast members available to embody in this story.</p>' : `
-                <p class="card-hint" style="margin-bottom:8px;">Embody a canon character directly — the ensemble will react to you as them.</p>
-                <div class="lobby-cast-picker">
-                  ${playableCast.map(member => {
-                    const isPicked = this.canonCastId === member.id;
-                    const avatarSrc = isSafeImageSrc(member.avatar)
-                      ? member.avatar
-                      : `https://api.dicebear.com/9.x/adventurer/svg?seed=${encodeURIComponent(member.name)}`;
-                    return `
-                      <button type="button" class="lobby-cast-chip" data-canon-cast="${escapeHtml(member.id)}" aria-pressed="${isPicked}">
-                        <img src="${escapeHtml(avatarSrc)}" alt="${escapeHtml(member.name)}" onerror="this.onerror=null;this.src='/favicon.svg'" />
-                        <span>${escapeHtml(member.name)}</span>
-                      </button>
-                    `;
-                  }).join('')}
-                </div>
-              `}
-            </div>
-          `}
-        </div>
-      </div>
-
       <!-- 3. Canon Strictness -->
       <div class="double-bezel-shell">
         <div class="double-bezel-core studio-card">
           <div class="card-header-row">
-            <h2 class="card-heading">3. Canon Strictness</h2>
+            <h2 class="card-heading">Canon Strictness</h2>
           </div>
           <div class="lobby-strictness-pills" role="group" aria-label="Canon Strictness">
             ${STRICTNESS_OPTIONS.map(opt => `
@@ -301,7 +285,7 @@ class StoryLobbyApp {
       <div class="double-bezel-shell">
         <div class="double-bezel-core studio-card">
           <div class="card-header-row" style="flex-wrap:wrap;">
-            <h2 class="card-heading">4. Personal "What-If" Rules</h2>
+            <h2 class="card-heading">Personal "What-If" Rules</h2>
             <button type="button" class="btn-secondary btn-sm" id="btnAddSessionOverride">
               <i class="ph-light ph-plus"></i>
               <span>Add What-If Rule</span>
@@ -509,9 +493,17 @@ class StoryLobbyApp {
               <select class="select-control" id="lobbyProviderSelect">
                 <option value="gemini" ${this.provider === 'gemini' ? 'selected' : ''}>Gemini (Default)</option>
                 <option value="modal_gemma" ${this.provider === 'modal_gemma' ? 'selected' : ''}>Modal Gemma</option>
+                ${this.currentUser?.role === 'admin' ? `<option value="colab_glm" ${this.provider === 'colab_glm' ? 'selected' : ''}>GLM-5.3-Flash (Colab G4) · ${this.glmStatus?.online ? `● Online (${escapeHtml(this.glmStatus.quantTier || '3.05')} bpw)` : '○ Offline'}</option>` : ''}
                 <option value="ollama" ${this.provider === 'ollama' ? 'selected' : ''}>Ollama (Local)</option>
               </select>
             </div>
+            ${this.currentUser?.role === 'admin' ? `
+              <div style="margin-top:6px;font-size:.74rem;color:${this.glmStatus?.online ? '#34d399' : 'var(--text-muted)'};">
+                ${this.glmStatus?.online
+                  ? `● Colab G4 Online (${escapeHtml(this.glmStatus.quantTier || '3.05')} bpw)`
+                  : '○ Colab G4 Offline'}
+              </div>
+            ` : ''}
           </div>
 
           <button type="button" class="btn-island" id="btnLaunchStory" style="width:100%;justify-content:center;" ${this.isLaunching ? 'disabled' : ''}>
@@ -550,20 +542,16 @@ class StoryLobbyApp {
       });
     });
 
-    document.querySelectorAll('[data-role-type]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        this.playerRoleType = btn.dataset.roleType === 'canon' ? 'canon' : 'oc';
-        if (this.playerRoleType === 'canon' && !this.canonCastId) {
-          this.canonCastId = this.getPlayableCanonCast()[0]?.id || null;
-        }
+    this.root.querySelectorAll('input[name="story-role"]').forEach(radio => {
+      radio.addEventListener('change', () => {
+        const scrollLeft = radio.closest('.story-role-shelf').scrollLeft;
+        this.playerRoleType = radio.value ? 'canon' : 'oc';
+        this.canonCastId = radio.value || null;
         this.render();
-      });
-    });
-
-    document.querySelectorAll('[data-canon-cast]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        this.canonCastId = btn.dataset.canonCast;
-        this.render();
+        const selected = this.root.querySelector('input[name="story-role"]:checked');
+        selected.closest('.story-role-shelf').scrollLeft = scrollLeft;
+        selected.focus({ preventScroll: true });
+        selected.parentElement.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       });
     });
 
@@ -624,7 +612,7 @@ class StoryLobbyApp {
 
     document.getElementById('btnLobbyLikeStory')?.addEventListener('click', async () => {
       if (!api.getToken()) {
-        window.location.href = `/auth?mode=signin&return=${encodeURIComponent(`/story?id=${this.story.id}`)}`;
+        window.location.href = storySignInUrl(`/story?id=${encodeURIComponent(this.story.id)}`, this.playerRoleType === 'canon' ? this.canonCastId : null);
         return;
       }
       try {
@@ -675,7 +663,7 @@ class StoryLobbyApp {
   async launchStory() {
     if (this.isLaunching || !this.story) return;
     if (!api.getToken()) {
-      window.location.href = `/auth?mode=signin&return=${encodeURIComponent(`/story?id=${this.story.id}`)}`;
+      window.location.href = storySignInUrl(`/story?id=${encodeURIComponent(this.story.id)}`, this.playerRoleType === 'canon' ? this.canonCastId : null);
       return;
     }
 
@@ -698,7 +686,7 @@ class StoryLobbyApp {
       .filter(ov => ov.target || ov.replacement);
 
     const payload = {
-      personaId: this.personaId || undefined,
+      personaId: this.playerRoleType === 'oc' ? this.personaId || undefined : undefined,
       provider: this.provider || 'gemini',
       ...(isWiki
         ? {
@@ -750,11 +738,18 @@ class StoryLobbyApp {
       this.currentUser = userRes;
       this.personas = Array.isArray(personasRes) ? personasRes : [];
       this.existingSessions = Array.isArray(sessionsRes) ? sessionsRes : [];
+      if (this.currentUser?.role === 'admin') {
+        this.glmStatus = await api.getColabGlmStatus({ silent: true }).catch(() => null);
+      }
 
       const defaultPersona = this.personas.find(p => p.isDefault) || this.personas[0] || null;
       this.personaId = defaultPersona?.id || '';
       this.startingArcId = Array.isArray(story.arcs) && story.arcs[0] ? story.arcs[0].id : null;
-      this.canonCastId = this.getPlayableCanonCast()[0]?.id || null;
+      const requested = new URLSearchParams(window.location.search).get('playAs');
+      const cast = this.getPlayableCanonCast();
+      const role = story.originType === 'wiki' && cast.find(member => member.id === requested);
+      this.playerRoleType = role ? 'canon' : 'oc';
+      this.canonCastId = role ? role.id : null;
       this.openingHookIndex = 0;
 
       document.title = `${story.title} — Story Lobby — My C.AI Universe`;

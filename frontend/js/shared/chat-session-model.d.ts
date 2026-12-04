@@ -13,6 +13,7 @@ export interface ChatSessionModelState<TSession = any, TCharacter = any, TStory 
   storyState: StoryNarrativeState | null;
   activeDirectorBeat: StoryTurnDirectorEvent | null;
   provider: string;
+  reasoningLevel: 'off' | 'low' | 'medium' | 'high';
   activePersonaId: string;
   isStreaming: boolean;
   streamingBuffer: string;
@@ -51,6 +52,7 @@ export class ChatSessionModel<TSession = any, TCharacter = any, TStory = any> {
   setCharacter(character: TCharacter | null): void;
   setStory(story: TStory | null): void;
   setProvider(provider: string): void;
+  setReasoningLevel(reasoningLevel: 'off' | 'low' | 'medium' | 'high'): void;
   setActivePersonaId(personaId: string): void;
   setSession(session: TSession | null, opts?: { defaultPersonaId?: string }): void;
   swipeVariant(messageId: string, deltaOrIndex: number, options?: { isIndex?: boolean }): any;

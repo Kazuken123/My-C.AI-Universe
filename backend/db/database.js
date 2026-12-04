@@ -8,6 +8,7 @@ import { applyMemoryPrivacyMigration } from './migrations/20261027-memory-privac
 import { applyCharacterVoiceMigration } from './migrations/20261030-character-voice.js';
 import { applyResponseLabMigration } from './migrations/20261102-response-lab.js';
 import { applyStoryModeMigration } from './migrations/20261127-story-mode.js';
+import { applyRuntimeSettingsMigration } from './migrations/20261204-runtime-settings.js';
 
 const DEFAULT_SQLITE_PATH = path.join(DB_DIR, 'universe.sqlite');
 const SCHEMA_SQL_PATH = path.join(DB_DIR, 'schema.sql');
@@ -273,6 +274,7 @@ export class DatabaseConnection {
     await applyCharacterVoiceMigration(raw);
     await applyResponseLabMigration(raw);
     await applyStoryModeMigration(raw);
+    await applyRuntimeSettingsMigration(raw);
 
     try {
       // Check if characters table is empty

@@ -84,6 +84,13 @@ export interface SystemPingResponse {
 /**
  * Admin telemetry overview from GET /api/admin/overview
  */
+export interface ThrottledClientEntry {
+  key: string;
+  count: number;
+  maxRequests: number;
+  retryAfterSeconds: number;
+}
+
 export interface AdminOverviewResponse {
   telemetry: {
     uptimeSeconds: number;
@@ -116,8 +123,31 @@ export interface AdminOverviewResponse {
     detail: string;
   }>;
   rateLimiters: {
-    global: { activeKeysCount: number; throttledCount: number; throttled: string[] };
-    auth: { activeKeysCount: number; throttledCount: number; throttled: string[] };
-    sensitiveAi: { activeKeysCount: number; throttledCount: number; throttled: string[] };
+    global: { activeKeysCount: number; throttledCount: number; throttled: ThrottledClientEntry[] };
+    auth: { activeKeysCount: number; throttledCount: number; throttled: ThrottledClientEntry[] };
+    sensitiveAi: { activeKeysCount: number; throttledCount: number; throttled: ThrottledClientEntry[] };
   };
+}
+
+export interface GlmEndpointStatus {
+  configured: boolean;
+  online: boolean;
+  status: 'online' | 'offline' | 'unconfigured';
+  endpointUrl: string | null;
+  modelName: string;
+  quantTier: string | null;
+  maxContext: number | null;
+  source: string | null;
+  updatedAt: string | null;
+  checkedAt: string;
+  latencyMs: number | null;
+  models: string[];
+  error: string | null;
+}
+
+export interface UpdateGlmEndpointPayload {
+  endpointUrl: string;
+  modelName?: string;
+  quantTier?: string;
+  maxContext?: number;
 }

@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
+import { playableStoryCast, storySignInUrl } from '../../../frontend/js/shared/story-role.js';
 import { useRouter } from 'next/navigation';
 import type { CanonOverride, StoryWithLike } from '@/types/story';
 import type { ChatSessionSummary } from '@/types/chat';
@@ -9,10 +10,12 @@ import type { UserPersona } from '@/types/persona';
 import { api } from '@/lib/api';
 import { formatCount } from '@/lib/character-utils';
 import {
-  AI_PROVIDERS,
   clearActiveSessionForStory,
+  getAvailableProviders,
+  resolveSupportedProvider,
   setActiveSessionForStory,
 } from '@/lib/chat-utils';
+import type { GlmEndpointStatus } from '@/types/api';
 import { useAuth } from '@/context/auth-context';
 
 const STRICTNESS_OPTIONS = [
@@ -49,6 +52,7 @@ function makeLobbyOverrideId(): string {
 export function StoryLobby({ storyId }: { storyId: string }) {
   const router = useRouter();
   const { user, loading: authLoading } = useAuth();
+  const isAdmin = user?.role === 'admin';
 
   const [story, setStory] = useState<StoryWithLike | null>(null);
   const [personas, setPersonas] = useState<UserPersona[]>([]);
@@ -64,6 +68,7 @@ export function StoryLobby({ storyId }: { storyId: string }) {
   const [openingHookIndex, setOpeningHookIndex] = useState<number>(0);
   const [personaId, setPersonaId] = useState<string>('');
   const [provider, setProvider] = useState<string>('gemini');
+  const [glmStatus, setGlmStatus] = useState<GlmEndpointStatus | null>(null);
   const [sessionOverrides, setSessionOverrides] = useState<CanonOverride[]>([]);
   const [isLaunching, setIsLaunching] = useState(false);
   const [isDeletingStory, setIsDeletingStory] = useState(false);
@@ -87,8 +92,10 @@ export function StoryLobby({ storyId }: { storyId: string }) {
       if (defaultPersona?.id) setPersonaId(defaultPersona.id);
       if (Array.isArray(loaded.arcs) && loaded.arcs[0]?.id) setStartingArcId(loaded.arcs[0].id);
       const castList = Array.isArray(loaded.cast) ? loaded.cast : [];
-      const playable = castList.filter((c) => c.isPlayableCanon !== false);
-      setCanonCastId(playable[0]?.id || castList[0]?.id || '');
+      const requested = new URLSearchParams(window.location.search).get('playAs');
+      const role = loaded.originType === 'wiki' && playableStoryCast(castList).find(member => member.id === requested);
+      setPlayerRoleType(role ? 'canon' : 'oc');
+      setCanonCastId(role ? role.id : '');
       setOpeningHookIndex(0);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Failed to load story.');
@@ -102,6 +109,22 @@ export function StoryLobby({ storyId }: { storyId: string }) {
       loadLobby();
     }
   }, [authLoading, loadLobby]);
+
+  useEffect(() => {
+    if (!isAdmin) {
+      setGlmStatus(null);
+      return;
+    }
+    let cancelled = false;
+    api.getColabGlmStatus({ silent: true })
+      .then((status) => {
+        if (!cancelled) setGlmStatus(status);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isAdmin]);
 
   if (loading || authLoading) {
     return (
@@ -141,10 +164,7 @@ export function StoryLobby({ storyId }: { storyId: string }) {
     : [{ id: 'hook_default', title: 'Opening Scene', summary: story.tagline || '', openingScene: story.worldPremise || '', activeCastNames: [] }];
   const selectedHook = hooks[openingHookIndex] || hooks[0];
   const cast = Array.isArray(story.cast) ? story.cast : [];
-  const playableCast = (() => {
-    const filtered = cast.filter((c) => c.isPlayableCanon !== false);
-    return filtered.length > 0 ? filtered : cast;
-  })();
+  const playableCast = playableStoryCast(cast);
   const creatorOverrides = Array.isArray(story.canonOverrides) ? story.canonOverrides : [];
   const canModify = Boolean(user && (user.role === 'admin' || (story.ownerUserId && story.ownerUserId === user.id)));
   const safeCover = safeImageSrc(story.coverImage, '/favicon.svg');
@@ -178,7 +198,7 @@ export function StoryLobby({ storyId }: { storyId: string }) {
 
   const handleToggleLike = async () => {
     if (!user) {
-      router.push(`/auth?mode=signin&return=${encodeURIComponent(`/stories/${story.id}`)}`);
+      router.push(storySignInUrl(`/stories/${encodeURIComponent(story.id)}`, playerRoleType === 'canon' ? canonCastId : null));
       return;
     }
     try {
@@ -217,7 +237,7 @@ export function StoryLobby({ storyId }: { storyId: string }) {
   const handleLaunchStory = async () => {
     if (isLaunching) return;
     if (!user) {
-      router.push(`/auth?mode=signin&return=${encodeURIComponent(`/stories/${story.id}`)}`);
+      router.push(storySignInUrl(`/stories/${encodeURIComponent(story.id)}`, playerRoleType === 'canon' ? canonCastId : null));
       return;
     }
     if (isWiki && playerRoleType === 'canon' && !canonCastId) {
@@ -238,7 +258,7 @@ export function StoryLobby({ storyId }: { storyId: string }) {
         .filter((ov) => ov.target || ov.replacement);
 
       const res = await api.createStorySession(story.id, {
-        personaId: personaId || undefined,
+        personaId: playerRoleType === 'oc' ? personaId || undefined : undefined,
         provider: provider || 'gemini',
         ...(isWiki
           ? {
@@ -277,7 +297,7 @@ export function StoryLobby({ storyId }: { storyId: string }) {
       </div>
 
       {/* Hero Overview */}
-      <section className="story-lobby-hero" aria-label="Story Overview">
+      <section className={`story-lobby-hero ${isWiki ? 'is-wiki' : ''}`} aria-label="Story Overview">
         <div className="story-lobby-cover">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
@@ -349,6 +369,33 @@ export function StoryLobby({ storyId }: { storyId: string }) {
         </div>
       </section>
 
+      {isWiki && (
+        <section className="story-role-section" aria-labelledby="story-role-title">
+          <h2 id="story-role-title">Play as</h2>
+          <div className="story-role-shelf" role="radiogroup" aria-labelledby="story-role-title">
+            <label className="story-role-option">
+              <input type="radio" name="story-role" value="" checked={playerRoleType === 'oc'} onChange={() => setPlayerRoleType('oc')} />
+              <span className="story-role-portrait story-role-persona" aria-hidden="true"><i className="ph-light ph-identification-card" /></span>
+              <span>Custom persona</span>
+            </label>
+            {playableCast.map(member => (
+              <label key={member.id} className="story-role-option">
+                <input type="radio" name="story-role" value={member.id} checked={playerRoleType === 'canon' && canonCastId === member.id}
+                  onChange={() => { setCanonCastId(member.id); setPlayerRoleType('canon'); }} />
+                {member.avatar ? (
+                  <img className="story-role-portrait" src={safeImageSrc(member.avatar)} alt="" onError={e => { e.currentTarget.onerror = null; e.currentTarget.src = '/favicon.svg'; }} />
+                ) : (
+                  <span className="story-role-portrait story-role-persona" aria-hidden="true">{member.name.slice(0, 1)}</span>
+                )}
+                <span>{member.name}</span>
+              </label>
+            ))}
+          </div>
+          {playerRoleType === 'oc' && (
+            <PersonaSelectBlock userSignedIn={Boolean(user)} personas={personas} personaId={personaId} onChange={setPersonaId} />
+          )}
+        </section>
+      )}
       <div className="story-lobby-grid">
         {/* Left Setup Column (Diverges by Wiki vs Original) */}
         <div className="studio-left-col">
@@ -358,7 +405,7 @@ export function StoryLobby({ storyId }: { storyId: string }) {
               <div className="double-bezel-shell">
                 <div className="double-bezel-core studio-card">
                   <div className="card-header-row">
-                    <h2 className="card-heading">1. Starting Canon Arc</h2>
+                    <h2 className="card-heading">Starting Canon Arc</h2>
                     <span className="mono-tag">{arcs.length} {arcs.length === 1 ? 'Arc' : 'Arcs'}</span>
                   </div>
                   <p className="card-hint">
@@ -434,94 +481,11 @@ export function StoryLobby({ storyId }: { storyId: string }) {
                 </div>
               </div>
 
-              {/* 2. Choose Your Role */}
-              <div className="double-bezel-shell">
-                <div className="double-bezel-core studio-card">
-                  <div className="card-header-row">
-                    <h2 className="card-heading">2. Choose Your Role</h2>
-                    <span className="mono-tag">{playerRoleType === 'canon' ? 'Canon Character' : 'Custom OC / Persona'}</span>
-                  </div>
-                  <div className="lobby-role-toggle" role="group" aria-label="Player Role Type">
-                    <button
-                      type="button"
-                      className="lobby-role-btn"
-                      aria-pressed={playerRoleType === 'oc'}
-                      onClick={() => setPlayerRoleType('oc')}
-                    >
-                      <i className="ph-light ph-identification-card" />
-                      <span>Custom OC / Persona</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="lobby-role-btn"
-                      aria-pressed={playerRoleType === 'canon'}
-                      onClick={() => {
-                        setPlayerRoleType('canon');
-                        if (!canonCastId && playableCast[0]?.id) setCanonCastId(playableCast[0].id);
-                      }}
-                    >
-                      <i className="ph-light ph-mask-happy" />
-                      <span>Step into Canon Character</span>
-                    </button>
-                  </div>
-
-                  {playerRoleType === 'oc' ? (
-                    <PersonaSelectBlock
-                      userSignedIn={Boolean(user)}
-                      personas={personas}
-                      personaId={personaId}
-                      onChange={setPersonaId}
-                    />
-                  ) : (
-                    <div style={{ marginTop: '8px' }}>
-                      {playableCast.length === 0 ? (
-                        <p className="hint">No canon cast members available to embody in this story.</p>
-                      ) : (
-                        <>
-                          <p className="card-hint" style={{ marginBottom: '8px' }}>
-                            Embody a canon character directly — the ensemble will react to you as them.
-                          </p>
-                          <div className="lobby-cast-picker">
-                            {playableCast.map((member) => {
-                              const isPicked = canonCastId === member.id;
-                              const avatarSrc = safeImageSrc(
-                                member.avatar,
-                                `https://api.dicebear.com/9.x/adventurer/svg?seed=${encodeURIComponent(member.name)}`
-                              );
-                              return (
-                                <button
-                                  key={member.id}
-                                  type="button"
-                                  className="lobby-cast-chip"
-                                  aria-pressed={isPicked}
-                                  onClick={() => setCanonCastId(member.id)}
-                                >
-                                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                                  <img
-                                    src={avatarSrc}
-                                    alt={member.name}
-                                    onError={(e) => {
-                                      e.currentTarget.onerror = null;
-                                      e.currentTarget.src = '/favicon.svg';
-                                    }}
-                                  />
-                                  <span>{member.name}</span>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </>
-                      )}
-                    </div>
-                  )}
-                </div>
-              </div>
-
               {/* 3. Canon Strictness */}
               <div className="double-bezel-shell">
                 <div className="double-bezel-core studio-card">
                   <div className="card-header-row">
-                    <h2 className="card-heading">3. Canon Strictness</h2>
+                    <h2 className="card-heading">Canon Strictness</h2>
                   </div>
                   <div className="lobby-strictness-pills" role="group" aria-label="Canon Strictness">
                     {STRICTNESS_OPTIONS.map((opt) => (
@@ -546,7 +510,7 @@ export function StoryLobby({ storyId }: { storyId: string }) {
               <div className="double-bezel-shell">
                 <div className="double-bezel-core studio-card">
                   <div className="card-header-row" style={{ flexWrap: 'wrap' }}>
-                    <h2 className="card-heading">4. Personal &ldquo;What-If&rdquo; Rules</h2>
+                    <h2 className="card-heading">Personal &ldquo;What-If&rdquo; Rules</h2>
                     <button
                       type="button"
                       className="btn-secondary btn-sm"
@@ -820,14 +784,25 @@ export function StoryLobby({ storyId }: { storyId: string }) {
                   <select
                     className="select-control"
                     id="lobbyProviderSelect"
-                    value={provider}
-                    onChange={(e) => setProvider(e.target.value)}
+                    value={resolveSupportedProvider(provider, isAdmin)}
+                    onChange={(e) => setProvider(resolveSupportedProvider(e.target.value, isAdmin))}
                   >
-                    {AI_PROVIDERS.map((p) => (
-                      <option key={p.id} value={p.id}>{p.label}</option>
+                    {getAvailableProviders(isAdmin).map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.id === 'colab_glm'
+                          ? `${p.label} · ${glmStatus?.online ? `● Online (${glmStatus.quantTier || '3.05'} bpw)` : '○ Offline'}`
+                          : p.label}
+                      </option>
                     ))}
                   </select>
                 </div>
+                {isAdmin && (
+                  <div style={{ marginTop: '6px', fontSize: '.74rem', color: glmStatus?.online ? '#34d399' : 'var(--text-muted)' }}>
+                    {glmStatus?.online
+                      ? `● Colab G4 Online (${glmStatus.quantTier || '3.05'} bpw)`
+                      : '○ Colab G4 Offline'}
+                  </div>
+                )}
               </div>
 
               <button

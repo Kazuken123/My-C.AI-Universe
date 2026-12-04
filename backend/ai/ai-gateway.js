@@ -10,7 +10,14 @@ import { compileStorySystemPrompt, buildStoryDepth0Anchor } from './prompt/ensem
 import { findBalancedJsonEnd, stripStateTags } from '../services/relationship.service.js';
 import { buildResponseAlternativesNote } from './prompt/responseAlternatives.js';
 
-export const ALLOWED_PROVIDERS = ['gemini', 'ollama', 'modal_gemma'];
+export const ALLOWED_PROVIDERS = ['gemini', 'ollama', 'modal_gemma', 'colab_glm'];
+
+export function enforceProviderAccess(provider, user = null) {
+  if (provider === 'colab_glm' && user?.role !== 'admin') {
+    return 'gemini';
+  }
+  return provider;
+}
 
 export const PERMISSIVE_SAFETY_SETTINGS = [
   { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'BLOCK_NONE' },
@@ -79,8 +86,8 @@ export function resolveProviderForCharacter(character, requestedProvider, allowe
 
   if (character?.mode !== 'story' && isKanaArima(character)) {
     if (hasValidModalEndpoint()) {
-      if (normalizedRequested === 'ollama') {
-        return 'ollama';
+      if (normalizedRequested === 'ollama' || normalizedRequested === 'colab_glm') {
+        return normalizedRequested;
       }
       return 'modal_gemma';
     }
@@ -96,6 +103,9 @@ export function resolveProviderForCharacter(character, requestedProvider, allowe
 export function resolveModel({ provider = 'gemini', task = 'chat', modelOverride } = {}) {
   if (modelOverride && typeof modelOverride === 'string') {
     return modelOverride;
+  }
+  if (provider === 'colab_glm') {
+    return process.env.GLM_MODEL || config.GLM_MODEL || 'glm-5.3-flash-uncensored-3.05bpw';
   }
   if (provider === 'modal_gemma') {
     return process.env.MODAL_MODEL || 'gemma-4-thinking';
@@ -115,6 +125,9 @@ export function resolveModel({ provider = 'gemini', task = 'chat', modelOverride
 export function defaultTimeoutFor(provider, opts = {}) {
   if (typeof opts?.timeout === 'number' && opts.timeout > 0) {
     return opts.timeout;
+  }
+  if (provider === 'colab_glm') {
+    return config.GLM_TIMEOUT || 120000;
   }
   if (provider === 'modal_gemma') {
     return config.MODAL_TIMEOUT || 120000;
@@ -398,7 +411,7 @@ export class AIGateway {
   }
 
   #fallbackProviderFor(preferredName) {
-    if (preferredName === 'modal_gemma') return 'gemini';
+    if (preferredName === 'modal_gemma' || preferredName === 'colab_glm') return 'gemini';
     return preferredName === 'ollama' ? 'gemini' : 'ollama';
   }
 

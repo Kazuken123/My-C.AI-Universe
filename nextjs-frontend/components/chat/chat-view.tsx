@@ -11,7 +11,9 @@ import {
   resolveSupportedProvider,
   sanitizeTextForSpeech,
   setActiveSessionForCharacter,
+  type GlmReasoningLevel,
 } from '@/lib/chat-utils';
+import type { GlmEndpointStatus } from '@/types/api';
 import { ChatSessionModel } from '../../../frontend/js/shared/chat-session-model.js';
 import { useAuth } from '@/context/auth-context';
 import { ChatHeader } from './chat-header';
@@ -34,6 +36,7 @@ export function ChatView({
   initialSessionId,
 }: ChatViewProps) {
   const { user, loading: authLoading } = useAuth();
+  const isAdmin = user?.role === 'admin';
 
   // State
   const [character, setCharacter] = useState<Character | null>(null);
@@ -41,6 +44,8 @@ export function ChatView({
   const [personas, setPersonas] = useState<UserPersona[]>([]);
   const [activePersonaId, setActivePersonaId] = useState<string>('persona_default');
   const [aiProvider, setAiProvider] = useState<string>('gemini');
+  const [reasoningLevel, setReasoningLevel] = useState<GlmReasoningLevel>('off');
+  const [glmStatus, setGlmStatus] = useState<GlmEndpointStatus | null>(null);
   const [autoTTS, setAutoTTS] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
 
@@ -183,10 +188,26 @@ export function ChatView({
     if (next.characterId !== characterId) throw new Error('This chat belongs to another character.');
     setActiveSessionForCharacter(characterId, next.id);
     sessionModelRef.current?.setSession(next, { defaultPersonaId });
-    setAiProvider(resolveSupportedProvider(next.provider));
+    setAiProvider(resolveSupportedProvider(next.provider, isAdmin));
     setActivePersonaId(next.personaId || defaultPersonaId);
     setSession(next);
-  }, [characterId]);
+  }, [characterId, isAdmin]);
+
+  useEffect(() => {
+    if (!isAdmin) {
+      setGlmStatus(null);
+      return;
+    }
+    let cancelled = false;
+    api.getColabGlmStatus({ silent: true })
+      .then((status) => {
+        if (!cancelled) setGlmStatus(status);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isAdmin]);
 
   const initWorkspace = useCallback(async () => {
     const request = ++sessionRequest.current;
@@ -346,6 +367,7 @@ export function ChatView({
           sessionId: session.id,
           personaId: activePersonaId,
           provider: aiProvider,
+          ...(aiProvider === 'colab_glm' ? { reasoningLevel } : {}),
           message: text,
           memory: memoryPayload,
         },
@@ -430,6 +452,7 @@ export function ChatView({
         sessionId: session.id,
         personaId: activePersonaId,
         provider: aiProvider,
+        ...(aiProvider === 'colab_glm' ? { reasoningLevel } : {}),
         message: '',
         continue: true,
       });
@@ -516,6 +539,7 @@ export function ChatView({
         sessionId: session.id,
         personaId: activePersonaId,
         provider: aiProvider,
+        ...(aiProvider === 'colab_glm' ? { reasoningLevel } : {}),
         message: '',
         regenerate: true,
         messageId,
@@ -673,7 +697,11 @@ export function ChatView({
         activePersonaId={activePersonaId}
         onSelectPersona={setActivePersonaId}
         aiProvider={aiProvider}
-        onSelectProvider={setAiProvider}
+        onSelectProvider={(nextProv) => setAiProvider(resolveSupportedProvider(nextProv, isAdmin))}
+        isAdmin={isAdmin}
+        glmStatus={glmStatus}
+        reasoningLevel={reasoningLevel}
+        onSelectReasoningLevel={setReasoningLevel}
         autoTTS={autoTTS}
         onToggleTTS={() => setAutoTTS((prev) => !prev)}
         onOpenRelationshipModal={() => setIsRelationshipModalOpen(true)}

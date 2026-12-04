@@ -211,6 +211,31 @@ export interface CreateStorySessionPayload extends StorySessionConfig {
   provider?: string;
 }
 
+export type ReasoningLevel = 'off' | 'low' | 'medium' | 'high';
+
+export interface GlmEndpointStatus {
+  configured: boolean;
+  online: boolean;
+  status: 'online' | 'offline' | 'unconfigured';
+  endpointUrl: string | null;
+  modelName: string;
+  quantTier: string | null;
+  maxContext: number | null;
+  source: string | null;
+  updatedAt: string | null;
+  checkedAt: string;
+  latencyMs: number | null;
+  models: string[];
+  error: string | null;
+}
+
+export interface UpdateGlmEndpointPayload {
+  endpointUrl: string;
+  modelName?: string;
+  quantTier?: string;
+  maxContext?: number;
+}
+
 export interface StoryTurnStreamPayload {
   sessionId: string;
   storyId?: string;
@@ -221,6 +246,7 @@ export interface StoryTurnStreamPayload {
   regenerate?: boolean;
   messageId?: string;
   provider?: string;
+  reasoningLevel?: ReasoningLevel;
   personaId?: string;
   memory?: Array<{ role: string; content: string }>;
 }
@@ -403,4 +429,7 @@ export class UniverseClient {
   deleteAdminCharacter(characterId: string): Promise<any>;
   getAdminRateLimits(options?: UniverseRequestOptions): Promise<any>;
   unblockClient(key: string, limiter?: string): Promise<any>;
+  getColabGlmStatus(options?: UniverseRequestOptions & { force?: boolean }): Promise<GlmEndpointStatus>;
+  updateColabGlmEndpoint(payload: UpdateGlmEndpointPayload): Promise<GlmEndpointStatus & { success?: boolean }>;
+  clearColabGlmEndpoint(): Promise<GlmEndpointStatus & { success?: boolean }>;
 }

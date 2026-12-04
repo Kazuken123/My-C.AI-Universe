@@ -1,5 +1,19 @@
 # 📈 Project Progress & Architecture Log — My C.AI Universe
 
+## 2026-12-04 - Fully Cloud GLM-5.3-Flash (Colab G4 RTX PRO 6000) Integration
+
+- **Architecture & Cloud Workflow**:
+  - **Browser-Only Colab G4 Notebook (`notebooks/colab-g4-glm53-cloud.ipynb`)**: 4-cell nbformat 4.5 notebook running on Google Colab G4 (RTX PRO 6000 Blackwell 96 GB). Reads `RENDER_BASE_URL`, `GLM_WEBHOOK_SECRET`, and `GLM_API_KEY` from Colab Secrets (`userdata.get`), builds `mw00/project-maya` (`sm_120`), downloads DFlash2 + `MikeRoz/GLM-5.3-Flash-Uncensored` (`3.05 bpw` default; selectable `2.51` / `3.05` / `4.05` and `131072` / `262144` context), wraps Maya (`127.0.0.1:8090`) behind a hardened `/v1/*`-only streaming Bearer Auth Proxy (`127.0.0.1:8091`, constant-time `hmac.compare_digest`, path normalization blocking `..` and double-percent-encoding `%252e%252e`, stripped subprocess secrets), exposes it over `cloudflared`, and auto-registers/unregisters the live URL on Render.
+  - **Turso-Safe Runtime Registry (`backend/db/migrations/20261204-runtime-settings.js`, `backend/db/schema.sql`, `backend/db/database.js`, `backend/repositories/RuntimeSettingsRepository.js`)**: Idempotent `runtime_settings` table (zero `PRAGMA legacy_alter_table`) with 10s TTL cached JSON repository.
+  - **Signed Webhook, SSRF Guards & Admin Endpoints (`backend/services/colab-glm.service.js`, `backend/routes/admin.route.js`, `backend/controllers/admin.controller.js`, `backend/config/index.js`)**: Fail-closed `verifyGlmWebhookSecret` (`503` unset / `401` invalid via `crypto.timingSafeEqual`) on `POST /api/integrations/colab-glm/register|unregister`; SSRF-hardened `validateEndpointUrl` (HTTPS-only outside dev/test, blocks private/loopback/link-local/credentials, enforces `GLM_ALLOWED_HOSTS` `.trycloudflare.com`, `redirect: 'error'`); and `requireAdmin`-protected `GET/PUT/DELETE /api/admin/glm-endpoint` with 15s cached health probe (`?force=true` bypass).
+  - **Admin-Only `ColabGlmPort` & Reasoning Levels (`backend/ai/providers/colabGlm.js`, `backend/ai/ai-gateway.js`, `backend/services/chat-turn.pipeline.js`, `backend/controllers/story.controller.js`, `backend/services/response-lab.service.js`)**: OpenAI-compatible provider supporting `reasoningLevel` (`off` | `low` | `medium` | `high`) with `chat_template_kwargs.enable_thinking`, `reasoning_effort`, dynamic `max_tokens` headroom, chunk-safe `<think>...</think>` + `reasoning_content` stripping, Kana Arima override exemption, strict `enforceProviderAccess` admin gating (downgrading non-admins and scrubbing stale `session.provider = 'colab_glm'` rows), and instant `503` -> Gemini failover when offline.
+  - **Cross-Frontend Parity (`frontend/`, `nextjs-frontend/`)**: Shared client (`universe-client.js`, `chat-session-model.js`), Express (`chat.html`, `chat.js`, `story-lobby.js`, `admin.html`, `admin-page.js`), and Next.js (`lib/chat-utils.ts`, `components/chat/`, `components/story/`, `components/layout/sidebar.tsx`, `app/admin/page.tsx`) expose admin-only `GLM-5.3-Flash (Colab G4)` selection with live `● Online` / `○ Offline` badges, Reasoning Level selector, and Admin SOC endpoint controls.
+- **Verification**:
+  - `npm run check`: `226/226` JS files passed (`0` failed).
+  - `tests/colab-glm.test.mjs`: `6/6` tests passed (webhook auth, SSRF guards, SQLite persistence, non-admin gating across 1:1/Story/Response Lab + stale DB rows, reasoning levels + chunk-split `<think>` stripping, offline/`530` Gemini fallback, and Colab proxy path-traversal checks).
+  - `npm test`: `70/71` test files passed (`1` unrelated failure in `tests/story-migration.test.mjs` Slice A2 caused by separate local uncommitted Oshi no Ko WIP in `scripts/migrate-to-turso.js`).
+  - `nextjs-frontend`: `npm test` (`19/19`), `npm run typecheck` (`0` errors), and `npm run build` (`15/15` routes) passed.
+
 ## 2026-12-03 - Global Settings Popup Modal & Ergonomic Active Storylines Sidebar
 
 - **Problems Addressed**:

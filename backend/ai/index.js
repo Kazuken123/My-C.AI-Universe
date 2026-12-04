@@ -1,10 +1,11 @@
-import { geminiProvider, ollamaProvider, modalGemmaProvider } from './providers/index.js';
+import { geminiProvider, ollamaProvider, modalGemmaProvider, colabGlmProvider } from './providers/index.js';
 import { AIGateway } from './ai-gateway.js';
 
 export {
   AIGateway,
   ALLOWED_PROVIDERS,
   PERMISSIVE_SAFETY_SETTINGS,
+  enforceProviderAccess,
   normalizeProvider,
   normalizeProviderName,
   resolveStoredProvider,
@@ -31,7 +32,8 @@ export const aiGateway = new AIGateway({
   ports: {
     gemini: geminiProvider,
     ollama: ollamaProvider,
-    modal_gemma: modalGemmaProvider
+    modal_gemma: modalGemmaProvider,
+    colab_glm: colabGlmProvider
   }
 });
 

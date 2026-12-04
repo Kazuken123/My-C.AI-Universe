@@ -25,6 +25,7 @@ export class ChatSessionModel {
       storyState: null,
       activeDirectorBeat: null,
       provider: 'gemini',
+      reasoningLevel: 'off',
       activePersonaId: 'persona_default',
       isStreaming: false,
       streamingBuffer: '',
@@ -79,6 +80,14 @@ export class ChatSessionModel {
   setProvider(provider) {
     if (!provider) return;
     this.state = { ...this.state, provider };
+    this._emit();
+  }
+
+  setReasoningLevel(reasoningLevel) {
+    const allowed = ['off', 'low', 'medium', 'high'];
+    const clean = typeof reasoningLevel === 'string' ? reasoningLevel.trim().toLowerCase() : 'off';
+    const next = allowed.includes(clean) ? clean : 'off';
+    this.state = { ...this.state, reasoningLevel: next };
     this._emit();
   }
 
@@ -293,7 +302,7 @@ export class ChatSessionModel {
   }
 
   async sendMessage(text, { onToken, onDone, onDirector, onError, autoPlay = false, memoryLimit = 40 } = {}) {
-    const { character, story, session, isStreaming, activePersonaId, provider } = this.state;
+    const { character, story, session, isStreaming, activePersonaId, provider, reasoningLevel } = this.state;
     if (!session || isStreaming) return null;
 
     const isStory = this._isStoryMode(session);
@@ -344,6 +353,7 @@ export class ChatSessionModel {
       sessionId: session.id,
       personaId: activePersonaId,
       provider,
+      ...(provider === 'colab_glm' ? { reasoningLevel } : {}),
       message: autoPlay ? (text || '') : text,
       ...(autoPlay ? { autoPlay: true } : {}),
       memory: memoryPayload,
@@ -432,7 +442,7 @@ export class ChatSessionModel {
   }
 
   async regenerateVariant(messageId, overrides = {}) {
-    const { character, story, session, activePersonaId, provider } = this.state;
+    const { character, story, session, activePersonaId, provider, reasoningLevel } = this.state;
     if (!session) return null;
     const isStory = this._isStoryMode(session);
     const storyId = story?.id || session.storyId;
@@ -443,6 +453,7 @@ export class ChatSessionModel {
       sessionId: session.id,
       personaId: activePersonaId,
       provider,
+      ...(provider === 'colab_glm' ? { reasoningLevel } : {}),
       message: '',
       regenerate: true,
       messageId,
@@ -478,7 +489,7 @@ export class ChatSessionModel {
   }
 
   async continueScene(overrides = {}) {
-    const { character, story, session, activePersonaId, provider } = this.state;
+    const { character, story, session, activePersonaId, provider, reasoningLevel } = this.state;
     if (!session) return null;
     const isStory = this._isStoryMode(session);
     const storyId = story?.id || session.storyId;
@@ -489,6 +500,7 @@ export class ChatSessionModel {
       sessionId: session.id,
       personaId: activePersonaId,
       provider,
+      ...(provider === 'colab_glm' ? { reasoningLevel } : {}),
       message: '',
       continue: true,
       ...overrides,

@@ -87,6 +87,37 @@ class AdminPageController {
         this.renderCharacters();
       });
     }
+
+    // Colab G4 GLM controls
+    document.getElementById('btnGlmTest')?.addEventListener('click', async () => {
+      const ok = await this.loadGlmEndpoint({ force: true });
+      if (ok) showToast('Colab GLM connection probe complete');
+    });
+
+    document.getElementById('btnGlmClear')?.addEventListener('click', async () => {
+      try {
+        const res = await api.clearColabGlmEndpoint();
+        this.renderGlmEndpoint(res);
+        showToast('Colab GLM endpoint cleared');
+      } catch (err) {
+        showToast('Failed to clear endpoint: ' + err.message);
+      }
+    });
+
+    document.getElementById('glmEndpointForm')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const endpointUrl = document.getElementById('glmEndpointInput')?.value?.trim() || '';
+      const quantTier = document.getElementById('glmQuantInput')?.value?.trim() || '3.05';
+      const maxContextRaw = document.getElementById('glmContextInput')?.value;
+      const maxContext = maxContextRaw ? Number(maxContextRaw) : 131072;
+      try {
+        const res = await api.updateColabGlmEndpoint({ endpointUrl, quantTier, maxContext });
+        this.renderGlmEndpoint(res);
+        showToast('Colab GLM endpoint updated');
+      } catch (err) {
+        showToast('Failed to update endpoint: ' + err.message);
+      }
+    });
   }
 
   switchTab(tab) {
@@ -112,9 +143,51 @@ class AdminPageController {
   async loadAll() {
     await Promise.all([
       this.loadOverview(),
+      this.loadGlmEndpoint(),
       this.loadUsers(),
       this.loadCharacters()
     ]);
+  }
+
+  async loadGlmEndpoint({ force = false } = {}) {
+    try {
+      const status = await api.getColabGlmStatus({ force, silent: !force });
+      this.renderGlmEndpoint(status);
+      return true;
+    } catch (err) {
+      if (force) showToast('Failed to probe Colab GLM: ' + err.message);
+      return false;
+    }
+  }
+
+  renderGlmEndpoint(status) {
+    if (!status) return;
+    const badge = document.getElementById('glmAdminBadge');
+    const endpointEl = document.getElementById('glmEndpointDisplay');
+    const sourceEl = document.getElementById('glmSourceDisplay');
+    const modelEl = document.getElementById('glmModelDisplay');
+    const contextEl = document.getElementById('glmContextDisplay');
+    const latencyEl = document.getElementById('glmLatencyDisplay');
+    const errorEl = document.getElementById('glmErrorDisplay');
+    const endpointInput = document.getElementById('glmEndpointInput');
+    const quantInput = document.getElementById('glmQuantInput');
+    const contextInput = document.getElementById('glmContextInput');
+
+    if (badge) {
+      badge.className = `badge-pill ${status.online ? 'badge-pass' : 'badge-warn'}`;
+      badge.textContent = status.online
+        ? `● Online (${status.quantTier || '3.05'} bpw)`
+        : (status.configured ? '○ Offline' : '○ Unconfigured');
+    }
+    if (endpointEl) endpointEl.textContent = status.endpointUrl || 'Unconfigured';
+    if (sourceEl) sourceEl.textContent = `Source: ${status.source || '--'}`;
+    if (modelEl) modelEl.textContent = status.modelName || '--';
+    if (contextEl) contextEl.textContent = status.maxContext ? `Context: ${Number(status.maxContext).toLocaleString()} tokens` : 'Context: --';
+    if (latencyEl) latencyEl.textContent = status.latencyMs !== null && status.latencyMs !== undefined ? `${status.latencyMs} ms` : '--';
+    if (errorEl) errorEl.textContent = status.error || (status.online ? 'Healthy (/v1/models OK)' : 'Waiting for Colab registration');
+    if (endpointInput) endpointInput.value = status.endpointUrl || '';
+    if (quantInput) quantInput.value = status.quantTier || '3.05';
+    if (contextInput) contextInput.value = String(status.maxContext || 131072);
   }
 
   async loadOverview(silent = false) {

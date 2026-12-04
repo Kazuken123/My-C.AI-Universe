@@ -37,6 +37,12 @@ export const config = {
   MODAL_API_KEY: process.env.MODAL_API_KEY || 'universe-secret-key-2026',
   MODAL_MODEL: process.env.MODAL_MODEL || 'gemma-4-thinking',
   MODAL_TIMEOUT: Number(process.env.MODAL_TIMEOUT) || 120000,
+  GLM_ENDPOINT_URL: process.env.GLM_ENDPOINT_URL || '',
+  GLM_API_KEY: process.env.GLM_API_KEY || '',
+  GLM_WEBHOOK_SECRET: process.env.GLM_WEBHOOK_SECRET || '',
+  GLM_MODEL: process.env.GLM_MODEL || 'glm-5.3-flash-uncensored-3.05bpw',
+  GLM_TIMEOUT: Number(process.env.GLM_TIMEOUT) || 120000,
+  GLM_ALLOWED_HOSTS: process.env.GLM_ALLOWED_HOSTS || '.trycloudflare.com',
 
   // Database & Persistence
   TURSO_DATABASE_URL: process.env.TURSO_DATABASE_URL || '',
