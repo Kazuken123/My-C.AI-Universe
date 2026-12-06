@@ -38,7 +38,7 @@ export class GeminiPort {
   }
 
   #getModelsToTry() {
-    return [...new Set([this.modelName, this.fallbackModelName].filter(Boolean))];
+    return [...new Set([this.modelName, this.fallbackModelName, 'gemini-2.5-flash'].filter(Boolean))];
   }
 
   #toGeminiContents(turns) {
@@ -217,7 +217,8 @@ export class GeminiPort {
       buildNormalizedTurns({ character, userMsg, memory, options: { ...options, provider: 'gemini' } })
     );
     const modelsToTry = options.modelOverride ? [options.modelOverride] : this.#getModelsToTry();
-    const streamTimeout = options.timeout || config.GEMINI_STREAM_TIMEOUT || 18000;
+    const isStory = Boolean(options.storyMode || options.mode === 'story');
+    const streamTimeout = options.timeout || (isStory ? (config.AI_TIMEOUT || 30000) : (config.GEMINI_STREAM_TIMEOUT || 18000));
     let lastError = null;
 
     for (let i = 0; i < modelsToTry.length; i++) {
@@ -249,9 +250,11 @@ export class GeminiPort {
           });
 
           let finished = false;
+          let lastFinishReason = null;
           for await (const chunk of stream) {
             const reason = chunk.candidates?.[0]?.finishReason;
             if (reason) {
+              lastFinishReason = reason;
               if (options.requireComplete && reason !== 'STOP') throw new AIError('Character response did not complete', 503);
               finished = reason === 'STOP';
             }
@@ -260,6 +263,9 @@ export class GeminiPort {
               hasYielded = true;
               yield text;
             }
+          }
+          if (!hasYielded && lastFinishReason && ['SAFETY', 'PROHIBITED_CONTENT', 'BLOCKLIST', 'SPII'].includes(lastFinishReason)) {
+            throw new AIError(`Gemini safety filter blocked response: ${lastFinishReason}`, 400);
           }
           if (options.requireComplete && !finished) throw new AIError('Stream ended without a completion marker', 503);
           return;
@@ -297,6 +303,16 @@ export class GeminiPort {
     }
 
     if (lastError) {
+      if (lastError instanceof AIError) throw lastError;
+      if (lastError?.message?.includes('quota') || lastError?.message?.includes('rate limit') || lastError?.message?.includes('RESOURCE_EXHAUSTED') || lastError?.status === 429) {
+        throw new AIError('Gemini quota exceeded', 429, lastError);
+      }
+      if (lastError?.message?.includes('API_KEY') || lastError?.status === 401) {
+        throw new AIError('Invalid Gemini API key', 401, lastError);
+      }
+      if (lastError?.status === 403) {
+        throw new AIError('Gemini access forbidden', 403, lastError);
+      }
       throw new AIError(lastError.message || 'Gemini streaming failed', 503, lastError);
     }
   }

@@ -1,5 +1,19 @@
 # 📈 Project Progress & Architecture Log — My C.AI Universe
 
+## 2026-12-06 - Story Mode Silent Fallback Fix, 3rd Gemini Backup Model & Story Regenerate Prose Fix
+
+- **Root Cause Diagnosis**:
+  - Canned replies like `"*Oshi no Ko pauses for a beat, looking at Tony with a thoughtful glance.*"` and `"*Oshi no Ko shifts slightly, watching Tony with curiosity to see what they will do next.*"` originated in `AIGateway.#buildInCharacterFallback` whenever `gemini` failed before first token (e.g., `429` quota, `503` overload, `404` deprecated fallback model, or `18s` stream timeout) and fallback `ollama` (`localhost:11434`) threw `ECONNREFUSED`. `AIGateway` overwrote the real Gemini `AIError` with Ollama's `fetch failed`, silently returned a fake character beat using the Story title `"Oshi no Ko"` as a person, and saved it to Turso as an HTTP `200` turn.
+  - Additionally, Story Mode Regenerate (`ChatTurnPipeline.#executeStoryTurn`) passed `labAlternatives: existingVariants.length > 0`, putting `GeminiPort.generateChat` into raw JSON schema mode (`{ "alternatives": [...] }`) without parsing the JSON.
+- **Fixes Implemented (`backend/ai/providers/gemini.js`, `backend/ai/ai-gateway.js`, `backend/services/chat-turn.pipeline.js`, `backend/controllers/chat.controller.js`, `frontend/js/chat.js`)**:
+  - Restored `'gemini-2.5-flash'` as the 3rd fallback model in `GeminiPort.#getModelsToTry()` (after `this.modelName` and `this.fallbackModelName`), raised Story Mode stream timeout to `30000ms`, mapped stream `429`/`401`/`403` and 0-chunk safety blocks to explicit `AIError`s.
+  - Preserved `primaryErr` (`AIError`) across unreachable `ollama` fallback in `AIGateway.chatStream` and `AIGateway.#processQueue`, added `options.failOnProviderError` support (enabled for Story Mode turns and regenerations so failed provider calls never pollute Turso with fake stubs), and hardened `#buildInCharacterFallback` so Story Mode never uses the Story title as a character name.
+  - Removed `labAlternatives` from Story Mode Regenerate in `ChatTurnPipeline.#executeStoryTurn` so regenerated Story variants return clean multi-speaker prose respecting `sessionOverrides`.
+  - Surfaced safe `AIError.message` through `ChatController.sendChatMessage` SSE error events and `frontend/js/chat.js` toasts so users see real provider failures (e.g. quota/rate limits) instead of generic masks.
+- **Verification**:
+  - Added `tests/story-fallback-and-regen.test.mjs` (`5/5` tests covering Story error propagation, Story Regenerate prose mode, 3-tier Gemini model failover, Story title guard in fallback, and SSE `AIError` surfacing) and verified live Story Regenerate prose output.
+  - `npm run check`: `236/236` JS files passed (`0` failed); `npm test`: `74/74` test files passed (`0` failed); `nextjs-frontend`: `npm test` (`19/19`) and `npm run typecheck` (`0` errors) passed.
+
 ## 2026-12-06 - Transparent Black Glass Taskbar (Right-Fading Gradient), Switch, Search & Scene Spark
 
 - **Transparent Black Glass Taskbar with Rightward Glass Fade (`frontend/css/orbit.css`, `frontend/css/atlas.css`, `nextjs-frontend/components/layout/{mobile-header.tsx,mobile-nav.tsx}`)**:

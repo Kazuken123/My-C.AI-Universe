@@ -259,7 +259,10 @@ export class ChatController extends BaseController {
       return this.sendJson(res, result);
     } catch (error) {
       if (res.headersSent) {
-        sse?.writeEvent({ error: 'Turn could not be saved. Reload the conversation before retrying.' });
+        const safeMsg = error?.name === 'AIError' && error?.message
+          ? error.message
+          : 'Turn could not be saved. Reload the conversation before retrying.';
+        sse?.writeEvent({ error: safeMsg });
         return sse?.end();
       }
       return this.handleError(res, error, 'Chat service temporarily unavailable');

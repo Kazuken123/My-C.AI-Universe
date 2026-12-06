@@ -455,13 +455,17 @@ export class AIGateway {
         }
         console.warn(`[AI GATEWAY] Primary streaming provider ${preferredName} failed before first token, falling back to ${fallbackName}:`, streamErr?.message);
         if (!fallbackProvider) throw streamErr;
-        const fallbackStream = invokeChatStream(fallbackProvider, character, userMsg, memory, safeOptions);
-        if (fallbackStream) {
-          for await (const token of fallbackStream) {
-            yield token;
+        try {
+          const fallbackStream = invokeChatStream(fallbackProvider, character, userMsg, memory, safeOptions);
+          if (fallbackStream) {
+            for await (const token of fallbackStream) {
+              yield token;
+            }
+          } else {
+            yield await invokeChat(fallbackProvider, character, userMsg, memory, safeOptions);
           }
-        } else {
-          yield await invokeChat(fallbackProvider, character, userMsg, memory, safeOptions);
+        } catch (fallbackErr) {
+          throw (streamErr instanceof AIError ? streamErr : fallbackErr);
         }
       }
     } else {
@@ -583,7 +587,9 @@ export class AIGateway {
               if (!fallbackProvider) throw primaryErr;
               response = await invokeChat(fallbackProvider, character, userMsg, memory, options);
             } catch (fallbackError) {
-              if (options.requireComplete) throw fallbackError;
+              if (options.requireComplete || options.failOnProviderError) {
+                throw (primaryErr instanceof AIError ? primaryErr : fallbackError);
+              }
               response = this.#buildInCharacterFallback(character, userMsg, options);
             }
           }
@@ -599,7 +605,11 @@ export class AIGateway {
   }
 
   #buildInCharacterFallback(character, userMsg, options = {}) {
-    const name = character.name || 'Character';
+    const isStory = isStoryModeRequest(character, options);
+    const activeCastName = isStory
+      ? (options.storyState?.presentCastNames?.find(Boolean) || options.story?.cast?.find(c => c?.name)?.name || '')
+      : '';
+    const name = isStory ? (activeCastName || 'The scene') : (character.name || 'Character');
     const userName = options.persona?.name || 'friend';
     const rawText = String(userMsg || '').trim();
 
@@ -610,6 +620,10 @@ export class AIGateway {
       rawText.includes('Continue the scene') ||
       rawText.includes('[Scene Continuation') ||
       rawText.startsWith('[');
+
+    if (isStory && !activeCastName) {
+      return `*The room falls quiet for a beat as the cast exchanges glances, waiting on ${userName}'s next move.*`;
+    }
 
     const continuationBeats = [
       `*${name} stays close in the quiet moment, letting the air settle before looking over at ${userName}.*`,

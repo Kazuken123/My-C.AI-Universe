@@ -900,7 +900,7 @@ ${existingVariants.length > 0 ? `- Do NOT repeat previous takes:\n${existingVari
         fallbackContinuationPrompt: isAutoOrigin,
         isRegenerate: true,
         excludeVariants: existingVariants,
-        labAlternatives: existingVariants.length > 0
+        failOnProviderError: true
       };
 
       const rawReply = await this.ai.chat(storySubject, promptInput, historyBeforeTarget, regenAiOptions);
@@ -985,6 +985,7 @@ ${existingVariants.length > 0 ? `- Do NOT repeat previous takes:\n${existingVari
       userMsg: isAutoAdvance ? '' : trimmedMessage,
       provider: resolvedProvider,
       reasoningLevel,
+      failOnProviderError: true,
       onLorebookResolved: (res) => {
         triggeredLoreIds = Array.isArray(res?.triggeredLoreIds) ? res.triggeredLoreIds : [];
       }
@@ -1012,6 +1013,7 @@ ${existingVariants.length > 0 ? `- Do NOT repeat previous takes:\n${existingVari
       } catch (streamErr) {
         console.warn('[CHAT PIPELINE] Story streaming fallback:', streamErr.message);
         if (fullReply) throw streamErr;
+        if ([400, 401, 403, 429].includes(streamErr?.status)) throw streamErr;
         fullReply = await this.ai.chat(storySubject, userInputForAi, effectiveHistory, aiOptions);
         const { cleanText: fallbackClean } = this.relationshipService.extractAndStripStateTag(fullReply);
         onToken?.(fallbackClean);

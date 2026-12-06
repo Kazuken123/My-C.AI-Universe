@@ -2666,7 +2666,10 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
         chatInput.value = text;
         chatInput.dispatchEvent(new Event('input', { bubbles: true }));
       }
-      showToast('Connection interrupted. Review the conversation before sending again.');
+      const errMsg = streamError?.message && !/^Failed to fetch$/i.test(streamError.message)
+        ? streamError.message
+        : 'Connection interrupted. Review the conversation before sending again.';
+      showToast(errMsg);
     } finally {
       isSending = false;
       setComposerBusy(false);
