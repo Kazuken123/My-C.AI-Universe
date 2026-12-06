@@ -8,8 +8,11 @@
 - **Crystal-Transparent Black Glass Controls (`frontend/css/orbit.css`, `frontend/css/atlas.css`)**:
   - Upgraded the `Characters | Stories` mode switch (`nav.atlas-discover-mode-toggle`), Discover search bar (`.universe-searchbar .search-box`), sidebar storyline search (`.sidebar-storylines-filter-input`), and `Scene spark` pill/panel (`.universe-island`) to low-alpha smoked black glass with `backdrop-filter: blur(18–26px) saturate(165–170%)` and specular top rims.
   - Added crisp white text/placeholder contrast and soft dark text-shadows on the search bar and `YOUR UNIVERSE Discover` header so labels stay legible over bright accretion disk and galaxy highlights.
+- **Hover-Only Progressive Edge Blur on Character Rail (`frontend/css/orbit.css`, `tests/dashboard-story-and-taskbar-ui.test.mjs`)**:
+  - Updated `.rail-arrow` (`<` / `>`) to stay hidden at rest (`opacity: 0`) and fade in smoothly only when hovering or focusing `.character-rail` (preserving touch visibility under `@media (hover: none)`).
+  - Replaced the narrow single-layer blur strip with a wide (`clamp(96px, 9.5vw, 140px)`), vertically aligned (`top: 0; bottom: 18px`) two-stage progressive edge blur (`::before` `blur(8px)` soft inner veil + `::after` `blur(22px)` outer-edge optical blur) with multi-stop directional masks that intensify smoothly toward the left/right edge.
 - **Verification**:
-  - Updated `tests/dashboard-story-and-taskbar-ui.test.mjs` for transparent black glass and right-gradient taskbar invariants.
+  - Updated `tests/dashboard-story-and-taskbar-ui.test.mjs` for hover-only progressive blur and transparent black glass invariants.
   - Live `1440×900` visual browser verification confirmed transparent refraction on `/` and `/stories` with zero hard sidebar divider and zero purple tokens.
   - `npm run check`: `235/235` JS files passed (`0` failed); `npm test`: `73/73` test files passed (`0` failed); `nextjs-frontend`: `npm test` (`19/19`), `npm run typecheck` (`0` errors), and `npm run build` (`15/15` routes) passed.
 

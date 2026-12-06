@@ -43,14 +43,18 @@ test('Stories catalog keeps Oshi no Ko in the stories grid in both Express and N
   assert.match(atlasCss, /\.orbit-discover\[data-discover-mode="stories"\]\s+\.bento-character-grid\.character-track\s*\{/);
 });
 
-test('Character rail uses gradient blur rectangles and pure horizontal scroll without bounce keyframes', () => {
+test('Character rail uses hover-only progressive edge blur rectangles and pure horizontal scroll without bounce keyframes', () => {
   const orbitCss = read('frontend/css/orbit.css');
 
-  assert.match(orbitCss, /\.rail-arrow\s*\{[^}]*border-radius:\s*0;/s);
+  assert.match(orbitCss, /\.rail-arrow\s*\{[^}]*border-radius:\s*0;[^}]*opacity:\s*0;/s);
   assert.doesNotMatch(orbitCss, /\.rail-arrow\s*\{[^}]*border-radius:\s*999px/s);
+  assert.match(orbitCss, /\.character-rail:hover\s+\.rail-arrow[\s\S]*?opacity:\s*1;/);
   assert.match(orbitCss, /\.rail-arrow::before\s*\{[^}]*backdrop-filter:\s*blur\(/s);
+  assert.match(orbitCss, /\.rail-arrow::after\s*\{[^}]*backdrop-filter:\s*blur\(/s);
   assert.match(orbitCss, /\.rail-prev::before\s*\{[^}]*mask-image:\s*linear-gradient\(/s);
+  assert.match(orbitCss, /\.rail-prev::after\s*\{[^}]*mask-image:\s*linear-gradient\(/s);
   assert.match(orbitCss, /\.rail-next::before\s*\{[^}]*mask-image:\s*linear-gradient\(/s);
+  assert.match(orbitCss, /\.rail-next::after\s*\{[^}]*mask-image:\s*linear-gradient\(/s);
   assert.doesNotMatch(orbitCss, /orbitRailSwipeNext|orbitRailSwipePrev/);
 });
 

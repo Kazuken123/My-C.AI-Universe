@@ -649,40 +649,49 @@
 .rail-arrow {
   position: absolute;
   top: 0;
-  bottom: 8px;
+  bottom: 18px;
   z-index: 10;
   display: flex;
   align-items: center;
-  width: clamp(52px, 4.8vw, 68px);
+  width: clamp(96px, 9.5vw, 140px);
   height: auto;
   padding: 0;
   border: 0;
   border-radius: 0;
   background: transparent;
   box-shadow: none;
-  color: rgba(255, 255, 255, 0.82);
+  color: rgba(255, 255, 255, 0.84);
   cursor: pointer;
-  opacity: 0.86;
+  opacity: 0;
   pointer-events: auto;
-  transition: opacity 180ms cubic-bezier(0.23, 1, 0.32, 1), color 180ms cubic-bezier(0.23, 1, 0.32, 1);
+  transition: opacity 260ms cubic-bezier(0.22, 1, 0.36, 1), color 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
-.rail-arrow::before {
+.rail-arrow::before,
+.rail-arrow::after {
   content: '';
   position: absolute;
   inset: 0;
-  z-index: -1;
   pointer-events: none;
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  transition: opacity 180ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.rail-arrow::before {
+  z-index: 0;
+  backdrop-filter: blur(8px) saturate(125%);
+  -webkit-backdrop-filter: blur(8px) saturate(125%);
+}
+.rail-arrow::after {
+  z-index: 1;
+  backdrop-filter: blur(22px) saturate(135%);
+  -webkit-backdrop-filter: blur(22px) saturate(135%);
 }
 .rail-arrow svg {
+  position: relative;
+  z-index: 2;
   display: block;
-  width: 24px;
-  height: 24px;
+  width: 26px;
+  height: 26px;
   stroke-width: 2;
-  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, 0.72));
-  transition: transform 180ms cubic-bezier(0.23, 1, 0.32, 1);
+  filter: drop-shadow(0 2px 10px rgba(0, 0, 0, 0.85));
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 .rail-arrow[hidden] {
   display: none !important;
@@ -690,25 +699,41 @@
 .rail-prev {
   left: -2px;
   justify-content: flex-start;
-  padding-left: 12px;
+  padding-left: 18px;
 }
 .rail-prev::before {
-  background: linear-gradient(90deg, rgba(5, 6, 16, 0.94) 0%, rgba(5, 6, 16, 0.68) 50%, rgba(5, 6, 16, 0) 100%);
-  mask-image: linear-gradient(90deg, #000 0%, #000 54%, transparent 100%);
-  -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 54%, transparent 100%);
+  background: linear-gradient(270deg, rgba(5, 6, 16, 0) 0%, rgba(5, 6, 16, 0.06) 30%, rgba(5, 6, 16, 0.2) 64%, rgba(5, 6, 16, 0.44) 100%);
+  mask-image: linear-gradient(270deg, transparent 0%, rgba(0, 0, 0, 0.16) 22%, rgba(0, 0, 0, 0.54) 52%, rgba(0, 0, 0, 0.88) 78%, #000 100%);
+  -webkit-mask-image: linear-gradient(270deg, transparent 0%, rgba(0, 0, 0, 0.16) 22%, rgba(0, 0, 0, 0.54) 52%, rgba(0, 0, 0, 0.88) 78%, #000 100%);
+}
+.rail-prev::after {
+  background: linear-gradient(270deg, rgba(5, 6, 16, 0) 0%, rgba(5, 6, 16, 0) 38%, rgba(5, 6, 16, 0.12) 68%, rgba(5, 6, 16, 0.36) 100%);
+  mask-image: linear-gradient(270deg, transparent 0%, transparent 34%, rgba(0, 0, 0, 0.28) 58%, rgba(0, 0, 0, 0.78) 82%, #000 100%);
+  -webkit-mask-image: linear-gradient(270deg, transparent 0%, transparent 34%, rgba(0, 0, 0, 0.28) 58%, rgba(0, 0, 0, 0.78) 82%, #000 100%);
 }
 .rail-next {
   right: -2px;
   justify-content: flex-end;
-  padding-right: 12px;
+  padding-right: 18px;
 }
 .rail-next::before {
-  background: linear-gradient(270deg, rgba(5, 6, 16, 0.94) 0%, rgba(5, 6, 16, 0.68) 50%, rgba(5, 6, 16, 0) 100%);
-  mask-image: linear-gradient(270deg, #000 0%, #000 54%, transparent 100%);
-  -webkit-mask-image: linear-gradient(270deg, #000 0%, #000 54%, transparent 100%);
+  background: linear-gradient(90deg, rgba(5, 6, 16, 0) 0%, rgba(5, 6, 16, 0.06) 30%, rgba(5, 6, 16, 0.2) 64%, rgba(5, 6, 16, 0.44) 100%);
+  mask-image: linear-gradient(90deg, transparent 0%, rgba(0, 0, 0, 0.16) 22%, rgba(0, 0, 0, 0.54) 52%, rgba(0, 0, 0, 0.88) 78%, #000 100%);
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, rgba(0, 0, 0, 0.16) 22%, rgba(0, 0, 0, 0.54) 52%, rgba(0, 0, 0, 0.88) 78%, #000 100%);
 }
-.rail-arrow:hover {
+.rail-next::after {
+  background: linear-gradient(90deg, rgba(5, 6, 16, 0) 0%, rgba(5, 6, 16, 0) 38%, rgba(5, 6, 16, 0.12) 68%, rgba(5, 6, 16, 0.36) 100%);
+  mask-image: linear-gradient(90deg, transparent 0%, transparent 34%, rgba(0, 0, 0, 0.28) 58%, rgba(0, 0, 0, 0.78) 82%, #000 100%);
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, transparent 34%, rgba(0, 0, 0, 0.28) 58%, rgba(0, 0, 0, 0.78) 82%, #000 100%);
+}
+.character-rail:hover .rail-arrow,
+.character-rail:focus-within .rail-arrow,
+.rail-arrow:hover,
+.rail-arrow:focus-visible {
   opacity: 1;
+}
+.rail-arrow:hover,
+.rail-arrow:focus-visible {
   color: #ffffff;
 }
 .rail-prev:hover svg {
