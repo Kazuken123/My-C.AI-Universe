@@ -62,6 +62,37 @@ test('MediaAssetStore.saveImage & resolveMedia handle story/expressions with SQL
 
     await assert.rejects(store.resolveMedia('story', '../secret.png'), /Invalid media filename/);
     await assert.rejects(store.resolveMedia('invalid', 'test.png'), /Invalid media category/);
+
+    // R2-first save skips SQL when R2 succeeds, and skipDiskCache serves directly from R2
+    const r2Objects = new Map();
+    const mockR2 = {
+      isConfigured: () => true,
+      putObject: async ({ key, buffer, mimeType }) => {
+        r2Objects.set(key, { buffer: Buffer.from(buffer), contentType: mimeType });
+        return { success: true, publicUrl: null };
+      },
+      getObject: async (key) => r2Objects.get(key) || null
+    };
+    const r2Store = new MediaAssetStore({
+      r2: mockR2,
+      mediaAssetRepo: repo,
+      avatarsDir: path.join(tempDir, 'avatars'),
+      assetsDir: tempDir
+    });
+    const savedR2 = await r2Store.saveImage({
+      buffer: PNG_1X1,
+      category: 'story',
+      filename: 'demo/r2-only.png'
+    });
+    assert.equal(savedR2.tiers.r2, true);
+    assert.equal(savedR2.tiers.sql, false);
+
+    fs.rmSync(path.join(tempDir, 'story', 'demo', 'r2-only.png'));
+    const directR2 = await r2Store.resolveMedia('story', 'demo/r2-only.png', { skipDiskCache: true });
+    assert.ok(directR2);
+    assert.equal(directR2.source, 'r2');
+    assert.deepEqual(directR2.buffer, PNG_1X1);
+    assert.equal(fs.existsSync(path.join(tempDir, 'story', 'demo', 'r2-only.png')), true);
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
@@ -246,7 +277,24 @@ test('ImageGenerationService supports HF primary, Pollinations fallback, magic-b
     assert.ok(fbRes.expressions.neutral.startsWith('/assets/expressions/'));
     assert.ok(fbRes.expressions.happy.startsWith('/assets/expressions/'));
 
-    // 3. Reject non-raster / invalid magic bytes from upstream
+    // 3. HF 401/403 auth failure is memoized across subsequent calls
+    let hfAuthAttempts = 0;
+    const authMemoSvc = new ImageGenerationService({
+      mediaStore: store,
+      env: { HF_TOKEN: 'hf_bad_token' },
+      fetchImpl: async (url) => {
+        if (url.includes('huggingface.co')) {
+          hfAuthAttempts += 1;
+          return new Response('Invalid username or password', { status: 401 });
+        }
+        return new Response(PNG_1X1, { status: 200, headers: { 'Content-Type': 'image/png' } });
+      }
+    });
+    await authMemoSvc.generateCharacterPortrait({ name: 'Aqua', appearance: 'blonde star eyes' });
+    await authMemoSvc.generateCharacterPortrait({ name: 'Memcho', appearance: 'blonde horns' });
+    assert.equal(hfAuthAttempts, 1);
+
+    // 4. Reject non-raster / invalid magic bytes from upstream
     const badSvc = new ImageGenerationService({
       mediaStore: store,
       env: {},

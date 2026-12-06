@@ -1,5 +1,22 @@
 # 📈 Project Progress & Architecture Log — My C.AI Universe
 
+## 2026-12-06 - R2 Story/Expression Storage, Widescreen Story Cover Framing & Image Gen Hardening
+
+- **Cloudflare R2 Prefix Expansion & R2-First Media Storage (`backend/services/r2.service.js`, `backend/services/media-asset.store.js`, `.gitignore`)**:
+  - Replaced `R2StorageService` prefix restriction with `SAFE_R2_KEY_REGEX` supporting `avatars/`, `expressions/`, `story/`, `models3d/`, and `voices/` while blocking `..` and `//` path traversal across `putObject`, `getObject`, and `deleteObject`.
+  - Updated `MediaAssetStore.saveImage` to support `filenamePrefix`, skip SQL `media_assets` writes when R2 upload succeeds (`forceSql = false`), and added `{ skipDiskCache = false }` to `resolveMedia`. Ignored generated `frontend/assets/expressions/*` and `nextjs-frontend/public/assets/expressions/*` in `.gitignore`.
+- **Oshi no Ko R2 Migration & Sync CLI (`backend/db/migrations/20261204-story-media-assets.js`, `scripts/sync-r2-and-generate-expressions.mjs`, `package.json`)**:
+  - Added idempotent R2 sync (`20261204-story-media-r2`) uploading all 5 Oshi no Ko `.webp` artworks (`story/oshi-no-ko/{aqua,cover,kana,memcho,ruby}.webp`) and cleaning duplicate `story/oshi-no-ko/%` rows from Turso `media_assets` when R2 is configured, preserving SQL seeding fallback when R2 is unconfigured.
+  - Added `npm run media:r2:sync`, synced 211 `avatars/*` + 5 Oshi no Ko assets to Cloudflare R2 (`cai-universe-avatars`), and removed watermarked Pollinations test images from R2/local cache.
+- **Desktop Widescreen Story Cover Framing (`frontend/css/story-studio.css`)**:
+  - Added `@media (min-width: 769px)` rules for `.story-lobby-hero.is-wiki` (`280px` cover column, `16 / 10` widescreen aspect ratio, `max-height: 185px`, `object-position: center 24%`).
+- **ImageGenerationService Hardening (`backend/services/image-generation.service.js`)**:
+  - Added `#hfAuthFailed` memoization on `401`/`403`, `inferPortraitStyle`, 3-attempt backoff in `#fetchPollinationsImage`, name-omitted retry, and deterministic `filenamePrefix` when `characterId` + `expression` are passed.
+- **Verification**:
+  - `npm run check`: `233/233` JS files passed (`0` failed).
+  - `npm test`: `72/72` test files passed (`0` failed, including expanded `tests/media-asset-store.test.mjs` and `tests/media-and-expressions.test.mjs`).
+  - `nextjs-frontend`: `npm test` (`19/19`), `npm run typecheck` (`0` errors), and `npm run build` (`15/15` static pages) passed.
+
 ## 2026-12-04 - Oshi no Ko Story Mode Polish, DB Media Storage, Free-Tier AI Image Gen & Character Expressions
 
 - **Story Lobby Portrait Bounds Fix (`frontend/css/story-studio.css`, `frontend/js/story-lobby.js`, `nextjs-frontend/components/story/story-lobby.tsx`)**:

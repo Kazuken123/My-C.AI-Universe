@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
 import { MediaAssetStore, mediaAssetStore } from './media-asset.store.js';
 import { AIError, ValidationError } from '../ai/errors.js';
 import {
@@ -8,8 +9,10 @@ import {
 
 const DEFAULT_HF_IMAGE_MODEL = 'black-forest-labs/FLUX.1-schnell';
 const DEFAULT_POLLINATIONS_MODEL = 'flux';
+const FALLBACK_POLLINATIONS_MODEL = 'turbo';
 const EXPRESSION_META_MAP = new Map(CHARACTER_EXPRESSIONS.map(item => [item.key, item]));
 const REQUEST_TIMEOUT_MS = 35000;
+const ANIME_CUE_REGEX = /\b(anime|idol|elf|sorcerer|goddess|shinigami|jujutsu|saiyan|manga|vtuber)\b/i;
 
 /**
  * Deterministic 31-bit seed from character identity so expression sets share appearance.
@@ -25,10 +28,12 @@ export function deriveCharacterSeed(name = '', appearance = '') {
 /**
  * Free-tier AI portrait & facial-expression generation service.
  * Primary: Hugging Face Serverless Inference (FLUX.1-schnell) when HF_TOKEN is configured.
- * Fallback: Pollinations.ai (zero-key flux endpoint).
- * All generated images are validated via magic bytes and persisted to `media_assets`.
+ * Fallback: Pollinations.ai (zero-key flux endpoint with retry + turbo fallback).
+ * All generated images are validated via magic bytes and persisted via MediaAssetStore (R2 primary, SQL fallback).
  */
 export class ImageGenerationService {
+  #hfAuthFailed = false;
+
   constructor({
     fetchImpl = globalThis.fetch,
     mediaStore = mediaAssetStore,
@@ -39,12 +44,23 @@ export class ImageGenerationService {
     this.env = env;
   }
 
+  inferPortraitStyle({ style = '', categories = [], appearance = '', tagline = '', prompt = '' } = {}) {
+    if (style && String(style).trim()) return String(style).trim();
+    const catList = Array.isArray(categories) ? categories : [];
+    const hasAnimeCategory = catList.some(c => String(c || '').trim().toLowerCase() === 'anime');
+    if (hasAnimeCategory || ANIME_CUE_REGEX.test(`${appearance} ${tagline} ${prompt}`)) {
+      return 'high-detail anime illustration';
+    }
+    return 'stylized semi-realistic digital character portrait illustration';
+  }
+
   buildPortraitPrompt({
     name = '',
     appearance = '',
     personality = '',
     tagline = '',
-    style = 'anime illustration',
+    categories = [],
+    style = '',
     expression = '',
     prompt = ''
   } = {}) {
@@ -54,8 +70,9 @@ export class ImageGenerationService {
       return exprMeta ? `${base}, ${exprMeta.promptCue}, centered head and shoulders portrait` : base;
     }
 
+    const resolvedStyle = this.inferPortraitStyle({ style, categories, appearance, tagline, prompt });
     const parts = [
-      `High quality ${String(style || 'anime illustration').trim()} character portrait`,
+      `High quality ${resolvedStyle} character portrait`,
       'head and shoulders framing, looking toward viewer, crisp face details, clean dark atmospheric studio background'
     ];
     if (name && String(name).trim()) {
@@ -102,8 +119,12 @@ export class ImageGenerationService {
     });
 
     if (!response || !response.ok) {
+      const status = response?.status || 502;
+      if (status === 401 || status === 403) {
+        this.#hfAuthFailed = true;
+      }
       const errText = response ? await response.text().catch(() => '') : 'No response';
-      throw new AIError(`Hugging Face image error (${response?.status || 502}): ${errText.slice(0, 180)}`, 502);
+      throw new AIError(`Hugging Face image error (${status}): ${errText.slice(0, 180)}`, 502);
     }
 
     const arrayBuf = await response.arrayBuffer();
@@ -116,34 +137,65 @@ export class ImageGenerationService {
   }
 
   async #fetchPollinationsImage(prompt, seed) {
-    const model = (this.env?.POLLINATIONS_IMAGE_MODEL || DEFAULT_POLLINATIONS_MODEL).trim();
+    const primaryModel = (this.env?.POLLINATIONS_IMAGE_MODEL || DEFAULT_POLLINATIONS_MODEL).trim();
     const encodedPrompt = encodeURIComponent(prompt);
-    const url = `https://image.pollinations.ai/prompt/${encodedPrompt}?model=${encodeURIComponent(model)}&width=512&height=512&nologo=true&seed=${encodeURIComponent(String(seed))}`;
-    const response = await this.fetchImpl(url, {
-      method: 'GET',
-      headers: { Accept: 'image/png,image/webp,image/jpeg,*/*' },
-      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
-    });
+    const backoffs = [1200, 2500];
+    let lastError = null;
 
-    if (!response || !response.ok) {
-      const errText = response ? await response.text().catch(() => '') : 'No response';
-      throw new AIError(`Pollinations image error (${response?.status || 502}): ${errText.slice(0, 180)}`, 502);
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const model = attempt === 2 && primaryModel !== FALLBACK_POLLINATIONS_MODEL
+        ? FALLBACK_POLLINATIONS_MODEL
+        : primaryModel;
+      const url = `https://image.pollinations.ai/prompt/${encodedPrompt}?model=${encodeURIComponent(model)}&width=512&height=512&nologo=true&seed=${encodeURIComponent(String(seed))}`;
+
+      try {
+        const response = await this.fetchImpl(url, {
+          method: 'GET',
+          headers: { Accept: 'image/png,image/webp,image/jpeg,*/*' },
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
+        });
+
+        if (!response || !response.ok) {
+          const status = response?.status || 502;
+          const errText = response ? await response.text().catch(() => '') : 'No response';
+          lastError = new AIError(`Pollinations image error (${status}): ${errText.slice(0, 180)}`, 502);
+          if ((status === 429 || status >= 500) && attempt < 2) {
+            await delay(backoffs[attempt]);
+            continue;
+          }
+          throw lastError;
+        }
+
+        const arrayBuf = await response.arrayBuffer();
+        const buffer = Buffer.from(arrayBuf);
+        if (!MediaAssetStore.detectRasterMagicBytes(buffer)) {
+          lastError = new AIError('Pollinations returned invalid raster image data', 502);
+          throw lastError;
+        }
+
+        return { buffer, provider: 'pollinations', model };
+      } catch (err) {
+        lastError = err instanceof AIError
+          ? err
+          : new AIError(`Pollinations request failed: ${err?.message || 'Unknown error'}`, 502);
+        const isTransient = !String(lastError.message).includes('invalid raster image data') &&
+          !/\(400\)|\(403\)|\(404\)/.test(lastError.message);
+        if (isTransient && attempt < 2) {
+          await delay(backoffs[attempt]);
+          continue;
+        }
+        throw lastError;
+      }
     }
 
-    const arrayBuf = await response.arrayBuffer();
-    const buffer = Buffer.from(arrayBuf);
-    if (!MediaAssetStore.detectRasterMagicBytes(buffer)) {
-      throw new AIError('Pollinations returned invalid raster image data', 502);
-    }
-
-    return { buffer, provider: 'pollinations', model };
+    throw lastError || new AIError('Pollinations image generation failed', 502);
   }
 
   async #generateRawImage(prompt, seed) {
     const hfToken = String(this.env?.HF_TOKEN || '').trim();
     const errors = [];
 
-    if (hfToken) {
+    if (hfToken && !this.#hfAuthFailed) {
       try {
         return await this.#fetchHuggingFaceImage(prompt, seed, hfToken);
       } catch (err) {
@@ -180,11 +232,35 @@ export class ImageGenerationService {
       ? Math.floor(Number(input.seed)) & 0x7fffffff
       : deriveCharacterSeed(input.name, input.appearance || input.prompt);
 
-    const prompt = this.buildPortraitPrompt({ ...input, expression });
-    const generated = await this.#generateRawImage(prompt, numericSeed);
+    let prompt = this.buildPortraitPrompt({ ...input, expression });
+    let generated;
+    try {
+      generated = await this.#generateRawImage(prompt, numericSeed);
+    } catch (err) {
+      // Retry once without character name if visual description exists (avoids upstream name-filter blocks)
+      const hasVisualFallback = Boolean(
+        (input.appearance && String(input.appearance).trim()) ||
+        (input.tagline && String(input.tagline).trim())
+      );
+      if (input.name && String(input.name).trim() && hasVisualFallback) {
+        prompt = this.buildPortraitPrompt({ ...input, name: '', expression });
+        generated = await this.#generateRawImage(prompt, numericSeed);
+      } else {
+        throw err;
+      }
+    }
+
+    const safeCharSlug = input.characterId
+      ? String(input.characterId).trim().replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48)
+      : '';
+    const filenamePrefix = safeCharSlug && expression
+      ? `expr_${safeCharSlug}_${expression}_${numericSeed}`
+      : '';
+
     const saved = await this.mediaStore.saveImage({
       buffer: generated.buffer,
-      category: expression ? 'expressions' : 'avatars'
+      category: expression ? 'expressions' : 'avatars',
+      filenamePrefix
     });
 
     return {

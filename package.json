@@ -11,6 +11,7 @@
     "db:turso:push": "node scripts/migrate-to-turso.js",
     "db:sync:stats": "node scripts/sync-real-stats.js",
     "db:assets:sync": "node scripts/migrate-media-assets.js",
+    "media:r2:sync": "node scripts/sync-r2-and-generate-expressions.mjs",
     "setup-memory": "node scripts/setup-memory.js",
     "notebook:pack": "node scripts/sync-notebooklm-packs.mjs",
     "audit:pack": "node scripts/prepare-audit.js",

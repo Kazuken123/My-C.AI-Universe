@@ -47,10 +47,12 @@ memory-service/test_memory.py
 !.agents/workflows/
 graphify-out/
 
-# Avatar media files (Persisted directly in Turso Cloud media_assets table)
+# Avatar & Expression media files (Persisted in Cloudflare R2 / Turso fallback)
 frontend/assets/avatars/*
 !frontend/assets/avatars/.gitkeep
+frontend/assets/expressions/*
 nextjs-frontend/public/assets/avatars/avatar_*
+nextjs-frontend/public/assets/expressions/*
 .git_backup/
 
 

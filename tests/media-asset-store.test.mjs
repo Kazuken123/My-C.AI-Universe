@@ -288,16 +288,28 @@ test('Slice 4a: R2StorageService putObject/getObject/deleteObject supports avata
   assert.equal(putAvatar.success, true);
   assert.equal(putAvatar.publicUrl, 'https://cdn.example.com/avatars/a.png');
 
+  const putExpr = await r2.putObject({ key: 'expressions/ruby_happy.webp', buffer: Buffer.from('webp-expr'), mimeType: 'image/webp' });
+  assert.equal(putExpr.success, true);
+  assert.equal((await r2.getObject('expressions/ruby_happy.webp')).buffer.toString(), 'webp-expr');
+
+  const putStory = await r2.putObject({ key: 'story/oshi-no-ko/cover.webp', buffer: Buffer.from('webp-story'), mimeType: 'image/webp' });
+  assert.equal(putStory.success, true);
+  assert.equal((await r2.getObject('story/oshi-no-ko/cover.webp')).buffer.toString(), 'webp-story');
+
   const put3d = await r2.putObject({ key: 'models3d/kana.vrm', buffer: Buffer.from('glb'), mimeType: 'model/gltf-binary' });
   assert.equal(put3d.success, true);
   assert.equal((await r2.getObject('models3d/kana.vrm')).buffer.toString(), 'glb');
   assert.equal(await r2.deleteObject('models3d/kana.vrm'), true);
   assert.equal(await r2.getObject('models3d/kana.vrm'), null);
 
-  // Disallowed prefix
+  // Disallowed prefix & path traversal
   const badPut = await r2.putObject({ key: 'other/x.png', buffer: Buffer.from('x'), mimeType: 'image/png' });
   assert.equal(badPut.success, false);
   assert.equal(await r2.getObject('other/x.png'), null);
+
+  const traversalPut = await r2.putObject({ key: 'story/../secret.txt', buffer: Buffer.from('x'), mimeType: 'text/plain' });
+  assert.equal(traversalPut.success, false);
+  assert.equal(await r2.getObject('story/../secret.txt'), null);
   assert.equal(await r2.deleteObject('other/x.png'), false);
 });
 

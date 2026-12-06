@@ -1,6 +1,17 @@
 import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
 import { config } from '../config/index.js';
 
+const SAFE_R2_KEY_REGEX = /^(avatars|expressions|story|models3d|voices)\/[a-zA-Z0-9_./-]+$/;
+
+function isSafeR2Key(key) {
+  return (
+    typeof key === 'string' &&
+    SAFE_R2_KEY_REGEX.test(key) &&
+    !key.includes('..') &&
+    !key.includes('//')
+  );
+}
+
 /**
  * R2StorageService Class
  * Deep module encapsulating Cloudflare R2 / S3-compatible cloud object storage
@@ -52,7 +63,7 @@ export class R2StorageService {
   }
 
   /**
-   * Generic object upload supporting avatars/, models3d/, voices/
+   * Generic object upload supporting avatars/, expressions/, story/, models3d/, voices/
    * @param {Object} params
    * @param {string} params.key
    * @param {Buffer} params.buffer
@@ -63,7 +74,7 @@ export class R2StorageService {
     if (!this.#client) {
       return { success: false, error: 'R2 storage client is not configured' };
     }
-    if (!key || !/^(avatars|models3d|voices)\//.test(key) || !Buffer.isBuffer(buffer)) {
+    if (!isSafeR2Key(key) || !Buffer.isBuffer(buffer)) {
       return { success: false, error: 'Invalid object key or buffer' };
     }
 
@@ -89,13 +100,13 @@ export class R2StorageService {
   }
 
   /**
-   * Generic object retrieval supporting avatars/, models3d/, voices/
+   * Generic object retrieval supporting avatars/, expressions/, story/, models3d/, voices/
    * @param {string} key
    * @param {string} [defaultMimeType]
    * @returns {Promise<{ buffer: Buffer, mimeType: string } | null>}
    */
   async getObject(key, defaultMimeType = 'application/octet-stream') {
-    if (!this.#client || !key || !/^(avatars|models3d|voices)\//.test(key)) return null;
+    if (!this.#client || !isSafeR2Key(key)) return null;
 
     try {
       const command = new GetObjectCommand({
@@ -124,12 +135,12 @@ export class R2StorageService {
   }
 
   /**
-   * Generic object deletion supporting avatars/, models3d/, voices/
+   * Generic object deletion supporting avatars/, expressions/, story/, models3d/, voices/
    * @param {string} key
    * @returns {Promise<boolean>}
    */
   async deleteObject(key) {
-    if (!this.#client || !key || !/^(avatars|models3d|voices)\//.test(key)) return false;
+    if (!this.#client || !isSafeR2Key(key)) return false;
 
     try {
       const command = new DeleteObjectCommand({

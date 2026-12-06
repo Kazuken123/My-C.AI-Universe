@@ -2,16 +2,60 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { r2StorageService } from '../../services/r2.service.js';
 
 const VERSION = '20261204-story-media-assets';
+const R2_VERSION = '20261204-story-media-r2';
 const OSHI_FILES = ['cover.webp', 'ruby.webp', 'kana.webp', 'memcho.webp', 'aqua.webp'];
 const DEFAULT_ASSETS_DIR = fileURLToPath(new URL('../../../frontend/assets/story/oshi-no-ko', import.meta.url));
 
 /**
- * Seeds the Oshi no Ko story artwork into `media_assets` idempotently so
- * ephemeral hosts and Turso Cloud deployments always have durable SQL copies.
+ * Seeds the Oshi no Ko story artwork into Cloudflare R2 when configured
+ * (cleaning redundant SQL copies) and falls back to `media_assets` SQL seeding
+ * when R2 is not configured.
  */
-export async function applyStoryMediaAssetsMigration(raw, { assetsDir = DEFAULT_ASSETS_DIR } = {}) {
+export async function applyStoryMediaAssetsMigration(
+  raw,
+  { assetsDir = DEFAULT_ASSETS_DIR, r2 = r2StorageService } = {}
+) {
+  const r2Configured = Boolean(r2 && typeof r2.isConfigured === 'function' ? r2.isConfigured() : false);
+
+  if (r2Configured && typeof r2.putObject === 'function') {
+    const r2Marker = await raw.execute({
+      sql: 'SELECT 1 FROM schema_migrations WHERE name = ?',
+      args: [R2_VERSION]
+    });
+    if (!r2Marker.rows.length) {
+      let allUploaded = true;
+      for (const file of OSHI_FILES) {
+        const fullPath = path.join(assetsDir, file);
+        if (!fs.existsSync(fullPath)) continue;
+        const buffer = fs.readFileSync(fullPath);
+        if (!buffer.length) continue;
+        const res = await r2.putObject({
+          key: `story/oshi-no-ko/${file}`,
+          buffer,
+          mimeType: 'image/webp'
+        });
+        if (!res?.success) {
+          allUploaded = false;
+          break;
+        }
+      }
+      if (allUploaded) {
+        await raw.execute({
+          sql: "DELETE FROM media_assets WHERE filename LIKE 'story/oshi-no-ko/%'",
+          args: []
+        });
+        await raw.execute({
+          sql: 'INSERT INTO schema_migrations (name, applied_at) VALUES (?, ?) ON CONFLICT(name) DO NOTHING',
+          args: [R2_VERSION, new Date().toISOString()]
+        });
+      }
+    }
+    return;
+  }
+
   const marker = await raw.execute({
     sql: 'SELECT 1 FROM schema_migrations WHERE name = ?',
     args: [VERSION]

@@ -81,7 +81,14 @@ export class MediaAssetStore {
     return this.saveImage({ dataUrl, category: 'avatars' });
   }
 
-  async saveImage({ dataUrl, buffer: rawBuffer, filename: requestedFilename, category = 'avatars' }) {
+  async saveImage({
+    dataUrl,
+    buffer: rawBuffer,
+    filename: requestedFilename,
+    filenamePrefix = '',
+    category = 'avatars',
+    forceSql = false
+  }) {
     const safeCategory = this.#normalizeCategory(category);
     let buffer;
 
@@ -108,9 +115,15 @@ export class MediaAssetStore {
 
     const { ext, mimeType } = detected;
     const prefix = safeCategory === 'expressions' ? 'expr' : (safeCategory === 'story' ? 'story' : 'avatar');
-    const safeRelPath = requestedFilename
-      ? this.#normalizeRelPath(requestedFilename)
-      : `${prefix}_${Date.now()}_${crypto.randomBytes(8).toString('hex')}.${ext}`;
+    let safeRelPath;
+    if (requestedFilename) {
+      safeRelPath = this.#normalizeRelPath(requestedFilename);
+    } else if (filenamePrefix && typeof filenamePrefix === 'string') {
+      const cleanPrefix = filenamePrefix.trim().replace(/[^a-zA-Z0-9_/-]/g, '_').replace(/^\/+|\/+$/g, '');
+      safeRelPath = this.#normalizeRelPath(`${cleanPrefix}.${ext}`);
+    } else {
+      safeRelPath = `${prefix}_${Date.now()}_${crypto.randomBytes(8).toString('hex')}.${ext}`;
+    }
     const storageKey = safeCategory === 'avatars' ? safeRelPath : `${safeCategory}/${safeRelPath}`;
     const r2Key = `${safeCategory}/${safeRelPath}`;
     const fallbackUrl = `/assets/${safeCategory}/${safeRelPath}`;
@@ -146,9 +159,9 @@ export class MediaAssetStore {
       console.warn('[MediaAssetStore] Local disk cache write notice:', err.message);
     }
 
-    // 3. Persist to SQL (durable)
+    // 3. Persist to SQL only as durable fallback when R2 is unavailable/failed (or forceSql=true)
     let sqlOk = false;
-    if (this.mediaAssetRepo && typeof this.mediaAssetRepo.saveAsset === 'function') {
+    if ((!r2Ok || forceSql) && this.mediaAssetRepo && typeof this.mediaAssetRepo.saveAsset === 'function') {
       try {
         await this.mediaAssetRepo.saveAsset({
           id: `asset_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`,
@@ -195,12 +208,12 @@ export class MediaAssetStore {
     return this.resolveMedia('avatars', filename);
   }
 
-  async resolveMedia(category, rawRelPath) {
+  async resolveMedia(category, rawRelPath, { skipDiskCache = false } = {}) {
     const safeCategory = this.#normalizeCategory(category);
     const relPath = this.#normalizeRelPath(rawRelPath);
     const localFilePath = this.#resolveLocalPath(safeCategory, relPath);
 
-    if (fs.existsSync(localFilePath)) {
+    if (!skipDiskCache && fs.existsSync(localFilePath)) {
       const buffer = fs.readFileSync(localFilePath);
       const detected = MediaAssetStore.detectRasterMagicBytes(buffer);
       return {
