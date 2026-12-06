@@ -10,7 +10,7 @@ interface MobileHeaderProps {
 
 export function MobileHeader({ onOpenMenu }: MobileHeaderProps) {
   return (
-    <header className="sticky top-0 left-0 right-0 z-40 flex h-14 items-center justify-between border-b border-white/10 bg-[#09090b]/95 px-4 backdrop-blur-xl lg:hidden">
+    <header className="sticky top-0 left-0 right-0 z-40 flex h-14 items-center justify-between border-b border-white/15 bg-gradient-to-b from-white/[0.07] to-black/35 px-4 shadow-[inset_0_-1px_0_rgba(255,255,255,0.1),0_8px_24px_rgba(0,0,0,0.3)] backdrop-blur-2xl lg:hidden">
       <button
         type="button"
         onClick={onOpenMenu}

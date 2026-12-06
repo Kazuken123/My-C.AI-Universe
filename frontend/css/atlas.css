@@ -93,8 +93,11 @@
   align-items: center;
   padding: 3px;
   border-radius: var(--radius-pill, 9999px);
-  background: var(--bg-core, #121427);
-  border: 1px solid var(--border-subtle);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.1) 0%, rgba(0, 0, 0, 0.18) 46%, rgba(0, 0, 0, 0.28) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -1px 0 rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(18px) saturate(170%);
+  -webkit-backdrop-filter: blur(18px) saturate(170%);
   gap: 2px;
 }
 .discover-mode-btn {
@@ -104,20 +107,23 @@
   min-height: 34px;
   padding: 6px 14px;
   border-radius: var(--radius-pill, 9999px);
-  border: 0;
+  border: 1px solid transparent;
   background: transparent;
-  color: var(--text-secondary);
+  color: rgba(255, 255, 255, 0.72);
   font: 600 .78rem var(--font-sans);
   cursor: pointer;
-  transition: background var(--atlas-press) var(--atlas-ease), color var(--atlas-press) var(--atlas-ease);
+  transition: background var(--atlas-press) var(--atlas-ease), border-color var(--atlas-press) var(--atlas-ease), color var(--atlas-press) var(--atlas-ease), box-shadow var(--atlas-press) var(--atlas-ease);
 }
 .discover-mode-btn:hover {
-  color: var(--text-primary);
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.08);
 }
 .discover-mode-btn.active {
-  background: #ffffff;
-  color: #09090b;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.07) 100%);
+  border-color: rgba(255, 255, 255, 0.26);
+  color: #ffffff;
   font-weight: 700;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3), 0 3px 12px rgba(0, 0, 0, 0.26);
 }
 .discover-create-story-btn {
   display: inline-flex;
@@ -381,22 +387,26 @@
   height: 30px;
   padding: 0 26px 0 28px;
   border-radius: 8px;
-  background: rgba(255, 255, 255, 0.035);
-  border: 1px solid var(--border-hairline);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.06) 0%, rgba(0, 0, 0, 0.28) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(18px) saturate(155%);
+  -webkit-backdrop-filter: blur(18px) saturate(155%);
   color: var(--text-primary);
   font-family: var(--font-sans);
   font-size: 0.76rem;
   outline: none;
-  transition: border-color 0.16s ease, background-color 0.16s ease;
+  transition: border-color 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
 }
 
 .sidebar-storylines-filter-input::placeholder {
-  color: var(--text-muted);
+  color: rgba(255, 255, 255, 0.5);
 }
 
 .sidebar-storylines-filter-input:focus {
   border-color: rgba(255, 255, 255, 0.36);
-  background: rgba(255, 255, 255, 0.06);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.1) 0%, rgba(0, 0, 0, 0.38) 100%);
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.22);
 }
 
 .sidebar-storylines-filter-clear {
@@ -912,10 +922,11 @@ nav.atlas-discover-mode-toggle {
   width: fit-content;
   margin: 0 0 18px;
   align-self: start;
-  background: rgba(9, 9, 11, 0.78);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.1) 0%, rgba(0, 0, 0, 0.18) 46%, rgba(0, 0, 0, 0.28) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -1px 0 rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(18px) saturate(170%);
+  -webkit-backdrop-filter: blur(18px) saturate(170%);
 }
 .orbit-discover[data-discover-mode="stories"] .universe-searchbar {
   margin-bottom: 16px;

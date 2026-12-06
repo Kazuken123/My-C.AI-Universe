@@ -23,7 +23,7 @@ export function MobileNav({ onOpenMenu }: MobileNavProps) {
 
   return (
     <nav
-      className="fixed bottom-0 inset-x-0 z-40 flex h-[calc(56px+var(--safe-bottom))] items-center justify-around border-t border-white/10 bg-[#09090b]/95 px-2 pb-[var(--safe-bottom)] backdrop-blur-2xl lg:hidden"
+      className="fixed bottom-0 inset-x-0 z-40 flex h-[calc(56px+var(--safe-bottom))] items-center justify-around border-t border-white/15 bg-gradient-to-t from-black/40 to-white/[0.07] px-2 pb-[var(--safe-bottom)] shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_-8px_28px_rgba(0,0,0,0.34)] backdrop-blur-2xl lg:hidden"
       aria-label="Mobile Bottom Navigation"
     >
       {tabs.map((tab) => {

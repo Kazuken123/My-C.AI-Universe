@@ -1,5 +1,18 @@
 # 📈 Project Progress & Architecture Log — My C.AI Universe
 
+## 2026-12-06 - Transparent Black Glass Taskbar (Right-Fading Gradient), Switch, Search & Scene Spark
+
+- **Transparent Black Glass Taskbar with Rightward Glass Fade (`frontend/css/orbit.css`, `frontend/css/atlas.css`, `nextjs-frontend/components/layout/{mobile-header.tsx,mobile-nav.tsx}`)**:
+  - Extended `.main-workspace` and `.orbit-art.universe-art` underneath the desktop left `.sidebar` (`margin-left: calc(var(--discover-sidebar-overlap) * -1)` with matching `.orbit-discover` `padding-left` offset) so the live starfield, spiral galaxy, and black-hole cosmos flow continuously behind the taskbar without shifting foreground layout.
+  - Replaced the flat opaque taskbar surface with a horizontal transparent black-glass gradient (`linear-gradient(90deg, rgba(0,0,0,0.62) 0% ... rgba(0,0,0,0) 100%)`), feathered `backdrop-filter: blur(20px) saturate(160%)` blur mask on `.sidebar::before`, zero hard vertical border wall, and translucent smoked-glass internal controls (`Start a new story`, `Gemini 3.5 Lite`, active nav pill, storyline filter input, account card, and mobile header/bottom nav).
+- **Crystal-Transparent Black Glass Controls (`frontend/css/orbit.css`, `frontend/css/atlas.css`)**:
+  - Upgraded the `Characters | Stories` mode switch (`nav.atlas-discover-mode-toggle`), Discover search bar (`.universe-searchbar .search-box`), sidebar storyline search (`.sidebar-storylines-filter-input`), and `Scene spark` pill/panel (`.universe-island`) to low-alpha smoked black glass with `backdrop-filter: blur(18–26px) saturate(165–170%)` and specular top rims.
+  - Added crisp white text/placeholder contrast and soft dark text-shadows on the search bar and `YOUR UNIVERSE Discover` header so labels stay legible over bright accretion disk and galaxy highlights.
+- **Verification**:
+  - Updated `tests/dashboard-story-and-taskbar-ui.test.mjs` for transparent black glass and right-gradient taskbar invariants.
+  - Live `1440×900` visual browser verification confirmed transparent refraction on `/` and `/stories` with zero hard sidebar divider and zero purple tokens.
+  - `npm run check`: `235/235` JS files passed (`0` failed); `npm test`: `73/73` test files passed (`0` failed); `nextjs-frontend`: `npm test` (`19/19`), `npm run typecheck` (`0` errors), and `npm run build` (`15/15` routes) passed.
+
 ## 2026-12-06 - GitHub Repository Cleanup & Hygiene Hardening
 
 - **GitHub Repository Cleanup (`.gitignore`, `README.md`)**:

@@ -54,7 +54,7 @@ test('Character rail uses gradient blur rectangles and pure horizontal scroll wi
   assert.doesNotMatch(orbitCss, /orbitRailSwipeNext|orbitRailSwipePrev/);
 });
 
-test('Taskbar and sidebar chrome are monochrome black and white with zero purple AI-slop traces', () => {
+test('Taskbar, switch, search, and Scene spark are glassy black with right-fading taskbar glass gradient and zero purple', () => {
   const commonJs = read('frontend/js/common.js');
   const sidebarTsx = read('nextjs-frontend/components/layout/sidebar.tsx');
   const orbitCss = read('frontend/css/orbit.css');
@@ -75,5 +75,15 @@ test('Taskbar and sidebar chrome are monochrome black and white with zero purple
   assert.ok(sidebarStart !== -1 && sidebarEnd > sidebarStart);
   const sidebarSection = orbitCss.slice(sidebarStart, sidebarEnd);
   assert.doesNotMatch(sidebarSection, purpleTokens);
-  assert.match(sidebarSection, /background:\s*#09090b\s*!important;/);
+  assert.match(sidebarSection, /linear-gradient\(90deg,/);
+  assert.match(sidebarSection, /backdrop-filter:\s*blur\(/);
+
+  // Scene spark glassy black
+  assert.match(orbitCss, /\.universe-island\s*\{[^}]*background:\s*linear-gradient\(180deg,[^}]*backdrop-filter:\s*blur\(/s);
+  // Discover search glassy black
+  assert.match(orbitCss, /\.orbit-discover\s+\.universe-searchbar\s+\.search-box\s*\{[^}]*background:\s*linear-gradient\(180deg,[^}]*backdrop-filter:\s*blur\(/s);
+  // Character / Story switch glassy black
+  assert.match(atlasCss, /nav\.atlas-discover-mode-toggle\s*\{[^}]*background:\s*linear-gradient\(180deg,[^}]*backdrop-filter:\s*blur\(/s);
+  // Sidebar storyline search glassy black
+  assert.match(atlasCss, /\.sidebar-storylines-filter-input\s*\{[^}]*background:\s*linear-gradient\(180deg,[^}]*backdrop-filter:\s*blur\(/s);
 });
