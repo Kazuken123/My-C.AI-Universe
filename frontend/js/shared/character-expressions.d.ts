@@ -14,3 +14,12 @@ export declare function resolveCharacterExpressionAvatar(
   character?: { avatar?: string; expressions?: Partial<Record<CharacterExpressionKey, string>> } | null,
   mood?: string
 ): string;
+export declare function inferExpressionFromDialogue(
+  text?: string,
+  fallbackMood?: string
+): CharacterExpressionKey;
+export declare function resolveStorySpeakerAvatar(
+  castMember?: { avatar?: string; expressions?: Partial<Record<CharacterExpressionKey, string>> } | null,
+  dialogueText?: string,
+  npcMood?: string
+): { avatar: string; expression: CharacterExpressionKey };

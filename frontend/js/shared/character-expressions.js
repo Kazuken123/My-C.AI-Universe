@@ -103,3 +103,73 @@ export function resolveCharacterExpressionAvatar(character, mood = 'Calm') {
   const key = mapMoodToExpression(mood);
   return String(expressions[key] || expressions.neutral || character.avatar || '').trim();
 }
+
+const EXPRESSION_CUES = [
+  {
+    key: 'blushing',
+    re: /\b(blush(?:es|ed|ing)?|fluster(?:ed)?|rosy\s+cheeks?|crimson|sheepish(?:ly)?|shy(?:ly)?|embarrass(?:ed|ing)|stammer(?:s|ed|ing)?|avert(?:s|ed)?\s+(?:her|his|their)\s+(?:eyes|gaze)|rub(?:s|bed)?\s+(?:the\s+back\s+of\s+)?(?:her|his|their)\s+neck|b-?baka)\b|đỏ\s*mặt|ngượng|bối\s*rối|thẹn|e\s*thẹn|lúng\s*túng/i
+  },
+  {
+    key: 'surprised',
+    re: /\b(gasp(?:s|ed|ing)?|shock(?:ed|ing)?|startl(?:ed|ing)|wide[- ]?eyed|widens?\s+(?:her|his|their)\s+eyes|blink(?:s|ed)?\s+in\s+surprise|jaw\s+drops?|stunned|astonish(?:ed|ing)|speechless|wait—?what|eh\?!+)\b|giật\s*mình|sững\s*sờ|ngạc\s*nhiên|bàng\s*hoàng|há\s*hốc|hả\?!/i
+  },
+  {
+    key: 'angry',
+    re: /\b(glar(?:es?|ed|ing)|scowl(?:s|ed|ing)?|frown(?:s|ed|ing)?|furrow(?:s|ed)?\s+(?:her|his|their)\s+brows?|snap(?:s|ped|ping)?|furious|annoyed|irritated|hiss(?:es|ed)?|clench(?:es|ed)?\s+(?:her|his|their)\s+(?:jaw|fists?)|pout(?:s|ed|ing)?|glanc(?:e|ing)\s+sharply|tch\b)\b|tức\s*giận|cau\s*mày|lườm|quát|bực\s*mình|phồng\s*má|gắt\s*lên/i
+  },
+  {
+    key: 'sad',
+    re: /\b(tears?|teary|tearful|cry(?:ing)?|sobs?|weep(?:s|ing)?|melanchol(?:y|ic)|sorrow(?:ful)?|downcast|sigh(?:s|ed)?\s+(?:heavily|softly|quietly)|glisten(?:s|ing)?\s+eyes|heartbroken|hurt|voice\s+cracks?|quiet(?:ly)?\s+looks?\s+down)\b|buồn|rưng\s*rưng|nước\s*mắt|thở\s*dài|cúi\s*mặt|tủi\s*thân|chạnh\s*lòng/i
+  },
+  {
+    key: 'happy',
+    re: /\b(smil(?:es?|ed|ing)|grin(?:s|ned|ning)?|laugh(?:s|ed|ing)?|chuckle(?:s|d)?|beam(?:s|ed|ing)?|cheerful(?:ly)?|sparkl(?:e|es|ing)|brighten(?:s|ed)?|excit(?:ed|edly)|wink(?:s|ed)?|enthusiastic(?:ally)?|delighted)\b|mỉm\s*cười|cười\s*tươi|cười\s*rạng\s*rỡ|hớn\s*hở|vui\s*vẻ|phấn\s*khích/i
+  }
+];
+
+/**
+ * Infer a Story Mode speaker's live portrait expression from explicit cues,
+ * stage-direction / dialogue sentiment (EN + VI), or NPC relation mood.
+ * @param {string} [text]
+ * @param {string} [fallbackMood]
+ * @returns {'neutral'|'happy'|'blushing'|'angry'|'sad'|'surprised'}
+ */
+export function inferExpressionFromDialogue(text = '', fallbackMood = 'Calm') {
+  const raw = String(text || '').trim();
+  if (raw) {
+    const tagMatch = raw.match(/\[(neutral|happy|blushing|angry|sad|surprised)\]/i);
+    if (tagMatch) {
+      return tagMatch[1].toLowerCase();
+    }
+    for (const rule of EXPRESSION_CUES) {
+      if (rule.re.test(raw)) {
+        return rule.key;
+      }
+    }
+    if (/\?\!|\!\?/.test(raw)) {
+      return 'surprised';
+    }
+  }
+  return mapMoodToExpression(fallbackMood);
+}
+
+/**
+ * Resolve a Story cast speaker's expression-reactive portrait URL + expression key.
+ * @param {{ avatar?: string, expressions?: Record<string, string> }|null|undefined} castMember
+ * @param {string} [dialogueText]
+ * @param {string} [npcMood]
+ * @returns {{ avatar: string, expression: 'neutral'|'happy'|'blushing'|'angry'|'sad'|'surprised' }}
+ */
+export function resolveStorySpeakerAvatar(castMember, dialogueText = '', npcMood = 'Calm') {
+  const expression = inferExpressionFromDialogue(dialogueText, npcMood);
+  if (!castMember) return { avatar: '', expression };
+  const expressions = castMember.expressions && typeof castMember.expressions === 'object'
+    ? castMember.expressions
+    : {};
+  const resolved = String(expressions[expression] || expressions.neutral || castMember.avatar || '').trim();
+  const effectiveExpression = expressions[expression] ? expression : (expressions.neutral || castMember.avatar ? 'neutral' : expression);
+  return {
+    avatar: resolved,
+    expression: effectiveExpression
+  };
+}

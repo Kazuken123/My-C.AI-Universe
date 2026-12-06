@@ -1,13 +1,32 @@
 'use client';
 
 import React from 'react';
-import type { StoryTurnDirectorEvent, StoryWithLike } from '@/types/story';
+import type { StoryNarrativeState, StoryTurnDirectorEvent, StoryWithLike } from '@/types/story';
 import { stripStreamingStateTags } from '@/lib/chat-utils';
+import { resolveStorySpeakerAvatar } from '../../../frontend/js/shared/character-expressions.js';
 import { safeStoryImgSrc } from './story-studio-editors';
 
 const STORY_SPEAKER_PALETTE = ['#c4b5fd', '#79c9ef', '#34d399', '#fbbf24', '#f472b6', '#a5b4fc'];
 
-function getSpeakerVisual(speakerName: string, story: StoryWithLike | null) {
+function getNpcMoodFromState(matched: { id?: string; name?: string } | undefined, speakerName: string, storyState?: StoryNarrativeState | null) {
+  const npcRelations = storyState?.npcRelations && typeof storyState.npcRelations === 'object' ? storyState.npcRelations : null;
+  if (!npcRelations) return 'Calm';
+  const cname = String(matched?.name || speakerName || '').trim().toLowerCase();
+  const rel =
+    (matched?.id && npcRelations[matched.id]) ||
+    (matched?.name && npcRelations[matched.name]) ||
+    npcRelations[speakerName] ||
+    Object.values(npcRelations).find((r) => String(r?.name || '').trim().toLowerCase() === cname) ||
+    null;
+  return rel?.disposition || 'Calm';
+}
+
+function getSpeakerVisual(
+  speakerName: string,
+  story: StoryWithLike | null,
+  dialogueText = '',
+  storyState?: StoryNarrativeState | null
+) {
   const cleanName = String(speakerName || '').trim();
   const lower = cleanName.toLowerCase();
   const cast = Array.isArray(story?.cast) ? story.cast : [];
@@ -24,10 +43,13 @@ function getSpeakerVisual(speakerName: string, story: StoryWithLike | null) {
     hash = ((hash << 5) - hash + lower.charCodeAt(i)) | 0;
   }
   const color = STORY_SPEAKER_PALETTE[Math.abs(hash) % STORY_SPEAKER_PALETTE.length];
+  const npcMood = getNpcMoodFromState(matched, cleanName, storyState);
+  const { avatar: resolvedAvatar, expression } = resolveStorySpeakerAvatar(matched, dialogueText, npcMood);
   return {
     name: matched?.name || cleanName,
-    avatar: matched?.avatar ? safeStoryImgSrc(matched.avatar, '') : '',
+    avatar: resolvedAvatar ? safeStoryImgSrc(resolvedAvatar, '') : '',
     color,
+    expression,
   };
 }
 
@@ -137,10 +159,12 @@ export function MultiSpeakerContent({
   text,
   story,
   directorBeat,
+  storyState,
 }: {
   text: string;
   story: StoryWithLike | null;
   directorBeat?: StoryTurnDirectorEvent | null;
+  storyState?: StoryNarrativeState | null;
 }) {
   const blocks = parseEnsembleBlocks(text);
   const showBanner = Boolean(directorBeat && directorBeat.beatType && directorBeat.beatType !== 'none');
@@ -166,21 +190,25 @@ export function MultiSpeakerContent({
             );
           }
 
-          const visual = getSpeakerVisual(block.name, story);
+          const visual = getSpeakerVisual(block.name, story, block.text, storyState);
           return (
             <div
               className="story-speaker-block"
               key={idx}
+              data-expression={visual.expression}
               style={{ '--speaker-color': visual.color } as React.CSSProperties}
             >
               <div className="story-speaker-head">
                 {visual.avatar ? (
                   /* eslint-disable-next-line @next/next/no-img-element */
-                  <img className="story-speaker-avatar" src={visual.avatar} alt="" />
+                  <img className="story-speaker-avatar" src={visual.avatar} alt={visual.name} />
                 ) : (
                   <span className="story-speaker-dot" aria-hidden="true" />
                 )}
                 <span>{visual.name}</span>
+                {visual.expression && visual.expression !== 'neutral' && (
+                  <span className="story-speaker-expr-pill">{visual.expression}</span>
+                )}
               </div>
               <div className="story-speaker-body">
                 {block.text.split('\n').map((l, li) => (

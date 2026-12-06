@@ -1,4 +1,5 @@
 import { Story } from '../../models/Story.js';
+import { OSHI_NO_KO_CAST_EXPRESSIONS } from './20261206-story-cast-expressions.js';
 
 const VERSION = '20261204-oshi-no-ko-story';
 const STORY_ID = 'oshi-no-ko';
@@ -11,6 +12,7 @@ const CAST = [
     name: 'Ruby Hoshino',
     roleTier: 'lead',
     avatar: `${ASSETS}/ruby.webp`,
+    expressions: OSHI_NO_KO_CAST_EXPRESSIONS['oshi-no-ko-ruby'],
     wikiUrl: `${WIKI}/Ruby_Hoshino`,
     appearance: 'Blond hair usually tied to one side, a star in her left eye, and an expressive stage presence.',
     personality: 'Warm, determined, and quick to pull other people into a plan.',
@@ -26,6 +28,7 @@ const CAST = [
     name: 'Kana Arima',
     roleTier: 'lead',
     avatar: `${ASSETS}/kana.webp`,
+    expressions: OSHI_NO_KO_CAST_EXPRESSIONS['oshi-no-ko-kana'],
     wikiUrl: `${WIKI}/Kana_Arima`,
     appearance: 'Short red hair, a keen gaze, and a beret she often wears offstage.',
     personality: 'A disciplined actor with a sharp wit and a habit of masking concern as criticism.',
@@ -41,6 +44,7 @@ const CAST = [
     name: 'MEM-cho',
     roleTier: 'lead',
     avatar: `${ASSETS}/memcho.webp`,
+    expressions: OSHI_NO_KO_CAST_EXPRESSIONS['oshi-no-ko-memcho'],
     wikiUrl: `${WIKI}/Mem-cho`,
     appearance: 'Short blond hair and a headband with two small black horns.',
     personality: 'A resourceful creator who reads an audience quickly and looks out for her groupmates.',
@@ -56,6 +60,7 @@ const CAST = [
     name: 'Aqua Hoshino',
     roleTier: 'lead',
     avatar: `${ASSETS}/aqua.webp`,
+    expressions: OSHI_NO_KO_CAST_EXPRESSIONS['oshi-no-ko-aqua'],
     wikiUrl: `${WIKI}/Aqua_Hoshino`,
     appearance: 'Blond hair, a star in his right eye, and a guarded expression.',
     personality: 'Observant, calculating, and protective of Ruby even when his methods frustrate her.',
@@ -181,10 +186,16 @@ export async function applyOshiNoKoStoryMigration(raw) {
 
       const inserted = await tx.execute(insertRow('stories', story.toDatabaseRow(), 'ON CONFLICT(id) DO NOTHING'));
       if (inserted.rowsAffected) {
+        const castColsRes = await tx.execute('PRAGMA table_info(story_cast)');
+        const hasCastExpressionsCol = (castColsRes.rows || []).some(r => r.name === 'expressions_json');
         await tx.batch([
           ...story.cast.map(member => {
             member.validate();
-            return insertRow('story_cast', member.toDatabaseRow());
+            const row = member.toDatabaseRow();
+            if (!hasCastExpressionsCol) {
+              delete row.expressions_json;
+            }
+            return insertRow('story_cast', row);
           }),
           ...story.lorebooks.map(entry => {
             entry.validate();

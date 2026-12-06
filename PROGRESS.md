@@ -1,5 +1,20 @@
 # 📈 Project Progress & Architecture Log — My C.AI Universe
 
+## 2026-12-06 - Oshi no Ko Story Cast Expressions (Google Flow 20-Portrait Set, R2/Turso Sync & Visual-Novel UI)
+
+- **20 Character-Consistent Expression Portraits (`frontend/assets/story/oshi-no-ko/expressions/`)**:
+  - Generated all 5 expressive states (`happy`, `blushing`, `angry`, `sad`, `surprised`) for each of the 4 canon Oshi no Ko leads (`Ruby Hoshino`, `Kana Arima`, `MEM-cho`, `Aqua Hoshino`) via Google Flow (`Nano Banana 2.1`, `1:1`, 0 credits) using the original ChatGPT character portraits as references, converted to `1024×1024` WebP (`1.97 MB` total).
+- **Turso-Safe Cast Expressions Schema, Model, Repo & Migration (`backend/db/schema.sql`, `backend/db/migrations/20261127-story-mode.js`, `backend/db/migrations/20261206-story-cast-expressions.js`, `backend/db/migrations/20261204-oshi-no-ko-story.js`, `backend/models/Story.js`, `backend/repositories/StoryRepository.js`, `backend/db/database.js`, `scripts/migrate-to-turso.js`)**:
+  - Added `story_cast.expressions_json` across schema/migrations (`ALTER TABLE` without `PRAGMA legacy_alter_table`), strict URL/key validation (`neutral`, `happy`, `blushing`, `angry`, `sad`, `surprised`) in `StoryCastMember`, and full persistence in `StoryRepository.saveStoryWithAssets`.
+  - Applied `applyStoryCastExpressionsMigration` directly against live Turso Cloud + Cloudflare R2 (`cai-universe-avatars`), verifying all 4 cast members carry all 6 keys in `story_cast` and all 20 `.webp` assets resolve directly from R2 (`skipDiskCache: true` -> `source: 'r2'`).
+- **Live Story Mode Visual-Novel Expression Switching (`frontend/js/shared/character-expressions.js`, `frontend/js/chat.js`, `frontend/css/atlas-chat.css`, `nextjs-frontend/components/story/{multi-speaker-content.tsx,story-chat-view.tsx,story-hud.tsx}`)**:
+  - Added `inferExpressionFromDialogue` (EN + VI cues plus bracketed cue support and NPC disposition fallback) and `resolveStorySpeakerAvatar`.
+  - Upgraded Story speaker headers (`44×44` rounded expression portrait + `.story-speaker-expr-pill` badge) and Story HUD / NPC popover portraits across both Express and Next.js frontends.
+- **Verification**:
+  - `npm run check`: `234/234` JS files passed (`0` failed).
+  - `npm test`: `72/72` test files passed (`0` failed, including 2 new tests in `tests/media-and-expressions.test.mjs`).
+  - `nextjs-frontend`: `npm test` (`19/19`), `npm run typecheck` (`0` errors), and `npm run build` (`15/15` static pages) passed.
+
 ## 2026-12-06 - R2 Story/Expression Storage, Widescreen Story Cover Framing & Image Gen Hardening
 
 - **Cloudflare R2 Prefix Expansion & R2-First Media Storage (`backend/services/r2.service.js`, `backend/services/media-asset.store.js`, `.gitignore`)**:

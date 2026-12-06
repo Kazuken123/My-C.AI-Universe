@@ -39,6 +39,7 @@ export interface StoryCastMember {
   name: string;
   roleTier: 'lead' | 'supporting' | 'antagonist' | 'minor';
   avatar: string;
+  expressions?: Record<string, string>;
   appearance: string;
   personality: string;
   motivation: string;

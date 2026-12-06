@@ -11,6 +11,7 @@ export const ALLOWED_MEMORY_KINDS = new Set(['event', 'fact', 'npc_update', 'div
 export const ALLOWED_OVERRIDE_TYPES = new Set(['delete_event', 'alter_event', 'add_fact', 'alter_relationship']);
 
 const SAFE_IMAGE_URL_REGEX = /^(https?:\/\/|\/(?!\/)|data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$)/i;
+const ALLOWED_CAST_EXPRESSION_KEYS = new Set(['neutral', 'happy', 'blushing', 'angry', 'sad', 'surprised']);
 
 export function parseJsonArray(value, fallback = []) {
   if (Array.isArray(value)) return value;
@@ -51,6 +52,7 @@ export class StoryCastMember extends BaseEntity {
     this.name = String(props.name || '').trim();
     this.roleTier = String(props.roleTier ?? props.role_tier ?? 'supporting').trim() || 'supporting';
     this.avatar = String(props.avatar || '').trim();
+    this.expressions = StoryCastMember.sanitizeExpressions(props.expressions ?? props.expressions_json, { strict: false });
     this.appearance = String(props.appearance || '').trim();
     this.personality = String(props.personality || '').trim();
     this.motivation = String(props.motivation || '').trim();
@@ -63,6 +65,36 @@ export class StoryCastMember extends BaseEntity {
     this.isPlayableCanon = Boolean(props.isPlayableCanon ?? props.is_playable_canon ?? false);
     this.wikiUrl = String(props.wikiUrl ?? props.wiki_url ?? '').trim();
     this.sortOrder = Number(props.sortOrder ?? props.sort_order ?? 0) || 0;
+  }
+
+  static sanitizeExpressions(raw, { strict = false } = {}) {
+    let source = raw;
+    if (typeof source === 'string') {
+      const trimmed = source.trim();
+      if (!trimmed) return {};
+      try {
+        source = JSON.parse(trimmed);
+      } catch {
+        if (strict) throw new ValidationError('Invalid cast expressions JSON', 'expressions');
+        return {};
+      }
+    }
+    if (!source || typeof source !== 'object' || Array.isArray(source)) {
+      return {};
+    }
+    const clean = {};
+    for (const [k, v] of Object.entries(source)) {
+      const key = String(k || '').trim().toLowerCase();
+      if (!ALLOWED_CAST_EXPRESSION_KEYS.has(key)) continue;
+      const val = String(v || '').trim();
+      if (!val) continue;
+      if (!isSafeImageRef(val)) {
+        if (strict) throw new ValidationError(`Invalid expression image URL for "${key}"`, 'expressions');
+        continue;
+      }
+      clean[key] = val;
+    }
+    return clean;
   }
 
   validate() {
@@ -78,6 +110,7 @@ export class StoryCastMember extends BaseEntity {
     if (this.avatar && !isSafeImageRef(this.avatar)) {
       throw new ValidationError('Invalid cast member avatar format', 'avatar');
     }
+    this.expressions = StoryCastMember.sanitizeExpressions(this.expressions, { strict: true });
     if (this.wikiUrl) {
       if (this.wikiUrl.length > 1000 || !/^https?:\/\//i.test(this.wikiUrl)) {
         throw new ValidationError('Cast member wikiUrl must start with http:// or https:// and be <= 1000 characters', 'wikiUrl');
@@ -99,6 +132,7 @@ export class StoryCastMember extends BaseEntity {
       name: this.name,
       roleTier: this.roleTier,
       avatar: this.avatar,
+      expressions: { ...this.expressions },
       appearance: this.appearance,
       personality: this.personality,
       motivation: this.motivation,
@@ -120,6 +154,7 @@ export class StoryCastMember extends BaseEntity {
       name: this.name,
       role_tier: this.roleTier,
       avatar: this.avatar,
+      expressions_json: JSON.stringify(this.expressions || {}),
       appearance: this.appearance,
       personality: this.personality,
       motivation: this.motivation,
@@ -154,6 +189,36 @@ export class StoryLorebookEntry extends BaseEntity {
     const rawCooldown = Number(props.cooldownTurns ?? props.cooldown_turns ?? 2);
     this.cooldownTurns = Number.isFinite(rawCooldown) ? Math.max(0, Math.round(rawCooldown)) : 2;
     this.arcScope = String(props.arcScope ?? props.arc_scope ?? '').trim();
+  }
+
+  static sanitizeExpressions(raw, { strict = false } = {}) {
+    let source = raw;
+    if (typeof source === 'string') {
+      const trimmed = source.trim();
+      if (!trimmed) return {};
+      try {
+        source = JSON.parse(trimmed);
+      } catch {
+        if (strict) throw new ValidationError('Invalid cast expressions JSON', 'expressions');
+        return {};
+      }
+    }
+    if (!source || typeof source !== 'object' || Array.isArray(source)) {
+      return {};
+    }
+    const clean = {};
+    for (const [k, v] of Object.entries(source)) {
+      const key = String(k || '').trim().toLowerCase();
+      if (!ALLOWED_CAST_EXPRESSION_KEYS.has(key)) continue;
+      const val = String(v || '').trim();
+      if (!val) continue;
+      if (!isSafeImageRef(val)) {
+        if (strict) throw new ValidationError(`Invalid expression image URL for "${key}"`, 'expressions');
+        continue;
+      }
+      clean[key] = val;
+    }
+    return clean;
   }
 
   validate() {
@@ -219,6 +284,36 @@ export class StoryMemory extends BaseEntity {
     this.sessionId = String(props.sessionId ?? props.session_id ?? '').trim();
     this.kind = String(props.kind || 'event').trim() || 'event';
     this.content = String(props.content || '').trim();
+  }
+
+  static sanitizeExpressions(raw, { strict = false } = {}) {
+    let source = raw;
+    if (typeof source === 'string') {
+      const trimmed = source.trim();
+      if (!trimmed) return {};
+      try {
+        source = JSON.parse(trimmed);
+      } catch {
+        if (strict) throw new ValidationError('Invalid cast expressions JSON', 'expressions');
+        return {};
+      }
+    }
+    if (!source || typeof source !== 'object' || Array.isArray(source)) {
+      return {};
+    }
+    const clean = {};
+    for (const [k, v] of Object.entries(source)) {
+      const key = String(k || '').trim().toLowerCase();
+      if (!ALLOWED_CAST_EXPRESSION_KEYS.has(key)) continue;
+      const val = String(v || '').trim();
+      if (!val) continue;
+      if (!isSafeImageRef(val)) {
+        if (strict) throw new ValidationError(`Invalid expression image URL for "${key}"`, 'expressions');
+        continue;
+      }
+      clean[key] = val;
+    }
+    return clean;
   }
 
   validate() {
@@ -337,6 +432,36 @@ export class Story extends BaseEntity {
       return true;
     }
     return false;
+  }
+
+  static sanitizeExpressions(raw, { strict = false } = {}) {
+    let source = raw;
+    if (typeof source === 'string') {
+      const trimmed = source.trim();
+      if (!trimmed) return {};
+      try {
+        source = JSON.parse(trimmed);
+      } catch {
+        if (strict) throw new ValidationError('Invalid cast expressions JSON', 'expressions');
+        return {};
+      }
+    }
+    if (!source || typeof source !== 'object' || Array.isArray(source)) {
+      return {};
+    }
+    const clean = {};
+    for (const [k, v] of Object.entries(source)) {
+      const key = String(k || '').trim().toLowerCase();
+      if (!ALLOWED_CAST_EXPRESSION_KEYS.has(key)) continue;
+      const val = String(v || '').trim();
+      if (!val) continue;
+      if (!isSafeImageRef(val)) {
+        if (strict) throw new ValidationError(`Invalid expression image URL for "${key}"`, 'expressions');
+        continue;
+      }
+      clean[key] = val;
+    }
+    return clean;
   }
 
   validate() {

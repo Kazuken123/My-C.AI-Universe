@@ -20,6 +20,7 @@ import { applyStoryModeMigration } from '../backend/db/migrations/20261127-story
 import { applyOshiNoKoStoryMigration } from '../backend/db/migrations/20261204-oshi-no-ko-story.js';
 import { applyStoryMediaAssetsMigration } from '../backend/db/migrations/20261204-story-media-assets.js';
 import { applyCharacterExpressionsMigration } from '../backend/db/migrations/20261204-character-expressions.js';
+import { applyStoryCastExpressionsMigration } from '../backend/db/migrations/20261206-story-cast-expressions.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -215,6 +216,7 @@ export async function syncDatabaseToTurso(localClient, remoteClient, { logger = 
   // Seed after the copy so the import can carry over a previously applied content migration.
   await applyOshiNoKoStoryMigration(remoteClient);
   await applyStoryMediaAssetsMigration(remoteClient);
+  await applyStoryCastExpressionsMigration(remoteClient);
 }
 
 export async function migrate() {

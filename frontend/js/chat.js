@@ -5,7 +5,7 @@ import { deduplicateSessionsByCharacter, setActiveSessionForCharacter, getActive
 import { openVoicePickerModal } from './voice-picker.js';
 import { stripStreamingRelState, sanitizeTextForSpeech } from './shared/text-sanitize.js';
 import { ChatSessionModel } from './shared/chat-session-model.js';
-import { resolveCharacterExpressionAvatar } from './shared/character-expressions.js';
+import { resolveCharacterExpressionAvatar, resolveStorySpeakerAvatar } from './shared/character-expressions.js';
 import { getSessionScopeKey, getActiveSessionForStory, setActiveSessionForStory, clearActiveSessionForStory } from './shared/session-store.js';
 
 export { stripStreamingRelState };
@@ -27,7 +27,22 @@ function safeImageUrl(url, fallback = '/favicon.svg') {
   return fallback;
 }
 
-function getSpeakerVisual(speakerName, story) {
+function getNpcMoodFromState(matched, speakerName, storyState) {
+  const npcRelations = storyState?.npcRelations && typeof storyState.npcRelations === 'object'
+    ? storyState.npcRelations
+    : null;
+  if (!npcRelations) return 'Calm';
+  const cid = matched?.id;
+  const cname = String(matched?.name || speakerName || '').trim().toLowerCase();
+  const rel = (cid && npcRelations[cid])
+    || (matched?.name && npcRelations[matched.name])
+    || npcRelations[speakerName]
+    || Object.values(npcRelations).find(r => String(r?.name || '').trim().toLowerCase() === cname)
+    || null;
+  return rel?.mood || rel?.disposition || 'Calm';
+}
+
+function getSpeakerVisual(speakerName, story, dialogueText = '', storyState = null) {
   const cleanName = String(speakerName || '').trim();
   const lower = cleanName.toLowerCase();
   const cast = Array.isArray(story?.cast) ? story.cast : [];
@@ -44,17 +59,20 @@ function getSpeakerVisual(speakerName, story) {
     hash = ((hash << 5) - hash + lower.charCodeAt(i)) | 0;
   }
   const color = STORY_SPEAKER_PALETTE[Math.abs(hash) % STORY_SPEAKER_PALETTE.length];
+  const npcMood = getNpcMoodFromState(matched, cleanName, storyState);
+  const { avatar: resolvedAvatar, expression } = resolveStorySpeakerAvatar(matched, dialogueText, npcMood);
   return {
     name: matched?.name || cleanName,
-    avatar: matched?.avatar ? safeImageUrl(matched.avatar, '') : '',
-    color
+    avatar: resolvedAvatar ? safeImageUrl(resolvedAvatar, '') : '',
+    color,
+    expression
   };
 }
 
 /**
  * Format ensemble Story Mode multi-speaker output (`**Character Name**: "Dialogue"`) safely into HTML
  */
-export function formatStoryMessageHtml(rawText, story = null) {
+export function formatStoryMessageHtml(rawText, story = null, storyState = null) {
   const sanitized = stripStreamingRelState(rawText);
   if (!sanitized) return '';
 
@@ -110,14 +128,18 @@ export function formatStoryMessageHtml(rawText, story = null) {
     if (block.type === 'narration') {
       return `<div class="story-narration-block">${formatRoleplayText(block.text)}</div>`;
     }
-    const vis = getSpeakerVisual(block.name, story);
+    const vis = getSpeakerVisual(block.name, story, block.text || '', storyState);
     const bodyHtml = formatRoleplayText(block.text || '');
-    return `<div class="story-speaker-block" style="--speaker-color: ${escapeHtml(vis.color)}">
+    const exprBadge = vis.expression && vis.expression !== 'neutral'
+      ? `<span class="story-speaker-expr-pill">${escapeHtml(vis.expression)}</span>`
+      : '';
+    return `<div class="story-speaker-block" data-expression="${escapeHtml(vis.expression || 'neutral')}" style="--speaker-color: ${escapeHtml(vis.color)}">
       <div class="story-speaker-head">
         ${vis.avatar
           ? `<img class="story-speaker-avatar" src="${escapeHtml(vis.avatar)}" alt="${escapeHtml(vis.name)}" onerror="this.style.display='none'" />`
           : `<span class="story-speaker-dot" aria-hidden="true"></span>`}
         <span>${escapeHtml(vis.name)}</span>
+        ${exprBadge}
       </div>
       <div class="story-speaker-body">${bodyHtml}</div>
     </div>`;
@@ -1706,7 +1728,9 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
     lastNpcTriggerEl = triggerEl || document.activeElement;
     const name = castMember?.name || relData?.name || 'Character';
     const roleTier = castMember?.roleTier || 'Cast';
-    const avatarUrl = safeImageUrl(castMember?.avatar, '/favicon.svg');
+    const moodForExpr = relData?.mood || relData?.disposition || 'Calm';
+    const rawExprAvatar = resolveCharacterExpressionAvatar(castMember, moodForExpr) || castMember?.avatar;
+    const avatarUrl = safeImageUrl(rawExprAvatar, '/favicon.svg');
     const trust = Number(relData?.trust ?? 0);
     const affinity = Number(relData?.affinity ?? 0);
     const disposition = relData?.disposition || 'Neutral';
@@ -1783,7 +1807,9 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
         storyHudCastList.innerHTML = '<span style="font-size:0.74rem;color:var(--text-muted);">Ensemble open</span>';
       } else {
         storyHudCastList.innerHTML = visibleCast.map(c => {
-          const avatar = c.avatar ? safeImageUrl(c.avatar, '') : '';
+          const rel = npcRelations[c.id] || npcRelations[c.name] || Object.values(npcRelations).find(r => String(r?.name || '').toLowerCase() === String(c.name || '').toLowerCase()) || null;
+          const exprUrl = resolveCharacterExpressionAvatar(c, rel?.mood || rel?.disposition || 'Calm') || c.avatar;
+          const avatar = exprUrl ? safeImageUrl(exprUrl, '') : '';
           const initials = getInitials(c.name, 'NP');
           return `<button type="button" class="story-cast-pill" role="listitem" aria-expanded="false" data-hud-cast-id="${escapeHtml(c.id || c.name)}" data-hud-cast-name="${escapeHtml(c.name)}">
             ${avatar
@@ -1971,8 +1997,9 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
       senderName = isUser ? userPersona.name : subject.name;
     }
 
+    const storyStateForRender = appState.activeSession?.narrativeState?.story || null;
     const bubbleHtml = (storyMode && !isUser)
-      ? formatStoryMessageHtml(displayContent, subject)
+      ? formatStoryMessageHtml(displayContent, subject, storyStateForRender)
       : formatRoleplayText(displayContent);
 
     return `
@@ -2182,7 +2209,7 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
             void bubble.offsetWidth;
             bubble.classList.add(dir > 0 ? 'take-slide-right' : 'take-slide-left');
             bubble.innerHTML = (storyMode && msg.role !== 'user')
-              ? formatStoryMessageHtml(variantText, subject)
+              ? formatStoryMessageHtml(variantText, subject, appState.activeSession?.narrativeState?.story || null)
               : formatRoleplayText(variantText);
           }
           const badge = msgRow.querySelector('.take-switcher-badge');
@@ -2535,7 +2562,7 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
         accumulatedText += token;
         if (streamTextEl) {
           streamTextEl.innerHTML = storyMode
-            ? formatStoryMessageHtml(accumulatedText, appState.activeStory || story)
+            ? formatStoryMessageHtml(accumulatedText, appState.activeStory || story, appState.activeSession?.narrativeState?.story || null)
             : formatRoleplayText(accumulatedText);
         }
         scrollToBottom();
@@ -3433,7 +3460,7 @@ export function initChatModule(appState, navigateTo, openStudioForEdit, showToas
         setComposerBusy(true, false);
         accumulatedText += token;
         if (streamTextEl) {
-          streamTextEl.innerHTML = formatStoryMessageHtml(accumulatedText, appState.activeStory || story);
+          streamTextEl.innerHTML = formatStoryMessageHtml(accumulatedText, appState.activeStory || story, appState.activeSession?.narrativeState?.story || null);
         }
         scrollToBottom();
       };

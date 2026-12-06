@@ -47,6 +47,7 @@ export async function applyStoryModeMigration(raw) {
       name TEXT NOT NULL,
       role_tier TEXT NOT NULL DEFAULT 'supporting' CHECK (role_tier IN ('lead', 'supporting', 'antagonist', 'minor')),
       avatar TEXT NOT NULL DEFAULT '',
+      expressions_json TEXT NOT NULL DEFAULT '{}',
       appearance TEXT NOT NULL DEFAULT '',
       personality TEXT NOT NULL DEFAULT '',
       motivation TEXT NOT NULL DEFAULT '',

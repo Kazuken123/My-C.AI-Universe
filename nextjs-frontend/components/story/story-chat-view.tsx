@@ -531,6 +531,7 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
                       text={displayText}
                       story={story}
                       directorBeat={msg.metadata?.directorBeat || null}
+                      storyState={storyState}
                     />
                   </div>
                 )}
@@ -621,6 +622,7 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
                     text={streamingBuffer}
                     story={story}
                     directorBeat={activeDirectorBeat}
+                    storyState={storyState}
                   />
                 ) : (
                   <div>

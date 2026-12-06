@@ -320,3 +320,136 @@ test('Story Lobby CSS and templates enforce explicit portrait size bounds', () =
   assert.match(lobbyJs, /class="story-role-portrait"[^>]*width="64"\s+height="64"/);
   assert.match(lobbyTsx, /className="story-role-portrait"[^>]*width=\{64\}\s+height=\{64\}/);
 });
+
+test('applyStoryCastExpressionsMigration upgrades story_cast, wires Oshi no Ko 20 expressions to R2/SQL, and StoryRepository roundtrips expressions', async () => {
+  const { applyStoryCastExpressionsMigration, OSHI_NO_KO_EXPRESSION_FILES } = await import(
+    '../backend/db/migrations/20261206-story-cast-expressions.js'
+  );
+  const { Story, StoryCastMember } = await import('../backend/models/Story.js');
+  const { storyRepository } = await import('../backend/repositories/index.js');
+  const { DatabaseConnection } = await import('../backend/db/database.js');
+  await DatabaseConnection.getInstance().ensureReady();
+
+  assert.equal(OSHI_NO_KO_EXPRESSION_FILES.length, 20);
+
+  // Legacy table without expressions_json + SQL fallback
+  const client = createClient({ url: `file:${path.join(process.env.DATA_DIR, 'story-cast-expr-mig.sqlite')}` });
+  try {
+    await client.executeMultiple(`
+      CREATE TABLE schema_migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL);
+      CREATE TABLE media_assets (id TEXT PRIMARY KEY, filename TEXT UNIQUE NOT NULL, mime_type TEXT NOT NULL, data_base64 TEXT NOT NULL, size INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
+      CREATE TABLE story_cast (id TEXT PRIMARY KEY, story_id TEXT NOT NULL, name TEXT NOT NULL, role_tier TEXT NOT NULL DEFAULT 'supporting', avatar TEXT NOT NULL DEFAULT '');
+      INSERT INTO story_cast (id, story_id, name, role_tier, avatar) VALUES
+        ('oshi-no-ko-ruby', 'oshi-no-ko', 'Ruby Hoshino', 'lead', '/assets/story/oshi-no-ko/ruby.webp'),
+        ('oshi-no-ko-kana', 'oshi-no-ko', 'Kana Arima', 'lead', '/assets/story/oshi-no-ko/kana.webp'),
+        ('oshi-no-ko-memcho', 'oshi-no-ko', 'MEM-cho', 'lead', '/assets/story/oshi-no-ko/memcho.webp'),
+        ('oshi-no-ko-aqua', 'oshi-no-ko', 'Aqua Hoshino', 'lead', '/assets/story/oshi-no-ko/aqua.webp');
+    `);
+    await applyStoryCastExpressionsMigration(client, { r2: null });
+    await applyStoryCastExpressionsMigration(client, { r2: null });
+
+    const cols = (await client.execute('PRAGMA table_info(story_cast)')).rows.map(r => r.name);
+    assert.ok(cols.includes('expressions_json'));
+
+    const kanaRow = (await client.execute("SELECT expressions_json FROM story_cast WHERE id = 'oshi-no-ko-kana'")).rows[0];
+    const kanaExpr = JSON.parse(kanaRow.expressions_json);
+    assert.equal(kanaExpr.neutral, '/assets/story/oshi-no-ko/kana.webp');
+    assert.equal(kanaExpr.blushing, '/assets/story/oshi-no-ko/expressions/kana_blushing.webp');
+    assert.equal(Object.keys(kanaExpr).length, 6);
+
+    const mediaRows = (
+      await client.execute("SELECT filename, mime_type, size FROM media_assets WHERE filename LIKE 'story/oshi-no-ko/expressions/%'")
+    ).rows;
+    assert.equal(mediaRows.length, 20);
+    assert.ok(mediaRows.every(r => r.mime_type === 'image/webp' && Number(r.size) > 5000));
+
+    // Mock R2 uploads all 20 files and cleans SQL media_assets rows
+    const uploadedKeys = [];
+    const mockR2 = {
+      isConfigured: () => true,
+      putObject: async ({ key }) => {
+        uploadedKeys.push(key);
+        return { success: true };
+      }
+    };
+    await applyStoryCastExpressionsMigration(client, { r2: mockR2 });
+    assert.equal(uploadedKeys.length, 20);
+    const remainingSql = (
+      await client.execute("SELECT COUNT(*) AS c FROM media_assets WHERE filename LIKE 'story/oshi-no-ko/expressions/%'")
+    ).rows[0].c;
+    assert.equal(Number(remainingSql), 0);
+  } finally {
+    client.close();
+  }
+
+  // StoryCastMember strict validation & StoryRepository roundtrip
+  assert.throws(
+    () => StoryCastMember.sanitizeExpressions({ blushing: 'javascript:alert(1)' }, { strict: true }),
+    /Invalid expression image URL/
+  );
+  const savedStory = await storyRepository.saveStoryWithAssets(
+    new Story({
+      id: 'story-expr-roundtrip-1',
+      originType: 'original',
+      title: 'Expression Story',
+      visibility: 'public',
+      creator: '@test',
+      cast: [
+        {
+          id: 'cast-expr-1',
+          name: 'Kana Test',
+          roleTier: 'lead',
+          avatar: '/assets/story/oshi-no-ko/kana.webp',
+          expressions: {
+            neutral: '/assets/story/oshi-no-ko/kana.webp',
+            blushing: '/assets/story/oshi-no-ko/expressions/kana_blushing.webp',
+            ignoredKey: '/assets/story/oshi-no-ko/kana.webp'
+          }
+        }
+      ]
+    })
+  );
+  const reloaded = await storyRepository.findById(savedStory.id);
+  assert.ok(reloaded);
+  assert.deepEqual(reloaded.cast[0].expressions, {
+    neutral: '/assets/story/oshi-no-ko/kana.webp',
+    blushing: '/assets/story/oshi-no-ko/expressions/kana_blushing.webp'
+  });
+});
+
+test('inferExpressionFromDialogue & resolveStorySpeakerAvatar react to EN/VI cues and fallback mood', async () => {
+  const {
+    inferExpressionFromDialogue,
+    resolveStorySpeakerAvatar
+  } = await import('../frontend/js/shared/character-expressions.js');
+
+  assert.equal(inferExpressionFromDialogue('*she blushes furiously and averts her eyes*'), 'blushing');
+  assert.equal(inferExpressionFromDialogue('Kana đỏ mặt lúng túng nhìn đi chỗ khác.'), 'blushing');
+  assert.equal(inferExpressionFromDialogue('*eyes widen in shock* Wait, what?!'), 'surprised');
+  assert.equal(inferExpressionFromDialogue('Cả phòng giật mình sững sờ.'), 'surprised');
+  assert.equal(inferExpressionFromDialogue('*furrows her brows and snaps sharply*'), 'angry');
+  assert.equal(inferExpressionFromDialogue('Aqua cau mày lườm thẳng vào màn hình.'), 'angry');
+  assert.equal(inferExpressionFromDialogue('*tears glisten in her downcast eyes*'), 'sad');
+  assert.equal(inferExpressionFromDialogue('Ruby khẽ thở dài, mắt rưng rưng buồn bã.'), 'sad');
+  assert.equal(inferExpressionFromDialogue('*beams warmly with a bright smile*'), 'happy');
+  assert.equal(inferExpressionFromDialogue('MEM-cho mỉm cười tươi tắn.'), 'happy');
+  assert.equal(inferExpressionFromDialogue('Wait right here.', 'Flustered'), 'blushing');
+  assert.equal(inferExpressionFromDialogue('Okay.', 'Calm'), 'neutral');
+
+  const kanaCast = {
+    name: 'Kana Arima',
+    avatar: '/assets/story/oshi-no-ko/kana.webp',
+    expressions: {
+      neutral: '/assets/story/oshi-no-ko/kana.webp',
+      blushing: '/assets/story/oshi-no-ko/expressions/kana_blushing.webp'
+    }
+  };
+  assert.deepEqual(
+    resolveStorySpeakerAvatar(kanaCast, '[blushing] I-I did not mean it like that!'),
+    { avatar: '/assets/story/oshi-no-ko/expressions/kana_blushing.webp', expression: 'blushing' }
+  );
+  assert.deepEqual(
+    resolveStorySpeakerAvatar(kanaCast, '*she frowns angrily*'),
+    { avatar: '/assets/story/oshi-no-ko/kana.webp', expression: 'neutral' }
+  );
+});

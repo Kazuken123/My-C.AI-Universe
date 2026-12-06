@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import type { StoryCastMember, StoryNarrativeState, StoryNpcRelationState, StoryWithLike } from '@/types/story';
 import type { ChatSession } from '@/types/chat';
 import { getInitials } from '@/lib/chat-utils';
+import { resolveCharacterExpressionAvatar } from '../../../frontend/js/shared/character-expressions.js';
 import { safeStoryImgSrc } from './story-studio-editors';
 
 export interface StoryHudProps {
@@ -80,7 +81,6 @@ export function StoryHud({
           <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>Ensemble open</span>
         ) : (
           visibleCast.map((member) => {
-            const avatar = member.avatar ? safeStoryImgSrc(member.avatar, '') : '';
             const initials = getInitials(member.name, 'NP');
             const present = isPresent(member);
             const rel =
@@ -90,6 +90,8 @@ export function StoryHud({
                 (r) => String(r?.name || '').toLowerCase() === String(member.name || '').toLowerCase()
               ) ||
               null;
+            const resolvedExprAvatar = resolveCharacterExpressionAvatar(member, rel?.disposition || 'Calm') || member.avatar;
+            const avatar = resolvedExprAvatar ? safeStoryImgSrc(resolvedExprAvatar, '') : '';
 
             return (
               <span key={member.id || member.name} role="listitem">
@@ -142,7 +144,11 @@ export function StoryHud({
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 className="story-npc-popover-avatar"
-                src={safeStoryImgSrc(selectedCast.member.avatar, '/favicon.svg')}
+                src={safeStoryImgSrc(
+                  resolveCharacterExpressionAvatar(selectedCast.member, selectedCast.rel?.disposition || 'Calm') ||
+                    selectedCast.member.avatar,
+                  '/favicon.svg'
+                )}
                 alt={selectedCast.member.name}
               />
               <div>

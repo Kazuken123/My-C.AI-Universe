@@ -12,6 +12,7 @@ import { applyRuntimeSettingsMigration } from './migrations/20261204-runtime-set
 import { applyOshiNoKoStoryMigration } from './migrations/20261204-oshi-no-ko-story.js';
 import { applyStoryMediaAssetsMigration } from './migrations/20261204-story-media-assets.js';
 import { applyCharacterExpressionsMigration } from './migrations/20261204-character-expressions.js';
+import { applyStoryCastExpressionsMigration } from './migrations/20261206-story-cast-expressions.js';
 
 const DEFAULT_SQLITE_PATH = path.join(DB_DIR, 'universe.sqlite');
 const SCHEMA_SQL_PATH = path.join(DB_DIR, 'schema.sql');
@@ -284,6 +285,7 @@ export class DatabaseConnection {
     await applyOshiNoKoStoryMigration(raw);
     await applyStoryMediaAssetsMigration(raw);
     await applyCharacterExpressionsMigration(raw);
+    await applyStoryCastExpressionsMigration(raw);
 
     try {
       // Check if characters table is empty

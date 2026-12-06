@@ -547,11 +547,11 @@
 }
 
 .story-npc-popover-avatar {
-  width: 38px;
-  height: 38px;
-  border-radius: 50%;
+  width: 52px;
+  height: 52px;
+  border-radius: 12px;
   object-fit: cover;
-  object-position: center top;
+  object-position: center 20%;
   border: 1px solid var(--border-subtle);
   flex-shrink: 0;
 }
@@ -684,13 +684,28 @@
 }
 
 .story-speaker-avatar {
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
   object-fit: cover;
-  object-position: center top;
-  border: 1px solid var(--border-subtle);
+  object-position: center 20%;
+  border: 1.5px solid color-mix(in srgb, var(--speaker-color, var(--accent)) 45%, var(--border-subtle));
+  background: rgba(15, 23, 42, .6);
   flex-shrink: 0;
+}
+
+.story-speaker-expr-pill {
+  font-family: var(--font-mono);
+  font-size: .66rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: .04em;
+  padding: .1rem .44rem;
+  border-radius: 999px;
+  color: var(--speaker-color, var(--accent));
+  background: color-mix(in srgb, var(--speaker-color, var(--accent)) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--speaker-color, var(--accent)) 28%, transparent);
+  margin-inline-start: auto;
 }
 
 .story-speaker-dot {

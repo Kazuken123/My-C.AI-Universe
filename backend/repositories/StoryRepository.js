@@ -214,15 +214,16 @@ export class StoryRepository extends BaseRepository {
 
       const upsertCastStmt = db.prepare(`
         INSERT INTO story_cast (
-          id, story_id, source_character_id, name, role_tier, avatar,
+          id, story_id, source_character_id, name, role_tier, avatar, expressions_json,
           appearance, personality, motivation, friction_trigger, speech_style,
           canon_arc_intro, keywords_json, is_playable_canon, wiki_url, sort_order
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(id) DO UPDATE SET
           source_character_id = excluded.source_character_id,
           name = excluded.name,
           role_tier = excluded.role_tier,
           avatar = excluded.avatar,
+          expressions_json = excluded.expressions_json,
           appearance = excluded.appearance,
           personality = excluded.personality,
           motivation = excluded.motivation,
@@ -238,7 +239,7 @@ export class StoryRepository extends BaseRepository {
       for (const member of normalizedCast) {
         const r = member.toDatabaseRow();
         await upsertCastStmt.run(
-          r.id, r.story_id, r.source_character_id, r.name, r.role_tier, r.avatar,
+          r.id, r.story_id, r.source_character_id, r.name, r.role_tier, r.avatar, r.expressions_json,
           r.appearance, r.personality, r.motivation, r.friction_trigger, r.speech_style,
           r.canon_arc_intro, r.keywords_json, r.is_playable_canon, r.wiki_url, r.sort_order
         );
