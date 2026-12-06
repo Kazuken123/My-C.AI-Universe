@@ -50,7 +50,7 @@ if (!isCommit && !isPush) {
 if (isCommit) {
   let staged = [];
   try {
-    const out = execFileSync('git', ['diff', '--cached', '--name-only'], {
+    const out = execFileSync('git', ['diff', '--cached', '--name-only', '--diff-filter=ACMR'], {
       cwd: repoDir,
       encoding: 'utf8',
       timeout: 10000,

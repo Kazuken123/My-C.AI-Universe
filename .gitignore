@@ -61,4 +61,26 @@ nextjs-frontend/public/assets/expressions/*
 *.diff
 repomix-output.*
 repomix-*.xml
+.repomixignore
 .notebooklm-packs/
+.archify/
+
+# Local planning, scratch reports & internal audit artifacts
+PLAN.md
+AUDIT_PROMPT.md
+TEST_INFRA.md
+TEST_READY.md
+SECURITY_AUDIT.md
+SECURITY_CODE_REVIEW.md
+PRODUCT.md
+PROJECT.md
+/how-my-website-works.html
+docs/archive/
+docs/audits/
+docs/project-mistakes.md
+docs/kana-lab-diversity-review-*.md
+docs/kana-response-diagnosis-*.md
+docs/phase1-chat-implementation.md
+
+# Local generated ML fine-tuning datasets (regenerate via scripts/eval & scripts/export-gemini-tuning.mjs)
+data/training/

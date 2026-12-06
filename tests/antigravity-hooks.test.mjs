@@ -68,6 +68,20 @@ test('pre-commit-gate denies git commit when .env is staged', (t) => {
   assert.match(out.reason, /\.env/);
 });
 
+test('pre-commit-gate allows untracking a previously committed forbidden file via git rm --cached', (t) => {
+  const dir = createGitFixture(t);
+  writeFileSync(path.join(dir, 'PLAN.md'), '# local draft\n');
+  execFileSync('git', ['add', 'PLAN.md'], { cwd: dir, windowsHide: true });
+  execFileSync('git', ['commit', '-m', 'legacy plan'], { cwd: dir, windowsHide: true });
+  execFileSync('git', ['rm', '--cached', 'PLAN.md'], { cwd: dir, windowsHide: true });
+
+  const out = runHook(PRE_COMMIT_HOOK, {
+    cwd: dir,
+    toolCall: { name: 'run_command', args: { CommandLine: 'git commit -m "chore: untrack PLAN.md"' } }
+  });
+  assert.equal(out.decision, 'allow');
+});
+
 test('pre-commit-gate denies git commit on invalid staged JS and allows valid JS', (t) => {
   const badDir = createGitFixture(t);
   writeFileSync(path.join(badDir, 'broken.js'), 'const x = ;\n');

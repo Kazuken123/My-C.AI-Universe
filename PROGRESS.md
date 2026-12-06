@@ -1,5 +1,20 @@
 # 📈 Project Progress & Architecture Log — My C.AI Universe
 
+## 2026-12-06 - GitHub Repository Cleanup & Hygiene Hardening
+
+- **GitHub Repository Cleanup (`.gitignore`, `README.md`)**:
+  - Untracked 37 non-essential local/scratch/duplicate/generated files from GitHub via `git rm --cached` (preserving every file safely on local disk) and added ignore rules to `.gitignore`:
+    - Root scratch/generated/internal files: `PLAN.md`, `AUDIT_PROMPT.md`, `.repomixignore`, `TEST_INFRA.md`, `TEST_READY.md`, `SECURITY_AUDIT.md`, `SECURITY_CODE_REVIEW.md`, `PRODUCT.md`, `PROJECT.md`, and the duplicate root `/how-my-website-works.html` (keeping `docs/how-my-website-works.html` and updating the link in `README.md`).
+    - Internal tooling, archives, and one-off debug/audit notes: `.archify/`, `docs/archive/`, `docs/audits/`, `docs/project-mistakes.md`, `docs/kana-lab-diversity-review-2026-11-02.md`, `docs/kana-response-diagnosis-2026-11-02.md`, and `docs/phase1-chat-implementation.md`.
+    - Generated local ML fine-tuning datasets (`data/training/`, ~7.2 MB; reproducible via `scripts/eval/prepare-fine-tuning-data.mjs` and `scripts/export-gemini-tuning.mjs`).
+  - Kept all runtime code, CI workflows, `.agents/` hooks/rules, `cloud_training/`, `notebooks/`, and active documentation (`README.md`, `PROGRESS.md`, `DESIGN.md`, `AGENTS.md`, `docs/ARCHITECTURE_ERD_DFD.md`, `docs/CI.md`, `docs/MEMORY_SERVICE.md`, `docs/audit-history.md`, `docs/how-my-website-works.html`).
+- **Pre-Commit Gate Fix (`.agents/hooks/pre-commit-gate.mjs`, `tests/antigravity-hooks.test.mjs`)**:
+  - Scoped staged forbidden-file detection to `--diff-filter=ACMR` so untracking previously committed forbidden files (`git rm --cached PLAN.md`) is permitted while adding or modifying them remains blocked.
+- **Verification**:
+  - `npm run check`: `235/235` JS files passed (`0` failed).
+  - `npm test`: `73/73` test files passed (`0` failed).
+  - `nextjs-frontend`: `npm test` (`19/19`) and `npm run typecheck` (`0` errors) passed.
+
 ## 2026-12-06 - Discover Topbar & Universe Bleed Fix, Oshi no Ko Story Grid Parity, Pure Carousel Glide & Monochrome Taskbar
 
 - **Discover Topbar & Full-Bleed Universe Hero (`frontend/index.html`, `nextjs-frontend/components/characters/character-catalog.tsx`, `nextjs-frontend/components/story/story-catalog.tsx`, `frontend/css/orbit.css`, `frontend/css/atlas.css`)**:
