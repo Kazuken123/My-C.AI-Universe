@@ -306,7 +306,7 @@ export function createUniverseControls(env = globalThis) {
         swipeTimer = setTimeout(() => {
           rail.classList.remove('is-swiping');
           delete rail.dataset.swipeDir;
-        }, 460);
+        }, 360);
       }
       track.scrollBy({ left: direction * stride * count, behavior: motionAllowed() ? 'smooth' : 'instant' });
     }

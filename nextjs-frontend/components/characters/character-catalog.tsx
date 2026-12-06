@@ -74,6 +74,7 @@ export function CharacterCatalog() {
 
   return (
     <div className="content-container orbit-discover">
+      <DiscoverModeNav active="characters" />
       <header className="discover-topbar universe-searchbar">
         <div className="topbar-title-group"><span className="topbar-index">YOUR UNIVERSE</span><span className="topbar-heading">Discover</span></div>
         <div className="search-controls" style={{ gap: '10px', flexWrap: 'wrap' }}>
@@ -84,7 +85,6 @@ export function CharacterCatalog() {
           </div>
         </div>
       </header>
-      <DiscoverModeNav active="characters" />
       {!hasFilters && <OrbitHero />}
       <section className="section-block orbit-roster" id="character-roster" aria-labelledby="roster-heading">
         <div className="orbit-section-heading">

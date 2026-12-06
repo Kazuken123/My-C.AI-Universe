@@ -209,16 +209,12 @@ export function Sidebar({
           <Link
             href="/admin"
             onClick={onMobileClose}
-            className={cn('nav-item', pathname.startsWith('/admin') && 'active')}
+            className={cn('nav-item nav-item-admin', pathname.startsWith('/admin') && 'active')}
             title="Admin SOC"
             aria-label="Admin SOC"
             data-page="admin"
-            style={{
-              borderColor: 'rgba(168, 85, 247, 0.4)',
-              background: 'rgba(168, 85, 247, 0.08)',
-            }}
           >
-            <i className="ph-light ph-shield-check" style={{ color: '#c084fc' }} />
+            <i className="ph-light ph-shield-check" />
             <span>Admin SOC</span>
           </Link>
         )}

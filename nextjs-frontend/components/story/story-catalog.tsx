@@ -116,10 +116,11 @@ export function StoryCatalog() {
   const featured = !hasFilters && sort === 'popular' && !loading && !error
     ? stories.find(story => story.id === 'oshi-no-ko')
     : undefined;
-  const gridStories = sortStoryCatalog(featured ? stories.filter(story => story.id !== featured.id) : stories, sort);
+  const gridStories = sortStoryCatalog(stories, sort);
 
   return (
     <div className="content-container atlas-workspace">
+      <DiscoverModeNav active="stories" />
       <header className="discover-topbar universe-searchbar">
         <div className="topbar-title-group">
           <span className="topbar-index">STORY WORLDS</span>
@@ -155,7 +156,6 @@ export function StoryCatalog() {
         </div>
       </header>
 
-      <DiscoverModeNav active="stories" />
       {featured && (
         <Link href={`/stories/${encodeURIComponent(featured.id)}`} className="story-feature">
           <img className="story-feature-cover" src={safeImageSrc(featured.coverImage)} alt="" />

@@ -207,6 +207,11 @@
     <!-- Main Workspace -->
     <main class="main-workspace" id="main-workspace">
       <div class="content-container orbit-discover">
+        <nav class="atlas-discover-mode-toggle" id="discover-mode-toggle" aria-label="Discover mode">
+          <a href="/" class="discover-mode-btn active" data-discover-mode="characters" aria-current="page">Characters</a>
+          <a href="/stories" class="discover-mode-btn" data-discover-mode="stories">Stories</a>
+        </nav>
+
         <!-- Top Command Bar -->
         <header class="discover-topbar universe-searchbar">
           <div class="topbar-title-group">
@@ -223,11 +228,6 @@
           </div>
         </header>
 
-
-        <nav class="atlas-discover-mode-toggle" id="discover-mode-toggle" aria-label="Discover mode">
-          <a href="/" class="discover-mode-btn active" data-discover-mode="characters" aria-current="page">Characters</a>
-          <a href="/stories" class="discover-mode-btn" data-discover-mode="stories">Stories</a>
-        </nav>
         <div id="featured-story" hidden></div>
 
       <section class="orbit-hero universe-hero" aria-labelledby="orbit-title">

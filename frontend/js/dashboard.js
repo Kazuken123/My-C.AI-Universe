@@ -206,6 +206,18 @@ class DashboardApp {
     const nextMode = mode === 'stories' ? 'stories' : 'characters';
     this.discoverMode = nextMode;
 
+    document.querySelector('.orbit-discover')?.setAttribute('data-discover-mode', nextMode);
+    document.querySelector('.island-dock')?.toggleAttribute('hidden', nextMode === 'stories');
+
+    if (nextMode === 'stories') {
+      document.querySelectorAll('.orbit-hero, .orbit-strip').forEach(section => { section.hidden = true; });
+    }
+
+    const topbarIndex = document.querySelector('.discover-topbar .topbar-index');
+    const topbarHeading = document.querySelector('.discover-topbar .topbar-heading');
+    if (topbarIndex) topbarIndex.textContent = nextMode === 'stories' ? 'STORY WORLDS' : 'YOUR UNIVERSE';
+    if (topbarHeading) topbarHeading.textContent = nextMode === 'stories' ? 'Stories' : 'Discover';
+
     if (this.modeToggle) {
       this.modeToggle.querySelectorAll('[data-discover-mode]').forEach(btn => {
         const active = btn.dataset.discoverMode === nextMode;
@@ -396,7 +408,6 @@ class DashboardApp {
 
     const showFeature = this.activeStoryOrigin === 'all' && !this.searchInput?.value.trim() && this.sortSelect?.value === 'popular';
     const featured = showFeature && stories.find(story => story.id === 'oshi-no-ko');
-    let gridStories = stories;
     if (featured && this.featuredStory) {
       this.featuredStory.innerHTML = `
         <a class="story-feature" href="/story?id=${encodeURIComponent(featured.id)}">
@@ -408,10 +419,8 @@ class DashboardApp {
           </div>
         </a>`;
       this.featuredStory.hidden = false;
-      gridStories = stories.filter(story => story.id !== featured.id);
-      this.discoverGrid.closest('.character-rail')?.toggleAttribute('hidden', gridStories.length === 0);
     }
-    this.discoverGrid.innerHTML = gridStories.map(s => this.buildStoryCardHtml(s)).join('');
+    this.discoverGrid.innerHTML = stories.map(s => this.buildStoryCardHtml(s)).join('');
     bindSpotlightHover(this.discoverGrid);
 
     this.discoverGrid.querySelectorAll('[data-story-card]').forEach(card => {

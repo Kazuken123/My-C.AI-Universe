@@ -10,7 +10,7 @@ interface MobileHeaderProps {
 
 export function MobileHeader({ onOpenMenu }: MobileHeaderProps) {
   return (
-    <header className="sticky top-0 left-0 right-0 z-40 flex h-14 items-center justify-between border-b border-border-hairline bg-canvas/90 px-4 backdrop-blur-xl lg:hidden">
+    <header className="sticky top-0 left-0 right-0 z-40 flex h-14 items-center justify-between border-b border-white/10 bg-[#09090b]/95 px-4 backdrop-blur-xl lg:hidden">
       <button
         type="button"
         onClick={onOpenMenu}
@@ -21,7 +21,7 @@ export function MobileHeader({ onOpenMenu }: MobileHeaderProps) {
       </button>
 
       <Link href="/" className="flex items-center gap-2 text-text-primary no-underline">
-        <div className="flex h-7 w-7 items-center justify-center rounded-lg border border-border-subtle bg-core font-mono text-xs font-bold text-accent">
+        <div className="flex h-7 w-7 items-center justify-center rounded-lg border border-white/15 bg-[#141416] font-mono text-xs font-bold text-white">
           C
         </div>
         <span className="font-display text-sm font-bold tracking-tight">C.AI Universe</span>

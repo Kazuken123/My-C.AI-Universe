@@ -651,10 +651,8 @@ export async function initAccountState() {
           const adminLink = document.createElement('a');
           adminLink.id = 'sidebarAdminLink';
           adminLink.href = '/admin';
-          adminLink.className = 'nav-item';
-          adminLink.style.borderColor = 'rgba(168, 85, 247, 0.4)';
-          adminLink.style.background = 'rgba(168, 85, 247, 0.08)';
-          adminLink.innerHTML = '<i class="ph-light ph-shield-check" style="color: #c084fc;"></i> <span>Admin SOC</span>';
+          adminLink.className = 'nav-item nav-item-admin';
+          adminLink.innerHTML = '<i class="ph-light ph-shield-check"></i> <span>Admin SOC</span>';
           sidebarNav.appendChild(adminLink);
         }
       }

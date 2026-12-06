@@ -43,7 +43,7 @@
 .atlas-editor-placeholder section i:last-child { height: 6rem; }
 .sidebar .nav-item { transition-duration: var(--atlas-press); }
 [data-theme="higgsfield"] .sidebar .nav-item.active {
-  border-inline-start: 2px solid var(--accent); background: var(--bg-core-elevated);
+  border-inline-start: 2px solid #ffffff; background: rgba(255, 255, 255, 0.1);
 }
 .atlas-account :is(input:not([type="checkbox"]),textarea) { border-radius: .55rem; }
 .admin-container .admin-header { padding-block: .5rem 1rem; }
@@ -115,8 +115,8 @@
   color: var(--text-primary);
 }
 .discover-mode-btn.active {
-  background: var(--accent);
-  color: var(--text-on-accent, #171126);
+  background: #ffffff;
+  color: #09090b;
   font-weight: 700;
 }
 .discover-create-story-btn {
@@ -177,9 +177,9 @@
   color: var(--accent-secondary, #79c9ef);
 }
 .story-card-origin-pill.is-original {
-  background: var(--accent-soft, rgba(196, 181, 253, 0.12));
-  border-color: var(--accent-border, rgba(196, 181, 253, 0.35));
-  color: var(--accent, #c4b5fd);
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.22);
+  color: #f4f4f5;
 }
 .story-card-arc-badge {
   display: inline-flex;
@@ -356,8 +356,8 @@
 }
 
 .sidebar-section-all-link:hover {
-  color: var(--accent, #c4b5fd);
-  background: rgba(196, 181, 253, 0.1);
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.1);
 }
 
 .sidebar-storylines-search {
@@ -395,8 +395,8 @@
 }
 
 .sidebar-storylines-filter-input:focus {
-  border-color: var(--accent-border, rgba(196, 181, 253, 0.45));
-  background: rgba(255, 255, 255, 0.055);
+  border-color: rgba(255, 255, 255, 0.36);
+  background: rgba(255, 255, 255, 0.06);
 }
 
 .sidebar-storylines-filter-clear {
@@ -429,7 +429,7 @@
   margin-right: -2px;
   gap: 3px;
   scrollbar-width: thin;
-  scrollbar-color: rgba(196, 181, 253, 0.25) transparent;
+  scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
 }
 
 .sidebar .recent-chats-list::-webkit-scrollbar {
@@ -441,12 +441,12 @@
 }
 
 .sidebar .recent-chats-list::-webkit-scrollbar-thumb {
-  background: rgba(196, 181, 253, 0.22);
+  background: rgba(255, 255, 255, 0.18);
   border-radius: 999px;
 }
 
 .sidebar .recent-chats-list::-webkit-scrollbar-thumb:hover {
-  background: rgba(196, 181, 253, 0.42);
+  background: rgba(255, 255, 255, 0.36);
 }
 
 .sidebar .recent-chat-item {
@@ -456,9 +456,9 @@
 }
 
 .sidebar .recent-chat-item.active {
-  background: var(--accent-soft, rgba(196, 181, 253, 0.12));
-  border-color: var(--accent-border, rgba(196, 181, 253, 0.32));
-  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.2);
+  color: #ffffff;
 }
 
 .sidebar .recent-chat-avatar-wrap,
@@ -502,9 +502,9 @@
 }
 
 .sidebar-settings-link:hover {
-  background: rgba(196, 181, 253, 0.09);
-  border-color: var(--accent-border, rgba(196, 181, 253, 0.35));
-  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.2);
+  color: #ffffff;
 }
 
 .sidebar.collapsed .sidebar-storylines-search,
@@ -602,9 +602,9 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: var(--accent-soft, rgba(196, 181, 253, 0.14));
-  border: 1px solid var(--accent-border, rgba(196, 181, 253, 0.35));
-  color: var(--accent, #c4b5fd);
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: #ffffff;
   font-size: 1.1rem;
   flex-shrink: 0;
 }
@@ -674,8 +674,8 @@
 }
 
 .settings-modal-tab.active {
-  color: var(--accent, #c4b5fd);
-  border-bottom-color: var(--accent, #c4b5fd);
+  color: #ffffff;
+  border-bottom-color: #ffffff;
 }
 
 .settings-modal-body {
@@ -774,8 +774,8 @@
 }
 
 .settings-modal-preset-btn:hover {
-  background: rgba(196, 181, 253, 0.14);
-  border-color: var(--accent-border);
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.28);
   transform: scale(1.06);
 }
 
@@ -813,7 +813,7 @@
 
 .settings-modal-field input:focus,
 .settings-modal-field textarea:focus {
-  border-color: var(--accent, #c4b5fd);
+  border-color: rgba(255, 255, 255, 0.42);
 }
 
 .settings-modal-field textarea {
@@ -855,7 +855,7 @@
 }
 
 .settings-modal-link:hover {
-  color: var(--accent, #c4b5fd);
+  color: #ffffff;
 }
 
 .settings-modal-footer-actions {
@@ -905,21 +905,44 @@
   }
 }
 
-/* Route links above the catalog hero are shared by both Discover modes. */
+/* Route links sit above the Discover topbar so the hero canvas bleeds seamlessly to the top edge. */
 nav.atlas-discover-mode-toggle {
+  position: relative;
+  z-index: 5;
   width: fit-content;
-  margin: 0 0 1rem;
+  margin: 0 0 18px;
   align-self: start;
+  background: rgba(9, 9, 11, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+.orbit-discover[data-discover-mode="stories"] .universe-searchbar {
+  margin-bottom: 16px;
 }
 nav.atlas-discover-mode-toggle a {
-  min-height: 42px;
-  padding-inline: 1.2rem;
+  min-height: 34px;
+  padding: 5px 14px;
   text-decoration: none;
 }
 nav.atlas-discover-mode-toggle a:focus-visible,
 .story-feature:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid #ffffff;
   outline-offset: 3px;
+}
+.orbit-discover[data-discover-mode="stories"] .bento-character-grid.character-track {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr));
+  grid-auto-flow: row;
+  grid-auto-columns: auto !important;
+  overflow-x: visible;
+  scroll-snap-type: none;
+  gap: 18px;
+  padding: 4px 0 12px;
+  margin: 0;
+}
+.orbit-discover[data-discover-mode="stories"] .rail-arrow {
+  display: none !important;
 }
 .story-feature {
   position: relative;
@@ -928,10 +951,11 @@ nav.atlas-discover-mode-toggle a:focus-visible,
   display: flex;
   align-items: flex-end;
   min-height: clamp(220px, 28vw, 340px);
-  margin-bottom: 1.25rem;
+  margin-bottom: 1.5rem;
   border-radius: var(--radius-lg);
-  background: #151421;
-  color: #fff9f4;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: #0d0e13;
+  color: #fafafa;
   text-decoration: none;
 }
 .story-feature::after,
@@ -945,10 +969,14 @@ nav.atlas-discover-mode-toggle a:focus-visible,
 .story-feature-cover {
   object-fit: cover;
   object-position: center 38%;
+  transition: transform 420ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+.story-feature:hover .story-feature-cover {
+  transform: scale(1.03);
 }
 .story-feature::after {
   content: '';
-  background: linear-gradient(82deg, rgb(12 10 24 / 95%) 0%, rgb(12 10 24 / 80%) 33%, transparent 78%);
+  background: linear-gradient(88deg, rgba(8, 9, 13, 0.94) 0%, rgba(8, 9, 13, 0.76) 40%, rgba(8, 9, 13, 0.12) 82%);
 }
 .story-feature-copy {
   max-width: min(100%, 36rem);
@@ -959,19 +987,26 @@ nav.atlas-discover-mode-toggle a:focus-visible,
   margin: 0 0 .5rem;
   color: inherit;
 }
-.story-feature-copy p { margin: 0 0 1.2rem; max-width: 40ch; line-height: 1.5; }
+.story-feature-copy p { margin: 0 0 1.2rem; max-width: 40ch; line-height: 1.5; color: rgba(255, 255, 255, 0.84); }
 .story-feature-action {
   display: inline-flex;
   align-items: center;
   gap: .8rem;
-  padding: .6rem 1rem;
+  padding: .6rem 1.05rem;
   border-radius: var(--radius-pill);
-  color: #21172a;
-  background: #f3e8fc;
+  color: #09090b;
+  background: #ffffff;
   font-weight: 700;
+  transition: background-color 160ms ease-out, transform 140ms ease-out;
+}
+.story-feature:hover .story-feature-action {
+  background: #e4e4e7;
+}
+.story-feature:active .story-feature-action {
+  transform: scale(0.97);
 }
 .character-rail[hidden], #featured-story[hidden] { display: none !important; }
 @media (max-width: 600px) {
   .story-feature { min-height: 245px; }
-  .story-feature::after { background: linear-gradient(0deg, rgb(12 10 24 / 96%), rgb(12 10 24 / 78%) 40%, transparent 100%); }
+  .story-feature::after { background: linear-gradient(0deg, rgba(8, 9, 13, 0.96), rgba(8, 9, 13, 0.78) 40%, transparent 100%); }
 }

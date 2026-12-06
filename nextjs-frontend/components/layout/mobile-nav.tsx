@@ -23,7 +23,7 @@ export function MobileNav({ onOpenMenu }: MobileNavProps) {
 
   return (
     <nav
-      className="fixed bottom-0 inset-x-0 z-40 flex h-[calc(56px+var(--safe-bottom))] items-center justify-around border-t border-border-hairline bg-canvas/95 px-2 pb-[var(--safe-bottom)] backdrop-blur-2xl lg:hidden"
+      className="fixed bottom-0 inset-x-0 z-40 flex h-[calc(56px+var(--safe-bottom))] items-center justify-around border-t border-white/10 bg-[#09090b]/95 px-2 pb-[var(--safe-bottom)] backdrop-blur-2xl lg:hidden"
       aria-label="Mobile Bottom Navigation"
     >
       {tabs.map((tab) => {
@@ -35,7 +35,7 @@ export function MobileNav({ onOpenMenu }: MobileNavProps) {
             href={tab.href}
             className={cn(
               'flex flex-col items-center justify-center gap-1 rounded-md px-3 py-1.5 text-[10px] font-semibold transition-transform active:scale-90',
-              isActive ? 'text-accent' : 'text-text-muted hover:text-text-primary'
+              isActive ? 'text-white' : 'text-zinc-400 hover:text-white'
             )}
           >
             <Icon className="h-5 w-5" />
@@ -47,7 +47,7 @@ export function MobileNav({ onOpenMenu }: MobileNavProps) {
       <button
         type="button"
         onClick={onOpenMenu}
-        className="flex flex-col items-center justify-center gap-1 rounded-md px-3 py-1.5 text-[10px] font-semibold text-text-muted transition-transform active:scale-90 hover:text-text-primary"
+        className="flex flex-col items-center justify-center gap-1 rounded-md px-3 py-1.5 text-[10px] font-semibold text-zinc-400 transition-transform active:scale-90 hover:text-white"
       >
         <LayoutGrid className="h-5 w-5" />
         <span>Menu</span>

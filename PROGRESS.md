@@ -1,5 +1,24 @@
 # 📈 Project Progress & Architecture Log — My C.AI Universe
 
+## 2026-12-06 - Discover Topbar & Universe Bleed Fix, Oshi no Ko Story Grid Parity, Pure Carousel Glide & Monochrome Taskbar
+
+- **Discover Topbar & Full-Bleed Universe Hero (`frontend/index.html`, `nextjs-frontend/components/characters/character-catalog.tsx`, `nextjs-frontend/components/story/story-catalog.tsx`, `frontend/css/orbit.css`, `frontend/css/atlas.css`)**:
+  - Moved the `Characters | Stories` mode toggle (`nav.atlas-discover-mode-toggle`) directly above `.discover-topbar` (`z-index: 5`) and extended `.orbit-art.universe-art` top bleed (`-200px` desktop / `-250px` mobile) so the cosmos/black-hole canvas reaches `y = 0` with zero blank strip above the hero and zero overlap with `Scene spark`.
+  - Added `.orbit-hero.universe-hero[hidden], .orbit-strip[hidden], .island-dock[hidden] { display: none !important; }` after `.orbit-hero.universe-hero` so switching to `/stories` or filtering characters immediately collapses the hero without bleeding into the Stories dashboard.
+- **Story Dashboard & `Oshi no Ko` Catalog Parity (`frontend/js/dashboard.js`, `nextjs-frontend/components/story/story-catalog.tsx`, `frontend/css/atlas.css`)**:
+  - Stopped filtering `oshi-no-ko` out of `gridStories` when the featured banner renders, restoring `Oshi no Ko` inside the `"Interactive story universes"` grid in both Express and Next.js so the grid matches the catalog count.
+  - Updated `DashboardApp.setDiscoverMode('stories')` to set `data-discover-mode="stories"`, hide `.island-dock` (`Scene spark`), update topbar labels (`STORY WORLDS / Stories`), and render Stories in a clean responsive multi-column grid.
+- **Character Rail Swipe Motion & Gradient-Blur Edge Controls (`frontend/css/orbit.css`, `frontend/js/orbit-motion.js`)**:
+  - Removed the `orbitRailSwipeNext` / `orbitRailSwipePrev` scale/opacity bounce keyframes and avatar shift, and neutralized `era-card-cadence` so `<` / `>` navigation glides cards strictly left/right (`scroll-snap-type: x proximity`, disabled temporarily during `.is-swiping`).
+  - Replaced circular purple-ringed `.rail-arrow` buttons with full-height feathered gradient-blur rectangular edge controls (`border-radius: 0`, `backdrop-filter: blur(12px)`, `mask-image: linear-gradient(...)`).
+- **Simple Black-and-White Monochrome Taskbar (`frontend/css/orbit.css`, `frontend/css/atlas.css`, `frontend/js/common.js`, `nextjs-frontend/components/layout/{sidebar.tsx,mobile-nav.tsx,mobile-header.tsx}`)**:
+  - Removed all purple AI-slop gradients, glows, and inline `#c084fc` / `rgba(168, 85, 247, ...)` styles from the sidebar (`#09090b` rail, crisp white/black CTAs and active states, monochrome logo mark, neutral `Admin SOC`, `Settings`, `Scene spark`, and mobile header/bottom-nav).
+- **Verification**:
+  - Added `tests/dashboard-story-and-taskbar-ui.test.mjs` covering topbar placement, hidden hero collapse, `Oshi no Ko` grid retention, rectangular gradient-blur rail controls without bounce keyframes, and monochrome sidebar invariants.
+  - `npm run check`: `235/235` JS files passed (`0` failed).
+  - `npm test`: `73/73` test files passed (`0` failed).
+  - `nextjs-frontend`: `npm test` (`19/19`), `npm run typecheck` (`0` errors), and `npm run build` (`15/15` routes) passed, plus live desktop (`1440×900`) and mobile (`390×844`) browser visual verification.
+
 ## 2026-12-06 - Oshi no Ko Story Cast Expressions (Google Flow 20-Portrait Set, R2/Turso Sync & Visual-Novel UI)
 
 - **20 Character-Consistent Expression Portraits (`frontend/assets/story/oshi-no-ko/expressions/`)**:
