@@ -115,6 +115,7 @@ export class ApplicationServer {
         ai_provider: config.AI_PROVIDER,
         gemini_model: config.GEMINI_MODEL,
         gemini_available: !!process.env.GEMINI_API_KEY,
+    gemini_relay: !!(process.env.GEMINI_BASE_URL || '').trim(),
         stats: {
           characters,
           chat_sessions,

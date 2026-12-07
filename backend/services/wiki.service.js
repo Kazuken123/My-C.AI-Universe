@@ -1,5 +1,5 @@
 import * as cheerio from 'cheerio';
-import { GoogleGenAI } from '@google/genai';
+import { createGeminiClient } from '../ai/providers/gemini-client.js';
 import { AIError, ValidationError } from '../ai/errors.js';
 import { config } from '../config/index.js';
 
@@ -378,7 +378,7 @@ export class WikiScraperService {
       const apiKey = process.env.GEMINI_API_KEY;
       if (apiKey) {
         try {
-          const ai = new GoogleGenAI({ apiKey });
+          const ai = createGeminiClient(process.env);
           const prompt = `You are an expert anime, gaming, and fiction character analyst extracting lore from a wiki page to create a deeply immersive Character.AI roleplay bot.
 
 CANONICAL SPEECH SAMPLES & QUOTES FROM WIKI:

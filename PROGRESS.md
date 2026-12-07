@@ -1,5 +1,19 @@
 # 📈 Project Progress & Architecture Log — My C.AI Universe
 
+## 2026-12-07 - Optional `GEMINI_BASE_URL` Client Factory & Vercel `sfo1` Gemini Relay
+
+- **Root Cause & Architecture Decision**:
+  - Render `Singapore (Southeast Asia)` Free tier shares regional NAT egress IPs that Google AI Studio intermittently rejects with `400 FAILED_PRECONDITION ("User location is not supported for the API use.")`, while keeping Render Singapore is desirable for low-latency UI/Turso Tokyo access from Vietnam.
+  - Kept the main Render Singapore service intact and added an opt-in, zero-lock-in HTTP relay path (`GEMINI_BASE_URL` + `GEMINI_RELAY_SECRET`) backed by a standalone Vercel Hobby serverless function pinned to `sfo1` (San Francisco). Removing `GEMINI_BASE_URL` reverts immediately to direct `generativelanguage.googleapis.com` calls (or future Cloud Run / Vertex AI migration).
+- **Changes Implemented**:
+  - **`backend/ai/providers/gemini-client.js`**: Added `resolveGeminiClientOptions()` and `createGeminiClient()` enforcing HTTPS (allowing `http://` only for localhost), stripping trailing slashes, and injecting `x-relay-secret` when `GEMINI_RELAY_SECRET` is set; leaves options unchanged (`{ apiKey }`) when `GEMINI_BASE_URL` is blank/unset.
+  - **`backend/ai/providers/gemini.js`, `backend/services/wiki.service.js`, `server.js`, `.env.example`, `.gitignore`**: Routed both `GoogleGenAI` instantiation sites through `createGeminiClient(process.env)`, added boolean `gemini_relay` status to `/api/health`, documented `GEMINI_BASE_URL` / `GEMINI_RELAY_SECRET`, and ignored `.vercel/` metadata.
+  - **`gemini-relay/` (`vercel.json`, `api/relay.js`, `lib/relay.js`, `package.json`)**: Standalone Vercel serverless proxy pinned to `"regions": ["sfo1"]` with fail-closed `RELAY_SECRET` verification (`crypto.timingSafeEqual`), `GET`/`POST`-only method enforcement, strict `/(v1|v1beta|v1alpha)/` path allowlist, strict request/response header allowlists (dropping `x-forwarded-for`, `cookie`, and decoded transport headers), and stripping of Vercel internal rewrite query params (`__path`, `__ver`, `__rest`).
+- **Verification**:
+  - Added `tests/gemini-relay.test.mjs` (`13/13` unit tests pass).
+  - Deployed `gemini-relay` to Vercel (`sfo1`, `https://gemini-relay-pi.vercel.app`) and verified live end-to-end against Google AI Studio: non-streaming `generateContent`, 3-chunk streaming `generateContentStream`, `401` rejection on invalid secret, and `404` rejection on non-Gemini paths.
+  - Full repository checks (`npm run check` and `npm test`) verified prior to push.
+
 ## 2026-12-06 - Story Mode Silent Fallback Fix, 3rd Gemini Backup Model & Story Regenerate Prose Fix
 
 - **Root Cause Diagnosis**:

@@ -1,4 +1,4 @@
-import { GoogleGenAI } from '@google/genai';
+import { createGeminiClient } from './gemini-client.js';
 import { AIError } from '../errors.js';
 import { config } from '../../config/index.js';
 import { responseAlternativesSchema } from '../prompt/responseAlternatives.js';
@@ -26,7 +26,7 @@ export class GeminiPort {
     if (!apiKey) {
       throw new AIError('GEMINI_API_KEY not configured', 500);
     }
-    return new GoogleGenAI({ apiKey });
+    return createGeminiClient(process.env);
   }
 
   get modelName() {

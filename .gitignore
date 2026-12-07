@@ -84,3 +84,6 @@ docs/phase1-chat-implementation.md
 
 # Local generated ML fine-tuning datasets (regenerate via scripts/eval & scripts/export-gemini-tuning.mjs)
 data/training/
+
+# Vercel CLI link metadata
+.vercel/
