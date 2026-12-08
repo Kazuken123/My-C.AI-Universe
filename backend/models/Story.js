@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { BaseEntity } from './BaseEntity.js';
-import { ValidationError } from '../ai/errors.js';
+import { ValidationError } from '../core/errors.js';
 import { RESERVED_USERNAMES } from '../config/index.js';
 
 export const ALLOWED_ORIGIN_TYPES = new Set(['wiki', 'original']);

@@ -14,7 +14,7 @@ async function main() {
   console.log('══════════════════════════════════════════════════════════════════');
   console.log('   🌌 MY C.AI UNIVERSE — FULL 4-TIER E2E TEST RUNNER');
   console.log('══════════════════════════════════════════════════════════════════');
-  console.log(`  • Target URL   : ${BASE_URL}`);
+  console.log(`  • Target URL   : ${process.env.TEST_BASE_URL || 'in-process isolated server'}`);
   console.log(`  • Node Runtime : ${process.version}`);
   console.log(`  • Process PID  : ${process.pid}`);
   console.log(`  • Timestamp    : ${new Date().toISOString()}`);

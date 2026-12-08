@@ -826,39 +826,14 @@ test('Slice 5: HTTP /api/stories* CRUD, draft privacy/RBAC, likes, session creat
     assert.equal(delRes.status, 200);
     assert.deepEqual(await delRes.json(), { deleted: true, id: pubStory.id });
 
-    // Express HTML routes & canonical 301 redirects
-    const storiesHtml = await originalFetch(`${baseUrl}/stories`);
-    assert.equal(storiesHtml.status, 200);
-    assert.match(storiesHtml.headers.get('content-type') || '', /text\/html/i);
-
-    const redirStories = await originalFetch(`${baseUrl}/stories.html?origin=wiki`, { redirect: 'manual' });
-    assert.equal(redirStories.status, 301);
-    assert.equal(redirStories.headers.get('location'), '/stories?origin=wiki');
-
-    const redirCreate = await originalFetch(`${baseUrl}/create-story.html`, { redirect: 'manual' });
-    assert.equal(redirCreate.status, 301);
-    assert.equal(redirCreate.headers.get('location'), '/create-story');
-
-    const redirStory = await originalFetch(`${baseUrl}/story.html?id=abc`, { redirect: 'manual' });
-    assert.equal(redirStory.status, 301);
-    assert.equal(redirStory.headers.get('location'), '/story?id=abc');
-
-    // Guarded Express routes: 200 HTML when M3 HTML pages exist, 404 JSON (never 500 ENOENT) when absent
-    const createStoryRes = await originalFetch(`${baseUrl}/create-story`);
-    if (existsSync(path.resolve('frontend/create-story.html'))) {
-      assert.equal(createStoryRes.status, 200);
-      assert.match(createStoryRes.headers.get('content-type') || '', /text\/html/i);
-    } else {
-      assert.equal(createStoryRes.status, 404);
-    }
-
-    const storyPageRes = await originalFetch(`${baseUrl}/story`);
-    if (existsSync(path.resolve('frontend/story.html'))) {
-      assert.equal(storyPageRes.status, 200);
-      assert.match(storyPageRes.headers.get('content-type') || '', /text\/html/i);
-    } else {
-      assert.equal(storyPageRes.status, 404);
-    }
+    // Stateless backend /healthz probe & admin web gatekeeper return deterministic non-500 responses
+    const healthzRes = await originalFetch(`${baseUrl}/healthz`);
+    assert.equal(healthzRes.status, 200);
+    const anonAdminRes = await originalFetch(`${baseUrl}/admin`, { redirect: 'manual' });
+    assert.equal(anonAdminRes.status, 302);
+    assert.equal(anonAdminRes.headers.get('location'), '/');
+    const missingRouteRes = await originalFetch(`${baseUrl}/story`);
+    assert.equal(missingRouteRes.status, 404);
   } finally {
     globalThis.fetch = originalFetch;
     await serverInstance?.stop();

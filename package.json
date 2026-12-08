@@ -15,7 +15,9 @@
     "setup-memory": "node scripts/setup-memory.js",
     "notebook:pack": "node scripts/sync-notebooklm-packs.mjs",
     "audit:pack": "node scripts/prepare-audit.js",
-    "check": "node scripts/check-syntax.js",
+    "check": "node scripts/check-syntax.js && node scripts/check-architecture.mjs",
+    "check:arch": "node scripts/check-architecture.mjs",
+    "lint": "eslint server.js backend shared scripts",
     "test:unit": "node scripts/run-tests.js --unit",
     "test:api": "node scripts/run-tests.js --api",
     "eval:chat": "node scripts/eval/run-eval.mjs",
@@ -45,5 +47,10 @@
     "gemini",
     "ollama"
   ],
-  "license": "Apache-2.0"
+  "license": "Apache-2.0",
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.16.0",
+    "globals": "^17.15.0"
+  }
 }

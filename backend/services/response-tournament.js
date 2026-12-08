@@ -1,4 +1,4 @@
-import { ConflictError, ValidationError } from '../ai/errors.js';
+import { ConflictError, ValidationError } from '../core/errors.js';
 
 export const TOURNAMENT_CHALLENGERS = 5;
 export const TOURNAMENT_ATTEMPTS = 3;

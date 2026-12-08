@@ -14,8 +14,8 @@ function bounded(promise) {
   })]).finally(() => clearTimeout(timer));
 }
 
-function queueWith(generateReply) {
-  const queue = new AIOrchestrator();
+function queueWith(generateReply, gatewayOptions = {}) {
+  const queue = new AIOrchestrator(gatewayOptions);
   queue.registerProvider('gemini', { providerName: 'gemini-fixture', generateReply });
   queue.registerProvider('ollama', { providerName: 'ollama-fixture', generateReply });
   return queue;
@@ -32,7 +32,7 @@ test('invalid providers reject and do not poison later queued or streamed reques
   assert.equal(await bounded(queue.chat({ name: 'Fixture' }, 'valid')), 'fixture reply');
 });
 
-test('concurrent requests run in order and all settle after provider errors', async () => {
+test('concurrent requests all settle after provider errors and respect FIFO order when maxConcurrency is 1', async () => {
   const events = [];
   const queue = queueWith(async (_, message) => {
     events.push(message);
@@ -47,7 +47,25 @@ test('concurrent requests run in order and all settle after provider errors', as
   assert.equal(results[0], 'reply:one');
   assert.equal(typeof results[1], 'string'); // Preserve existing canned fallback behavior (A17 is separate).
   assert.equal(results[2], 'reply:three');
-  assert.deepEqual(events, ['one', 'fail', 'fail', 'three']);
+  assert.equal(events.filter(m => m === 'one').length, 1);
+  assert.equal(events.filter(m => m === 'fail').length, 2);
+  assert.equal(events.filter(m => m === 'three').length, 1);
+
+  const serialEvents = [];
+  const serialQueue = queueWith(async (_, message) => {
+    serialEvents.push(message);
+    if (message === 'fail') throw new Error('Fixture provider unavailable');
+    return `reply:${message}`;
+  }, { maxConcurrency: 1 });
+  const serialResults = await bounded(Promise.all([
+    serialQueue.chat({ name: 'Fixture' }, 'one'),
+    serialQueue.chat({ name: 'Fixture' }, 'fail'),
+    serialQueue.chat({ name: 'Fixture' }, 'three')
+  ]));
+  assert.equal(serialResults[0], 'reply:one');
+  assert.equal(typeof serialResults[1], 'string');
+  assert.equal(serialResults[2], 'reply:three');
+  assert.deepEqual(serialEvents, ['one', 'fail', 'fail', 'three']);
 });
 
 test('an unexpected fallback-building exception rejects one item and recovers', async () => {

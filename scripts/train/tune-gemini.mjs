@@ -1,6 +1,5 @@
 import 'dotenv/config';
 import { readFileSync, existsSync } from 'node:fs';
-import { GoogleGenAI } from '@google/genai';
 
 const DATASET_PATH = 'data/training/kana_sft_gemini.jsonl';
 

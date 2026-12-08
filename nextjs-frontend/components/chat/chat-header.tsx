@@ -19,7 +19,7 @@ import type { RelationshipMetrics } from '@/types/chat';
 import type { UserPersona } from '@/types/persona';
 import type { GlmEndpointStatus } from '@/types/api';
 import { resolveAvatarUrl } from '@/lib/character-utils';
-import { resolveCharacterExpressionAvatar } from '../../../frontend/js/shared/character-expressions.js';
+import { resolveCharacterExpressionAvatar } from '../../../shared/domain/character-expressions.js';
 import {
   calculateAffinityPercent,
   getAvailableProviders,

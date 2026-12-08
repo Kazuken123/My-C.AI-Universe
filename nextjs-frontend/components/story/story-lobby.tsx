@@ -2,13 +2,14 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
-import { playableStoryCast, storySignInUrl } from '../../../frontend/js/shared/story-role.js';
+import { playableStoryCast, storySignInUrl } from '../../../shared/domain/story-role.js';
 import { useRouter } from 'next/navigation';
 import type { CanonOverride, StoryWithLike } from '@/types/story';
 import type { ChatSessionSummary } from '@/types/chat';
 import type { UserPersona } from '@/types/persona';
 import { api } from '@/lib/api';
 import { formatCount } from '@/lib/character-utils';
+import { storyChatHref, storyLobbyHref } from '@/lib/routes';
 import {
   clearActiveSessionForStory,
   getAvailableProviders,
@@ -198,7 +199,7 @@ export function StoryLobby({ storyId }: { storyId: string }) {
 
   const handleToggleLike = async () => {
     if (!user) {
-      router.push(storySignInUrl(`/stories/${encodeURIComponent(story.id)}`, playerRoleType === 'canon' ? canonCastId : null));
+      router.push(storySignInUrl(storyLobbyHref(story.id), playerRoleType === 'canon' ? canonCastId : null));
       return;
     }
     try {
@@ -237,7 +238,7 @@ export function StoryLobby({ storyId }: { storyId: string }) {
   const handleLaunchStory = async () => {
     if (isLaunching) return;
     if (!user) {
-      router.push(storySignInUrl(`/stories/${encodeURIComponent(story.id)}`, playerRoleType === 'canon' ? canonCastId : null));
+      router.push(storySignInUrl(storyLobbyHref(story.id), playerRoleType === 'canon' ? canonCastId : null));
       return;
     }
     if (isWiki && playerRoleType === 'canon' && !canonCastId) {
@@ -275,7 +276,7 @@ export function StoryLobby({ storyId }: { storyId: string }) {
       });
       if (!res?.session?.id) throw new Error('Story session could not be initialized.');
       setActiveSessionForStory(story.id, res.session.id);
-      router.push(`/chat/story/${encodeURIComponent(story.id)}?session=${encodeURIComponent(res.session.id)}`);
+      router.push(storyChatHref(story.id, res.session.id));
     } catch (err: unknown) {
       setActionMsg(err instanceof Error ? err.message : 'Could not start story session.');
       setIsLaunching(false);
@@ -385,7 +386,10 @@ export function StoryLobby({ storyId }: { storyId: string }) {
                 <input type="radio" name="story-role" value={member.id} checked={playerRoleType === 'canon' && canonCastId === member.id}
                   onChange={() => { setCanonCastId(member.id); setPlayerRoleType('canon'); }} />
                 {member.avatar ? (
-                  <img className="story-role-portrait" src={safeImageSrc(member.avatar)} alt="" width={64} height={64} onError={e => { e.currentTarget.onerror = null; e.currentTarget.src = '/favicon.svg'; }} />
+                  <>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img className="story-role-portrait" src={safeImageSrc(member.avatar)} alt="" width={64} height={64} onError={e => { e.currentTarget.onerror = null; e.currentTarget.src = '/favicon.svg'; }} />
+                  </>
                 ) : (
                   <span className="story-role-portrait story-role-persona" aria-hidden="true">{member.name.slice(0, 1)}</span>
                 )}
@@ -832,7 +836,7 @@ export function StoryLobby({ storyId }: { storyId: string }) {
                     {storySessions.slice(0, 6).map((sess) => (
                       <div className="lobby-resume-item" key={sess.id}>
                         <Link
-                          href={`/chat/story/${encodeURIComponent(story.id)}?session=${encodeURIComponent(sess.id)}`}
+                          href={storyChatHref(story.id, sess.id)}
                           style={{ textDecoration: 'none', color: 'inherit', minWidth: 0, flex: 1 }}
                         >
                           <div style={{ fontSize: '.82rem', fontWeight: 600, color: 'var(--text-primary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>

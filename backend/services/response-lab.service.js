@@ -13,8 +13,8 @@ import { createTournamentRound, collectTournamentMemory, TOURNAMENT_ATTEMPTS, TO
 import { RESPONSE_LAB_APPROACHES } from '../ai/prompt/responseLabPromptCodec.js';
 import { config } from '../config/index.js';
 import { normalizeProviderName } from '../ai/providerSelection.js';
-import { RELATIONSHIP_PRESETS } from '../../frontend/js/relationship-contract.js';
-import { ValidationError, NotFoundError, ConflictError } from '../ai/errors.js';
+import { RELATIONSHIP_PRESETS } from '../../shared/domain/relationship-contract.js';
+import { ValidationError, NotFoundError, ConflictError } from '../core/errors.js';
 import { aiGateway, resolveModel, defaultTimeoutFor, enforceProviderAccess } from '../ai/index.js';
 
 const hash = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');

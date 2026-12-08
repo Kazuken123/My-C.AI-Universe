@@ -1,10 +1,9 @@
-import crypto from 'node:crypto';
 import { BaseEntity } from './BaseEntity.js';
-import { ValidationError } from '../ai/errors.js';
-import { compileCharacterSystemPrompt, generateDefaultGreeting } from '../ai/prompt/characterPrompt.js';
+import { ValidationError } from '../core/errors.js';
+import { compileCharacterSystemPrompt, generateDefaultGreeting } from '../core/character-defaults.js';
 import { RESERVED_USERNAMES } from '../config/index.js';
-import { resolveProviderForCharacter } from '../ai/ai-gateway.js';
-import { CHARACTER_EXPRESSION_KEYS } from '../../frontend/js/shared/character-expressions.js';
+import { resolveProviderForCharacter } from '../core/provider-policy.js';
+import { CHARACTER_EXPRESSION_KEYS } from '../../shared/domain/character-expressions.js';
 
 const ALLOWED_EXPRESSION_KEY_SET = new Set(CHARACTER_EXPRESSION_KEYS);
 const SAFE_EXPRESSION_IMAGE_REGEX = /^(https?:\/\/|\/(?!\/)|data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=\s]+$)/i;
@@ -277,7 +276,7 @@ export class Character extends BaseEntity {
    */
   static fromDatabaseRow(row) {
     if (!row) return null;
-    let categories = ['Roleplay'];
+    let categories;
     try {
       categories = JSON.parse(row.categories_json || '["Roleplay"]');
     } catch {

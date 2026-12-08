@@ -41,7 +41,7 @@ export class RuntimeSettingsRepository extends BaseRepository {
       return null;
     }
 
-    let parsed = null;
+    let parsed;
     try {
       parsed = JSON.parse(row.value_json);
     } catch {

@@ -1,5 +1,14 @@
 import { config } from '../config/index.js';
-import { AIError, ValidationError } from './errors.js';
+import { AIError, ServiceUnavailableError } from '../core/errors.js';
+import {
+  ALLOWED_PROVIDERS,
+  enforceProviderAccess,
+  normalizeProvider,
+  resolveStoredProvider,
+  isKanaArima,
+  hasValidModalEndpoint,
+  resolveProviderForCharacter
+} from '../core/provider-policy.js';
 import {
   generateCharacterPrompt,
   generateConversationHistory,
@@ -10,14 +19,15 @@ import { compileStorySystemPrompt, buildStoryDepth0Anchor } from './prompt/ensem
 import { findBalancedJsonEnd, stripStateTags } from '../services/relationship.service.js';
 import { buildResponseAlternativesNote } from './prompt/responseAlternatives.js';
 
-export const ALLOWED_PROVIDERS = ['gemini', 'ollama', 'modal_gemma', 'colab_glm'];
-
-export function enforceProviderAccess(provider, user = null) {
-  if (provider === 'colab_glm' && user?.role !== 'admin') {
-    return 'gemini';
-  }
-  return provider;
-}
+export {
+  ALLOWED_PROVIDERS,
+  enforceProviderAccess,
+  normalizeProvider,
+  resolveStoredProvider,
+  isKanaArima,
+  hasValidModalEndpoint,
+  resolveProviderForCharacter
+};
 
 export const PERMISSIVE_SAFETY_SETTINGS = [
   { category: 'HARM_CATEGORY_HARASSMENT', threshold: 'BLOCK_NONE' },
@@ -46,59 +56,6 @@ export function stripThoughtAndRelTags(content) {
 }
 
 export const stripThoughtAndStateTags = stripThoughtAndRelTags;
-
-export function normalizeProvider(provider = config.AI_PROVIDER || 'gemini', allowed = ALLOWED_PROVIDERS) {
-  if (typeof provider !== 'string' || !allowed.includes(provider.trim().toLowerCase())) {
-    throw new ValidationError(`Provider must be one of: ${allowed.join(', ')}`, 'provider');
-  }
-  return provider.trim().toLowerCase();
-}
-
-export function resolveStoredProvider(storedProvider, fallback = config.AI_PROVIDER || 'gemini', allowed = ALLOWED_PROVIDERS) {
-  if (typeof storedProvider === 'string' && allowed.includes(storedProvider.trim().toLowerCase())) {
-    return storedProvider.trim().toLowerCase();
-  }
-  if (typeof fallback === 'string' && allowed.includes(fallback.trim().toLowerCase())) {
-    return fallback.trim().toLowerCase();
-  }
-  return allowed[0];
-}
-
-export function isKanaArima(character) {
-  if (!character || character.mode === 'story') return false;
-  const id = String(character.id || character._id || '').trim();
-  const name = String(character.name || '').toLowerCase().trim();
-  return id === '1766394139616' || name.includes('kana');
-}
-
-export function hasValidModalEndpoint() {
-  const endpoint = process.env.MODAL_GEMMA_ENDPOINT || process.env.MODAL_ENDPOINT_URL || process.env.MODAL_GEMMA_URL;
-  if (!endpoint || typeof endpoint !== 'string') return false;
-  const trimmed = endpoint.trim();
-  return trimmed.length > 0 && !trimmed.includes('your-workspace');
-}
-
-export function resolveProviderForCharacter(character, requestedProvider, allowed = ALLOWED_PROVIDERS) {
-  let normalizedRequested;
-  if (requestedProvider !== undefined) {
-    normalizedRequested = normalizeProvider(requestedProvider, allowed);
-  }
-
-  if (character?.mode !== 'story' && isKanaArima(character)) {
-    if (hasValidModalEndpoint()) {
-      if (normalizedRequested === 'ollama' || normalizedRequested === 'colab_glm') {
-        return normalizedRequested;
-      }
-      return 'modal_gemma';
-    }
-    return (normalizedRequested && normalizedRequested !== 'modal_gemma') ? normalizedRequested : 'gemini';
-  }
-
-  if (normalizedRequested) {
-    return normalizedRequested;
-  }
-  return 'gemini';
-}
 
 export function resolveModel({ provider = 'gemini', task = 'chat', modelOverride } = {}) {
   if (modelOverride && typeof modelOverride === 'string') {
@@ -194,7 +151,7 @@ export function buildNormalizedTurns({ character = {}, userMsg = '', memory = nu
   }
 
   if (mergedTurns.length > 0) {
-    let stageNote = '';
+    let stageNote;
     if (isStory) {
       const storyObj = safeOptions.story || character;
       const storyStateObj = safeOptions.storyState || safeOptions.session?.narrativeState?.story || {};
@@ -400,10 +357,23 @@ function invokeChatStream(port, character, userMsg, memory, options) {
  * failover-safe streaming, and structured/text generation.
  */
 export class AIGateway {
-  constructor({ ports = {} } = {}) {
+  constructor({ ports = {}, maxConcurrency, maxQueueSize, defaultDeadlineMs } = {}) {
     this.providers = new Map(Object.entries(ports));
     this.requestQueue = [];
     this.isProcessing = false;
+    this.activeCount = 0;
+
+    const envConcurrency = Number(process.env.AI_MAX_CONCURRENCY);
+    const rawConcurrency = maxConcurrency ?? (Number.isFinite(envConcurrency) ? envConcurrency : 16);
+    this.maxConcurrency = Math.max(1, Math.floor(Number(rawConcurrency) || 16));
+
+    const envQueueSize = Number(process.env.AI_MAX_QUEUE_SIZE);
+    const rawQueueSize = maxQueueSize ?? (Number.isFinite(envQueueSize) ? envQueueSize : 200);
+    this.maxQueueSize = Math.max(0, Math.floor(Number(rawQueueSize)));
+
+    const envDeadline = Number(process.env.AI_REQUEST_DEADLINE_MS);
+    const rawDeadline = defaultDeadlineMs ?? (Number.isFinite(envDeadline) ? envDeadline : 45000);
+    this.defaultDeadlineMs = Math.max(0, Math.floor(Number(rawDeadline)));
   }
 
   registerProvider(name, providerInstance) {
@@ -420,13 +390,52 @@ export class AIGateway {
     const resolvedProvider = resolveProviderForCharacter(character, options?.provider, allowed);
     const safeOptions = { ...options, provider: normalizeProvider(resolvedProvider, allowed) };
 
+    if (this.activeCount >= this.maxConcurrency && this.requestQueue.length >= this.maxQueueSize) {
+      throw new ServiceUnavailableError('AI gateway overloaded; please retry shortly');
+    }
+
+    const rawDeadline = options?.deadlineMs ?? this.defaultDeadlineMs;
+    const deadlineMs = Number.isFinite(Number(rawDeadline)) ? Math.max(0, Number(rawDeadline)) : this.defaultDeadlineMs;
+
     return new Promise((resolve, reject) => {
-      this.requestQueue.push({ character, userMsg, memory, options: safeOptions, resolve, reject });
-      if (!this.isProcessing) {
-        this.#processQueue().catch(error => {
-          for (const pending of this.requestQueue.splice(0)) pending.reject(error);
-        });
+      const abortController = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const job = {
+        character,
+        userMsg,
+        memory,
+        options: abortController && !safeOptions.signal
+          ? { ...safeOptions, signal: abortController.signal }
+          : safeOptions,
+        settled: false,
+        timer: null,
+        resolve: (value) => {
+          if (job.settled) return;
+          job.settled = true;
+          if (job.timer) clearTimeout(job.timer);
+          resolve(value);
+        },
+        reject: (err) => {
+          if (job.settled) return;
+          job.settled = true;
+          if (job.timer) clearTimeout(job.timer);
+          reject(err);
+        }
+      };
+
+      if (deadlineMs > 0) {
+        job.timer = setTimeout(() => {
+          if (job.settled) return;
+          const idx = this.requestQueue.indexOf(job);
+          if (idx !== -1) this.requestQueue.splice(idx, 1);
+          try { abortController?.abort(); } catch {}
+          this.isProcessing = this.activeCount > 0 || this.requestQueue.length > 0;
+          job.reject(new AIError('AI request deadline exceeded', 504));
+        }, deadlineMs);
+        job.timer.unref?.();
       }
+
+      this.requestQueue.push(job);
+      this.#pumpQueue();
     });
   }
 
@@ -565,42 +574,52 @@ export class AIGateway {
     }
   }
 
-  async #processQueue() {
-    if (this.isProcessing || this.requestQueue.length === 0) return;
-    this.isProcessing = true;
+  #pumpQueue() {
+    while (this.activeCount < this.maxConcurrency && this.requestQueue.length > 0) {
+      const job = this.requestQueue.shift();
+      if (!job || job.settled) continue;
 
+      this.activeCount += 1;
+      this.isProcessing = true;
+      this.#executeJob(job)
+        .catch(err => job.reject(err))
+        .finally(() => {
+          this.activeCount = Math.max(0, this.activeCount - 1);
+          this.#pumpQueue();
+          this.isProcessing = this.activeCount > 0 || this.requestQueue.length > 0;
+        });
+    }
+    this.isProcessing = this.activeCount > 0 || this.requestQueue.length > 0;
+  }
+
+  async #executeJob(job) {
+    const { character, userMsg, memory, options, resolve, reject } = job;
     try {
-      while (this.requestQueue.length > 0) {
-        const { character, userMsg, memory, options, resolve, reject } = this.requestQueue.shift();
+      const allowed = this.providers.size > 0 ? [...this.providers.keys()] : ALLOWED_PROVIDERS;
+      const preferredName = resolveProviderForCharacter(character, options?.provider, allowed);
+      const primaryProvider = this.providers.get(preferredName);
+      const fallbackName = this.#fallbackProviderFor(preferredName);
+      const fallbackProvider = this.providers.get(fallbackName);
+      let response;
+      try {
+        response = await invokeChat(primaryProvider, character, userMsg, memory, options);
+      } catch (primaryErr) {
+        if (job.settled) return;
+        console.warn(`[AI GATEWAY] Primary provider ${preferredName} failed, trying fallback (${fallbackName}):`, primaryErr?.message);
         try {
-          const allowed = this.providers.size > 0 ? [...this.providers.keys()] : ALLOWED_PROVIDERS;
-          const preferredName = resolveProviderForCharacter(character, options?.provider, allowed);
-          const primaryProvider = this.providers.get(preferredName);
-          const fallbackName = this.#fallbackProviderFor(preferredName);
-          const fallbackProvider = this.providers.get(fallbackName);
-          let response;
-          try {
-            response = await invokeChat(primaryProvider, character, userMsg, memory, options);
-          } catch (primaryErr) {
-            console.warn(`[AI GATEWAY] Primary provider ${preferredName} failed, trying fallback (${fallbackName}):`, primaryErr?.message);
-            try {
-              if (!fallbackProvider) throw primaryErr;
-              response = await invokeChat(fallbackProvider, character, userMsg, memory, options);
-            } catch (fallbackError) {
-              if (options.requireComplete || options.failOnProviderError) {
-                throw (primaryErr instanceof AIError ? primaryErr : fallbackError);
-              }
-              response = this.#buildInCharacterFallback(character, userMsg, options);
-            }
+          if (!fallbackProvider) throw primaryErr;
+          response = await invokeChat(fallbackProvider, character, userMsg, memory, options);
+        } catch (fallbackError) {
+          if (job.settled) return;
+          if (options.requireComplete || options.failOnProviderError) {
+            throw (primaryErr instanceof AIError ? primaryErr : fallbackError);
           }
-          resolve(response);
-        } catch (error) {
-          reject(error);
+          response = this.#buildInCharacterFallback(character, userMsg, options);
         }
-        await new Promise(r => setTimeout(r, 50));
       }
-    } finally {
-      this.isProcessing = false;
+      resolve(response);
+    } catch (error) {
+      reject(error);
     }
   }
 

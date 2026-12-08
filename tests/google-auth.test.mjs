@@ -25,7 +25,7 @@ const {
   formatGoogleAuthError,
   resolveGoogleClientId,
   createGoogleOAuthSession
-} = await import('../frontend/js/shared/google-auth.js');
+} = await import('../shared/client/google-auth.js');
 
 if (!httpServer.listening) {
   await new Promise((resolve, reject) => {
@@ -295,10 +295,9 @@ test('4. Shared google-auth helper & Express / Next.js /auth pages wire OAuth er
   registeredErrorCb({ type: 'popup_failed_to_open' });
   assert.match(capturedErrorMsg, /popup was blocked/i);
 
-  const expressAuthSrc = readFileSync(path.resolve('frontend/js/auth-page.js'), 'utf8');
-  assert.match(expressAuthSrc, /createGoogleOAuthSession/);
-  assert.match(expressAuthSrc, /googleBtn\.onclick/);
-  assert.match(expressAuthSrc, /if\s*\(!isLoggedIn\)\s*\{\s*ensureGoogleSession\(\{\s*enableOneTap:\s*true\s*\}\)/);
+  const sharedGoogleSrc = readFileSync(path.resolve('shared/client/google-auth.js'), 'utf8');
+  assert.match(sharedGoogleSrc, /createGoogleOAuthSession/);
+  assert.match(sharedGoogleSrc, /error_callback/);
 
   const nextAuthSrc = readFileSync(path.resolve('nextjs-frontend/app/auth/page.tsx'), 'utf8');
   assert.equal(nextAuthSrc.includes('Google OAuth client integration initialized'), false, 'Next.js /auth must not retain the stub notice');

@@ -4,10 +4,12 @@ The backend has routes/controllers, services, and repositories. For example,
 authentication follows auth.route.js -> auth.controller.js -> auth.service.js ->
 UserRepository / PasswordResetRepository -> SQLite or Turso.
 
-This is a layered codebase, but it is not a strict three-layer implementation:
-several controllers call repositories directly, and storage.service.js accesses
-database statistics. The CI improvements do not claim those dependencies have
-been refactored or that layer boundaries are statically enforced.
+This is a strictly enforced layered codebase checked statically on every run of
+`npm run check` (`scripts/check-architecture.mjs`): one-way dependencies run from
+`routes` -> `controllers` -> `services`/`ai` -> `repositories` -> `models` ->
+`core`/`shared`, with zero import cycles and zero cross-boundary imports into
+`nextjs-frontend/`. ESLint rules across `server.js`, `backend/`, `shared/`, and
+`scripts/` are checked separately with `npm run lint`.
 
 ## Required checks
 
@@ -20,11 +22,14 @@ the same ref are cancelled; deployment requests remain serialized separately.
 
 Adding a required branch check in repository settings is a separate operation.
 
-- Backend: install from the lockfile, check all project JavaScript syntax, parse
-  the optional Python memory service, and execute every top-level
-  tests/*.test.js and tests/*.test.mjs file.
-- Frontend: install its own lockfile, run unit tests, ESLint, TypeScript, and a
-  complete Next.js production build.
+- Backend: install from the lockfile, check all project JavaScript syntax and
+  architectural layer boundaries (`npm run check`), run ESLint (`npm run lint`),
+  parse the optional Python memory service, and execute every discovered test
+  file under `tests/*.test.js` and `tests/*.test.mjs` (including the hermetic
+  four-tier E2E suite in `tests/e2e-suite.test.mjs`).
+- Frontend: install its own lockfile, run unit tests (`tests/unit/*.test.mjs`),
+  ESLint (`next lint`), TypeScript (`tsc --noEmit`), static mobile/desktop app
+  export (`npm run build:app`), and a complete Next.js production build.
 - Every test file runs in a separate process with a fresh temporary SQLite
   database and directory. Dotenv does not load the developer's .env; Turso,
   SMTP, and AI credentials are cleared. Each file has a two-minute timeout.
@@ -37,8 +42,11 @@ Adding a required branch check in repository settings is a separate operation.
   not a code-coverage percentage.
 - The memory-service check validates Python syntax and existing source
   regressions; it does not install or execute the optional embedding model.
-- Manual scripts such as live-character-validation.js, proxy-empirical.mjs, and
-  tests/e2e are not auto-discovered. Live-provider checks need separate setup.
+- Live-provider scripts such as `live-character-validation.js`, `proxy-empirical.mjs`,
+  and external-target runs of `tests/e2e/runner.js` (when `TEST_BASE_URL` is set)
+  are not auto-discovered. In CI and `npm test`, `tests/e2e-suite.test.mjs` runs
+  all four E2E tiers hermetically on an OS-assigned port with temporary SQLite,
+  deterministic offline AI fixtures, and explicit `TURSO_DATABASE_URL` refusal.
 
 ## Run locally
 
@@ -59,13 +67,14 @@ tests, in addition to unit tests; test:api runs only the HTTP integration suite.
 Run the API suite through npm so its temporary environment is provisioned.
 It cannot reuse an existing developer or production HTTP server.
 
-From nextjs-frontend:
+From repository root you can also run `npm run lint`. From `nextjs-frontend`:
 
 ```powershell
 npm ci
 npm test
 npm run lint
 npm run typecheck
+npm run build:app
 npm run build
 ```
 

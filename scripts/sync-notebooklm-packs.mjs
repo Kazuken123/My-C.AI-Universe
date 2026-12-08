@@ -17,7 +17,8 @@ const TEXT_EXTENSIONS = new Set([
 
 const EXCLUDED_PATH_PATTERNS = [
   /^node_modules\//,
-  /^frontend\/assets\/vendor\//,
+  /^data\/media\//,
+  /^nextjs-frontend\/out\//,
   /^nextjs-frontend\/public\/assets\//,
   /^nextjs-frontend\/public\/images\//,
   /^nextjs-frontend\/\.next\//,
@@ -26,7 +27,6 @@ const EXCLUDED_PATH_PATTERNS = [
   /^data\/training\//,
   /^cloud_training\//,
   /^scripts\/eval\/results\//,
-  /^(?:docs\/)?how-my-website-works\.html$/,
   /^repomix-/,
   /^\.notebooklm-packs\//,
   /\.jsonl$/i,
@@ -101,20 +101,12 @@ function getGitHistoryMarkdown(repoRoot) {
   }
 }
 
-const AUDIT_ROOT_FILES = new Set([
-  'SECURITY_AUDIT.md',
-  'SECURITY_CODE_REVIEW.md',
-  'TEST_INFRA.md',
-  'TEST_READY.md'
-]);
-
 const PACK_GROUPS = [
   {
     id: '06-audits-mistakes-and-history',
     title: '06 - Audits, Vulnerabilities, Project Mistakes & Git History',
     includeGitHistory: true,
     match: (f) =>
-      AUDIT_ROOT_FILES.has(f) ||
       f === 'docs/audit-history.md' ||
       f === 'docs/project-mistakes.md' ||
       f.startsWith('docs/audits/')
@@ -125,8 +117,6 @@ const PACK_GROUPS = [
     match: (f) =>
       [
         'README.md',
-        'PROJECT.md',
-        'PRODUCT.md',
         'DESIGN.md',
         'AGENTS.md',
         'PROGRESS.md',
@@ -146,13 +136,13 @@ const PACK_GROUPS = [
       f.startsWith('memory-service/')
   },
   {
-    id: '03-frontend-express',
-    title: '03 - Express Frontend (HTML, CSS, Shared Core & JS)',
-    match: (f) => f.startsWith('frontend/')
+    id: '03-shared-core',
+    title: '03 - Shared Domain & Client SDK',
+    match: (f) => f === 'eslint.config.mjs' || f.startsWith('shared/')
   },
   {
     id: '04-frontend-nextjs',
-    title: '04 - Next.js Frontend (App Router & Components)',
+    title: '04 - Next.js Frontend (App Router, Styles, Scene & Components)',
     match: (f) => f.startsWith('nextjs-frontend/')
   },
   {

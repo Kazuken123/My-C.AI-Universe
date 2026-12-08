@@ -14,16 +14,20 @@ const CSS_SHIMS = [
   'dashboard',
   'orbit',
   'personas',
+  'response-lab',
+  'story-studio',
   'studio',
   'styles',
 ];
 
 for (const name of CSS_SHIMS) {
   const css = fs.readFileSync(path.resolve(process.cwd(), `nextjs-frontend/app/${name}.css`), 'utf8');
+  const targetCssPath = path.resolve(process.cwd(), `nextjs-frontend/styles/${name}.css`);
+  assert.equal(fs.existsSync(targetCssPath), true, `Missing stylesheet nextjs-frontend/styles/${name}.css`);
   assert.equal(
     css.trim(),
-    `@import '../../frontend/css/${name}.css';`,
-    `nextjs-frontend/app/${name}.css must import from frontend/css/${name}.css`
+    `@import '../styles/${name}.css';`,
+    `nextjs-frontend/app/${name}.css must import from ../styles/${name}.css`
   );
 }
 

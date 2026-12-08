@@ -147,13 +147,15 @@ async function main() {
       serverInstance.httpServer?.closeAllConnections();
       await serverInstance.stop();
     }
-    if (path.dirname(path.resolve(dataDir)) !== path.resolve(tmpdir()) || !path.basename(dataDir).startsWith('cai-eval-')) {
-      throw new Error('Refusing cleanup outside evaluation temporary directory');
-    }
-    try { rmSync(dataDir, { recursive: true, force: true, maxRetries: 3 }); }
-    catch (error) {
-      // A locked SQLite file must not hide the original API/evaluation failure.
-      console.error('Could not clean evaluation temporary files: ' + error.message);
+    if (path.dirname(path.resolve(dataDir)) === path.resolve(tmpdir()) && path.basename(dataDir).startsWith('cai-eval-')) {
+      try { rmSync(dataDir, { recursive: true, force: true, maxRetries: 3 }); }
+      catch (error) {
+        // A locked SQLite file must not hide the original API/evaluation failure.
+        console.error('Could not clean evaluation temporary files: ' + error.message);
+        process.exitCode = 1;
+      }
+    } else {
+      console.error('Refusing cleanup outside evaluation temporary directory:', dataDir);
       process.exitCode = 1;
     }
   }

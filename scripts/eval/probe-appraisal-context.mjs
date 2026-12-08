@@ -104,10 +104,12 @@ export async function probeAppraisalContext() {
     for (const key of Object.keys(process.env)) if (!Object.hasOwn(inherited, key)) delete process.env[key];
     Object.assign(process.env, inherited);
     const resolved = path.resolve(directory);
-    if (path.dirname(resolved) !== path.resolve(tmpdir()) || !path.basename(resolved).startsWith('cai-appraisal-probe-')) {
-      throw new Error('Refusing cleanup outside the diagnostic temporary directory');
+    if (path.dirname(resolved) === path.resolve(tmpdir()) && path.basename(resolved).startsWith('cai-appraisal-probe-')) {
+      rmSync(resolved, { recursive: true, force: true, maxRetries: 3 });
+    } else {
+      console.error('Refusing cleanup outside the diagnostic temporary directory:', resolved);
+      process.exitCode = 1;
     }
-    rmSync(resolved, { recursive: true, force: true, maxRetries: 3 });
   }
 }
 

@@ -8,6 +8,10 @@ interface StoryLobbyPageProps {
   };
 }
 
+export function generateStaticParams() {
+  return [{ storyId: '_shell' }];
+}
+
 export const metadata: Metadata = {
   title: 'Pre-Play Story Lobby · My C.AI Universe',
   description:

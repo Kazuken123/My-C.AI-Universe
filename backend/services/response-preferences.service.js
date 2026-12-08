@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { responseLabRepository } from '../repositories/ResponseLabRepository.js';
-import { normalizeRelationshipStage } from '../../frontend/js/relationship-contract.js';
+import { normalizeRelationshipStage } from '../../shared/domain/relationship-contract.js';
 
 const CONFLICT_MOODS = new Set(['Quarreling / Heated', 'Hurt / Heartbroken', 'Softening / Reconciling',
   'Guarded', 'Afraid', 'Hostile', 'Disappointed', 'Stern']);

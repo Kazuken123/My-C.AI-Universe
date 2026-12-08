@@ -192,11 +192,10 @@ export class StoryRepository extends BaseRepository {
       await this.save(story, db);
 
       const requestedCharIds = [...new Set(normalizedCast.map(c => c.sourceCharacterId).filter(Boolean))];
-      let existingCharIds = new Set();
       if (requestedCharIds.length > 0) {
         const charPlaceholders = requestedCharIds.map(() => '?').join(',');
         const foundChars = await db.prepare(`SELECT id FROM characters WHERE id IN (${charPlaceholders})`).all(...requestedCharIds);
-        existingCharIds = new Set((foundChars || []).map(r => r.id));
+        const existingCharIds = new Set((foundChars || []).map(r => r.id));
         for (const member of normalizedCast) {
           if (member.sourceCharacterId && !existingCharIds.has(member.sourceCharacterId)) {
             member.sourceCharacterId = null;

@@ -11,7 +11,7 @@ if (!username) {
 
 async function main() {
   try {
-    const db = getDatabase();
+    getDatabase();
     const cleanUsername = String(username).trim().toLowerCase();
     const user = await userRepository.findByUsername(cleanUsername);
 

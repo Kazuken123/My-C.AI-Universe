@@ -9,7 +9,7 @@ import { memoryService } from '../services/memory.service.js';
 import { appraisalService } from '../services/appraisal.service.js';
 import { relationshipService } from '../services/relationship.service.js';
 import { ChatTurnPipeline } from '../services/chat-turn.pipeline.js';
-import { ValidationError, NotFoundError } from '../ai/errors.js';
+import { ValidationError, NotFoundError } from '../core/errors.js';
 import { SAFE_VOICE_ID_REGEX } from '../models/Character.js';
 
 export function createSseStreamWriter(res, {
@@ -113,10 +113,14 @@ export class ChatController extends BaseController {
       const userId = req.user ? req.user.id : null;
       if (!userId) return this.sendJson(res, []);
 
-      const [characters, rows] = await Promise.all([
-        this.charsRepo.findAll(),
-        this.sessionsRepo.findAllLean(characterId || null, userId)
-      ]);
+      const rows = await this.sessionsRepo.findAllLean(characterId || null, userId);
+      const uniqueCharacterIds = [...new Set(rows.map(r => r.character_id).filter(Boolean))];
+      let characters = [];
+      if (uniqueCharacterIds.length > 0) {
+        characters = typeof this.charsRepo.findSummaryByIds === 'function'
+          ? await this.charsRepo.findSummaryByIds(uniqueCharacterIds)
+          : await this.charsRepo.findAll();
+      }
       const charMap = new Map(characters.map(c => [c.id, c]));
 
       const enriched = rows.map(row => {

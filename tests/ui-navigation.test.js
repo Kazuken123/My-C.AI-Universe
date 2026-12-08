@@ -8,7 +8,7 @@ import {
   orbitScrollTimelinesSupported,
   createUniverseControls,
   initOrbitMotion,
-} from '../frontend/js/orbit-motion.js';
+} from '../nextjs-frontend/lib/scene/orbit-motion.js';
 
 function harness({ withIsland = false, withRail = false, withCapsule = false } = {}) {
   let nextId = 1;
@@ -175,7 +175,7 @@ test('carousel advances by visible cards and hides arrows at its boundaries', ()
   h.next.fire('click');
   assert.equal(h.rail.classList.contains('is-swiping'), true);
   assert.equal(h.rail.dataset.swipeDir, 'next');
-  assert.match(fs.readFileSync(new URL('../frontend/js/orbit-motion.js', import.meta.url), 'utf8'), /--swipe-order/);
+  assert.match(fs.readFileSync(new URL('../nextjs-frontend/lib/scene/orbit-motion.js', import.meta.url), 'utf8'), /--swipe-order/);
   h.flush();
   assert.equal(h.rail.classList.contains('is-swiping'), false);
   assert.equal(h.track.scrollLeft, 420);
@@ -335,7 +335,8 @@ test('pointer return during the closing morph cancels the hide timer', () => {
 test('shared Orbit styles use single-source shims and no Next public/js mirrors remain', () => {
   for (const name of ['orbit', 'atlas', 'atlas-chat', 'atlas-scene']) {
     const nextCss = fs.readFileSync(new URL(`../nextjs-frontend/app/${name}.css`, import.meta.url), 'utf8').trim();
-    assert.equal(nextCss, `@import '../../frontend/css/${name}.css';`);
+    assert.equal(nextCss, `@import '../styles/${name}.css';`);
+    assert.equal(fs.existsSync(new URL(`../nextjs-frontend/styles/${name}.css`, import.meta.url)), true);
   }
   for (const file of ['ambient-canvas.js', 'loading-bar.js', 'orbit-motion.js', 'universe-scene.js']) {
     assert.equal(fs.existsSync(new URL(`../nextjs-frontend/public/js/${file}`, import.meta.url)), false);
@@ -353,7 +354,7 @@ test('Scene Spark preserves canonical Express query routes and encoded Next path
 });
 
 test('orbit motion clears legacy non-higgsfield themes and removes theme toggle controls', () => {
-  const fullSource = fs.readFileSync(new URL('../frontend/js/orbit-motion.js', import.meta.url), 'utf8');
+  const fullSource = fs.readFileSync(new URL('../nextjs-frontend/lib/scene/orbit-motion.js', import.meta.url), 'utf8');
   assert.doesNotMatch(fullSource, /createAtmosphereControls|data-atmosphere-toggle/);
   for (const legacyTheme of ['era-day', 'vanguard', 'editorial', 'telemetry']) {
     let removedKey = null;
@@ -382,10 +383,10 @@ test('orbit motion clears legacy non-higgsfield themes and removes theme toggle 
 
 test('scroll updates run regardless of native timeline support and CSS enables scroll timelines', () => {
   assert.equal(typeof orbitScrollTimelinesSupported, 'function');
-  const source = fs.readFileSync(new URL('../frontend/js/orbit-motion.js', import.meta.url), 'utf8');
+  const source = fs.readFileSync(new URL('../nextjs-frontend/lib/scene/orbit-motion.js', import.meta.url), 'utf8');
   assert.match(source, /window\.addEventListener\('scroll', queueScrollUpdate/);
   assert.match(source, /'--orbit-parallax'/);
-  const css = fs.readFileSync(new URL('../frontend/css/orbit.css', import.meta.url), 'utf8');
+  const css = fs.readFileSync(new URL('../nextjs-frontend/styles/orbit.css', import.meta.url), 'utf8');
   assert.match(css, /@supports \(\(animation-timeline: view\(\)\) and \(animation-range: entry\)\)/);
   assert.match(css, /animation-timeline: scroll\(block nearest\)/);
   assert.match(css, /animation-timeline: view\(\)/);
@@ -395,31 +396,26 @@ test('scroll updates run regardless of native timeline support and CSS enables s
 test('single-mode higgsfield theme removes extra theme rules and toggle buttons', () => {
   const forbiddenThemeRe = /\[data-theme="(era-day|vanguard|editorial|telemetry)"\]/;
   for (const file of [
-    'frontend/css/orbit.css',
+    'nextjs-frontend/styles/orbit.css',
     'nextjs-frontend/app/orbit.css',
-    'frontend/css/chat.css',
+    'nextjs-frontend/styles/chat.css',
     'nextjs-frontend/app/chat.css',
-    'frontend/css/base.css',
+    'nextjs-frontend/styles/base.css',
     'nextjs-frontend/app/base.css',
-    'frontend/css/dashboard.css',
+    'nextjs-frontend/styles/dashboard.css',
     'nextjs-frontend/app/dashboard.css',
-    'frontend/css/auth.css',
-    'frontend/css/personas.css',
+    'nextjs-frontend/styles/auth.css',
+    'nextjs-frontend/styles/personas.css',
     'nextjs-frontend/app/personas.css',
     'nextjs-frontend/app/globals.css',
   ]) {
     const css = fs.readFileSync(new URL('../' + file, import.meta.url), 'utf8');
     assert.doesNotMatch(css, forbiddenThemeRe, `${file} must not contain removed themes`);
   }
-  const chat = fs.readFileSync(new URL('../frontend/css/chat.css', import.meta.url), 'utf8');
+  const chat = fs.readFileSync(new URL('../nextjs-frontend/styles/chat.css', import.meta.url), 'utf8');
   assert.ok(chat.includes('.era-chat-drawer { transform: none; }'));
   for (const html of [
-    'frontend/index.html',
-    'frontend/chat.html',
-    'frontend/chats.html',
-    'frontend/create.html',
-    'frontend/personas.html',
-    'frontend/js/common.js',
+    'nextjs-frontend/app/layout.tsx',
     'nextjs-frontend/components/layout/shell-layout.tsx',
     'nextjs-frontend/components/layout/sidebar.tsx',
     'nextjs-frontend/components/layout/mobile-header.tsx',

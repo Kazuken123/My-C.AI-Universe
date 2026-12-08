@@ -11,6 +11,7 @@ import './atlas.css';
 import './atlas-scene.css';
 import './atlas-chat.css';
 import './story-studio.css';
+import '../public/assets/vendor/phosphor/2.1.1/style.css';
 import { AuthProvider } from '@/context/auth-context';
 import { AmbientCanvas } from '@/components/layout/ambient-canvas';
 import { ShellLayout } from '@/components/layout/shell-layout';
@@ -22,7 +23,9 @@ export const metadata: Metadata = {
     'Interactive character roleplay directory backed by relational SQL persistence, semantic recall, and multi-variant scene branching.',
   icons: {
     icon: '/favicon.svg',
+    apple: '/apple-touch-icon.png',
   },
+  manifest: '/site.webmanifest',
 };
 
 export const viewport: Viewport = {
@@ -43,7 +46,6 @@ export default function RootLayout({
       <head>
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <link rel="stylesheet" href="/assets/vendor/phosphor/2.1.1/style.css" />
       </head>
       <body>
         <UniverseRuntime />

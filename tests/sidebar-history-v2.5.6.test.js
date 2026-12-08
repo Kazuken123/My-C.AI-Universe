@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { deduplicateSessionsByCharacter } from '../frontend/js/common.js';
-import { formatRelativeTime } from '../frontend/js/chat.js';
+import { deduplicateSessionsByCharacter } from '../shared/client/session-store.js';
+import { formatRelativeTime } from '../shared/domain/ui-helpers.js';
 
 console.log('🧪 Running v2.5.6 Sidebar Deduplication & History Relative Time Tests...\n');
 

@@ -3,26 +3,15 @@ export function extractClientIp(req) {
 }
 
 /**
- * Security Middleware Suite for My C.AI Universe
- * Provides in-memory Rate Limiting and HTTP Security Headers without external dependencies.
+ * In-memory rate-limit bucket store (synchronous, single-process).
  */
-
-export class MemoryRateLimiter {
-  constructor({
-    name = 'rate-limiter',
-    windowMs = 60 * 1000,
-    maxRequests = 100,
-    message = 'Too many requests, please try again later.',
-    keyGenerator = null
-  } = {}) {
-    this.name = name;
+export class MemoryRateLimitStore {
+  constructor({ windowMs = 60 * 1000, maxKeys = 10000 } = {}) {
     this.windowMs = windowMs;
-    this.maxRequests = maxRequests;
-    this.message = message;
-    this.keyGenerator = keyGenerator;
+    this.maxKeys = maxKeys;
+    this.isAsync = false;
     this.hits = new Map();
 
-    // Periodic sweep to prevent memory leaks from stale IP keys
     this.cleanupInterval = setInterval(() => {
       const now = Date.now();
       for (const [key, record] of this.hits.entries()) {
@@ -32,63 +21,183 @@ export class MemoryRateLimiter {
       }
     }, Math.max(windowMs, 30000));
 
-    // Ensure timer doesn't prevent Node process exit
     if (this.cleanupInterval.unref) {
       this.cleanupInterval.unref();
     }
   }
 
+  consume(key, windowMs = this.windowMs) {
+    const now = Date.now();
+    let record = this.hits.get(key);
+    if (!record || now > record.resetTime) {
+      if (this.hits.size >= this.maxKeys) {
+        const oldestKey = this.hits.keys().next().value;
+        if (oldestKey) this.hits.delete(oldestKey);
+      }
+      record = { count: 1, resetTime: now + windowMs };
+      this.hits.set(key, record);
+    } else {
+      record.count += 1;
+    }
+    return { count: record.count, resetTime: record.resetTime, now };
+  }
+
+  resetKey(key) {
+    return this.hits.delete(key);
+  }
+
+  resetAll() {
+    this.hits.clear();
+  }
+}
+
+/**
+ * Distributed Upstash Redis REST pipeline rate-limit store for horizontal scaling.
+ */
+export class UpstashRedisRateLimitStore {
+  constructor({ url, token, prefix = 'cai:rl', windowMs = 60 * 1000, fetchImpl = globalThis.fetch } = {}) {
+    this.url = String(url || '').replace(/\/+$/, '');
+    this.token = token || '';
+    this.prefix = prefix;
+    this.windowMs = windowMs;
+    this.fetchImpl = fetchImpl;
+    this.isAsync = true;
+    this.fallbackStore = new MemoryRateLimitStore({ windowMs });
+  }
+
+  async consume(key, windowMs = this.windowMs) {
+    if (!this.url || !this.token || typeof this.fetchImpl !== 'function') {
+      return this.fallbackStore.consume(key, windowMs);
+    }
+
+    const redisKey = `${this.prefix}:${key}`;
+    const now = Date.now();
+    try {
+      const response = await this.fetchImpl(`${this.url}/pipeline`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${this.token}`,
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify([
+          ['INCR', redisKey],
+          ['PEXPIRE', redisKey, windowMs, 'NX'],
+          ['PTTL', redisKey]
+        ])
+      });
+
+      if (!response.ok) {
+        throw new Error(`Upstash rate-limit HTTP ${response.status}`);
+      }
+
+      const data = await response.json();
+      const count = Number(data?.[0]?.result) || 1;
+      const pttl = Number(data?.[2]?.result);
+      const ttlMs = Number.isFinite(pttl) && pttl > 0 ? pttl : windowMs;
+      return {
+        count,
+        resetTime: now + ttlMs,
+        now
+      };
+    } catch (err) {
+      console.warn('[RATE LIMIT] Upstash store failed, using local fallback:', err?.message);
+      return this.fallbackStore.consume(key, windowMs);
+    }
+  }
+
+  resetKey(key) {
+    return this.fallbackStore.resetKey(key);
+  }
+
+  resetAll() {
+    return this.fallbackStore.resetAll();
+  }
+}
+
+function createDefaultStore(name, windowMs) {
+  const upstashUrl = process.env.UPSTASH_REDIS_REST_URL;
+  const upstashToken = process.env.UPSTASH_REDIS_REST_TOKEN;
+  if (upstashUrl && upstashToken && process.env.NODE_ENV !== 'test') {
+    return new UpstashRedisRateLimitStore({
+      url: upstashUrl,
+      token: upstashToken,
+      prefix: `cai:rl:${name}`,
+      windowMs
+    });
+  }
+  return new MemoryRateLimitStore({ windowMs });
+}
+
+/**
+ * Security Middleware Suite for My C.AI Universe
+ * Provides pluggable Rate Limiting (Memory or Upstash Redis) and OWASP HTTP Security Headers.
+ */
+export class MemoryRateLimiter {
+  constructor({
+    name = 'rate-limiter',
+    windowMs = 60 * 1000,
+    maxRequests = 100,
+    message = 'Too many requests, please try again later.',
+    keyGenerator = null,
+    store = null
+  } = {}) {
+    this.name = name;
+    this.windowMs = windowMs;
+    this.maxRequests = maxRequests;
+    this.message = message;
+    this.keyGenerator = keyGenerator;
+    this.store = store || createDefaultStore(name, windowMs);
+    this.hits = this.store.hits instanceof Map ? this.store.hits : new Map();
+  }
+
+  #resolveKey(req) {
+    if (typeof this.keyGenerator === 'function') {
+      return this.keyGenerator(req);
+    }
+    if (req.user && req.user.id) {
+      return `user:${req.user.id}`;
+    }
+    return `ip:${extractClientIp(req)}`;
+  }
+
+  #applyRecord(record, res, next) {
+    const now = record.now || Date.now();
+    const remaining = Math.max(0, this.maxRequests - record.count);
+    const retryAfterSeconds = Math.max(1, Math.ceil((record.resetTime - now) / 1000));
+
+    res.setHeader('X-RateLimit-Limit', this.maxRequests);
+    res.setHeader('X-RateLimit-Remaining', remaining);
+    res.setHeader('X-RateLimit-Reset', Math.ceil(record.resetTime / 1000));
+
+    if (record.count > this.maxRequests) {
+      res.setHeader('Retry-After', retryAfterSeconds);
+      return res.status(429).json({
+        error: this.message,
+        retryAfter: retryAfterSeconds
+      });
+    }
+
+    return next();
+  }
+
   middleware() {
     return (req, res, next) => {
-      let key;
-      if (typeof this.keyGenerator === 'function') {
-        key = this.keyGenerator(req);
-      } else if (req.user && req.user.id) {
-        key = `user:${req.user.id}`;
-      } else {
-        key = `ip:${extractClientIp(req)}`;
+      const key = this.#resolveKey(req);
+      if (this.store.isAsync) {
+        return Promise.resolve(this.store.consume(key, this.windowMs))
+          .then(record => this.#applyRecord(record, res, next))
+          .catch(() => next());
       }
-
-      const now = Date.now();
-
-      let record = this.hits.get(key);
-      if (!record || now > record.resetTime) {
-        if (this.hits.size >= 10000) {
-          const oldestKey = this.hits.keys().next().value;
-          if (oldestKey) this.hits.delete(oldestKey);
-        }
-        record = {
-          count: 1,
-          resetTime: now + this.windowMs
-        };
-        this.hits.set(key, record);
-      } else {
-        record.count += 1;
-      }
-
-      const remaining = Math.max(0, this.maxRequests - record.count);
-      const retryAfterSeconds = Math.ceil((record.resetTime - now) / 1000);
-
-      res.setHeader('X-RateLimit-Limit', this.maxRequests);
-      res.setHeader('X-RateLimit-Remaining', remaining);
-      res.setHeader('X-RateLimit-Reset', Math.ceil(record.resetTime / 1000));
-
-      if (record.count > this.maxRequests) {
-        res.setHeader('Retry-After', retryAfterSeconds);
-        return res.status(429).json({
-          error: this.message,
-          retryAfter: retryAfterSeconds
-        });
-      }
-
-      next();
+      const record = this.store.consume(key, this.windowMs);
+      return this.#applyRecord(record, res, next);
     };
   }
 
   getStats() {
     const now = Date.now();
+    const hitsMap = this.store.hits instanceof Map ? this.store.hits : this.hits;
     const throttled = [];
-    for (const [key, record] of this.hits.entries()) {
+    for (const [key, record] of hitsMap.entries()) {
       if (record.count > this.maxRequests && record.resetTime > now) {
         throttled.push({
           key,
@@ -102,18 +211,18 @@ export class MemoryRateLimiter {
       name: this.name,
       windowMs: this.windowMs,
       maxRequests: this.maxRequests,
-      activeKeysCount: this.hits.size,
+      activeKeysCount: hitsMap.size,
       throttledCount: throttled.length,
       throttled
     };
   }
 
   resetKey(key) {
-    return this.hits.delete(key);
+    return this.store.resetKey(key);
   }
 
   resetAll() {
-    this.hits.clear();
+    this.store.resetAll();
   }
 }
 
@@ -144,11 +253,16 @@ export function securityHeadersMiddleware() {
 // IP extractor helper
 const getClientIp = (req) => `ip:${extractClientIp(req)}`;
 
+// Test-only multiplier so long end-to-end suites can exceed per-minute buckets without touching production limits.
+const testRateScale = process.env.NODE_ENV === 'test'
+  ? Math.max(1, Math.min(100, Number(process.env.TEST_RATE_LIMIT_MULTIPLIER) || 1))
+  : 1;
+
 // Global API rate limiter (120 req / minute)
 export const globalRateLimiter = new MemoryRateLimiter({
   name: 'global-api',
   windowMs: 60 * 1000,
-  maxRequests: 120,
+  maxRequests: 120 * testRateScale,
   message: 'API rate limit exceeded. Please wait a moment before sending more requests.',
   keyGenerator: getClientIp
 });
@@ -157,7 +271,7 @@ export const globalRateLimiter = new MemoryRateLimiter({
 export const authRateLimiter = new MemoryRateLimiter({
   name: 'auth-endpoints',
   windowMs: 60 * 1000,
-  maxRequests: process.env.NODE_ENV === 'test' ? 40 : 15,
+  maxRequests: (process.env.NODE_ENV === 'test' ? 40 : 15) * testRateScale,
   message: 'Too many authentication attempts. Please wait a minute before trying again.',
   keyGenerator: getClientIp
 });
@@ -166,7 +280,7 @@ export const authRateLimiter = new MemoryRateLimiter({
 export const sensitiveEndpointLimiter = new MemoryRateLimiter({
   name: 'sensitive-ai',
   windowMs: 60 * 1000,
-  maxRequests: 30,
+  maxRequests: 30 * testRateScale,
   message: 'High-frequency request limit reached for AI / external scraping services. Please slow down.'
 });
 
@@ -174,7 +288,7 @@ export const sensitiveEndpointLimiter = new MemoryRateLimiter({
 export const uploadRateLimiter = new MemoryRateLimiter({
   name: 'upload-avatar',
   windowMs: 5 * 60 * 1000,
-  maxRequests: process.env.NODE_ENV === 'test' ? 50 : 15,
+  maxRequests: (process.env.NODE_ENV === 'test' ? 50 : 15) * testRateScale,
   message: 'Too many image uploads. Please wait a few minutes.',
   keyGenerator: (req) => (req.user?.id ? `user:${req.user.id}` : `ip:${extractClientIp(req)}`)
 });

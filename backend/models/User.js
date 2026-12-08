@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import { ValidationError } from '../ai/errors.js';
+import { ValidationError } from '../core/errors.js';
 
 /**
  * User Entity Model Class (OOP Encapsulation for Authentication & User Profile)

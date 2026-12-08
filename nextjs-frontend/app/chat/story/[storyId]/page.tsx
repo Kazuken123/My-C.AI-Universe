@@ -1,14 +1,15 @@
 import React, { Suspense } from 'react';
 import type { Metadata } from 'next';
-import { StoryChatView } from '@/components/story/story-chat-view';
+import { DynamicStoryChatClient } from './client-entry';
 
 interface StoryChatPageProps {
   params: {
     storyId: string;
   };
-  searchParams?: {
-    session?: string;
-  };
+}
+
+export function generateStaticParams() {
+  return [{ storyId: '_shell' }];
 }
 
 export const metadata: Metadata = {
@@ -17,7 +18,7 @@ export const metadata: Metadata = {
     'Real-time multi-character interactive story powered by the Hybrid Two-Tier Story Director and live World State HUD.',
 };
 
-export default function StoryChatPage({ params, searchParams }: StoryChatPageProps) {
+export default function StoryChatPage({ params }: StoryChatPageProps) {
   return (
     <Suspense
       fallback={
@@ -26,11 +27,7 @@ export default function StoryChatPage({ params, searchParams }: StoryChatPagePro
         </div>
       }
     >
-      <StoryChatView
-        key={JSON.stringify([params.storyId, searchParams?.session])}
-        storyId={decodeURIComponent(params.storyId)}
-        initialSessionId={searchParams?.session || null}
-      />
+      <DynamicStoryChatClient storyId={params.storyId} />
     </Suspense>
   );
 }

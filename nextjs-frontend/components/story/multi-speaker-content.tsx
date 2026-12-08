@@ -3,7 +3,7 @@
 import React from 'react';
 import type { StoryNarrativeState, StoryTurnDirectorEvent, StoryWithLike } from '@/types/story';
 import { stripStreamingStateTags } from '@/lib/chat-utils';
-import { resolveStorySpeakerAvatar } from '../../../frontend/js/shared/character-expressions.js';
+import { resolveStorySpeakerAvatar } from '../../../shared/domain/character-expressions.js';
 import { safeStoryImgSrc } from './story-studio-editors';
 
 const STORY_SPEAKER_PALETTE = ['#c4b5fd', '#79c9ef', '#34d399', '#fbbf24', '#f472b6', '#a5b4fc'];

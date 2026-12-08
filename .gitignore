@@ -1,4 +1,4 @@
-# Dependencies
+﻿# Dependencies
 node_modules/
 __pycache__/
 *.py[cod]
@@ -48,11 +48,11 @@ memory-service/test_memory.py
 graphify-out/
 
 # Avatar & Expression media files (Persisted in Cloudflare R2 / Turso fallback)
-frontend/assets/avatars/*
-!frontend/assets/avatars/.gitkeep
-frontend/assets/expressions/*
+data/media/
 nextjs-frontend/public/assets/avatars/avatar_*
 nextjs-frontend/public/assets/expressions/*
+nextjs-frontend/out/
+*.tsbuildinfo
 .git_backup/
 
 

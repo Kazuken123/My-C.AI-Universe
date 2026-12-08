@@ -31,7 +31,8 @@ import {
   type GlmReasoningLevel,
 } from '@/lib/chat-utils';
 import type { GlmEndpointStatus } from '@/types/api';
-import { ChatSessionModel } from '../../../frontend/js/shared/chat-session-model.js';
+import { ChatSessionModel } from '../../../shared/client/chat-session-model.js';
+import { storyChatHref, storyLobbyHref } from '@/lib/routes';
 import { useAuth } from '@/context/auth-context';
 import { StoryHud } from './story-hud';
 import { MultiSpeakerContent } from './multi-speaker-content';
@@ -243,7 +244,7 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
   }
 
   if (!user) {
-    const ret = `/chat/story/${encodeURIComponent(storyId)}`;
+    const ret = storyChatHref(storyId);
     return (
       <div className="atlas-chat-state">
         <h2>Sign in to enter this Story</h2>
@@ -263,7 +264,7 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
           <button type="button" className="btn-secondary" onClick={initWorkspace}>
             Try again
           </button>
-          <Link href={`/stories/${encodeURIComponent(storyId)}`} className="btn-ghost">
+          <Link href={storyLobbyHref(storyId)} className="btn-ghost">
             Story Lobby
           </Link>
         </div>
@@ -362,7 +363,7 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
           )}
 
           <Link
-            href={`/stories/${encodeURIComponent(story.id)}`}
+            href={storyLobbyHref(story.id)}
             className="btn-secondary btn-sm"
             title="New playthrough setup in Lobby"
           >

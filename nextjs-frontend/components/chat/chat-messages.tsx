@@ -18,7 +18,7 @@ import type { Character } from '@/types/character';
 import type { ChatMessage } from '@/types/chat';
 import { resolveAvatarUrl } from '@/lib/character-utils';
 import { getInitials, stripStreamingRelState } from '@/lib/chat-utils';
-import { resolveCharacterExpressionAvatar } from '../../../frontend/js/shared/character-expressions.js';
+import { resolveCharacterExpressionAvatar } from '../../../shared/domain/character-expressions.js';
 import { cn } from '@/lib/utils';
 
 export interface ChatMessagesProps {

@@ -26,38 +26,82 @@ export class CharacterRepository extends BaseRepository {
    * @param {Object} [options]
    * @returns {Promise<Character[]>}
    */
-  async findAllFiltered({ search = '', category = 'All', sort = 'popular' } = {}) {
-    const allChars = await this.findAll();
-    let chars = allChars.filter(c => c && c.name && c.name.trim().length > 0);
+  async findAllFiltered(
+    { search = '', category = 'All', sort = 'popular', limit = 200, offset = 0 } = {},
+    targetDb = null
+  ) {
+    const conn = targetDb || this.db;
+    const whereClauses = ["TRIM(COALESCE(name, '')) != ''"];
+    const params = [];
 
-    if (search && search.trim()) {
-      const q = search.trim().toLowerCase();
-      chars = chars.filter(c =>
-        c.name.toLowerCase().includes(q) ||
-        (c.tagline && c.tagline.toLowerCase().includes(q)) ||
-        (c.personality && c.personality.toLowerCase().includes(q)) ||
-        (Array.isArray(c.categories) && c.categories.some(cat => cat.toLowerCase().includes(q)))
+    const trimmedSearch = typeof search === 'string' ? search.trim().toLowerCase() : '';
+    if (trimmedSearch) {
+      const escaped = trimmedSearch.replace(/[\\%_]/g, '\\$&');
+      const pattern = `%${escaped}%`;
+      whereClauses.push(
+        "(LOWER(name) LIKE ? ESCAPE '\\' OR LOWER(COALESCE(tagline, '')) LIKE ? ESCAPE '\\' OR LOWER(COALESCE(personality, '')) LIKE ? ESCAPE '\\' OR LOWER(COALESCE(categories_json, '')) LIKE ? ESCAPE '\\')"
       );
+      params.push(pattern, pattern, pattern, pattern);
     }
 
-    if (category && category !== 'All') {
-      const catLower = category.toLowerCase();
-      chars = chars.filter(c =>
-        Array.isArray(c.categories) && c.categories.some(cat => cat.toLowerCase() === catLower)
+    const trimmedCategory = typeof category === 'string' ? category.trim() : 'All';
+    if (trimmedCategory && trimmedCategory !== 'All') {
+      whereClauses.push(
+        "EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(categories_json) AND json_type(categories_json) = 'array' THEN categories_json ELSE '[]' END) WHERE LOWER(CAST(value AS TEXT)) = ?)"
       );
+      params.push(trimmedCategory.toLowerCase());
     }
 
-    if (sort === 'popular') {
-      chars.sort((a, b) => (b.interactions || 0) - (a.interactions || 0));
-    } else if (sort === 'likes') {
-      chars.sort((a, b) => (b.likes || 0) - (a.likes || 0));
-    } else if (sort === 'name') {
-      chars.sort((a, b) => a.name.localeCompare(b.name));
-    } else if (sort === 'newest') {
-      chars.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
-    }
+    const orderMap = {
+      popular: 'COALESCE(interactions, 0) DESC, created_at DESC',
+      likes: 'COALESCE(likes, 0) DESC, created_at DESC',
+      name: 'LOWER(name) ASC, created_at DESC',
+      newest: 'created_at DESC'
+    };
+    const orderBy = orderMap[sort] || orderMap.popular;
 
-    return chars;
+    const parsedLimit = Number.parseInt(limit, 10);
+    const safeLimit = Number.isFinite(parsedLimit) && parsedLimit > 0 ? Math.min(parsedLimit, 200) : 200;
+    const parsedOffset = Number.parseInt(offset, 10);
+    const safeOffset = Number.isFinite(parsedOffset) && parsedOffset >= 0 ? parsedOffset : 0;
+
+    const sql = `SELECT * FROM characters WHERE ${whereClauses.join(' AND ')} ORDER BY ${orderBy} LIMIT ? OFFSET ?`;
+    const rows = await conn.prepare(sql).all(...params, safeLimit, safeOffset);
+    return rows.map(row => Character.fromDatabaseRow(row));
+  }
+
+  /**
+   * Fetch lightweight character metadata for a set of character IDs without heavy prompt/wiki blobs.
+   * @param {string[]} ids
+   * @param {Object} [targetDb]
+   * @returns {Promise<Array<Object>>}
+   */
+  async findSummaryByIds(ids = [], targetDb = null) {
+    const uniqueIds = [...new Set((Array.isArray(ids) ? ids : []).filter(id => typeof id === 'string' && id.trim().length > 0))];
+    if (uniqueIds.length === 0) return [];
+
+    const conn = targetDb || this.db;
+    const placeholders = uniqueIds.map(() => '?').join(', ');
+    const rows = await conn
+      .prepare(
+        `SELECT id, name, avatar, tagline, categories_json, interactions, likes, creator, created_at, updated_at FROM characters WHERE id IN (${placeholders})`
+      )
+      .all(...uniqueIds);
+
+    return rows.map(row => ({
+      id: row.id,
+      name: row.name || '',
+      avatar: row.avatar || '',
+      tagline: row.tagline || '',
+      categories: typeof row.categories_json === 'string'
+        ? (() => { try { const parsed = JSON.parse(row.categories_json); return Array.isArray(parsed) ? parsed : []; } catch { return []; } })()
+        : (Array.isArray(row.categories_json) ? row.categories_json : []),
+      interactions: Number(row.interactions) || 0,
+      likes: Number(row.likes) || 0,
+      creator: row.creator || '',
+      createdAt: row.created_at,
+      updatedAt: row.updated_at
+    }));
   }
 
   /**

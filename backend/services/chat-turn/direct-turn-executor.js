@@ -1,0 +1,464 @@
+import { config } from '../../config/index.js';
+import { enforceProviderAccess } from '../../ai/index.js';
+import { resolveStoredProviderName, resolveProviderForCharacter } from '../../ai/providerSelection.js';
+import { ValidationError, NotFoundError } from '../../core/errors.js';
+import { backgroundTaskRegistry } from '../../core/background-tasks.js';
+import { createStreamSanitizer } from '../relationship.service.js';
+import { snapshot } from '../../models/ChatSession.js';
+import { tryHandleCharacterSlashCommand } from './slash-commands.js';
+import {
+  buildNewCharacterSession,
+  prepareNarrativeState,
+  resolveActivePersona
+} from './turn-context.js';
+
+function scheduleCharacterPostTurn(pipeline, { userText, aiText, character, session }) {
+  character.incrementInteractions();
+  backgroundTaskRegistry.track(
+    pipeline.charsRepo.incrementInteractions(character.id, character.updatedAt).catch(err => {
+      console.warn('[CHAT PIPELINE] Failed to increment interactions:', err.message);
+    }),
+    'character.incrementInteractions'
+  );
+
+  pipeline.scheduleBackground(() => {
+    if (aiText && !session.narrativeState?.version) {
+      backgroundTaskRegistry.track(
+        pipeline.memoryService.detectAndStoreFromTurn(userText, aiText, character.id, session.id).catch(err => {
+          console.warn('[CHAT PIPELINE] Background memory extraction warning:', err.message);
+        }),
+        'memory.detectAndStoreFromTurn'
+      );
+    }
+
+    if (session.messages.length >= 24) {
+      backgroundTaskRegistry.track(
+        pipeline.memoryService.updateRollingStorySummary(session, character).catch(err => {
+          console.warn('[CHAT PIPELINE] Background rolling summary warning:', err.message);
+        }),
+        'memory.updateRollingStorySummary'
+      );
+    }
+  });
+}
+
+async function executeRegenerateTurn(pipeline, {
+  character,
+  session,
+  messageId,
+  message,
+  lastMessage,
+  previousResponse,
+  excludeVariants,
+  isContinuation,
+  effectiveHistory,
+  aiOptions
+}) {
+  const sessionMsgs = session.messages;
+  const targetModelIdx = messageId
+    ? sessionMsgs.findIndex(m => m.id === messageId)
+    : sessionMsgs.map(m => m.role).lastIndexOf('model');
+  const targetModelMsg = targetModelIdx !== -1 ? sessionMsgs[targetModelIdx] : null;
+  if (!targetModelMsg || targetModelMsg.role !== 'model') {
+    throw new ValidationError('No character message found to regenerate', 'regenerate');
+  }
+  if (targetModelIdx !== sessionMsgs.length - 1) {
+    throw new ValidationError('Rewind to this message before regenerating it', 'messageId');
+  }
+
+  const isContinuationTurn = Boolean(isContinuation) ||
+    (targetModelIdx > 0 && sessionMsgs[targetModelIdx - 1].role === 'model');
+
+  const rawVariants = Array.isArray(excludeVariants) && excludeVariants.length > 0
+    ? excludeVariants
+    : (targetModelMsg ? targetModelMsg.variants.map(v => v.text) : (previousResponse ? [previousResponse] : []));
+
+  const existingVariants = rawVariants
+    .filter(t =>
+      t &&
+      typeof t === 'string' &&
+      !t.includes('Directive') &&
+      !t.includes('pauses thoughtfully') &&
+      !t.includes('gather my thoughts') &&
+      !t.includes('Generate a fresh, distinct alternative reply')
+    )
+    .slice(-3);
+
+  const regenOptions = {
+    ...aiOptions,
+    isRegenerate: true,
+    isContinuation: isContinuationTurn,
+    excludeVariants: existingVariants
+  };
+
+  let reply;
+  if (isContinuationTurn) {
+    const anchorMsg = targetModelIdx > 0
+      ? ((sessionMsgs[targetModelIdx - 1].variants &&
+          sessionMsgs[targetModelIdx - 1].variants[sessionMsgs[targetModelIdx - 1].selectedVariantIndex]?.text) ||
+         sessionMsgs[targetModelIdx - 1].content)
+      : (lastMessage || '');
+
+    const historyBeforeContinuation = sessionMsgs
+      .slice(0, targetModelIdx)
+      .slice(-config.MAX_MEMORY_MESSAGES)
+      .map(m => ({
+        role: m.role,
+        content: (m.variants && m.variants[m.selectedVariantIndex]?.text) || m.content
+      }));
+
+    const regeneratePrompt = `Continue the scene naturally from your perspective as ${character.name}.
+Advance the moment forward from your previous message below with a fresh, distinct action, movement, quiet reflection, or spoken line:
+"""
+${anchorMsg}
+"""
+
+Rules:
+- Write in light-novel style (*italic narration/actions*, ${character.name}: "Dialogue").
+${existingVariants.length > 0 ? `- Do NOT repeat previous takes:\n${existingVariants.map(v => `  * "${v.slice(0, 100)}"`).join('\n')}` : ''}
+- Only speak and act as ${character.name}.`;
+
+    reply = await pipeline.ai.chat(character.toJSON(), regeneratePrompt, historyBeforeContinuation, regenOptions);
+  } else {
+    const precedingUserMsg = targetModelIdx > 0 && sessionMsgs[targetModelIdx - 1].role === 'user'
+      ? ((sessionMsgs[targetModelIdx - 1].variants &&
+          sessionMsgs[targetModelIdx - 1].variants[sessionMsgs[targetModelIdx - 1].selectedVariantIndex]?.text) ||
+         sessionMsgs[targetModelIdx - 1].content)
+      : (message || 'Continue roleplay');
+
+    const historyBeforeLastModel = targetModelIdx > 0
+      ? sessionMsgs.slice(0, targetModelIdx - 1).slice(-config.MAX_MEMORY_MESSAGES).map(m => ({
+          role: m.role,
+          content: (m.variants && m.variants[m.selectedVariantIndex]?.text) || m.content
+        }))
+      : effectiveHistory.slice(0, -1);
+
+    reply = await pipeline.ai.chat(character.toJSON(), precedingUserMsg, historyBeforeLastModel, regenOptions);
+  }
+
+  const { cleanText } = pipeline.relationshipService.extractAndStripStateTag(reply);
+  if (!cleanText.trim()) throw new Error('Empty character response');
+
+  const newVar = targetModelMsg.addVariant(cleanText);
+  session.touch();
+  await pipeline.sessionsRepo.appendVariant(session, targetModelMsg, newVar);
+
+  return {
+    response: cleanText || 'AI did not respond',
+    regenerated: true,
+    sessionId: session.id,
+    message: targetModelMsg.toJSON(),
+    relationship: {
+      affinity: session.affinity,
+      trust: session.trust,
+      strain: session.strain,
+      relationshipStage: session.relationshipStage,
+      relationshipMood: session.relationshipMood
+    }
+  };
+}
+
+/**
+ * Execute a direct character conversation turn (standard chat, continuation, regenerate, or `/update`).
+ */
+export async function executeCharacterTurn(pipeline, input, { sessionById = null, provider, reasoningLevel, onReady, onToken, onThought } = {}) {
+  const {
+    user = null,
+    userId = user?.id ?? null,
+    charId,
+    sessionId,
+    messageId,
+    personaId,
+    message,
+    memory: clientMemory,
+    regenerate = false,
+    previousResponse,
+    continue: isContinue = false,
+    lastMessage,
+    excludeVariants,
+    isContinuation,
+    stream = false
+  } = input;
+
+  if (!charId || typeof charId !== 'string') {
+    throw new ValidationError('Character ID is required', 'charId');
+  }
+
+  if (isContinue) {
+    if (!lastMessage && (!clientMemory || clientMemory.length === 0) && !sessionId) {
+      throw new ValidationError('Last assistant message or active session is required for continuation', 'lastMessage');
+    }
+  } else if (regenerate) {
+    if (!message && !sessionId) {
+      throw new ValidationError('Message or sessionId is required for regeneration', 'message');
+    }
+  } else if (typeof message !== 'string' || !message.trim()) {
+    throw new ValidationError('Message is required', 'message');
+  }
+
+  if (message && message.length > config.MAX_MESSAGE_LENGTH) {
+    throw new ValidationError(`Message too long (max ${config.MAX_MESSAGE_LENGTH} characters)`, 'message');
+  }
+
+  const [character, sessionLookup, preloadedPersona] = await Promise.all([
+    pipeline.charsRepo.findById(charId),
+    sessionId
+      ? Promise.resolve(sessionById)
+      : (userId ? pipeline.sessionsRepo.findAll(charId, userId).then(arr => arr[0] || null) : Promise.resolve(null)),
+    personaId ? pipeline.personasRepo.findById(personaId, userId) : Promise.resolve(null)
+  ]);
+
+  if (!character) {
+    throw new ValidationError('Character not found', 'charId');
+  }
+
+  const slashResult = await tryHandleCharacterSlashCommand({
+    character,
+    user,
+    message,
+    charsRepo: pipeline.charsRepo
+  });
+  if (slashResult) {
+    return slashResult;
+  }
+
+  if (sessionId && !sessionLookup) throw new NotFoundError('Chat session not found');
+  if (sessionLookup && sessionLookup.characterId !== charId) {
+    throw new ValidationError('Session belongs to a different character', 'charId');
+  }
+
+  let session = sessionLookup;
+  const activePersona = await resolveActivePersona({
+    personasRepo: pipeline.personasRepo,
+    preloadedPersona,
+    sessionPersonaId: session?.personaId,
+    userId
+  });
+
+  let isNewSession = false;
+  let initialEvent = null;
+  if (!session) {
+    const created = buildNewCharacterSession(
+      character,
+      activePersona ? activePersona.id : 'persona_default',
+      enforceProviderAccess(resolveProviderForCharacter(character, provider || config.AI_PROVIDER), user),
+      '',
+      userId
+    );
+    session = created.session;
+    initialEvent = created.initialEvent;
+    isNewSession = true;
+  }
+
+  if (personaId && activePersona) session.personaId = activePersona.id;
+  const effectiveProvider = enforceProviderAccess(
+    resolveProviderForCharacter(character, provider ?? resolveStoredProviderName(session.provider)),
+    user
+  );
+  session.provider = effectiveProvider;
+
+  if (stream && !regenerate && !isContinue && typeof onReady === 'function') {
+    await onReady();
+  }
+
+  const pinnedMessages = session.getPinnedMessages().map(m => m.toJSON());
+  const effectiveHistory = isNewSession && Array.isArray(clientMemory) && clientMemory.length > 0
+    ? clientMemory.slice(-config.MAX_MEMORY_MESSAGES)
+    : session.messages
+        .slice(-config.MAX_MEMORY_MESSAGES)
+        .map(m => ({
+          role: m.role,
+          content: (m.variants && m.variants[m.selectedVariantIndex]?.text) || m.content
+        }));
+
+  const lastHistoryText = effectiveHistory.length > 0
+    ? effectiveHistory[effectiveHistory.length - 1].content || ''
+    : '';
+  const rawQueryText = (message || lastMessage || '').trim();
+  const queryForMemory = (rawQueryText.length > 0 && rawQueryText.length < 30 && lastHistoryText)
+    ? `${lastHistoryText.slice(-200)} ${rawQueryText}`
+    : (rawQueryText || lastHistoryText.slice(-200) || character.name);
+
+  const [relevantMemories, storySummary] = await Promise.all([
+    pipeline.memoryService.retrieveRelevantMemories(queryForMemory, charId, 4, session.id),
+    pipeline.memoryService.getSessionStorySummary(session.id)
+  ]);
+
+  const beforeState = snapshot(session);
+  const personaContext = activePersona ? activePersona.toJSON() : null;
+  const { context, appraisal, evaluatedState, aiOptions } = await pipeline.prepareTurnContext({
+    userId,
+    character,
+    session,
+    message: message || '',
+    query: queryForMemory,
+    history: effectiveHistory,
+    persona: personaContext,
+    pinnedMessages,
+    memories: relevantMemories,
+    storySummary,
+    provider: effectiveProvider,
+    reasoningLevel,
+    evaluate: !regenerate && !isContinue
+  });
+
+  if (regenerate) {
+    return await executeRegenerateTurn(pipeline, {
+      character,
+      session,
+      messageId,
+      message,
+      lastMessage,
+      previousResponse,
+      excludeVariants,
+      isContinuation,
+      effectiveHistory,
+      aiOptions
+    });
+  }
+
+  const prevModelMsg = Array.isArray(session.messages)
+    ? session.messages.slice().reverse().find(m => m.role === 'model')
+    : null;
+  const autoAgreeMessageId = (prevModelMsg && Array.isArray(prevModelMsg.variants) && prevModelMsg.variants.length > 1 && !prevModelMsg.rating)
+    ? prevModelMsg.id
+    : null;
+
+  if (isContinue) {
+    const lastSessionMsg = session.messages.length > 0 ? session.messages[session.messages.length - 1] : null;
+    const anchorMsg = lastMessage ||
+      (lastSessionMsg
+        ? ((lastSessionMsg.variants && lastSessionMsg.variants[lastSessionMsg.selectedVariantIndex]?.text) || lastSessionMsg.content)
+        : '');
+
+    const continuationPrompt = `Continue the scene naturally from your perspective as ${character.name}.
+Advance the moment forward from your previous message below: describe your character's next physical movement, expression, quiet thoughts, or ongoing dialogue.
+Maintain natural continuity with what you just said or did in your previous message:
+"""
+${anchorMsg}
+"""
+
+Rules:
+- Write in light-novel style with *italicized narration/actions* and dialogue formatted as ${character.name}: "Dialogue".
+- Do not repeat your previous words. Only speak and act as ${character.name}.`;
+
+    const rawReply = await pipeline.ai.chat(character.toJSON(), continuationPrompt, effectiveHistory, aiOptions);
+    const { cleanText, thought } = pipeline.relationshipService.extractAndStripStateTag(rawReply);
+
+    if (!cleanText.trim()) throw new Error('Empty character response');
+
+    const newAiMsg = session.addMessage({
+      role: 'model',
+      content: cleanText,
+      metadata: { internalThought: thought || null }
+    });
+    if (autoAgreeMessageId && prevModelMsg) prevModelMsg.rating = 4;
+    session.touch();
+
+    const contEvent = {
+      kind: 'continuation',
+      position: session.messages.length - 1,
+      messageId: newAiMsg.id,
+      before: beforeState
+    };
+    const events = isNewSession && initialEvent ? [initialEvent, contEvent] : [contEvent];
+    await pipeline.sessionsRepo.appendMessages(session, isNewSession ? session.messages : [newAiMsg], {
+      events,
+      autoAgreeMessageId
+    });
+
+    scheduleCharacterPostTurn(pipeline, { userText: '', aiText: cleanText, character, session });
+
+    return {
+      response: cleanText || 'AI did not respond',
+      continuation: true,
+      sessionId: session.id,
+      message: newAiMsg.toJSON(),
+      relationship: {
+        affinity: session.affinity,
+        trust: session.trust,
+        strain: session.strain,
+        relationshipStage: session.relationshipStage,
+        relationshipMood: session.relationshipMood
+      }
+    };
+  }
+
+  const trimmedMessage = message.trim();
+  let fullReply = '';
+  let streamedThought = '';
+
+  if (stream) {
+    const sanitizer = createStreamSanitizer(
+      (safeChunk) => { onToken?.(safeChunk); },
+      (thought) => {
+        streamedThought = thought;
+        onThought?.(thought);
+      }
+    );
+
+    try {
+      for await (const chunk of pipeline.ai.chatStream(character.toJSON(), trimmedMessage, effectiveHistory, aiOptions)) {
+        fullReply += chunk;
+        sanitizer.push(chunk);
+      }
+      sanitizer.flush();
+    } catch (streamErr) {
+      console.warn('[CHAT PIPELINE] Streaming fallback:', streamErr.message);
+      if (fullReply) throw streamErr;
+      fullReply = await pipeline.ai.chat(character.toJSON(), trimmedMessage, effectiveHistory, aiOptions);
+      const { cleanText: fallbackClean } = pipeline.relationshipService.extractAndStripStateTag(fullReply);
+      onToken?.(fallbackClean);
+    }
+  } else {
+    fullReply = await pipeline.ai.chat(character.toJSON(), trimmedMessage, effectiveHistory, aiOptions);
+  }
+
+  const { cleanText, thought } = pipeline.relationshipService.extractAndStripStateTag(fullReply);
+  if (!cleanText.trim()) throw new Error('Empty character response');
+
+  const userMsgObj = session.addMessage({ role: 'user', content: trimmedMessage });
+  const aiMsgObj = session.addMessage({
+    role: 'model',
+    content: cleanText,
+    metadata: { internalThought: thought || streamedThought || null }
+  });
+  if (autoAgreeMessageId && prevModelMsg) prevModelMsg.rating = 4;
+  session.touch();
+
+  Object.assign(session, evaluatedState);
+  session.narrativeState = prepareNarrativeState(session, appraisal, userMsgObj);
+  session.narrativeState.version = 1;
+  session.narrativeState.appraisalStatus = appraisal ? 'verified' : 'unavailable';
+  if (appraisal) {
+    const signed = n => n > 0 ? `+${n}` : String(n);
+    session.narrativeState.lastChange += ` Bond ${signed(session.affinity - beforeState.affinity)}; trust ${signed(session.trust - beforeState.trust)}; strain ${signed(session.strain - beforeState.strain)}.`;
+  }
+
+  const newRelState = {
+    ...evaluatedState,
+    changeReason: session.narrativeState.lastChange,
+    emotionIntensity: session.narrativeState.emotion?.intensity
+  };
+
+  const turnEvent = {
+    kind: 'turn',
+    position: session.messages.length - 1,
+    messageId: aiMsgObj.id,
+    before: beforeState
+  };
+  const events = isNewSession && initialEvent ? [initialEvent, turnEvent] : [turnEvent];
+  const newlyAdded = isNewSession ? session.messages : [userMsgObj, aiMsgObj];
+  await pipeline.sessionsRepo.appendMessages(session, newlyAdded, { events, autoAgreeMessageId });
+
+  scheduleCharacterPostTurn(pipeline, { userText: message, aiText: cleanText, character, session });
+
+  return {
+    response: cleanText || 'AI did not respond',
+    sessionId: session.id,
+    userMessage: userMsgObj.toJSON(),
+    aiMessage: aiMsgObj.toJSON(),
+    memoriesUsed: relevantMemories.length + context.memories.length,
+    relationship: newRelState
+  };
+}

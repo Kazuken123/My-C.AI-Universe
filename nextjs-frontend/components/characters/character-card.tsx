@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import type { Character } from '@/types/character';
 import { formatCount, resolveAvatarUrl } from '@/lib/character-utils';
 import { api } from '@/lib/api';
+import { characterChatHref } from '@/lib/routes';
 import { cn } from '@/lib/utils';
 
 export interface CharacterCardProps {
@@ -62,7 +63,7 @@ export function CharacterCard({
   };
 
   const handleCardClick = () => {
-    router.push(`/chat/${encodeURIComponent(character.id)}`);
+    router.push(characterChatHref(character.id));
   };
 
   return (
@@ -143,7 +144,7 @@ export function CharacterCard({
                 <i className="ph-light ph-pencil-simple" />
               </Link>
               <Link
-                href={`/chat/${encodeURIComponent(character.id)}`}
+                href={characterChatHref(character.id)}
                 className="btn-secondary btn-sm"
                 aria-label={`Open chat with ${character.name}`}
                 title={`Open chat with ${character.name}`}

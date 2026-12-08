@@ -12,21 +12,12 @@ import fs from 'fs';
 import path from 'path';
 import { createClient } from '@libsql/client';
 import { fileURLToPath } from 'url';
-import { applyMemoryPrivacyMigration } from '../backend/db/migrations/20261027-memory-privacy.js';
-import { applyTurnStateMigration } from '../backend/db/migrations/20261028-turn-state.js';
-import { applyCharacterVoiceMigration } from '../backend/db/migrations/20261030-character-voice.js';
-import { applyResponseLabMigration } from '../backend/db/migrations/20261102-response-lab.js';
-import { applyStoryModeMigration } from '../backend/db/migrations/20261127-story-mode.js';
-import { applyOshiNoKoStoryMigration } from '../backend/db/migrations/20261204-oshi-no-ko-story.js';
-import { applyStoryMediaAssetsMigration } from '../backend/db/migrations/20261204-story-media-assets.js';
-import { applyCharacterExpressionsMigration } from '../backend/db/migrations/20261204-character-expressions.js';
-import { applyStoryCastExpressionsMigration } from '../backend/db/migrations/20261206-story-cast-expressions.js';
+import { runSchemaMigrations, runContentMigrations } from '../backend/db/migration-runner.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PROJECT_ROOT = path.resolve(__dirname, '..');
 const LOCAL_DB_PATH = path.join(PROJECT_ROOT, 'backend', 'db', 'universe.sqlite');
-const SCHEMA_SQL_PATH = path.join(PROJECT_ROOT, 'backend', 'db', 'schema.sql');
 
 export const MIGRATION_TABLES = [
   {
@@ -74,7 +65,7 @@ export const MIGRATION_TABLES = [
     name: 'story_cast',
     pk: 'id',
     cols: [
-      'id', 'story_id', 'source_character_id', 'name', 'role_tier', 'avatar',
+      'id', 'story_id', 'source_character_id', 'name', 'role_tier', 'avatar', 'expressions_json',
       'appearance', 'personality', 'motivation', 'friction_trigger', 'speech_style',
       'canon_arc_intro', 'keywords_json', 'is_playable_canon', 'wiki_url', 'sort_order'
     ]
@@ -148,6 +139,11 @@ export const MIGRATION_TABLES = [
     cols: ['id', 'lab_id', 'user_id', 'payload_json', 'status', 'revision', 'lease_until', 'created_at']
   },
   {
+    name: 'runtime_settings',
+    pk: 'key',
+    cols: ['key', 'value_json', 'updated_at']
+  },
+  {
     name: 'schema_migrations',
     pk: 'name',
     cols: ['name', 'applied_at']
@@ -157,14 +153,7 @@ export const MIGRATION_TABLES = [
 export async function syncDatabaseToTurso(localClient, remoteClient, { logger = console } = {}) {
   // 1. Initialize Schema & Idempotent JS Migrations on Remote
   logger.log?.('\n📜 Initializing schema on Turso Cloud...');
-  const schemaSql = fs.readFileSync(SCHEMA_SQL_PATH, 'utf8');
-  await remoteClient.executeMultiple(schemaSql);
-  await applyMemoryPrivacyMigration(remoteClient);
-  await applyTurnStateMigration(remoteClient);
-  await applyCharacterVoiceMigration(remoteClient);
-  await applyResponseLabMigration(remoteClient);
-  await applyStoryModeMigration(remoteClient);
-  await applyCharacterExpressionsMigration(remoteClient);
+  await runSchemaMigrations(remoteClient, { skipContentMigrations: true });
   logger.log?.('✅ Schema and migrations initialized successfully.');
 
   // 2. Sync Tables in Dependency Order
@@ -214,9 +203,7 @@ export async function syncDatabaseToTurso(localClient, remoteClient, { logger = 
   }
 
   // Seed after the copy so the import can carry over a previously applied content migration.
-  await applyOshiNoKoStoryMigration(remoteClient);
-  await applyStoryMediaAssetsMigration(remoteClient);
-  await applyStoryCastExpressionsMigration(remoteClient);
+  await runContentMigrations(remoteClient);
 }
 
 export async function migrate() {

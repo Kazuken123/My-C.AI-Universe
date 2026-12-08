@@ -24,8 +24,8 @@ This document defines the **Object-Oriented Programming (OOP) Architecture**, **
    - `BaseController` (Abstract Base Class) inherited by `CharacterController`, `ChatController`, `PersonaController`, and `MemoryController`.
    - `ApplicationServer` encapsulates Express lifecycle and middleware.
 
-5. **Frontend OOP SPA Layer (`frontend/js/`)**:
-   - `CAIUniverseApp`, `ApiClient`, `CharacterManager`, `ChatRoomController`, and `PersonaManager`.
+5. **Unified Next.js Web/App Frontend & Isomorphic Shared Layer (`nextjs-frontend/`, `shared/domain/`, `shared/client/`)**:
+   - `nextjs-frontend/` serves both Web SSR/App Router builds (`npm run build`) and static Mobile/Desktop exports (`npm run build:app`), backed by framework-agnostic `shared/domain/` rules and `shared/client/` (`UniverseClient`, `ChatSessionModel`, `SessionStore`, `SSEStream`, `GoogleAuth`, `ResponseLabController`).
 
 ---
 

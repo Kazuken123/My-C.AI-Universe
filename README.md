@@ -1,118 +1,69 @@
-# 🌟 My C.AI Universe (v2.3 — Cloud SQL & Production Edition)
+# 🌟 My C.AI Universe (v2.8 — Enterprise High-Capacity & Unified Next.js Edition)
 
-A full-stack **Character.AI (`c.ai`)** roleplay platform built with an **Object-Oriented Programming (OOP)** architecture and a **6-table Relational SQL Database (`Turso Cloud` / `libSQL`)**, powered by Google Gemini.
+A full-stack **Character.AI (`c.ai`)** roleplay and interactive story platform built with layered Node.js OOP/repository architecture, a **Relational SQL Database (`Turso Cloud` / `libSQL` / local `SQLite`)**, an isomorphic `shared/` domain/client core, and a unified **`nextjs-frontend/`** supporting both web deployment (`npm run build`) and static mobile/desktop app packaging (`npm run build:app`).
 
 > [!NOTE]
 > **Non-Affiliation & Trademark Disclaimer:**  
 > *My C.AI Universe* is an independent, educational, non-commercial open-source project created for technical portfolio and learning purposes. It is **not** affiliated with, endorsed by, sponsored by, or associated in any way with Character Technologies, Inc. or Character.AI. "Character.AI" and "c.ai" are trademarks of Character Technologies, Inc. All fictional characters, likenesses, and franchises belong to their respective copyright owners.
 
-> 📈 **Living Progress & Architecture Log:** Check [PROGRESS.md](PROGRESS.md) for version history, recent bug fixes, Turso database patterns, and active roadmap.
-> 
-> 🗺️ **Interactive System Architecture:** View [docs/how-my-website-works.html](docs/how-my-website-works.html) for an interactive visual explainer of how the entire system works with animated live flows, component inspection, and dark/light themes.
-
-> **CI and backend layers:** See [the CI guide](docs/CI.md) for isolated tests, frontend build checks, and deployment gates.
-
----
-
-## 🏛️ Object-Oriented Programming (OOP) & SQL Architecture
-
-- **OOP Domain Models (`backend/models/`)**:
-  - `BaseEntity` (abstract base class) $\rightarrow$ `Character`, `UserPersona`, `ChatSession`, `ChatMessage`, `MessageVariant`, `CharacterMemory`.
-- **OOP Data Access Repositories (`backend/repositories/`)**:
-  - `DatabaseConnection` (Singleton managing `universe.sqlite`, `schema.sql`, `seed.sql`, and ACID transactions).
-  - `BaseRepository` (abstract base class) $\rightarrow$ `CharacterRepository`, `ChatSessionRepository`, `PersonaRepository`, `MemoryRepository`.
-- **OOP AI Strategy Providers (`backend/ai/`)**:
-  - `BaseAIProvider` (abstract strategy) $\rightarrow$ `GeminiProvider`, `OllamaProvider`, coordinated by `AIOrchestrator`.
-- **OOP Services & Controllers (`backend/services/`, `backend/controllers/`)**:
-  - `WikiScraperService`, `SemanticMemoryService`, `StorageService` (Facade).
-  - `BaseController` $\rightarrow$ `CharacterController`, `ChatController`, `PersonaController`, `MemoryController`, hosted by `ApplicationServer` (`server.js`).
-- **OOP Frontend SPA (`frontend/js/`)**:
-  - `CAIUniverseApp`, `ApiClient`, `CharacterManager`, `ChatRoomController`, `PersonaManager`.
+> 📈 **Living Progress & Architecture Log:** Check [PROGRESS.md](PROGRESS.md) for version history, bug-fix root causes, Turso database patterns, and active roadmap.
+>
+> 🗺️ **Interactive System Architecture:** View [docs/how-my-website-works.html](docs/how-my-website-works.html) for an interactive visual explainer of how the system works.
+>
+> 🔁 **CI & Architecture Gates:** See [the CI guide](docs/CI.md) for ESLint, static layer-boundary checks, isolated tests, hermetic 4-tier E2E runs, and frontend web/static-app builds.
 
 ---
 
-## 📁 Categorized Project Structure
+## 🏛️ Enterprise Architecture Overview
+
+- **Isomorphic Shared Kernel (`shared/`)**:
+  - `shared/domain/`: Pure domain contracts and helpers (`character-expressions`, `relationship-contract`, `text-sanitize`, `story-role`, `story-catalog`, `ui-helpers`) shared identically between Node.js services and TypeScript UI components.
+  - `shared/client/`: Framework-agnostic client SDK (`UniverseClient`, `ChatSessionModel`, `SessionStore`, `SSEStream`, `GoogleAuth`, `ResponseLabController`).
+- **Strictly Enforced Backend Layers (`backend/`)**:
+  - Verified statically by `scripts/check-architecture.mjs` (`routes` -> `controllers` -> `services`/`ai` -> `repositories` -> `models` -> `core`/`shared`, zero cycles):
+  - `backend/core/`: Shared infrastructure primitives (`errors`, structured JSON `logger`, graceful `BackgroundTaskRegistry`, `character-defaults`, `provider-policy`, `r2-client`).
+  - `backend/app.js` & slim `server.js`: Side-effect-free `createApp()` factory exposing zero-DB `/healthz`, 5s cached `/api/health`, API routers, and graceful task drain on shutdown.
+  - `backend/db/`: `DatabaseConnection`, indexed `schema.sql`, and unified versioned `migration-runner.js` (`backend/db/migrations/`).
+  - `backend/repositories/`: Parameterized SQL repositories (`CharacterRepository` with SQL category filtering & lightweight `findSummaryByIds` projection, `ChatSessionRepository`, `StoryRepository`, `PersonaRepository`, `MemoryRepository`).
+  - `backend/ai/` & `backend/services/`: Strategy `AIGateway` (bounded concurrency, 503 queue backpressure, 504 request deadlines), `GeminiProvider`, `ModalGemmaProvider`, `OllamaProvider`, modular `chat-turn/` pipeline (`turn-context`, `slash-commands`, `direct-turn-executor`, `story-turn-executor`), and `UpstashRedisRateLimitStore` + `MemoryRateLimitStore`.
+- **Unified Web & App Frontend (`nextjs-frontend/`)**:
+  - Single Space Atlas UI serving web SSR (`next build`) and static Capacitor/Tauri/mobile bundles (`npm run build:app` via `nextjs-frontend/lib/routes.ts` query mode).
+  - The legacy Vanilla HTML/JS frontend was archived under git tag `archive/legacy-vanilla-frontend-v2.7.0`.
+
+---
+
+## 📁 Project Structure
 
 ```text
 My C.AI Universe/
-├── .github/
-│   └── copilot-instructions.md      # AI coding guidelines & OOP + SQL overview
 ├── backend/
-│   ├── ai/
-│   │   ├── memory/
-│   │   │   └── memoryClient.js      # Python embedding service HTTP client class
-│   │   ├── prompt/
-│   │   │   └── characterPrompt.js   # System prompt compiler & light-novel formatter
-│   │   ├── providers/
-│   │   │   ├── BaseAIProvider.js    # Abstract OOP Strategy base class for LLMs
-│   │   │   ├── gemini.js            # GeminiProvider OOP class (@google/genai)
-│   │   │   ├── ollama.js            # OllamaProvider OOP class (local LLM)
-│   │   │   └── index.js             # Provider exports
-│   │   ├── errors.js                # Custom AIError, ValidationError, NotFoundError
-│   │   └── index.js                 # AIOrchestrator OOP class & request queue
-│   ├── config/
-│   │   └── index.js                 # Centralized server, AI, and DB configuration
-│   ├── controllers/
-│   │   ├── BaseController.js        # Abstract OOP base controller
-│   │   ├── character.controller.js  # CharacterController OOP class
-│   │   ├── chat.controller.js       # ChatController OOP class
-│   │   ├── memory.controller.js     # MemoryController OOP class
-│   │   └── persona.controller.js    # PersonaController OOP class
-│   ├── db/
-│   │   ├── create_database.sql      # Portable MySQL / MariaDB / SQLite creation script
-│   │   ├── database.js              # DatabaseConnection Singleton OOP class
-│   │   ├── schema.sql               # 6-table relational DDL (PKs, FKs, CASCADE, Indexes)
-│   │   ├── seed.sql                 # Initial SQL INSERT seed statements
-│   │   └── universe.sqlite          # Live relational SQLite database file
-│   ├── models/
-│   │   ├── BaseEntity.js            # Abstract OOP root entity class
-│   │   ├── Character.js             # Character domain entity class
-│   │   ├── CharacterMemory.js       # CharacterMemory domain entity class
-│   │   ├── ChatSession.js           # ChatSession, ChatMessage, MessageVariant classes
-│   │   ├── UserPersona.js           # UserPersona domain entity class
-│   │   └── index.js                 # Model barrel exports
-│   ├── repositories/
-│   │   ├── BaseRepository.js        # Abstract OOP SQL repository base class
-│   │   ├── CharacterRepository.js   # Character SQL repository class
-│   │   ├── ChatSessionRepository.js # ChatSession / Message / Variant SQL repository
-│   │   ├── MemoryRepository.js      # CharacterMemory SQL repository class
-│   │   ├── PersonaRepository.js     # UserPersona SQL repository class
-│   │   └── index.js                 # Repository singleton & class exports
-│   ├── routes/
-│   │   ├── character.route.js
-│   │   ├── chat.route.js
-│   │   ├── memory.route.js
-│   │   ├── persona.route.js
-│   │   └── index.js                 # Unified /api router
-│   └── services/
-│       ├── memory.service.js        # SemanticMemoryService OOP class
-│       ├── storage.service.js       # StorageService OOP Facade class
-│       └── wiki.service.js          # WikiScraperService OOP class
-├── docs/
-│   ├── ARCHITECTURE_ERD_DFD.md      # Full Architecture, UML Class Diagram, ERD & DFDs
-│   └── MEMORY_SERVICE.md            # Hybrid memory documentation
-├── frontend/
-│   ├── css/
-│   │   └── styles.css               # Character.AI dark/light responsive design system
-│   ├── js/
-│   │   ├── api.js                   # ApiClient OOP class
-│   │   ├── app.js                   # CAIUniverseApp OOP root controller & router
-│   │   ├── characters.js            # CharacterManager OOP class (Discover & Studio)
-│   │   ├── chat.js                  # ChatRoomController OOP class
-│   │   └── personas.js              # PersonaManager OOP class
-│   └── index.html                   # Unified C.AI application shell
-├── memory-service/
-│   ├── memory_service.py            # Optional Python Flask sentence-transformers service
-│   └── requirements.txt             # Python dependencies
-├── scripts/
-│   ├── init-database.js             # CLI script to initialize & inspect SQL database
-│   └── setup-memory.js              # Setup script for Python memory dependencies
-├── tests/
-│   └── api.test.js                  # Automated end-to-end SQL & OOP API test suite
-├── .env.example                     # Environment variable template
-├── .gitignore                       # Git ignore rules
-├── package.json                     # Project manifest & scripts
-└── server.js                        # ApplicationServer OOP entry point
+│   ├── ai/                  # AIGateway (bounded concurrency/deadlines) & LLM providers
+│   ├── config/              # Centralized server, AI, and DB configuration
+│   ├── controllers/         # Express HTTP controllers
+│   ├── core/                # Errors, structured logger, BackgroundTaskRegistry, R2 client
+│   ├── db/                  # DatabaseConnection, schema.sql & migration-runner.js
+│   ├── middlewares/         # Auth, security headers, Memory/Upstash Redis rate limiters
+│   ├── models/              # Domain entities (Character, Story, ChatSession, UserPersona)
+│   ├── repositories/        # SQLite/Turso repositories
+│   ├── routes/              # /api routes & /admin RBAC handlers
+│   ├── services/            # ChatTurnPipeline (chat-turn/), Wiki, Story, Memory, Voice
+│   └── app.js               # Side-effect-free ApplicationServer & createApp() factory
+├── shared/
+│   ├── domain/              # Isomorphic domain logic & TypeScript declarations
+│   └── client/              # Framework-agnostic API/SSE/auth/session clients
+├── nextjs-frontend/         # Unified Next.js Web + static App UI
+│   ├── app/                 # App Router pages (web dynamic + static query shells)
+│   ├── components/          # Modular Discover, Chat, Story, Studio, Profile, Admin UIs
+│   ├── lib/                 # Routes helper, typed ApiClient, WebGL cosmos scene
+│   ├── scripts/             # Static app export helper (build-app.mjs)
+│   ├── styles/              # Consolidated Orbit & Space Atlas stylesheets
+│   └── tests/unit/          # Frontend unit tests
+├── memory-service/          # Optional Python FastAPI embedding sidecar
+├── scripts/                 # Syntax, architecture, test runner & DB migration scripts
+├── tests/                   # 78 isolated unit, regression, API & hermetic 4-tier E2E suites
+├── docs/                    # Architecture diagrams, CI guide, audit ledger
+├── package.json             # Root manifest & backend/shared checks
+└── server.js                # Process entrypoint & signal shutdown handler
 ```
 
 ---
@@ -122,22 +73,30 @@ My C.AI Universe/
 1. **Install dependencies**:
    ```bash
    npm install
+   npm --prefix nextjs-frontend install
    ```
 
-2. **Initialize / Inspect the Relational SQL Database**:
+2. **Initialize / Inspect the SQL Database**:
    ```bash
    npm run db:init
    ```
-   *(You can also open `backend/db/universe.sqlite` directly in any SQLite viewer, or import `backend/db/create_database.sql` + `backend/db/seed.sql` into MySQL / MariaDB / DBeaver.)*
 
-3. **Start the server**:
+3. **Run the API backend & unified Next.js frontend**:
    ```bash
    npm start
+   npm --prefix nextjs-frontend run dev
    ```
 
-4. **Run automated SQL & API tests**:
+4. **Verify all automated checks & builds**:
    ```bash
+   npm run lint
+   npm run check
    npm test
+   npm --prefix nextjs-frontend test
+   npm --prefix nextjs-frontend run lint
+   npm --prefix nextjs-frontend run typecheck
+   npm --prefix nextjs-frontend run build:app
+   npm --prefix nextjs-frontend run build
    ```
 
 ---

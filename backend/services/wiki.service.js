@@ -1,6 +1,6 @@
 import * as cheerio from 'cheerio';
 import { createGeminiClient } from '../ai/providers/gemini-client.js';
-import { AIError, ValidationError } from '../ai/errors.js';
+import { AIError, ValidationError } from '../core/errors.js';
 import { config } from '../config/index.js';
 
 /**
@@ -96,7 +96,7 @@ export class WikiScraperService {
    */
   buildMediaWikiApiUrl(urlObj) {
     const hostname = urlObj.hostname.toLowerCase();
-    let pageTitle = '';
+    let pageTitle;
     if (urlObj.pathname.startsWith('/wiki/')) {
       pageTitle = decodeURIComponent(urlObj.pathname.slice(6));
     } else if (urlObj.searchParams.get('title')) {

@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import { SHADER_SOURCES, createParticles, mountUniverseScene, initUniverseScenes } from '../frontend/js/universe-scene.js';
+import { SHADER_SOURCES, createParticles, mountUniverseScene, initUniverseScenes } from '../nextjs-frontend/lib/scene/universe-scene.js';
 
-const source = readFileSync(new URL('../frontend/js/universe-scene.js', import.meta.url), 'utf8');
+const source = readFileSync(new URL('../nextjs-frontend/lib/scene/universe-scene.js', import.meta.url), 'utf8');
 
 function harness({ width = 600, height = 400, unavailable = false, contextThrows = false, shaderFails = false, framebufferFails = false, paused = false, reducedMotion = false, fallbackOnly = false } = {}) {
   const frames = new Map();
@@ -160,7 +160,7 @@ test('document pointer steering updates lens uPointer, CSS vars, and resets on l
   for (let i = 1; i <= 60; i++) h.step(200 + i * 35);
   assert.ok(Math.abs(h.calls.pointer[0]) < 0.01);
   assert.ok(Math.abs(h.calls.pointer[1]) < 0.01);
-  const src = readFileSync(new URL('../frontend/js/universe-scene.js', import.meta.url), 'utf8');
+  const src = readFileSync(new URL('../nextjs-frontend/lib/scene/universe-scene.js', import.meta.url), 'utf8');
   assert.match(src, /lensUniforms\.uPointer/);
   assert.match(src, /dynamicCenter/);
   assert.match(src, /host\.style\?\.setProperty\?\.\('--pointer-x'/);
@@ -226,7 +226,8 @@ test('duplicate script execution does not create a second renderer', () => {
 
 test('single-source renderer and stylesheet shims are wired cleanly', () => {
   assert.equal(existsSync(new URL('../nextjs-frontend/public/js/universe-scene.js', import.meta.url)), false);
-  assert.equal(readFileSync(new URL('../nextjs-frontend/app/orbit.css', import.meta.url), 'utf8').trim(), "@import '../../frontend/css/orbit.css';");
+  assert.equal(readFileSync(new URL('../nextjs-frontend/app/orbit.css', import.meta.url), 'utf8').trim(), "@import '../styles/orbit.css';");
+  assert.equal(existsSync(new URL('../nextjs-frontend/styles/orbit.css', import.meta.url)), true);
 });
 
 
@@ -305,7 +306,7 @@ test('resizing across the breakpoint replaces the foreground bodies with the mat
 });
 
 test('Gargantua shader uses geodesic raymarching, one-way orbital flow, refined lensing and Whirlpool overlay', () => {
-  const css = readFileSync(new URL('../frontend/css/atlas-scene.css', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('../nextjs-frontend/styles/atlas-scene.css', import.meta.url), 'utf8');
   assert.match(css, /atlas-spiral\.webp/);
   assert.match(css, /\.universe-scene::after/);
   assert.match(SHADER_SOURCES.lensFragment, /hitHorizon/);
@@ -316,14 +317,14 @@ test('Gargantua shader uses geodesic raymarching, one-way orbital flow, refined 
   assert.ok(createParticles(false).data.length > createParticles(true).data.length);
   assert.equal(typeof mountUniverseScene, 'function');
 });
-test('fallback art and lens styles are identical in both frontends', () => {
-  for (const format of ['wide','compact']) {
+test('fallback art and lens styles are wired in nextjs-frontend', () => {
+  for (const format of ['wide', 'compact']) {
     const file = 'images/atlas-horizon-' + format + '.webp';
-    const poster = readFileSync(new URL('../frontend/' + file, import.meta.url));
-    assert.equal(poster.toString('ascii',8,12),'WEBP');
-    assert.deepEqual(poster,readFileSync(new URL('../nextjs-frontend/public/' + file,import.meta.url)));
+    const poster = readFileSync(new URL('../nextjs-frontend/public/' + file, import.meta.url));
+    assert.equal(poster.toString('ascii', 8, 12), 'WEBP');
   }
-  assert.equal(readFileSync(new URL('../nextjs-frontend/app/atlas-scene.css', import.meta.url), 'utf8').trim(), "@import '../../frontend/css/atlas-scene.css';");
+  assert.equal(existsSync(new URL('../nextjs-frontend/styles/atlas-scene.css', import.meta.url)), true);
+  assert.equal(readFileSync(new URL('../nextjs-frontend/app/atlas-scene.css', import.meta.url), 'utf8').trim(), "@import '../styles/atlas-scene.css';");
 });
 
 test('each particle galaxy has a visible orbit with a fixed centre', () => {

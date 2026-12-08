@@ -302,3 +302,79 @@ describe('AIGateway — Slice 5: Service Integrations & Character.defaultProvide
     assert.ok(lab.providers.modal_gemma, 'ResponseLabService must mount modal_gemma provider');
   });
 });
+
+describe('AIGateway — Slice 6: Bounded Concurrency, Backpressure & Request Deadlines (A17)', () => {
+  it('executes concurrent chat calls in parallel up to maxConcurrency', async () => {
+    let inFlight = 0;
+    let peakInFlight = 0;
+    const gw = new AIGateway({
+      maxConcurrency: 4,
+      ports: {
+        gemini: {
+          async generateChat() {
+            inFlight++;
+            peakInFlight = Math.max(peakInFlight, inFlight);
+            await new Promise((r) => setTimeout(r, 35));
+            inFlight--;
+            return 'ok';
+          }
+        }
+      }
+    });
+
+    const results = await Promise.all([
+      gw.chat({ name: 'A' }, '1', [], { provider: 'gemini' }),
+      gw.chat({ name: 'A' }, '2', [], { provider: 'gemini' }),
+      gw.chat({ name: 'A' }, '3', [], { provider: 'gemini' }),
+      gw.chat({ name: 'A' }, '4', [], { provider: 'gemini' })
+    ]);
+    assert.deepEqual(results, ['ok', 'ok', 'ok', 'ok']);
+    assert.ok(peakInFlight >= 2, `Expected concurrent execution, got peakInFlight=${peakInFlight}`);
+  });
+
+  it('rejects overflow requests with 503 when queue depth exceeds maxQueueSize', async () => {
+    let releaseFirst;
+    const gate = new Promise((r) => { releaseFirst = r; });
+    const gw = new AIGateway({
+      maxConcurrency: 1,
+      maxQueueSize: 1,
+      ports: {
+        gemini: {
+          async generateChat() {
+            await gate;
+            return 'done';
+          }
+        }
+      }
+    });
+
+    const first = gw.chat({ name: 'A' }, 'active', [], { provider: 'gemini' });
+    const queued = gw.chat({ name: 'A' }, 'queued', [], { provider: 'gemini' });
+    await assert.rejects(
+      gw.chat({ name: 'A' }, 'overflow', [], { provider: 'gemini' }),
+      (err) => err.status === 503
+    );
+    releaseFirst();
+    await Promise.all([first, queued]);
+  });
+
+  it('enforces end-to-end request deadline across queue wait and generation', async () => {
+    const gw = new AIGateway({
+      maxConcurrency: 1,
+      defaultDeadlineMs: 40,
+      ports: {
+        gemini: {
+          async generateChat() {
+            await new Promise((r) => setTimeout(r, 150));
+            return 'too-late';
+          }
+        }
+      }
+    });
+
+    await assert.rejects(
+      gw.chat({ name: 'A' }, 'slow', [], { provider: 'gemini', deadlineMs: 40, failOnProviderError: true }),
+      (err) => err.status === 504 && /deadline/i.test(err.message)
+    );
+  });
+});

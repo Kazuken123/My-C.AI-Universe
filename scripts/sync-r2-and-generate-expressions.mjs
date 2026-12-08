@@ -8,13 +8,13 @@ import { r2StorageService } from '../backend/services/r2.service.js';
 import { MediaAssetStore } from '../backend/services/media-asset.store.js';
 import { imageGenerationService } from '../backend/services/image-generation.service.js';
 import { characterRepository } from '../backend/repositories/index.js';
-import { CHARACTER_EXPRESSION_KEYS } from '../frontend/js/shared/character-expressions.js';
+import { CHARACTER_EXPRESSION_KEYS } from '../shared/domain/character-expressions.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..');
-const OSHI_DIR = path.join(ROOT_DIR, 'frontend', 'assets', 'story', 'oshi-no-ko');
-const AVATARS_DIR = path.join(ROOT_DIR, 'frontend', 'assets', 'avatars');
+const OSHI_DIR = path.join(ROOT_DIR, 'nextjs-frontend', 'public', 'assets', 'story', 'oshi-no-ko');
+const AVATARS_DIR = path.join(ROOT_DIR, 'data', 'media', 'avatars');
 const OSHI_FILES = ['cover.webp', 'ruby.webp', 'kana.webp', 'memcho.webp', 'aqua.webp'];
 
 const forceAll = process.argv.includes('--force');

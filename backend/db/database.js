@@ -2,21 +2,10 @@ import { createClient } from '@libsql/client';
 import fs from 'fs';
 import path from 'path';
 import { DB_DIR } from '../config/index.js';
-import { compileCharacterSystemPrompt } from '../ai/prompt/characterPrompt.js';
-import { applyTurnStateMigration } from './migrations/20261028-turn-state.js';
-import { applyMemoryPrivacyMigration } from './migrations/20261027-memory-privacy.js';
-import { applyCharacterVoiceMigration } from './migrations/20261030-character-voice.js';
-import { applyResponseLabMigration } from './migrations/20261102-response-lab.js';
-import { applyStoryModeMigration } from './migrations/20261127-story-mode.js';
-import { applyRuntimeSettingsMigration } from './migrations/20261204-runtime-settings.js';
-import { applyOshiNoKoStoryMigration } from './migrations/20261204-oshi-no-ko-story.js';
-import { applyStoryMediaAssetsMigration } from './migrations/20261204-story-media-assets.js';
-import { applyCharacterExpressionsMigration } from './migrations/20261204-character-expressions.js';
-import { applyStoryCastExpressionsMigration } from './migrations/20261206-story-cast-expressions.js';
+import { runSchemaMigrations } from './migration-runner.js';
+import { seedInitialCharactersIfEmpty } from './seed.js';
 
 const DEFAULT_SQLITE_PATH = path.join(DB_DIR, 'universe.sqlite');
-const SCHEMA_SQL_PATH = path.join(DB_DIR, 'schema.sql');
-const SEED_SQL_PATH = path.join(DB_DIR, 'seed.sql');
 
 function resolveSqlitePath() {
   if (process.env.SQLITE_PATH) return process.env.SQLITE_PATH;
@@ -196,7 +185,10 @@ export class DatabaseConnection {
       this.connect();
     }
     if (!this.#initPromise) {
-      this.#initPromise = this.#runMigrationsAndSeed();
+      this.#initPromise = this.#runMigrationsAndSeed().catch((err) => {
+        this.#initPromise = null;
+        throw err;
+      });
     }
     return this.#initPromise;
   }
@@ -205,110 +197,8 @@ export class DatabaseConnection {
     const raw = this.#rawClient;
     if (!raw) return;
 
-    try {
-      try {
-        await raw.execute('PRAGMA foreign_keys = ON;');
-      } catch {
-        // Ignored if cloud provider does not support pragma
-      }
-
-      if (fs.existsSync(SCHEMA_SQL_PATH)) {
-        const schemaSql = fs.readFileSync(SCHEMA_SQL_PATH, 'utf8');
-        await raw.executeMultiple(schemaSql);
-      }
-
-      // Ensure 'role' column exists in users table (migration for existing databases)
-      try {
-        const usersColsRes = await raw.execute('PRAGMA table_info(users)');
-        const hasRoleCol = (usersColsRes.rows || []).some(r => r.name === 'role');
-        if (!hasRoleCol) {
-          await raw.execute("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user'");
-        }
-      } catch (colErr) {
-        console.warn('[SQL DB] Users role column migration notice:', colErr.message);
-      }
-
-      // Ensure 'owner_user_id' and relationship columns exist in characters table
-      try {
-        const charsColsRes = await raw.execute('PRAGMA table_info(characters)');
-        const existingCharCols = new Set((charsColsRes.rows || []).map(r => r.name));
-        if (!existingCharCols.has('owner_user_id')) {
-          await raw.execute('ALTER TABLE characters ADD COLUMN owner_user_id TEXT REFERENCES users(id) ON DELETE SET NULL');
-        }
-        if (!existingCharCols.has('initial_affinity')) {
-          await raw.execute('ALTER TABLE characters ADD COLUMN initial_affinity INTEGER NOT NULL DEFAULT 0');
-        }
-        if (!existingCharCols.has('initial_relationship_stage')) {
-          await raw.execute("ALTER TABLE characters ADD COLUMN initial_relationship_stage TEXT NOT NULL DEFAULT 'Stranger / Neutral'");
-        }
-        if (!existingCharCols.has('relationship_dynamic')) {
-          await raw.execute("ALTER TABLE characters ADD COLUMN relationship_dynamic TEXT NOT NULL DEFAULT ''");
-        }
-      } catch (charColErr) {
-        console.warn('[SQL DB] Characters column migration notice:', charColErr.message);
-      }
-
-      // Ensure relationship columns exist in chat_sessions table
-      try {
-        const sessionsColsRes = await raw.execute('PRAGMA table_info(chat_sessions)');
-        const existingSessionCols = new Set((sessionsColsRes.rows || []).map(r => r.name));
-        if (!existingSessionCols.has('affinity')) {
-          await raw.execute('ALTER TABLE chat_sessions ADD COLUMN affinity INTEGER NOT NULL DEFAULT 0');
-        }
-        if (!existingSessionCols.has('trust')) {
-          await raw.execute('ALTER TABLE chat_sessions ADD COLUMN trust INTEGER NOT NULL DEFAULT 0');
-        }
-        if (!existingSessionCols.has('strain')) {
-          await raw.execute('ALTER TABLE chat_sessions ADD COLUMN strain INTEGER NOT NULL DEFAULT 0');
-        }
-        if (!existingSessionCols.has('relationship_stage')) {
-          await raw.execute("ALTER TABLE chat_sessions ADD COLUMN relationship_stage TEXT NOT NULL DEFAULT 'Stranger / Neutral'");
-        }
-        if (!existingSessionCols.has('relationship_mood')) {
-          await raw.execute("ALTER TABLE chat_sessions ADD COLUMN relationship_mood TEXT NOT NULL DEFAULT 'Calm'");
-        }
-      } catch (sessColErr) {
-        console.warn('[SQL DB] Chat sessions column migration notice:', sessColErr.message);
-      }
-
-    } catch (err) {
-      console.warn('[SQL DB] Schema migration notice:', err.message);
-    }
-
-    // Privacy must be ready before seeding or serving data; never suppress its failure.
-    await applyMemoryPrivacyMigration(raw);
-    await applyTurnStateMigration(raw);
-    await applyCharacterVoiceMigration(raw);
-    await applyResponseLabMigration(raw);
-    await applyStoryModeMigration(raw);
-    await applyRuntimeSettingsMigration(raw);
-    await applyOshiNoKoStoryMigration(raw);
-    await applyStoryMediaAssetsMigration(raw);
-    await applyCharacterExpressionsMigration(raw);
-    await applyStoryCastExpressionsMigration(raw);
-
-    try {
-      // Check if characters table is empty
-      const countRes = await raw.execute('SELECT COUNT(*) AS count FROM characters');
-      const count = Number(countRes.rows[0]?.count || 0);
-
-      if (count === 0 && fs.existsSync(SEED_SQL_PATH)) {
-        const seedSql = fs.readFileSync(SEED_SQL_PATH, 'utf8');
-        await raw.executeMultiple(seedSql);
-
-        const rowsRes = await raw.execute('SELECT * FROM characters');
-        for (const r of rowsRes.rows) {
-          const compiled = compileCharacterSystemPrompt(r);
-          await raw.execute({
-            sql: 'UPDATE characters SET system_prompt = ? WHERE id = ?',
-            args: [compiled, r.id]
-          });
-        }
-        console.log(`[SQL DB] Initialized schema and seeded ${rowsRes.rows.length} characters into database`);
-      }
-    } catch (err) {
-      console.warn('[SQL DB] Migration/seed notice:', err.message);
-    }
+    await runSchemaMigrations(raw);
+    await seedInitialCharactersIfEmpty(raw);
   }
 
   async runTransaction(callback) {

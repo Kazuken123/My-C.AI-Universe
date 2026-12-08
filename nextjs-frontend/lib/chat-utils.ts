@@ -1,5 +1,5 @@
 import type { ChatSessionSummary } from '@/types/chat';
-export { stripStreamingRelState, stripStreamingStateTags, sanitizeTextForSpeech } from '../../frontend/js/shared/text-sanitize.js';
+export { stripStreamingRelState, stripStreamingStateTags, sanitizeTextForSpeech } from '../../shared/domain/text-sanitize.js';
 export {
   getSessionScopeKey,
   getActiveSessionForCharacter,
@@ -10,8 +10,8 @@ export {
   clearActiveSessionForStory,
   removeSessionById,
   deduplicateSessionsByCharacter,
-} from '../../frontend/js/shared/session-store.js';
-export { RELATIONSHIP_MOODS, RELATIONSHIP_PRESETS, normalizeRelationshipStage } from '../../frontend/js/relationship-contract.js';
+} from '../../shared/client/session-store.js';
+export { RELATIONSHIP_MOODS, RELATIONSHIP_PRESETS, normalizeRelationshipStage } from '../../shared/domain/relationship-contract.js';
 
 export type DedupedChatSession = ChatSessionSummary & {
   threadCount: number;

@@ -4,8 +4,8 @@ import { config } from '../config/index.js';
 import { mediaAssetStore } from './media-asset.store.js';
 import { characterRepository, chatSessionRepository } from '../repositories/index.js';
 import { SAFE_VOICE_ID_REGEX } from '../models/Character.js';
-import { ValidationError, NotFoundError, AIError } from '../ai/errors.js';
-import { PERMISSIVE_SAFETY_SETTINGS, sanitizePromptForGemini } from '../ai/providers/gemini.js';
+import { ValidationError, NotFoundError, AIError } from '../core/errors.js';
+import { sanitizePromptForGemini } from '../ai/providers/gemini.js';
 
 export const ALLOWED_EMOTION_TAGS = new Set([
   'pout',

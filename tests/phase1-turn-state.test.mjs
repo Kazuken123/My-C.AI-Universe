@@ -260,9 +260,8 @@ test('Director state validates vocabulary and is saved as a reversible event', a
     assert.equal(saved.relationshipMood, 'Guarded');
 });
 test('frontend rejects missing completion and server error events without swallowing callback errors', async () => {
-    const { ApiClient } = await import('../frontend/js/api.js');
-    const client = new ApiClient();
-    client.getToken = () => null;
+    const { UniverseClient } = await import('../shared/client/universe-client.js');
+    const client = new UniverseClient({ getToken: () => null });
     const previous = globalThis.fetch;
     try {
         for (const text of ['data: {"token":"partial"}\n\n', 'data: {"error":"conflict"}\n\n']) {

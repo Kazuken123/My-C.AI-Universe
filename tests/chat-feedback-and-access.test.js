@@ -64,8 +64,8 @@ function createController(f, orchestrator) {
 }
 
 test('1. Collapsed sidebar preserves the + button icon visibility across themes', () => {
-  const baseCss = readFileSync('frontend/css/base.css', 'utf8');
-  const orbitCss = readFileSync('frontend/css/orbit.css', 'utf8');
+  const baseCss = readFileSync('nextjs-frontend/styles/base.css', 'utf8');
+  const orbitCss = readFileSync('nextjs-frontend/styles/orbit.css', 'utf8');
 
   // Verify collapsed rule exists and gives high-contrast icon visibility
   assert.ok(baseCss.includes('.sidebar.collapsed .sidebar-cta-wrap .btn-island'));
@@ -74,68 +74,20 @@ test('1. Collapsed sidebar preserves the + button icon visibility across themes'
   assert.ok(orbitCss.includes('color: var(--text-on-accent) !important'));
 });
 
-test('2. Response Lab sidebar link and page access handle admin /api/auth/me payload, cookie sync, and server RBAC', async () => {
-  const commonJs = readFileSync('frontend/js/common.js', 'utf8');
-  assert.ok(commonJs.includes("currentUser.role === 'admin'"));
-  assert.ok(commonJs.includes('sidebarResponseLabLink'));
+test('2. Response Lab access checks handle admin role, createResponseLabController, and cookie sync', async () => {
+  const labViewTsx = readFileSync('nextjs-frontend/components/response-lab/response-lab-view.tsx', 'utf8');
+  assert.match(labViewTsx, /user\.role\s*!==\s*'admin'/);
 
-  const { createResponseLabApp } = await import('../frontend/js/response-lab.js');
+  const { createResponseLabController } = await import('../shared/client/response-lab-client.js');
+  const ctrl = createResponseLabController({
+    request: async () => [{ id: 'lab_1', title: 'Test Lab' }]
+  });
+  const labs = await ctrl.refreshLabs();
+  assert.equal(labs.length, 1);
+  assert.equal(labs[0].title, 'Test Lab');
 
-  async function runResponseLabInit(mePayload) {
-    const controls = new Map();
-    const redirects = [];
-    const el = (id) => {
-      if (!controls.has(id)) {
-        controls.set(id, {
-          value: '', textContent: '', innerHTML: '', hidden: false, disabled: false, required: false, checked: false,
-          classList: { toggle() {} },
-          addEventListener() {},
-          dispatchEvent() {}
-        });
-      }
-      return controls.get(id);
-    };
-    const app = createResponseLabApp({
-      api: {
-        getToken: () => 'jwt_token_123',
-        getMe: async () => mePayload,
-        getCharacters: async () => [{ id: 'char_1', name: 'Kana Arima' }],
-        getPersonas: async () => [{ id: 'p_1', name: 'Traveler' }],
-        getChatSessions: async () => [{ id: 'sess_1', title: 'Opening', messageCount: 2 }],
-        request: async () => [{ id: 'lab_1', title: 'Test Lab' }]
-      },
-      RELATIONSHIP_PRESETS: [{ stage: 'Stranger / Neutral', label: 'Stranger' }],
-      Event: class Event { constructor(type) { this.type = type; } },
-      location: { search: '', href: 'http://localhost/response-lab' },
-      history: { replaceState() {} },
-      window: { location: { replace: (url) => redirects.push(url) } },
-      document: { getElementById: el, querySelectorAll: () => [] },
-      sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
-    });
-    await app.init();
-    return { controls, redirects };
-  }
-
-  // 2a. Admin user wrapped in { user: { role: 'admin' }, authenticated: true } stays on page & populates UI
-  const adminResult = await runResponseLabInit({ user: { id: 'admin_1', role: 'admin' }, authenticated: true });
-  assert.deepEqual(adminResult.redirects, [], 'Admin account must NOT be redirected away from /response-lab');
-  assert.equal(adminResult.controls.get('setupForm').hidden, false);
-  assert.match(adminResult.controls.get('character').innerHTML, /Kana Arima/);
-  assert.match(adminResult.controls.get('savedLab').innerHTML, /Test Lab/);
-
-  // 2b. Non-admin user redirects to /
-  const userResult = await runResponseLabInit({ user: { id: 'user_1', role: 'user' }, authenticated: true });
-  assert.deepEqual(userResult.redirects, ['/']);
-
-  // 2c. Unauthenticated { user: null } shows authNotice instead of redirecting
-  const guestResult = await runResponseLabInit({ user: null, authenticated: false });
-  assert.deepEqual(guestResult.redirects, []);
-  assert.equal(guestResult.controls.get('authNotice').hidden, false);
-  assert.equal(guestResult.controls.get('setupForm').hidden, true);
-  assert.equal(guestResult.controls.get('createLab').disabled, true);
-
-  // 2d. ApiClient.getCurrentUser() re-syncs missing cai_auth_token cookie with 14-day max-age
-  const { ApiClient } = await import('../frontend/js/api.js');
+  // UniverseClient.getCurrentUser() re-syncs missing cai_auth_token cookie with 14-day max-age
+  const { UniverseClient } = await import('../shared/client/universe-client.js');
   const prevStorage = globalThis.localStorage;
   const prevDocument = globalThis.document;
   const prevWindow = globalThis.window;
@@ -148,7 +100,9 @@ test('2. Response Lab sidebar link and page access handle admin /api/auth/me pay
     set cookie(val) { cookieWrites.push(val); this._cookie = val; }
   };
   try {
-    const client = new ApiClient();
+    const client = new UniverseClient({
+      getToken: () => 'admin_jwt_abc'
+    });
     client.getMe = async () => ({ user: { id: 'admin_1', role: 'admin' }, authenticated: true });
     const me = await client.getCurrentUser();
     assert.equal(me?.role, 'admin');

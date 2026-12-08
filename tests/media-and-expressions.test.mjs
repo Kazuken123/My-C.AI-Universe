@@ -189,12 +189,12 @@ test('applyCharacterExpressionsMigration + Character model/repo persist and sani
 });
 
 test('mapMoodToExpression & resolveCharacterExpressionAvatar cover all 19 canonical moods', async () => {
-  const { RELATIONSHIP_MOODS } = await import('../frontend/js/relationship-contract.js');
+  const { RELATIONSHIP_MOODS } = await import('../shared/domain/relationship-contract.js');
   const {
     CHARACTER_EXPRESSION_KEYS,
     mapMoodToExpression,
     resolveCharacterExpressionAvatar
-  } = await import('../frontend/js/shared/character-expressions.js');
+  } = await import('../shared/domain/character-expressions.js');
 
   const keySet = new Set(CHARACTER_EXPRESSION_KEYS);
   for (const mood of RELATIONSHIP_MOODS) {
@@ -310,14 +310,12 @@ test('ImageGenerationService supports HF primary, Pollinations fallback, magic-b
 });
 
 test('Story Lobby CSS and templates enforce explicit portrait size bounds', () => {
-  const css = fs.readFileSync(path.resolve('frontend/css/story-studio.css'), 'utf8');
-  const lobbyJs = fs.readFileSync(path.resolve('frontend/js/story-lobby.js'), 'utf8');
+  const css = fs.readFileSync(path.resolve('nextjs-frontend/styles/story-studio.css'), 'utf8');
   const lobbyTsx = fs.readFileSync(path.resolve('nextjs-frontend/components/story/story-lobby.tsx'), 'utf8');
 
   assert.match(css, /\.story-role-portrait\s*\{[\s\S]*width:\s*64px;[\s\S]*height:\s*64px;[\s\S]*max-width:\s*72px;/);
   assert.match(css, /\.lobby-cast-dossier-head\s+img\s*\{[\s\S]*width:\s*44px;[\s\S]*height:\s*44px;/);
   assert.match(css, /\.story-lobby-cover\s+img\s*\{[\s\S]*max-width:\s*220px;[\s\S]*max-height:\s*280px;/);
-  assert.match(lobbyJs, /class="story-role-portrait"[^>]*width="64"\s+height="64"/);
   assert.match(lobbyTsx, /className="story-role-portrait"[^>]*width=\{64\}\s+height=\{64\}/);
 });
 
@@ -421,7 +419,7 @@ test('inferExpressionFromDialogue & resolveStorySpeakerAvatar react to EN/VI cue
   const {
     inferExpressionFromDialogue,
     resolveStorySpeakerAvatar
-  } = await import('../frontend/js/shared/character-expressions.js');
+  } = await import('../shared/domain/character-expressions.js');
 
   assert.equal(inferExpressionFromDialogue('*she blushes furiously and averts her eyes*'), 'blushing');
   assert.equal(inferExpressionFromDialogue('Kana đỏ mặt lúng túng nhìn đi chỗ khác.'), 'blushing');

@@ -131,7 +131,7 @@ try {
   } else {
     console.log(`Doc file ${promptOutputFile} de lay noi dung prompt.`);
   }
-} catch (e) {
+} catch {
   console.log(`Chua tu dong copy duoc vao clipboard, mo file ${promptOutputFile} de copy thu cong.`);
 }
 

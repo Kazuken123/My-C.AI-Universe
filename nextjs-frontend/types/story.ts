@@ -21,7 +21,7 @@ export type {
   StoryTurnDirectorEvent,
   StoryTurnDoneEvent,
   StoryTurnStreamCallbacks,
-} from '../../frontend/js/shared/universe-client.js';
+} from '../../shared/client/universe-client.js';
 
 export interface StoryListParams {
   origin?: 'all' | 'wiki' | 'original' | string;
@@ -43,13 +43,13 @@ export interface StoryMemoryItem {
   createdAt: string;
 }
 
-export type StorySummaryWithLike = import('../../frontend/js/shared/universe-client.js').StorySummary & {
+export type StorySummaryWithLike = import('../../shared/client/universe-client.js').StorySummary & {
   isLiked?: boolean;
   canonOverridesCount?: number;
-  canonOverrides?: import('../../frontend/js/shared/universe-client.js').CanonOverride[];
+  canonOverrides?: import('../../shared/client/universe-client.js').CanonOverride[];
 };
 
-export type StoryWithLike = import('../../frontend/js/shared/universe-client.js').Story & {
+export type StoryWithLike = import('../../shared/client/universe-client.js').Story & {
   isLiked?: boolean;
   memories?: StoryMemoryItem[];
 };

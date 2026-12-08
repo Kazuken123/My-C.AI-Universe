@@ -8,7 +8,7 @@ import {
   isPassiveOrMaintenanceTurn,
   createStreamTailFilter
 } from '../backend/services/relationship.service.js';
-import { stripStreamingRelState } from '../frontend/js/chat.js';
+import { stripStreamingRelState } from '../shared/domain/text-sanitize.js';
 import { ChatSession } from '../backend/models/ChatSession.js';
 import { Character } from '../backend/models/Character.js';
 

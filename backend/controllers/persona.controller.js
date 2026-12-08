@@ -1,7 +1,7 @@
 import { BaseController } from './BaseController.js';
 import { UserPersona } from '../models/UserPersona.js';
 import { personaRepository } from '../repositories/index.js';
-import { ValidationError, NotFoundError } from '../ai/errors.js';
+import { ValidationError, NotFoundError } from '../core/errors.js';
 
 /**
  * PersonaController Class (extends BaseController)

@@ -1,7 +1,7 @@
 import * as cheerio from 'cheerio';
 import { config } from '../config/index.js';
 import { aiGateway } from '../ai/index.js';
-import { ValidationError, AIError } from '../ai/errors.js';
+import { ValidationError, AIError } from '../core/errors.js';
 import { wikiScraperService } from './wiki.service.js';
 import {
   ALLOWED_LORE_CATEGORIES,

@@ -206,11 +206,11 @@ export async function runTier4Tests() {
           trust: 55,
           strain: 5,
           relationshipStage: 'Close Friend / Confidant',
-          relationshipMood: 'Tender'
+          relationshipMood: 'Warm'
         }
       });
 
-      assert(directorRes.status === 200, 'Director override failed');
+      assert(directorRes.status === 200, `Director override failed: ${directorRes.status} ${JSON.stringify(directorRes.data)}`);
       const dirRel = directorRes.data.relationship || directorRes.data;
       assert(dirRel.affinity === 72, 'Director affinity mismatch');
       assert(dirRel.relationshipStage === 'Close Friend / Confidant', 'Director stage mismatch');
@@ -252,7 +252,7 @@ export async function runTier4Tests() {
         method: 'POST',
         body: { username: journeyUser, password: initialPassword }
       });
-      assert(oldLoginRes.status === 401, 'Old password must be rejected');
+      assert(oldLoginRes.status === 401, `Old password must be rejected: ${oldLoginRes.status} ${JSON.stringify(oldLoginRes.data)}`);
 
       // 5. Verify new credentials authenticate and issue new token
       const newLoginRes = await apiRequest('/api/auth/login', {

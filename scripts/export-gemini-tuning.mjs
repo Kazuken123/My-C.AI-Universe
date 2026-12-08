@@ -42,7 +42,7 @@ for (const line of lines) {
     if (messages.length >= 2) {
       geminiRecords.push({ messages });
     }
-  } catch (e) {}
+  } catch {}
 }
 
 writeFileSync(outputPath, geminiRecords.map(r => JSON.stringify(r)).join('\n') + '\n');

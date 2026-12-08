@@ -6,7 +6,7 @@ import { getDatabase } from '../db/database.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const rootDir = path.resolve(__dirname, '../../');
-const avatarsDir = path.join(rootDir, 'frontend', 'assets', 'avatars');
+const avatarsDir = path.join(rootDir, 'data', 'media', 'avatars');
 
 if (!fs.existsSync(avatarsDir)) {
   fs.mkdirSync(avatarsDir, { recursive: true });

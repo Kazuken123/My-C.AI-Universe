@@ -1,67 +1,51 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { load } from 'cheerio';
 
-test('OPT-06: Frontend skeleton screens and markup are present in static HTML', () => {
-  const indexHtml = fs.readFileSync('frontend/index.html', 'utf8');
-  const chatHtml = fs.readFileSync('frontend/chat.html', 'utf8');
-  const chatsHtml = fs.readFileSync('frontend/chats.html', 'utf8');
-  const personasHtml = fs.readFileSync('frontend/personas.html', 'utf8');
-  const studioHtml = fs.readFileSync('frontend/create.html', 'utf8');
+test('OPT-06: Next.js skeleton screens are present for Discover, Chat, Saved Chats, and Editors', () => {
+  const discoverLoading = fs.readFileSync('nextjs-frontend/app/(discover)/loading.tsx', 'utf8');
+  const charCatalog = fs.readFileSync('nextjs-frontend/components/characters/character-catalog.tsx', 'utf8');
+  const chatSkeleton = fs.readFileSync('nextjs-frontend/components/chat/chat-skeleton.tsx', 'utf8');
+  const savedChatsSkeleton = fs.readFileSync('nextjs-frontend/components/chat/saved-chats-skeleton.tsx', 'utf8');
+  const editorSkeleton = fs.readFileSync('nextjs-frontend/components/ui/editor-skeleton.tsx', 'utf8');
 
-  const discover = load(indexHtml);
-  const shelf = discover('#discover-grid[aria-busy="true"]');
-  assert.ok(shelf.find('.skeleton-shell').length >= 2,
-    'the server-rendered shelf reserves space for character cards');
-  assert.ok(indexHtml.includes('skeleton-avatar-box'), 'index.html has skeleton avatar boxes');
+  assert.ok(discoverLoading.includes('aria-busy="true"'));
+  assert.ok(discoverLoading.includes('orbit-skeleton'));
+  assert.ok(charCatalog.includes('aria-busy={loading}'));
+  assert.ok(charCatalog.includes('orbit-skeleton'));
 
-  // Verify chat.html has initial skeleton stream
-  assert.ok(chatHtml.includes('chat-skeleton-stream'), 'chat.html contains initial chat-skeleton-stream');
-  assert.ok(chatHtml.includes('chat-intro-skeleton'), 'chat.html contains chat-intro-skeleton');
-  assert.ok(chatHtml.includes('msg-skeleton-row'), 'chat.html contains msg-skeleton-row');
+  assert.ok(chatSkeleton.includes('atlas-chat-loading'));
+  assert.ok(chatSkeleton.includes('atlas-chat-load-header'));
+  assert.ok(chatSkeleton.includes('atlas-chat-load-turn'));
+  assert.ok(chatSkeleton.includes('atlas-chat-load-composer'));
 
-  // Verify chats.html has initial skeleton cards
-  const saved = load(chatsHtml);
-  const savedRows = saved('#saved-chats-grid[aria-busy="true"] .atlas-saved-placeholder[aria-hidden="true"]');
-  assert.ok(savedRows.length >= 2,
-    'saved chats reserve individual session rows while loading');
-  for (const row of savedRows) {
-    assert.equal(saved(row).find('.atlas-saved-avatar.atlas-skeleton').length, 1);
-    assert.equal(saved(row).find('.atlas-saved-text .atlas-skeleton').length, 3);
-    assert.equal(saved(row).find('.atlas-saved-actions .atlas-skeleton').length, 2);
-  }
+  assert.ok(savedChatsSkeleton.includes('aria-busy="true"'));
+  assert.ok(savedChatsSkeleton.includes('atlas-saved-placeholder'));
+  assert.ok(savedChatsSkeleton.includes('atlas-saved-avatar atlas-skeleton'));
 
-  const studio = load(studioHtml);
-  assert.equal(studio('#studio-load-status:not([hidden]) .atlas-columns > section').length, 2);
-  assert.equal(studio('.studio-grid[hidden]').length, 1);
-
-  // Verify personas.html has initial skeleton cards
-  assert.ok(personasHtml.includes('skeleton-shell'), 'personas.html contains initial skeleton cards in personas-list');
+  assert.ok(editorSkeleton.includes('atlas-editor-placeholder'));
+  assert.ok(editorSkeleton.includes('atlas-columns'));
 });
 
 test('OPT-06: Orbit Motion preloader hooks into rail-next, rail-prev, and track scroll', () => {
-  const orbitMotionJs = fs.readFileSync('frontend/js/orbit-motion.js', 'utf8');
+  const orbitMotionJs = fs.readFileSync('nextjs-frontend/lib/scene/orbit-motion.js', 'utf8');
   assert.ok(orbitMotionJs.includes('preloadUpcomingCards'), 'orbit-motion.js defines preloadUpcomingCards');
-  assert.ok(orbitMotionJs.includes('next.addEventListener(\'pointerenter\', preloadUpcomingCards'), 'next button has pointerenter preloader');
-  assert.ok(orbitMotionJs.includes('next.addEventListener(\'focus\', preloadUpcomingCards'), 'next button has focus preloader');
-  assert.ok(orbitMotionJs.includes('loading = \'eager\''), 'preloader upgrades images from lazy to eager');
+  assert.ok(orbitMotionJs.includes("next.addEventListener('pointerenter', preloadUpcomingCards"), 'next button has pointerenter preloader');
+  assert.ok(orbitMotionJs.includes("next.addEventListener('focus', preloadUpcomingCards"), 'next button has focus preloader');
+  assert.ok(orbitMotionJs.includes("loading = 'eager'"), 'preloader upgrades images from lazy to eager');
   assert.ok(orbitMotionJs.includes('pre.decode()'), 'preloader uses browser Image decode for GPU rasterization');
 });
 
-test('OPT-06: Chat module defines lazy message windowing and reverse infinite scroll', () => {
-  const chatJs = fs.readFileSync('frontend/js/chat.js', 'utf8');
-  assert.ok(chatJs.includes('CHAT_PAGE_SIZE = 20'), 'chat.js defines CHAT_PAGE_SIZE of 20 turns');
-  assert.ok(chatJs.includes('renderChatSkeleton'), 'chat.js defines renderChatSkeleton for immediate visual feedback');
-  assert.ok(chatJs.includes('chat-history-loader'), 'chat.js contains chat-history-loader');
-  assert.ok(chatJs.includes('loadOlderMessages'), 'chat.js implements loadOlderMessages');
-  assert.ok(chatJs.includes('prevScrollHeight'), 'loadOlderMessages preserves scroll anchoring via scrollDelta');
-  assert.ok(chatJs.includes('scrollWrap.scrollTop <= 120'), 'chat.js auto-triggers loadOlderMessages when scrolling near top');
+test('OPT-06: Next.js ChatMessages defines lazy turn windowing and scroll anchoring', () => {
+  const chatMessagesTsx = fs.readFileSync('nextjs-frontend/components/chat/chat-messages.tsx', 'utf8');
+  assert.ok(chatMessagesTsx.includes('const pageSize = 28;'), 'ChatMessages defines pageSize of 28 turns');
+  assert.ok(chatMessagesTsx.includes('loadOlderTurns'), 'ChatMessages implements loadOlderTurns');
+  assert.ok(chatMessagesTsx.includes('historyAnchor'), 'ChatMessages preserves scroll anchoring across older-turn loads');
+  assert.ok(chatMessagesTsx.includes('row.getBoundingClientRect().top - anchor.top'));
 });
 
-test('OPT-06: Dashboard implements buildSkeletonCards and preloadCharacterAvatars', () => {
-  const dashboardJs = fs.readFileSync('frontend/js/dashboard.js', 'utf8');
-  assert.ok(dashboardJs.includes('buildSkeletonCards'), 'dashboard.js has buildSkeletonCards helper');
-  assert.ok(dashboardJs.includes('preloadCharacterAvatars'), 'dashboard.js has preloadCharacterAvatars helper');
-  assert.ok(dashboardJs.includes('data-rail-next'), 'dashboard.js hooks rail-next pointerenter to preload remaining avatars');
+test('OPT-06: Next.js CharacterCatalog includes loading skeletons and rail-next control', () => {
+  const charCatalog = fs.readFileSync('nextjs-frontend/components/characters/character-catalog.tsx', 'utf8');
+  assert.ok(charCatalog.includes('orbit-skeleton'), 'CharacterCatalog renders orbit-skeleton placeholders while loading');
+  assert.ok(charCatalog.includes('data-rail-next'), 'CharacterCatalog renders rail-next button for Orbit Motion');
 });

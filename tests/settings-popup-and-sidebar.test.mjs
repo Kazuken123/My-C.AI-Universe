@@ -7,7 +7,7 @@ const ROOT = process.cwd();
 const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
 test('atlas.css pins sidebar header/footer, dedicates scrollable Active Storylines, and defines Settings modal styles', () => {
-  const css = read('frontend/css/atlas.css');
+  const css = read('nextjs-frontend/styles/atlas.css');
   assert.match(css, /\.sidebar\s*\{[^}]*overflow:\s*hidden\s*!important;/s);
   assert.match(css, /\.sidebar\s+\.recent-chats-list\s*\{[^}]*flex:\s*1\s+1\s+0\s*!important;[^}]*overflow-y:\s*auto\s*!important;/s);
   assert.ok(css.includes('.sidebar-storylines-search'));
@@ -18,30 +18,16 @@ test('atlas.css pins sidebar header/footer, dedicates scrollable Active Storylin
   assert.ok(css.includes('.settings-modal-dialog'));
 });
 
-test('Express settings-modal.js and common.js wire popup Settings and searchable Active Storylines on all pages', () => {
-  const modalJs = read('frontend/js/settings-modal.js');
-  const commonJs = read('frontend/js/common.js');
-  const adminHtml = read('frontend/admin.html');
-  const adminJs = read('frontend/js/admin-page.js');
-  const labHtml = read('frontend/response-lab.html');
-  const labJs = read('frontend/js/response-lab.js');
+test('Next.js Admin and Response Lab pages use local stylesheets and shared Response Lab controller', () => {
+  const adminTsx = read('nextjs-frontend/app/admin/page.tsx');
+  const adminCss = read('nextjs-frontend/app/admin.css');
+  const labTsx = read('nextjs-frontend/components/response-lab/response-lab-view.tsx');
+  const labCss = read('nextjs-frontend/app/response-lab.css');
 
-  assert.ok(modalJs.includes('export async function openSettingsModal'));
-  assert.ok(modalJs.includes('export function closeSettingsModal'));
-  assert.ok(modalJs.includes('export function initSettingsModal'));
-  assert.ok(modalJs.includes('.sidebar-settings-link, [data-open-settings]'));
-  assert.ok(modalJs.includes('role="dialog"'));
-
-  assert.ok(commonJs.includes('initSettingsModal()'));
-  assert.ok(commonJs.includes('sidebar-storylines-filter'));
-  assert.ok(commonJs.includes('sidebar-section-all-link'));
-  assert.ok(commonJs.includes('recent-chat-item${isActive ? \' active\' : \'\'}'));
-  assert.ok(!commonJs.includes('sessions.slice(0, 8)'), 'Active Storylines must not truncate at 8 items');
-
-  assert.ok(adminHtml.includes('data-open-settings'));
-  assert.ok(adminJs.includes('initSettingsModal()'));
-  assert.ok(labHtml.includes('data-open-settings'));
-  assert.ok(labJs.includes('initSettingsModal'));
+  assert.ok(adminTsx.includes("@/app/admin.css"));
+  assert.ok(adminCss.includes('../styles/admin.css'));
+  assert.ok(labTsx.includes('createResponseLabController'));
+  assert.ok(labCss.includes('../styles/response-lab.css'));
 });
 
 test('Next.js ShellLayout, Sidebar, and SettingsModal maintain full popup Settings and storyline filter parity', () => {

@@ -1,11 +1,11 @@
 import crypto from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { MediaAssetStore, mediaAssetStore } from './media-asset.store.js';
-import { AIError, ValidationError } from '../ai/errors.js';
+import { AIError, ValidationError } from '../core/errors.js';
 import {
   CHARACTER_EXPRESSIONS,
   CHARACTER_EXPRESSION_KEYS
-} from '../../frontend/js/shared/character-expressions.js';
+} from '../../shared/domain/character-expressions.js';
 
 const DEFAULT_HF_IMAGE_MODEL = 'black-forest-labs/FLUX.1-schnell';
 const DEFAULT_POLLINATIONS_MODEL = 'flux';

@@ -144,6 +144,10 @@ try {
   throw error;
 } finally {
   database?.close();
-  if (path.dirname(path.resolve(directory)) !== path.resolve(tmpdir()) || !path.basename(directory).startsWith('cai-kana-probe-')) throw new Error('Unsafe cleanup path');
-  rmSync(directory, { recursive: true, force: true });
+  if (path.dirname(path.resolve(directory)) === path.resolve(tmpdir()) && path.basename(directory).startsWith('cai-kana-probe-')) {
+    rmSync(directory, { recursive: true, force: true });
+  } else {
+    console.error('Unsafe cleanup path:', directory);
+    process.exitCode = 1;
+  }
 }

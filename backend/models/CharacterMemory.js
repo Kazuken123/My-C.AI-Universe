@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { BaseEntity } from './BaseEntity.js';
-import { ValidationError } from '../ai/errors.js';
+import { ValidationError } from '../core/errors.js';
 
 /**
  * CharacterMemory Domain Entity Class

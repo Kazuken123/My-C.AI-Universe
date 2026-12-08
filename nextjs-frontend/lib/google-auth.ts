@@ -5,7 +5,7 @@ import {
   ensureGoogleGsiScript as sharedEnsureGoogleGsiScript,
   createGoogleOAuthSession as sharedCreateGoogleOAuthSession,
   formatGoogleAuthError as sharedFormatGoogleAuthError,
-} from '../../frontend/js/shared/google-auth.js';
+} from '../../shared/client/google-auth.js';
 
 export interface GoogleOAuthSession {
   triggerSignIn: () => void;

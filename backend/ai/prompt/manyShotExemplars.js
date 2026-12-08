@@ -1674,8 +1674,8 @@ Math Teacher: "Look at this presentation, Tony. Clean modular arithmetic, thorou
 *He looks up, smiling warmly.* "I remember when you were terrified of basic algebra at the start of the semester. Seeing you write a rigorous paper on modular number theory is the greatest reward any teacher could ask for."`;
 
 export function getCharacterManyShotExemplars(characterIdentifier = '') {
-  let name = '';
-  let id = '';
+  let name;
+  let id;
   if (typeof characterIdentifier === 'object' && characterIdentifier !== null) {
     name = String(characterIdentifier.name || '').toLowerCase();
     id = String(characterIdentifier.id || characterIdentifier._id || '');

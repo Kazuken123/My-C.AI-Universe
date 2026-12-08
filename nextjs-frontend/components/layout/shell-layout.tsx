@@ -10,7 +10,11 @@ import { cn } from '@/lib/utils';
 
 export function ShellLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const isAuthRoute = pathname?.startsWith('/auth') || pathname?.startsWith('/reset-password');
+  const isStandaloneAuth =
+    pathname?.startsWith('/auth') ||
+    pathname?.startsWith('/reset-password') ||
+    pathname?.startsWith('/profile-setup');
+  const isStandaloneWorkspace = pathname?.startsWith('/response-lab');
 
   const [isDesktop, setIsDesktop] = useState(true);
   const [isMobileOpen, setIsMobileOpen] = useState(false);
@@ -72,8 +76,12 @@ export function ShellLayout({ children }: { children: React.ReactNode }) {
     onToggleSidebar: handleToggleCollapse,
   });
 
-  // Dedicated full-screen layout for authentication & recovery routes
-  if (isAuthRoute) {
+  // Dedicated full-screen layouts for authentication, setup, and response lab
+  if (isStandaloneWorkspace) {
+    return <>{children}</>;
+  }
+
+  if (isStandaloneAuth) {
     return (
       <div className="relative min-h-screen w-full flex items-center justify-center p-4 md:p-8 overflow-y-auto">
         {children}

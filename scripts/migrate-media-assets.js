@@ -4,7 +4,6 @@ dotenv.config();
 import { createClient } from '@libsql/client';
 import fs from 'node:fs';
 import path from 'node:path';
-import crypto from 'node:crypto';
 import { fileURLToPath } from 'url';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -42,7 +41,7 @@ async function syncTarget(name, client) {
 
   await client.executeMultiple(CREATE_TABLE_SQL);
 
-  const avatarsDir = path.resolve(__dirname, '../frontend/assets/avatars');
+  const avatarsDir = path.resolve(__dirname, '../nextjs-frontend/public/assets/avatars');
   if (!fs.existsSync(avatarsDir)) {
     console.log('No avatars directory found at:', avatarsDir);
     return;
@@ -51,7 +50,6 @@ async function syncTarget(name, client) {
   const files = fs.readdirSync(avatarsDir);
   console.log(`Found ${files.length} static avatar files to store in database...`);
 
-  let inserted = 0;
   for (const file of files) {
     const fullPath = path.join(avatarsDir, file);
     const stat = fs.statSync(fullPath);
@@ -69,7 +67,6 @@ async function syncTarget(name, client) {
       `,
       args: [assetId, file, mime, base64, buf.length, new Date().toISOString()]
     });
-    inserted++;
     console.log(`  ✓ Synced ${file} (${(buf.length / 1024).toFixed(1)} KB, ${mime})`);
   }
 

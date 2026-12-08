@@ -1,5 +1,23 @@
 # 📈 Project Progress & Architecture Log — My C.AI Universe
 
+## 2026-12-08 - Enterprise Architecture Hardening, High-Capacity Scaling & Unified Next.js Web/App Frontend (v2.8.0)
+
+- **Single-Frontend Consolidation onto `nextjs-frontend/` (Web + Static Mobile/Desktop Export)**:
+  - Archived the legacy Vanilla frontend under git tag `archive/legacy-vanilla-frontend-v2.7.0` (`07930b9`), removed `frontend/` and runtime Express fallbacks (`legacyFrontendDir`), relocated untracked local avatar/expression assets to gitignored `data/media/`, and consolidated stylesheets (`nextjs-frontend/styles/*.css`) and scene runtime scripts (`nextjs-frontend/lib/scene/`).
+  - Ported `/response-lab` (`app/response-lab/page.tsx`, `components/response-lab/response-lab-view.tsx`) and `/profile-setup` (`app/profile-setup/page.tsx`, `components/profile/profile-setup-view.tsx`) to achieve complete UI parity, and decomposed monolithic editors (`character-studio.tsx` -> `components/characters/studio/*`, `story-studio.tsx` -> `components/story/studio/*`).
+  - Added `nextjs-frontend/lib/routes.ts` (`web` path routing vs `static` query routing), static entry routes (`/chat`, `/chat/story`, `/stories`), `NEXT_PUBLIC_API_BASE_URL` configuration in `lib/api.ts`, and `npm --prefix nextjs-frontend run build:app` (`nextjs-frontend/scripts/build-app.mjs`) exporting all 22 static app pages cleanly alongside standard `next build`.
+- **Isomorphic Shared Kernel, Layer Boundaries & Lint Gates**:
+  - Extracted shared domain contracts into `shared/domain/` (`character-expressions`, `relationship-contract`, `text-sanitize`, `story-role`, `story-catalog`, `ui-helpers`) and framework-agnostic SDK modules into `shared/client/` (`auth-token`, `session-store`, `sse-stream`, `chat-session-model`, `google-auth`, `universe-client`, `response-lab-client`).
+  - Extracted `backend/core/` (`errors`, `character-defaults`, `provider-policy`, `r2-client`, structured JSON `logger`, graceful `BackgroundTaskRegistry`), added `eslint.config.mjs` (`npm run lint`), and enforced one-way architectural dependencies (`routes` -> `controllers` -> `services`/`ai` -> `repositories` -> `models` -> `core`/`shared`, zero cycles) via `scripts/check-architecture.mjs`.
+- **High-Capacity Backend Scaling, Migrations & Pipeline Modularization**:
+  - Unified SQL migrations under `backend/db/migration-runner.js` (`schema_migrations` version table + `20261026-legacy-columns.js`), indexed `backend/db/schema.sql`, and aligned `scripts/migrate-to-turso.js`.
+  - Pushed category filtering, escaped `LIKE` search, sorting, and clamped `LIMIT`/`OFFSET` pagination into SQL in `CharacterRepository.findAllFiltered` and added lightweight projection `CharacterRepository.findSummaryByIds` for `/api/chats`.
+  - Upgraded `backend/ai/ai-gateway.js` with bounded concurrency (`AI_MAX_CONCURRENCY || 16`), HTTP `503` queue backpressure (`AI_MAX_QUEUE_SIZE || 200`), and HTTP `504` request deadline budgets (`AI_REQUEST_DEADLINE_MS || 45000`); added pluggable `UpstashRedisRateLimitStore` alongside `MemoryRateLimitStore` in `backend/middlewares/security.js`.
+  - Extracted side-effect-free `createApp()` / `ApplicationServer` into `backend/app.js` with zero-DB `/healthz`, 5s cached `/api/health`, strict admin RBAC, and `stop()` background task draining; decomposed `backend/services/chat-turn.pipeline.js` into `backend/services/chat-turn/` (`turn-context`, `slash-commands`, `direct-turn-executor`, `story-turn-executor`).
+- **Hermetic 4-Tier E2E Integration & Full Verification**:
+  - Refactored `tests/e2e/helpers/test-client.js` with `TURSO_DATABASE_URL` refusal, ephemeral port startup, and deterministic offline AI fixtures, and integrated `tests/e2e-suite.test.mjs` into `npm test`.
+  - Migrated all 24 legacy-coupled tests, expanded `nextjs-frontend/tests/unit/routes-and-lab.test.mjs`, updated `.github/workflows/ci-cd.yml` and project docs (`README.md`, `docs/CI.md`, `docs/ARCHITECTURE_ERD_DFD.md`, `docs/audit-history.md`), and verified `npm run lint` (`0` errors), `npm run check` (`239/239` JS files, `122` modules / `340` edges `0` violations), `npm test` (`78/78` files), `nextjs-frontend` `npm test` (`23/23`), `next lint` (`0` warnings), `typecheck` (`0`), `build:app` (`22/22`), and `build` (`22/22`).
+
 ## 2026-12-07 - Optional `GEMINI_BASE_URL` Client Factory & Vercel `sfo1` Gemini Relay
 
 - **Root Cause & Architecture Decision**:

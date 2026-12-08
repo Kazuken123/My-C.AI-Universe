@@ -334,7 +334,7 @@ test('Express Frontend: ApiClient, VoicePickerModal, Studio, and Chat wire Fish 
   const fs = await import('node:fs');
   const path = await import('node:path');
 
-  // Provide minimal localStorage stub for frontend/js/api.js in Node test runner
+  // Provide minimal localStorage stub for UniverseClient in Node test runner
   if (typeof globalThis.localStorage === 'undefined') {
     const map = new Map();
     globalThis.localStorage = {
@@ -345,8 +345,11 @@ test('Express Frontend: ApiClient, VoicePickerModal, Studio, and Chat wire Fish 
   }
   globalThis.localStorage.setItem('cai_auth_token', 'test_jwt_token');
 
-  const { ApiClient } = await import('../frontend/js/api.js');
-  const client = new ApiClient('http://localhost:3000');
+  const { UniverseClient } = await import('../shared/client/universe-client.js');
+  const client = new UniverseClient({
+    baseUrl: 'http://localhost:3000',
+    getToken: () => globalThis.localStorage.getItem('cai_auth_token')
+  });
 
   assert.equal(typeof client.searchVoiceModels, 'function');
   assert.equal(typeof client.createCustomVoice, 'function');
@@ -386,37 +389,23 @@ test('Express Frontend: ApiClient, VoicePickerModal, Studio, and Chat wire Fish 
     globalThis.fetch = originalFetch;
   }
 
-  const voicePickerMod = await import('../frontend/js/voice-picker.js');
-  assert.equal(typeof voicePickerMod.openVoicePickerModal, 'function');
-  assert.equal(typeof voicePickerMod.sanitizeVoiceSampleUrl, 'function');
-  assert.equal(
-    voicePickerMod.sanitizeVoiceSampleUrl('https://public-platform.r2.fish.audio/sample.mp3'),
-    'https://public-platform.r2.fish.audio/sample.mp3'
-  );
-  assert.equal(voicePickerMod.sanitizeVoiceSampleUrl('javascript:alert(1)'), null);
-  assert.equal(voicePickerMod.sanitizeVoiceSampleUrl('http://insecure.example/a.mp3'), null);
-
   const root = process.cwd();
-  const createHtml = fs.readFileSync(path.join(root, 'frontend/create.html'), 'utf8');
-  const studioJs = fs.readFileSync(path.join(root, 'frontend/js/studio-page.js'), 'utf8');
-  const chatHtml = fs.readFileSync(path.join(root, 'frontend/chat.html'), 'utf8');
-  const chatJs = fs.readFileSync(path.join(root, 'frontend/js/chat.js'), 'utf8');
+  const studioTsx = fs.readFileSync(path.join(root, 'nextjs-frontend/components/characters/character-studio.tsx'), 'utf8');
+  const voiceModalTsx = fs.readFileSync(path.join(root, 'nextjs-frontend/components/characters/voice-picker-modal.tsx'), 'utf8');
+  const chatViewTsx = fs.readFileSync(path.join(root, 'nextjs-frontend/components/chat/chat-view.tsx'), 'utf8');
 
-  assert.match(createHtml, /voice-picker\.css/);
-  assert.match(createHtml, /btnBrowseStudioVoice/);
-  assert.match(studioJs, /openVoicePickerModal/);
-  assert.match(studioJs, /voice_provider/);
+  assert.match(studioTsx, /VoicePickerModal/);
+  assert.match(studioTsx, /voice_provider/);
+  assert.match(voiceModalTsx, /searchVoiceModels/);
+  assert.match(voiceModalTsx, /createCustomVoice/);
+  assert.match(chatViewTsx, /VoicePickerModal/);
+  assert.match(chatViewTsx, /synthesizeMessageVoice/);
+  assert.match(chatViewTsx, /updateSessionVoice/);
 
-  assert.match(chatHtml, /voice-picker\.css/);
-  assert.match(chatHtml, /btnSelectVoice/);
-  assert.match(chatJs, /openVoicePickerModal/);
-  assert.match(chatJs, /synthesizeMessageVoice/);
-  assert.match(chatJs, /updateSessionVoice/);
-
-  const bareSpeakCalls = chatJs.match(/speakText\([^,)]+\)\s*;/g) || [];
+  const bareSpeakCalls = chatViewTsx.match(/speakText\([^,)]+\)\s*;/g) || [];
   assert.equal(
     bareSpeakCalls.length,
     0,
-    `Express chat.js must pass messageId and variantIndex to speakText, found bare calls: ${bareSpeakCalls.join(', ')}`
+    `Next.js ChatView must pass messageId and variantIndex to speakText, found bare calls: ${bareSpeakCalls.join(', ')}`
   );
 });

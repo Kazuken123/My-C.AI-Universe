@@ -1,4 +1,4 @@
-import { ValidationError } from '../ai/errors.js';
+import { ValidationError } from '../core/errors.js';
 
 /**
  * Abstract BaseController Class (OOP Controller Layer Root)

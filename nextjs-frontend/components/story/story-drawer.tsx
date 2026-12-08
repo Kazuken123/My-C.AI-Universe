@@ -5,6 +5,7 @@ import Link from 'next/link';
 import type { StoryMemoryItem, StoryNarrativeState, StoryNpcRelationState, StoryWithLike } from '@/types/story';
 import type { ChatSession } from '@/types/chat';
 import { api } from '@/lib/api';
+import { storyLobbyHref } from '@/lib/routes';
 import { useAuth } from '@/context/auth-context';
 import { safeStoryImgSrc } from './story-studio-editors';
 
@@ -126,7 +127,7 @@ export function StoryDrawer({
         </div>
 
         <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '.75rem' }}>
-          <Link href={`/stories/${encodeURIComponent(story.id)}`} className="btn-secondary btn-sm">
+          <Link href={storyLobbyHref(story.id)} className="btn-secondary btn-sm">
             <i className="ph-light ph-compass" />
             <span>Pre-Play Lobby</span>
           </Link>

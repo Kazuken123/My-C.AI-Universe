@@ -449,7 +449,6 @@ export function stripStateTags(rawText = '') {
     if (tag.status === 'complete') {
       cursor = tag.end;
     } else {
-      cursor = withoutThought.length;
       break;
     }
   }

@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 import type { StoryCastMember, StoryNarrativeState, StoryNpcRelationState, StoryWithLike } from '@/types/story';
 import type { ChatSession } from '@/types/chat';
 import { getInitials } from '@/lib/chat-utils';
-import { resolveCharacterExpressionAvatar } from '../../../frontend/js/shared/character-expressions.js';
+import { resolveCharacterExpressionAvatar } from '../../../shared/domain/character-expressions.js';
 import { safeStoryImgSrc } from './story-studio-editors';
 
 export interface StoryHudProps {

@@ -35,6 +35,7 @@ Its purpose is to prevent AI coding and auditing agents from getting trapped in 
 | **2026-11-04** | Hybrid Per-Character Routing Architecture (Kana on Gemma 4, Others on Gemini 3.5 Flash-Lite) | Engineering Verification | `57/57` test files (`17` new tests in `hybrid-per-character-routing.test.js`), `0` failed | `0` regressions | Character-based routing, 6 character lorebooks, universal & per-character exemplars active |
 | **2026-11-05** | Fine-Tuned Gemma 4 31B Modal Serverless Live Deployment & E2E Validation | Engineering Verification & Modal Live Probing | `57/57` test files, live Modal endpoints (`/health`, `/v1/chat/completions`, SSE streaming, Node.js `ModalGemmaProvider`) | `0` regressions | LoRA adapter published to Hugging Face, Modal container deployed with scale-to-zero, CUDA memory fragmentation resolved via `torch.inference_mode()` and `skipExemplars: true` |
 | **2026-11-27** | 6-Module Deep Architecture Refactor (`ChatTurnPipeline`, `AIGateway`, `SharedClientCore`, Single-Source Scene/CSS, `MediaAssetStore`, `ResponseLabPromptCodec`) | 6-Team TDD Swarm + Planner Review + Full Suite (`4f18004`) | `197/197` syntax checks, `62/62` backend test files, `19/19` Next.js unit tests, `tsc --noEmit` (`0` errors), `next lint` (`0` errors), `next build` (`0` errors) | **A15** upload fail-loud (`503`), swipe `restoreStateAt` wipe, pre-LLM `rating=4` leak, `ModalGemma` stage-note gap, 7d cookie drift & StrictMode lifecycle fixed | All 6 deepened modules verified green on `main` (`0` regressions) |
+| **2026-12-08** | v2.8.0 Enterprise Architecture Hardening, High-Capacity Scaling & Unified `nextjs-frontend/` Consolidation | Independent Cleanup, Layer Enforcement & Verification Suite | `239/239` JS syntax checks, `122` modules / `340` edges (`0` layer violations, `0` cycles), `0` ESLint errors/warnings, `78/78` root test files (including hermetic 4-tier E2E), `23/23` Next.js unit tests, `tsc --noEmit` (`0` errors), `22/22` static app (`build:app`) & web (`build`) pages | `0` confirmed defects remaining; closed **A08**, **A09**, **A17**, **A19**, **A22** | Consolidated single Next.js Web/App UI, retired `frontend/` (`archive/legacy-vanilla-frontend-v2.7.0`), verified clean |
 
 ---
 
@@ -97,16 +98,16 @@ The following items from `docs/audits/2026-10-27/REPORT.md` and `PROGRESS.md` ar
   - `A03`: Statement-level network retry in `backend/db/database.js` can replay non-idempotent counter increments (e.g., character likes/chats) on ambiguous `ECONNRESET` after remote commit.
   - `A10`: Cross-character `sessionId` mismatch on `/api/chat` is now rejected (`chat.controller.js:367`); remaining `personaId` ownership fallback (`chat.controller.js:158, 389`), `MemoryController` session-character check, and UI stream request-ID binding remain tracked here.
 - **Batch 3 / Failure Contracts & Timeouts**:
-  - `A09` (General): Startup migration readiness rejection is implemented for the memory privacy migration; broader schema migration versioning remains tracked.
+  - `A09` (**Closed 2026-12-08**): Unified idempotent `runSchemaMigrations` runner tracking applied versions in `schema_migrations` across `DatabaseConnection` and `scripts/migrate-to-turso.js` (`tests/migration-runner.test.mjs`).
   - `A15` (**Closed 2026-11-27**): `MediaAssetStore.saveAvatar` throws `MediaPersistenceError (503)` whenever both durable tiers (`r2` and `sql`) fail (`tests/media-asset-store.test.mjs`).
-  - `A17`: End-to-end request deadline budget across queue wait, response body reading, and provider fallbacks.
+  - `A17` (**Closed 2026-12-08**): Bounded concurrency (`AI_MAX_CONCURRENCY`), HTTP `503` queue backpressure (`AI_MAX_QUEUE_SIZE`), and end-to-end `504` request deadline budgets (`AI_REQUEST_DEADLINE_MS`) implemented in `AIGateway` (`tests/ai-gateway.test.mjs`, `tests/high-capacity-backend.test.mjs`).
 - **Batch 4 / Auth & Secondary Store Lifecycle**:
   - `A11` (Physical Purge): Authoritative SQL validation prevents deleted Python memories from returning (fixed in Batch 1), while physical outbox purging of the optional Python JSON store remains tracked.
   - `A12`–`A14`: Production SMTP failure handling without logging recovery codes, strict OAuth audience/app binding across all flows, and atomic OTP consumption with session-version revocation on password reset.
   - `A16`: File-level locking and unique temp files in the optional Python `memory_service.py`.
 - **Batch 5 / Delivery & Tooling**:
-  - `A08`: `scripts/migrate-to-turso.js` foreign-key table order (`chat_sessions` before `character_memories`) and `users.role` / `media_assets` / `visibility` coverage.
-  - `A18`–`A22`: Next.js framework upgrade path, CI coverage of isolated E2E/Python tests, GitHub branch protection rulesets, Render deployment health verification, and `.gitignore` / README onboarding polish.
+  - `A08` (**Closed 2026-12-08**): Unified migration ordering and column coverage in `backend/db/migration-runner.js` and `scripts/migrate-to-turso.js` (`tests/migration-runner.test.mjs`).
+  - `A18`, `A20`, `A21`: Next.js framework upgrade path, GitHub branch protection rulesets, and Render deployment health verification remain tracked; `A19` (**Closed 2026-12-08**: hermetic four-tier E2E suite integrated into `npm test` via `tests/e2e-suite.test.mjs`) and `A22` (**Closed 2026-12-08**: consolidated `nextjs-frontend/` + `.gitignore` / `README.md` / CI gates) are verified resolved.
 - **LLM Stochastic Grounding (Phase 1 Quality Gate)**:
   - As documented in `PROGRESS.md` (2026-10-29), `gemini-3.5-flash-lite` and `gemini-3.1-flash-lite` can still stochastically invent prior shared history or narrate user exit completion during live roleplay generation despite strict prompt and appraisal guards.
 

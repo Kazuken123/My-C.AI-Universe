@@ -280,8 +280,11 @@ CREATE TABLE IF NOT EXISTS media_assets (
 -- after inspecting/rebuilding legacy chat_sessions tables so legacy DB startup never fails here.
 CREATE INDEX IF NOT EXISTS idx_personas_user_id ON user_personas(user_id);
 CREATE INDEX IF NOT EXISTS idx_chat_sessions_user_id ON chat_sessions(user_id);
+CREATE INDEX IF NOT EXISTS idx_chat_sessions_user_updated ON chat_sessions(user_id, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_characters_interactions ON characters(interactions DESC);
 CREATE INDEX IF NOT EXISTS idx_characters_likes ON characters(likes DESC);
+CREATE INDEX IF NOT EXISTS idx_characters_created_at ON characters(created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_characters_name ON characters(name COLLATE NOCASE);
 CREATE INDEX IF NOT EXISTS idx_stories_origin_vis ON stories(origin_type, visibility, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_stories_owner ON stories(owner_user_id, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_story_cast_story ON story_cast(story_id, sort_order ASC);

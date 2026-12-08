@@ -57,7 +57,7 @@ export class EmailService {
    * @returns {Promise<{ delivered: boolean, previewCode?: string }>}
    */
   async sendPasswordResetOtp({ email, code, baseUrl = '' }) {
-    let safeOrigin = 'http://localhost:3000';
+    let safeOrigin;
     try {
       const parsed = new URL(baseUrl || config.PUBLIC_BASE_URL);
       safeOrigin = parsed.origin;

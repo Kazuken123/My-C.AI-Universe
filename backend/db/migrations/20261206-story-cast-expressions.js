@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { r2StorageService } from '../../services/r2.service.js';
+import { r2StorageService } from '../../core/r2-client.js';
 
 const VERSION = '20261206-story-cast-expressions';
 const R2_VERSION = '20261206-story-cast-expressions-r2';
@@ -10,7 +10,7 @@ const SQL_VERSION = '20261206-story-cast-expressions-sql';
 
 const ASSETS_BASE = '/assets/story/oshi-no-ko';
 const EXPR_KEYS = ['happy', 'blushing', 'angry', 'sad', 'surprised'];
-const DEFAULT_EXPR_DIR = fileURLToPath(new URL('../../../frontend/assets/story/oshi-no-ko/expressions', import.meta.url));
+const DEFAULT_EXPR_DIR = fileURLToPath(new URL('../../../nextjs-frontend/public/assets/story/oshi-no-ko/expressions', import.meta.url));
 
 function buildCastExpressions(slug) {
   const map = { neutral: `${ASSETS_BASE}/${slug}.webp` };

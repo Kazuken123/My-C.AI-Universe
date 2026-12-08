@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 import Link from 'next/link';
-import { mountUniverseScene } from '../../../frontend/js/universe-scene.js';
+import { mountUniverseScene } from '@/lib/scene/universe-scene';
 
 export function OrbitHero() {
   const sceneRef = useRef<HTMLDivElement>(null);

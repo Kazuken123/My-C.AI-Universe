@@ -1,5 +1,5 @@
 import { getDatabase, runTransaction } from '../db/database.js';
-import { NotFoundError, ConflictError } from '../ai/errors.js';
+import { NotFoundError, ConflictError } from '../core/errors.js';
 
 const trialFromRow = row => ({ ...JSON.parse(row.payload_json), status: row.status, revision: Number(row.revision) });
 export class ResponseLabRepository {

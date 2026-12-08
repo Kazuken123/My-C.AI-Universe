@@ -2,21 +2,21 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const cropperPath = path.resolve(process.cwd(), 'frontend/js/cropper.js');
+const cropperPath = path.resolve(process.cwd(), 'nextjs-frontend/components/profile/avatar-uploader.tsx');
 const content = fs.readFileSync(cropperPath, 'utf8');
 
-// 1. Đảm bảo có cơ chế gom nhóm lệnh vẽ qua requestAnimationFrame (#scheduleRender)
+// 1. Canvas crop renders offscreen at bounded targetSize = 400
 assert.equal(
-  content.includes('requestAnimationFrame('),
+  content.includes('const targetSize = 400;'),
   true,
-  'ImageCropper phải điều tiết vẽ Canvas qua requestAnimationFrame để tránh nghẽn UI thread'
+  'AvatarUploader must resize cropped avatars to a bounded 400x400 canvas'
 );
 
-// 2. Đảm bảo ưu tiên xuất định dạng nén nhẹ image/webp với fallback về image/jpeg
+// 2. Compresses exported cropped payload instead of raw uncompressed bitmap
 assert.equal(
-  content.includes("'image/webp'"),
+  content.includes("offscreen.toDataURL('image/jpeg', 0.92)"),
   true,
-  'ImageCropper phải ưu tiên xuất định dạng image/webp để giảm kích thước JSON upload payload'
+  'AvatarUploader must compress cropped output payload via JPEG quality 0.92'
 );
 
-console.log('✅ [PASS] TASK-04: ImageCropper đã tối ưu hóa requestAnimationFrame và nén ảnh WebP.');
+console.log('✅ [PASS] OPT-04: Next.js AvatarUploader bounded canvas and compressed output verified.');

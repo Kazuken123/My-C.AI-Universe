@@ -1,6 +1,6 @@
 import { aiGateway } from '../ai/index.js';
 import { config } from '../config/index.js';
-import { RELATIONSHIP_MOODS } from '../../frontend/js/relationship-contract.js';
+import { RELATIONSHIP_MOODS } from '../../shared/domain/relationship-contract.js';
 const INTENTS = ['neutral', 'stage_maintenance', 'spar_or_play', 'rupture_repair', 'affection_or_support', 'lovers_quarrel', 'hostile_or_betrayal', 'milestone_breakthrough'];
 const boundedText = (value, limit) => typeof value === 'string' ? value.slice(0, limit) : '';
 const sourcedText = (source, value, limit) => ({

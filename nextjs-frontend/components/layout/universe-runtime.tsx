@@ -1,10 +1,10 @@
 'use client';
 
 import { useEffect } from 'react';
-import { initOrbitMotion } from '../../../frontend/js/orbit-motion.js';
-import { mountAmbientCanvas } from '../../../frontend/js/ambient-canvas.js';
-import { mountLoadingBar } from '../../../frontend/js/loading-bar.js';
-import { initUniverseScenes } from '../../../frontend/js/universe-scene.js';
+import { initOrbitMotion } from '@/lib/scene/orbit-motion';
+import { mountAmbientCanvas } from '@/lib/scene/ambient-canvas';
+import { mountLoadingBar } from '@/lib/scene/loading-bar';
+import { initUniverseScenes } from '@/lib/scene/universe-scene';
 
 export function UniverseRuntime() {
   useEffect(() => {

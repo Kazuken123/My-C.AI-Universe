@@ -1,4 +1,4 @@
-import { UniverseClient } from '../../frontend/js/shared/universe-client.js';
+import { UniverseClient } from '../../shared/client/universe-client.js';
 import { getAuthToken, setAuthToken, removeAuthToken } from './auth';
 import { ApiError, HealthResponse, SystemPingResponse, AdminOverviewResponse, GlmEndpointStatus, UpdateGlmEndpointPayload } from '@/types/api';
 import type {
@@ -78,7 +78,7 @@ export class ApiClient {
   private client: UniverseClient;
   private baseUrl: string;
 
-  constructor(baseUrl = '') {
+  constructor(baseUrl = process.env.NEXT_PUBLIC_API_BASE_URL || '') {
     this.baseUrl = baseUrl;
     this.client = new UniverseClient({
       baseUrl,

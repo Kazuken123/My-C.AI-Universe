@@ -18,7 +18,7 @@ import { wikiUniverseService } from '../services/wiki-universe.service.js';
 import { AuthService } from '../services/auth.service.js';
 import { normalizeProviderName, enforceProviderAccess } from '../ai/index.js';
 import { config } from '../config/index.js';
-import { ValidationError, NotFoundError } from '../ai/errors.js';
+import { ValidationError, NotFoundError } from '../core/errors.js';
 
 const ALLOWED_PLAYER_ROLE_TYPES = new Set(['oc', 'canon']);
 const ALLOWED_CANON_STRICTNESS = new Set(['faithful', 'butterfly', 'au']);

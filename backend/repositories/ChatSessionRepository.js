@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { BaseRepository } from './BaseRepository.js';
 import { ChatSession, ChatMessage, snapshot, activeMemories } from '../models/ChatSession.js';
+import { ConflictError } from '../core/errors.js';
 
 /**
  * ChatSessionRepository Class
@@ -15,13 +16,13 @@ export class ChatSessionRepository extends BaseRepository {
   async claimRevision(db, session) {
     if (session.revision === null) {
       if (await db.prepare('SELECT id FROM chat_sessions WHERE id = ?').get(session.id)) {
-        const error = new Error('Session changed; reload before trying again.'); error.statusCode = 409; throw error;
+        throw new ConflictError('Session changed; reload before trying again.');
       }
       return;
     }
     const result = await db.prepare('UPDATE chat_sessions SET revision = revision + 1 WHERE id = ? AND revision = ?').run(session.id, session.revision);
     if (result.changes !== 1) {
-      const error = new Error('Session changed or was deleted; reload before trying again.'); error.statusCode = 409; throw error;
+      throw new ConflictError('Session changed or was deleted; reload before trying again.');
     }
   }
 

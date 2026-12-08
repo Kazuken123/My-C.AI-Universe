@@ -2,8 +2,8 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { readFileSync } from 'node:fs';
-import { deduplicateSessionsByCharacter, clearActiveSessionForCharacter } from '../frontend/js/common.js';
-import { ApiClient } from '../frontend/js/api.js';
+import { deduplicateSessionsByCharacter, clearActiveSessionForCharacter } from '../shared/client/session-store.js';
+import { UniverseClient } from '../shared/client/universe-client.js';
 import { GeminiProvider, isGemini35Model } from '../backend/ai/providers/gemini.js';
 import { generateCharacterPrompt } from '../backend/ai/prompt/characterPrompt.js';
 import { ChatController } from '../backend/controllers/chat.controller.js';
@@ -373,10 +373,9 @@ describe('ChatController SSE early flush & keepalive cleanup', () => {
   });
 });
 
-describe('ApiClient SSE parsing & Chat UI regression checks', () => {
-  it('ApiClient.sendChatMessageStream normalizes CRLF, ignores : keepalive, and flushes trailing frame at EOF', async () => {
-    const client = new ApiClient();
-    client.getToken = () => null;
+describe('UniverseClient SSE parsing & Next.js Chat UI regression checks', () => {
+  it('UniverseClient.sendChatMessageStream normalizes CRLF, ignores : keepalive, and flushes trailing frame at EOF', async () => {
+    const client = new UniverseClient({ getToken: () => null });
     const prevFetch = globalThis.fetch;
 
     globalThis.fetch = async () => makeSseResponse([
@@ -403,39 +402,29 @@ describe('ApiClient SSE parsing & Chat UI regression checks', () => {
     }
   });
 
-  it('chat.js delegates donePayload finalization to ChatSessionModel and resets setComposerBusy(false) in regenerate/continue', () => {
-    const chatSource = readFileSync(new URL('../frontend/js/chat.js', import.meta.url), 'utf8');
-    const chatCss = readFileSync(new URL('../frontend/css/chat.css', import.meta.url), 'utf8');
+  it('Next.js ChatView uses ChatSessionModel and composer send button CSS keeps relative positioning', () => {
+    const chatViewSrc = readFileSync(new URL('../nextjs-frontend/components/chat/chat-view.tsx', import.meta.url), 'utf8');
+    const chatCss = readFileSync(new URL('../nextjs-frontend/styles/chat.css', import.meta.url), 'utf8');
+    const nextChatCssWrapper = readFileSync(new URL('../nextjs-frontend/app/chat.css', import.meta.url), 'utf8');
 
-    assert.match(chatSource, /sessionModel\.applyStreamDone\(donePayload/);
-
-    const regenMatch = chatSource.match(/async function handleRegenerateVariant[\s\S]*?async function handleContinueScene/);
-    assert.ok(regenMatch, 'handleRegenerateVariant section found');
-    const regenBusyFalseCount = (regenMatch[0].match(/setComposerBusy\(false\)/g) || []).length;
-    assert.ok(regenBusyFalseCount >= 2, 'handleRegenerateVariant resets setComposerBusy(false) in watchdog and finally');
-
-    const continueMatch = chatSource.match(/async function handleContinueScene[\s\S]*?async function refreshRightDrawer/);
-    assert.ok(continueMatch, 'handleContinueScene section found');
-    const continueBusyFalseCount = (continueMatch[0].match(/setComposerBusy\(false\)/g) || []).length;
-    assert.ok(continueBusyFalseCount >= 2, 'handleContinueScene resets setComposerBusy(false) in watchdog and finally');
+    assert.match(chatViewSrc, /ChatSessionModel/);
+    assert.match(chatViewSrc, /setIsStreaming\(false\)/);
+    assert.equal(nextChatCssWrapper.trim(), "@import '../styles/chat.css';");
 
     const sendBtnCss = chatCss.match(/\.composer-send-btn\s*\{[^}]*\}/);
     assert.ok(sendBtnCss && /position:\s*relative/.test(sendBtnCss[0]), '.composer-send-btn defines position: relative');
   });
 
   it('/chats cards display character name as title and top-crop avatars', () => {
-    const chatsPageSource = readFileSync(new URL('../frontend/js/chats-page.js', import.meta.url), 'utf8');
     const savedChatsTsx = readFileSync(new URL('../nextjs-frontend/components/chat/saved-chats-list.tsx', import.meta.url), 'utf8');
-    const atlasChatExpress = readFileSync(new URL('../frontend/css/atlas-chat.css', import.meta.url), 'utf8');
+    const atlasChatStyles = readFileSync(new URL('../nextjs-frontend/styles/atlas-chat.css', import.meta.url), 'utf8');
     const atlasChatNext = readFileSync(new URL('../nextjs-frontend/app/atlas-chat.css', import.meta.url), 'utf8');
 
-    assert.match(chatsPageSource, /<h2><a href="\$\{href\}">\$\{escapeHtml\(s\.characterName \|\| s\.title \|\| 'Character'\)\}<\/a><\/h2>/);
-    assert.doesNotMatch(chatsPageSource, /<h2><a href="\$\{href\}">\$\{escapeHtml\(s\.title/);
     assert.match(savedChatsTsx, /<h2><Link href=\{href\}>\{session\.characterName \|\| session\.title \|\| 'Character'\}<\/Link><\/h2>/);
     assert.doesNotMatch(savedChatsTsx, /<h2><Link href=\{href\}>\{session\.title/);
 
-    const avatarRule = atlasChatExpress.match(/\.atlas-saved-avatar\s*\{[^}]*\}/);
+    const avatarRule = atlasChatStyles.match(/\.atlas-saved-avatar\s*\{[^}]*\}/);
     assert.ok(avatarRule && /object-position:\s*center\s+top\s*;/.test(avatarRule[0]), '.atlas-saved-avatar crops from center top');
-    assert.equal(atlasChatNext.trim(), "@import '../../frontend/css/atlas-chat.css';", 'Next.js atlas-chat.css imports canonical frontend/css/atlas-chat.css directly');
+    assert.equal(atlasChatNext.trim(), "@import '../styles/atlas-chat.css';", 'Next.js atlas-chat.css imports canonical styles/atlas-chat.css');
   });
 });

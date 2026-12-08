@@ -25,7 +25,7 @@ describe('SharedClientCore — Slice 1: auth-token', () => {
   });
 
   it('uses 14-day (1209600s) cookie max-age and syncs token between localStorage and cookie', async () => {
-    const mod = await import('../frontend/js/shared/auth-token.js');
+    const mod = await import('../shared/client/auth-token.js');
     assert.equal(mod.AUTH_COOKIE_MAX_AGE_SECONDS, 1209600);
 
     const store = new Map();
@@ -65,7 +65,7 @@ describe('SharedClientCore — Slice 1: auth-token', () => {
   });
 
   it('validates JWT expiration and extracts token from cookie headers', async () => {
-    const mod = await import('../frontend/js/shared/auth-token.js');
+    const mod = await import('../shared/client/auth-token.js');
     const expired = createTestJwt({ sub: 'u1', exp: Date.now() - 1000 });
     const valid = createTestJwt({ sub: 'u1', exp: Date.now() + 60000 });
 
@@ -102,7 +102,7 @@ function makeSseResponse(chunks) {
 
 describe('SharedClientCore — Slice 2: sse-stream', () => {
   it('parses CRLF frames, ignores keepalives, flushes trailing EOF frame, and enforces done guard', async () => {
-    const { consumeSseStream } = await import('../frontend/js/shared/sse-stream.js');
+    const { consumeSseStream } = await import('../shared/client/sse-stream.js');
 
     const tokens = [];
     let doneChunk = null;
@@ -155,7 +155,7 @@ describe('SharedClientCore — Slice 3: session-store', () => {
       removeItem: (k) => store.delete(k),
     };
 
-    const mod = await import('../frontend/js/shared/session-store.js');
+    const mod = await import('../shared/client/session-store.js');
     mod.setActiveSessionForCharacter('char_a', 'sess_old');
     assert.equal(mod.getActiveSessionForCharacter('char_a'), 'sess_old');
 
@@ -186,7 +186,7 @@ describe('SharedClientCore — Slice 3: session-store', () => {
 
 describe('SharedClientCore — Slice 4: text-sanitize & relationship-contract', () => {
   it('strips streaming REL_STATE and extracts spoken dialogue aligned with VoiceService', async () => {
-    const mod = await import('../frontend/js/shared/text-sanitize.js');
+    const mod = await import('../shared/domain/text-sanitize.js');
 
     assert.equal(mod.stripStreamingRelState('Hello [[REL_'), 'Hello');
     assert.equal(
@@ -201,7 +201,7 @@ describe('SharedClientCore — Slice 4: text-sanitize & relationship-contract', 
   });
 
   it('exposes key, trust, and defaultMood on every RELATIONSHIP_PRESETS entry', async () => {
-    const { RELATIONSHIP_PRESETS } = await import('../frontend/js/relationship-contract.js');
+    const { RELATIONSHIP_PRESETS } = await import('../shared/domain/relationship-contract.js');
     assert.equal(RELATIONSHIP_PRESETS.length, 11);
     for (const preset of RELATIONSHIP_PRESETS) {
       assert.equal(typeof preset.key, 'string');
@@ -218,7 +218,7 @@ describe('SharedClientCore — Slice 4: text-sanitize & relationship-contract', 
 
 describe('SharedClientCore — Slice 5: UniverseClient & ApiError', () => {
   it('injects auth headers, triggers onRequestStart/onRequestEnd hooks, and parses structured ApiError', async () => {
-    const { UniverseClient, ApiError } = await import('../frontend/js/shared/universe-client.js');
+    const { UniverseClient, ApiError } = await import('../shared/client/universe-client.js');
 
     const hookEvents = [];
     const requests = [];
@@ -276,7 +276,7 @@ describe('SharedClientCore — Slice 5: UniverseClient & ApiError', () => {
 
 describe('SharedClientCore — Slice 6: ChatSessionModel & barrel index', () => {
   it('performs 0ms optimistic swipeVariant with 250ms debounced sync and deduplicated stream finalization', async () => {
-    const { ChatSessionModel } = await import('../frontend/js/shared/index.js');
+    const { ChatSessionModel } = await import('../shared/client/index.js');
 
     const updateCalls = [];
     const cleared = [];

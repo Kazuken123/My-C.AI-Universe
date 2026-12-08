@@ -5,7 +5,7 @@ import { wikiScraperService } from '../services/wiki.service.js';
 import { memoryService } from '../services/memory.service.js';
 import { geminiProvider } from '../ai/providers/index.js';
 import { imageGenerationService } from '../services/image-generation.service.js';
-import { ValidationError, NotFoundError } from '../ai/errors.js';
+import { ValidationError, NotFoundError } from '../core/errors.js';
 import { AuthService } from '../services/auth.service.js';
 
 /**
@@ -127,8 +127,8 @@ export class CharacterController extends BaseController {
 
   async getCharacters(req, res) {
     try {
-      const { search, category, sort } = req.query;
-      const characters = await this.repository.findAllFiltered({ search, category, sort });
+      const { search, category, sort, limit, offset } = req.query;
+      const characters = await this.repository.findAllFiltered({ search, category, sort, limit, offset });
       return this.sendJson(res, characters.map(c => c.toJSON()));
     } catch (error) {
       return this.handleError(res, error, 'Failed to load characters');

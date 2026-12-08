@@ -2,7 +2,7 @@ import { ChatTurnPipeline } from '../services/chat-turn.pipeline.js';
 import { BaseController } from './BaseController.js';
 import { memoryService } from '../services/memory.service.js';
 import { characterRepository, chatSessionRepository, storyRepository } from '../repositories/index.js';
-import { ValidationError, NotFoundError } from '../ai/errors.js';
+import { ValidationError, NotFoundError } from '../core/errors.js';
 
 /**
  * MemoryController Class (extends BaseController)

@@ -1,6 +1,6 @@
 import net from 'node:net';
 import { config } from '../config/index.js';
-import { ValidationError } from '../ai/errors.js';
+import { ValidationError } from '../core/errors.js';
 import { runtimeSettingsRepository } from '../repositories/index.js';
 
 export const COLAB_GLM_SETTINGS_KEY = 'colab_glm_endpoint';
@@ -265,7 +265,7 @@ export class ColabGlmService {
     const started = Date.now();
 
     let online = false;
-    let latencyMs = null;
+    let latencyMs;
     let models = [];
     let errorMsg = null;
 

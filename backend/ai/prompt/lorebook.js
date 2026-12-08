@@ -84,8 +84,8 @@ export const LOREBOOK_REGISTRY = {
 export function resolveLorebookEntries(characterIdentifier = '', textToScan = '') {
   if (!characterIdentifier || !textToScan) return '';
 
-  let charName = '';
-  let charId = '';
+  let charName;
+  let charId;
 
   if (typeof characterIdentifier === 'object' && characterIdentifier !== null) {
     charName = String(characterIdentifier.name || '').toLowerCase().trim();

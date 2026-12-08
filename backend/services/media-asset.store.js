@@ -2,9 +2,15 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { r2StorageService } from './r2.service.js';
+import { r2StorageService } from '../core/r2-client.js';
 import { mediaAssetRepository } from '../repositories/index.js';
-import { ValidationError, MediaPersistenceError } from '../ai/errors.js';
+import { ValidationError, MediaPersistenceError } from '../core/errors.js';
+
+const DEFAULT_DATA_DIR = process.env.DATA_DIR
+  ? path.resolve(process.env.DATA_DIR)
+  : fileURLToPath(new URL('../../data', import.meta.url));
+const DEFAULT_MEDIA_DIR = path.join(DEFAULT_DATA_DIR, 'media');
+const DEFAULT_SEED_ASSETS_DIR = fileURLToPath(new URL('../../nextjs-frontend/public/assets', import.meta.url));
 
 const SAFE_AVATAR_FILENAME = /^[a-zA-Z0-9_-]+\.(png|jpg|jpeg|webp|gif)$/i;
 const SAFE_MEDIA_REL_PATH = /^[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*\.(png|jpg|jpeg|webp|gif)$/i;
@@ -22,13 +28,25 @@ export class MediaAssetStore {
   constructor({
     r2 = r2StorageService,
     mediaAssetRepo = mediaAssetRepository,
-    avatarsDir = fileURLToPath(new URL('../../frontend/assets/avatars', import.meta.url)),
-    assetsDir = null
+    avatarsDir = null,
+    assetsDir = null,
+    seedAssetsDir = undefined
   } = {}) {
     this.r2 = r2;
     this.mediaAssetRepo = mediaAssetRepo;
-    this.avatarsDir = avatarsDir;
-    this.assetsDir = assetsDir || path.dirname(avatarsDir);
+    if (avatarsDir) {
+      this.avatarsDir = avatarsDir;
+      this.assetsDir = assetsDir || path.dirname(avatarsDir);
+    } else if (assetsDir) {
+      this.assetsDir = assetsDir;
+      this.avatarsDir = path.join(assetsDir, 'avatars');
+    } else {
+      this.assetsDir = DEFAULT_MEDIA_DIR;
+      this.avatarsDir = path.join(DEFAULT_MEDIA_DIR, 'avatars');
+    }
+    this.seedAssetsDir = seedAssetsDir !== undefined
+      ? seedAssetsDir
+      : (!avatarsDir && !assetsDir ? DEFAULT_SEED_ASSETS_DIR : null);
   }
 
   #normalizeCategory(category) {
@@ -251,6 +269,20 @@ export class MediaAssetStore {
         } catch (err) {
           console.warn('[MediaAssetStore] SQL media fetch notice:', err.message);
         }
+      }
+    }
+
+    if (!skipDiskCache && this.seedAssetsDir) {
+      const seedBase = path.resolve(this.seedAssetsDir, safeCategory);
+      const seedPath = path.resolve(seedBase, relPath);
+      if (seedPath.startsWith(seedBase + path.sep) && fs.existsSync(seedPath)) {
+        const buffer = fs.readFileSync(seedPath);
+        const detected = MediaAssetStore.detectRasterMagicBytes(buffer);
+        return {
+          buffer,
+          mimeType: detected?.mimeType || 'image/png',
+          source: 'seed'
+        };
       }
     }
 

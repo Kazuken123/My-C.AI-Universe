@@ -8,20 +8,20 @@ const adminSource = fs.readFileSync(
   'utf8'
 );
 const cropperSource = fs.readFileSync(
-  path.resolve(process.cwd(), 'frontend/js/cropper.js'),
+  path.resolve(process.cwd(), 'nextjs-frontend/components/profile/avatar-uploader.tsx'),
   'utf8'
 );
 
-// 1. Đảm bảo getRateLimitStatus tái sử dụng this.#collectRateLimiterStats()
+// 1. Reuse #collectRateLimiterStats in getRateLimitStatus
 const rateLimitMethodMatch = adminSource.match(/getRateLimitStatus\(_req,\s*res\)\s*\{[\s\S]*?\n  \}/);
 assert.notEqual(rateLimitMethodMatch, null);
 assert.equal(
   rateLimitMethodMatch[0].includes('this.#collectRateLimiterStats()'),
   true,
-  'getRateLimitStatus phải tái sử dụng this.#collectRateLimiterStats()'
+  'getRateLimitStatus must reuse this.#collectRateLimiterStats()'
 );
 
-// Kiểm tra runtime của getRateLimitStatus
+// Runtime verification of getRateLimitStatus
 let statusPayload = null;
 const mockRes = {
   status(code) { this.statusCode = code; return this; },
@@ -32,16 +32,16 @@ assert.equal(typeof statusPayload.global, 'object');
 assert.equal(typeof statusPayload.auth, 'object');
 assert.equal(typeof statusPayload.sensitiveAi, 'object');
 
-// 2. Đảm bảo ImageCropper.close() hủy requestAnimationFrame (cancelAnimationFrame) và kiểm tra kích thước file
+// 2. Ensure Next.js AvatarUploader resets cropper state on close and enforces 10MB file size guard
 assert.equal(
-  cropperSource.includes('cancelAnimationFrame(this.rafId)'),
+  cropperSource.includes('resetCropper()'),
   true,
-  'ImageCropper.close() phải hủy requestAnimationFrame đang chờ'
+  'AvatarUploader must reset cropper state when closing or reloading'
 );
 assert.equal(
-  cropperSource.includes('MAX_INPUT_FILE_BYTES'),
+  cropperSource.includes('file.size > 10 * 1024 * 1024'),
   true,
-  'ImageCropper.#loadFile phải kiểm tra kích thước file tối đa trước khi đọc vào RAM'
+  'AvatarUploader.processFile must reject oversized image files before reading'
 );
 
-console.log('✅ [PASS] TASK-01: AdminController và ImageCropper đã được chuẩn hóa vòng đời tài nguyên.');
+console.log('✅ [PASS] DELTA-01: AdminController and Next.js AvatarUploader lifecycle checks passed.');

@@ -9,4 +9,4 @@ export {
   syncAuthCookie,
   isTokenExpired,
   extractTokenFromCookieHeader,
-} from '../../frontend/js/shared/auth-token.js';
+} from '../../shared/client/auth-token.js';

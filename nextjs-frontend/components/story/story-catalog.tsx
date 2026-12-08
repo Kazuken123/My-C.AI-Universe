@@ -2,11 +2,12 @@
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
-import { sortStoryCatalog } from '../../../frontend/js/shared/story-catalog.js';
+import { sortStoryCatalog } from '../../../shared/domain/story-catalog.js';
 import { DiscoverModeNav } from '@/components/layout/discover-mode-nav';
 import type { StorySummaryWithLike } from '@/types/story';
 import { api } from '@/lib/api';
 import { formatCount } from '@/lib/character-utils';
+import { storyLobbyHref } from '@/lib/routes';
 import { useAuth } from '@/context/auth-context';
 import { cn } from '@/lib/utils';
 
@@ -157,7 +158,8 @@ export function StoryCatalog() {
       </header>
 
       {featured && (
-        <Link href={`/stories/${encodeURIComponent(featured.id)}`} className="story-feature">
+        <Link href={storyLobbyHref(featured.id)} className="story-feature">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
           <img className="story-feature-cover" src={safeImageSrc(featured.coverImage)} alt="" />
           <div className="story-feature-copy">
             <h2>{featured.title}</h2>
@@ -330,7 +332,7 @@ export function StoryCatalog() {
                             )}
                           </div>
                           <div className="cai-card-name">
-                            <Link href={`/stories/${encodeURIComponent(story.id)}`} style={{ color: 'inherit', textDecoration: 'none' }}>
+                            <Link href={storyLobbyHref(story.id)} style={{ color: 'inherit', textDecoration: 'none' }}>
                               {story.title || 'Untitled Story'}
                             </Link>
                           </div>
@@ -423,7 +425,7 @@ export function StoryCatalog() {
                             </>
                           )}
                           <Link
-                            href={`/stories/${encodeURIComponent(story.id)}`}
+                            href={storyLobbyHref(story.id)}
                             className="btn-secondary btn-sm"
                           >
                             <i className="ph-light ph-book-open-text" aria-hidden="true" />

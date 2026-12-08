@@ -7,6 +7,7 @@ import type { ChatSessionSummary } from '@/types/chat';
 import { useAuth } from '@/context/auth-context';
 import { api } from '@/lib/api';
 import { resolveAvatarUrl } from '@/lib/character-utils';
+import { characterChatHref, storyChatHref } from '@/lib/routes';
 import { formatRelativeTime, removeSessionById, deduplicateSessionsByCharacter, clearActiveSessionForCharacter, clearActiveSessionForStory } from '@/lib/chat-utils';
 import { SavedChatsSkeleton } from './saved-chats-skeleton';
 
@@ -92,7 +93,7 @@ export function SavedChatsList() {
         const preview = (session.lastMessage || 'Scene opened.').replace(/\*/g, '');
 
         if (isStory) {
-          const storyHref = `/chat/story/${encodeURIComponent(session.storyId || '')}?session=${encodeURIComponent(session.id)}`;
+          const storyHref = storyChatHref(session.storyId || '', session.id);
           const storyDisplayTitle = session.storyTitle || session.title || 'Story World';
           const storyCover = resolveAvatarUrl(session.storyCoverImage || session.characterAvatar, storyDisplayTitle);
           return (
@@ -125,7 +126,7 @@ export function SavedChatsList() {
           );
         }
 
-        const href = `/chat/${encodeURIComponent(session.characterId)}?session=${encodeURIComponent(session.id)}`;
+        const href = characterChatHref(session.characterId, session.id);
         return (
           <article key={session.id} className="atlas-saved-entry">
             {/* eslint-disable-next-line @next/next/no-img-element */}

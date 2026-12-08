@@ -14,7 +14,8 @@ import {
   type GlmReasoningLevel,
 } from '@/lib/chat-utils';
 import type { GlmEndpointStatus } from '@/types/api';
-import { ChatSessionModel } from '../../../frontend/js/shared/chat-session-model.js';
+import { ChatSessionModel } from '../../../shared/client/chat-session-model.js';
+import { characterChatHref } from '@/lib/routes';
 import { useAuth } from '@/context/auth-context';
 import { ChatHeader } from './chat-header';
 import { ChatMessages } from './chat-messages';
@@ -644,10 +645,8 @@ export function ChatView({
   if (authLoading) return <ChatSkeleton />;
 
   if (!user) {
-    const params = new URLSearchParams();
-    if (initialSessionId) params.set('session', initialSessionId);
     const returnTo = typeof window === 'undefined'
-      ? `/chat/${encodeURIComponent(characterId)}${params.size ? `?${params}` : ''}`
+      ? characterChatHref(characterId, initialSessionId)
       : window.location.pathname + window.location.search;
     return (
       <div className="atlas-chat-state">

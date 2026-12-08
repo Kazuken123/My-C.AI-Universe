@@ -21,7 +21,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import fs from 'node:fs';
-import { sanitizeReturnUrl, isSafeImageSrc } from '../frontend/js/common.js';
+import { sanitizeReturnUrl, isSafeImageSrc } from '../shared/domain/ui-helpers.js';
 import { WikiScraperService } from '../backend/services/wiki.service.js';
 import { Character } from '../backend/models/Character.js';
 import { UserPersona } from '../backend/models/UserPersona.js';

@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils';
 import { useAuth } from '@/context/auth-context';
 import { api } from '@/lib/api';
 import { resolveAvatarUrl } from '@/lib/character-utils';
+import { characterChatHref, storyChatHref } from '@/lib/routes';
 import { deduplicateSessionsByCharacter, DedupedChatSession } from '@/lib/chat-utils';
 
 interface SidebarProps {
@@ -322,8 +323,8 @@ export function Sidebar({
               ? resolveAvatarUrl(s.storyCoverImage || s.characterAvatar, title)
               : resolveAvatarUrl(s.characterAvatar, s.characterName);
             const href = isStory
-              ? `/chat/story/${encodeURIComponent(s.storyId || '')}?session=${encodeURIComponent(s.id)}`
-              : `/chat/${encodeURIComponent(s.characterId)}?session=${encodeURIComponent(s.id)}`;
+              ? storyChatHref(s.storyId || '', s.id)
+              : characterChatHref(s.characterId, s.id);
             const isCurrentChat = isStory
               ? pathname.startsWith(`/chat/story/${s.storyId}`)
               : pathname.startsWith(`/chat/${s.characterId}`);

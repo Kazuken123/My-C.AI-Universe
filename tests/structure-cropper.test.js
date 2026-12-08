@@ -2,24 +2,25 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 
-const cropperPath = path.resolve(process.cwd(), 'frontend/js/cropper.js');
+const cropperPath = path.resolve(process.cwd(), 'nextjs-frontend/components/profile/avatar-uploader.tsx');
 const content = fs.readFileSync(cropperPath, 'utf8');
 
 assert.equal(
-  content.includes('this.uploader = uploader || ((dataUrl) => api.uploadAvatar(dataUrl))'),
+  content.includes('onAvatarChange: (newAvatarUrl: string) => void;'),
   true,
-  'ImageCropper phải hỗ trợ dependency injection cho hàm uploader để tách biệt UI và Network'
+  'AvatarUploader must accept an injected onAvatarChange callback prop'
 );
 
 assert.equal(
-  content.includes('#exportCroppedDataUrl()'),
+  content.includes('const uploadRes = await api.uploadAvatar(dataUrl);'),
   true,
-  'ImageCropper phải tách riêng logic xuất ảnh #exportCroppedDataUrl'
-);
-assert.equal(
-  content.includes('await this.uploader(dataUrl)'),
-  true,
-  'ImageCropper phải gọi this.uploader thay vì api.uploadAvatar trực tiếp trong handleApply'
+  'AvatarUploader must upload cropped avatar via api.uploadAvatar'
 );
 
-console.log('✅ [PASS] TASK-05: ImageCropper hỗ trợ Dependency Injection cho tầng upload.');
+assert.equal(
+  content.includes('onAvatarChange(finalAvatarUrl);'),
+  true,
+  'AvatarUploader must emit the finalized avatar URL through onAvatarChange'
+);
+
+console.log('✅ [PASS] STRUCTURE-CROPPER: Next.js AvatarUploader callback injection contract verified.');

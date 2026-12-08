@@ -12,7 +12,7 @@ import {
   authRateLimiter,
   sensitiveEndpointLimiter
 } from '../middlewares/security.js';
-import { ValidationError, NotFoundError } from '../ai/errors.js';
+import { ValidationError, NotFoundError, ForbiddenError } from '../core/errors.js';
 import { config } from '../config/index.js';
 import { colabGlmService } from '../services/colab-glm.service.js';
 
@@ -209,10 +209,7 @@ export class AdminController extends BaseController {
 
   #assertAdminActor(req) {
     if (!req?.user?.id || req.user.role !== 'admin') {
-      const err = new ValidationError('Administrator authentication required');
-      err.status = 403;
-      err.code = 403;
-      throw err;
+      throw new ForbiddenError('Administrator authentication required');
     }
   }
 

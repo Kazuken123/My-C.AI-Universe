@@ -2,12 +2,12 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { r2StorageService } from '../../services/r2.service.js';
+import { r2StorageService } from '../../core/r2-client.js';
 
 const VERSION = '20261204-story-media-assets';
 const R2_VERSION = '20261204-story-media-r2';
 const OSHI_FILES = ['cover.webp', 'ruby.webp', 'kana.webp', 'memcho.webp', 'aqua.webp'];
-const DEFAULT_ASSETS_DIR = fileURLToPath(new URL('../../../frontend/assets/story/oshi-no-ko', import.meta.url));
+const DEFAULT_ASSETS_DIR = fileURLToPath(new URL('../../../nextjs-frontend/public/assets/story/oshi-no-ko', import.meta.url));
 
 /**
  * Seeds the Oshi no Ko story artwork into Cloudflare R2 when configured

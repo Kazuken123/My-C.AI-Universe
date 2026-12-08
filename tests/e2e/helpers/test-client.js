@@ -3,38 +3,64 @@
  * Provides unified HTTP, Server-Sent Events (SSE), and server lifecycle management.
  */
 
-export const BASE_URL = process.env.TEST_BASE_URL || 'http://localhost:3000';
+export let BASE_URL = process.env.TEST_BASE_URL || '';
 
 let inProcessServer = null;
 let closeDbFn = null;
 let startedInProcess = false;
 
+function registerOfflineAiFixtures(aiOrchestrator) {
+  const fixture = {
+    providerName: 'e2e-fixture',
+    async generateReply(character) {
+      return `${character.name}: A deterministic reply for the end-to-end suite.`;
+    },
+    async *generateReplyStream(character) {
+      yield `${character.name}: `;
+      yield 'A deterministic streamed reply for the end-to-end suite.';
+    }
+  };
+  aiOrchestrator.registerProvider('gemini', fixture);
+  aiOrchestrator.registerProvider('ollama', fixture);
+}
+
 /**
- * Ensures the target API / proxy server is running.
- * If server is offline and targeting port 3000, starts the Express backend in-process.
+ * Ensures a target server is available.
+ * With TEST_BASE_URL set, the external server is used as is.
+ * Otherwise an isolated in-process server starts on an OS-assigned port with a
+ * temporary SQLite database and a deterministic offline AI provider.
+ * Cloud database credentials are refused in this mode.
  */
 export async function ensureServerRunning() {
-  try {
-    const res = await fetch(`${BASE_URL}/api/health`, { signal: AbortSignal.timeout(1500) });
-    if (res.ok) {
-      return { started: false, url: BASE_URL };
-    }
-  } catch {
-    // Offline, attempt in-process startup
+  if (process.env.TEST_BASE_URL) {
+    BASE_URL = process.env.TEST_BASE_URL;
+    const res = await fetch(`${BASE_URL}/api/health`, { signal: AbortSignal.timeout(3000) });
+    if (!res.ok) throw new Error(`Target server at ${BASE_URL} is unhealthy (HTTP ${res.status}).`);
+    return { started: false, url: BASE_URL };
   }
 
-  if (BASE_URL.includes(':3000')) {
-    process.env.NODE_ENV = process.env.NODE_ENV || 'test';
-    const srvMod = await import('../../../server.js');
-    const dbMod = await import('../../../backend/db/database.js');
-    inProcessServer = srvMod.httpServer;
-    closeDbFn = dbMod.closeDatabase;
-    startedInProcess = true;
-    await new Promise((resolve) => setTimeout(resolve, 800));
-    return { started: true, url: BASE_URL };
+  if (process.env.TURSO_DATABASE_URL?.trim()) {
+    throw new Error('Refusing to run the in-process E2E suite against a Turso database; unset TURSO_DATABASE_URL.');
+  }
+  if (process.env.NODE_ENV !== 'test' || !process.env.SQLITE_PATH) {
+    throw new Error('Run the in-process E2E suite through npm test so an isolated SQLite database is provisioned.');
   }
 
-  throw new Error(`Target server at ${BASE_URL} is unreachable and cannot be auto-started.`);
+  if (!process.env.GEMINI_API_KEY) {
+    const { aiOrchestrator } = await import('../../../backend/ai/index.js');
+    registerOfflineAiFixtures(aiOrchestrator);
+  }
+  const srvMod = await import('../../../server.js');
+  const dbMod = await import('../../../backend/db/database.js');
+  inProcessServer = srvMod.httpServer;
+  closeDbFn = dbMod.closeDatabase;
+  startedInProcess = true;
+  if (!inProcessServer.listening) {
+    const { once } = await import('node:events');
+    await once(inProcessServer, 'listening');
+  }
+  BASE_URL = `http://127.0.0.1:${inProcessServer.address().port}`;
+  return { started: true, url: BASE_URL };
 }
 
 /**

@@ -1,7 +1,7 @@
-import { normalizeRelationshipStage } from '../../frontend/js/relationship-contract.js';
+import { normalizeRelationshipStage } from '../../shared/domain/relationship-contract.js';
 import crypto from 'node:crypto';
 import { BaseEntity } from './BaseEntity.js';
-import { ValidationError } from '../ai/errors.js';
+import { ValidationError } from '../core/errors.js';
 
 export const RELATIONSHIP_KEYS = ['affinity', 'trust', 'strain', 'relationshipStage', 'relationshipMood'];
 

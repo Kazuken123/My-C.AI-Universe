@@ -1,5 +1,4 @@
 import { aiGateway } from '../ai/index.js';
-import { config } from '../config/index.js';
 
 const MAX_DATA_LENGTH = 120000;
 const TIMEOUT_MS = 30000;

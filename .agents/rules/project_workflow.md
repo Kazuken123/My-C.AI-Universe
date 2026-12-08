@@ -67,7 +67,7 @@ Whenever working on this codebase in any session, you **MUST ALWAYS** follow the
 - **Pixel-for-Pixel Fidelity**: When porting or redesigning UI into modern frameworks (Next.js, React, Vue), never substitute tailored brand CSS with generic AI default styling or boilerplate component kits.
 - **Brand Assets & Typography**: Always preserve the original branding marks (`favicon.svg`), typography systems (`Cabinet Grotesk`, `Satoshi`, `JetBrains Mono`), and tactile design tokens (`base.css`, `dashboard.css`, `double-bezel` chassis).
 - **Reject Generic AI Slop**: Never insert placeholder banners (*"Next.js App Router Active"*), delete split hero compositions, or downgrade asymmetrical bento grids to plain uniform card lists.
-- **Rule Verification**: Before declaring frontend tasks complete, visually and structurally compare against the primary reference design (`frontend/index.html`) to ensure 100% aesthetic and layout parity.
+- **Rule Verification**: Before declaring frontend tasks complete, visually and structurally verify against the unified Space Atlas reference implementation (`nextjs-frontend/app/(discover)/page.tsx` and `nextjs-frontend/styles/`) to ensure 100% aesthetic and layout parity.
 
 ---
 

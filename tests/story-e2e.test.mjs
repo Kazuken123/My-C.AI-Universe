@@ -1163,13 +1163,13 @@ const {
 } = await import('../backend/middlewares/security.js');
 const { getDatabase } = await import('../backend/db/database.js');
 const { serverInstance } = await import('../server.js');
-const { UniverseClient, ApiError } = await import('../frontend/js/shared/universe-client.js');
-const { consumeSseStream } = await import('../frontend/js/shared/sse-stream.js');
-const { stripStreamingRelState, stripStreamingStateTags } = await import('../frontend/js/shared/text-sanitize.js');
+const { UniverseClient, ApiError } = await import('../shared/client/universe-client.js');
+const { consumeSseStream } = await import('../shared/client/sse-stream.js');
+const { stripStreamingRelState, stripStreamingStateTags } = await import('../shared/domain/text-sanitize.js');
 const {
   getSessionScopeKey,
   deduplicateSessionsByCharacter,
-} = await import('../frontend/js/shared/session-store.js');
+} = await import('../shared/client/session-store.js');
 
 if (!serverInstance.httpServer.listening) {
   await once(serverInstance.httpServer, 'listening');
@@ -2235,7 +2235,7 @@ describe('Tier 1 — Story Mode Feature Coverage (F1–F12)', () => {
     assert.equal(Number(badCross.cnt), 0, 'Story sessions must never write to character_memories');
   });
 
-  // --- F11: Shared Client Bridge Live Parity (frontend/js/shared/*) (5 checks) ---
+  // --- F11: Shared Client Bridge Live Parity (shared/client/* & shared/domain/*) (5 checks) ---
   test('F11.1: Live UniverseClient CRUD methods work against running Express server', async () => {
     resetRateLimiters();
     const client = new UniverseClient({
@@ -2345,45 +2345,48 @@ describe('Tier 1 — Story Mode Feature Coverage (F1–F12)', () => {
     assert.equal(deduped.length, 2, 'deduplicateSessionsByCharacter must preserve both character and story sessions');
   });
 
-  // --- F12: Express & Next.js Web Routes, HTML Pages & Static Contract Smoke (5 checks) ---
-  test('F12.1: Express clean HTML routes (/stories, /create-story, /story, /chat, /chats) return 200 HTML', async () => {
-    for (const route of ['/', '/stories', '/create-story', `/story?id=${wikiStoryId}`, '/chat', '/chats']) {
-      const res = await originalGlobalFetch(`${BASE_URL}${route}`);
-      assert.equal(res.status, 200, `Route ${route} should return 200`);
-      assert.match(res.headers.get('content-type') || '', /text\/html/);
+  // --- F12: Backend Probes, Admin RBAC & Next.js Web/App Route Parity (5 checks) ---
+  test('F12.1: Backend /healthz zero-DB probe and /api/health telemetry return 200 JSON', async () => {
+    const hz = await originalGlobalFetch(`${BASE_URL}/healthz`);
+    assert.equal(hz.status, 200);
+    assert.equal((await hz.json()).status, 'ok');
+
+    const health = await originalGlobalFetch(`${BASE_URL}/api/health`);
+    assert.equal(health.status, 200);
+    assert.equal((await health.json()).status, 'healthy');
+  });
+
+  test('F12.2: Backend Admin RBAC gatekeeper redirects guests from /admin and /response-lab', async () => {
+    for (const route of ['/admin', '/admin.html', '/response-lab', '/response-lab.html']) {
+      const res = await originalGlobalFetch(`${BASE_URL}${route}`, { redirect: 'manual' });
+      assert.equal(res.status, 302, `Expected 302 redirect for anonymous ${route}, got ${res.status}`);
+      assert.equal(res.headers.get('location'), '/');
     }
   });
 
-  test('F12.2: Canonical *.html redirects return 301 preserving query strings', async () => {
-    for (const [fromPath, expectedLocation] of [
-      ['/stories.html?origin=wiki', '/stories?origin=wiki'],
-      ['/create-story.html?mode=wiki', '/create-story?mode=wiki'],
-      ['/story.html?id=abc123', '/story?id=abc123'],
+  test('F12.3: Next.js Story Studio, Lobby & Response Lab route modules and CSS exist cleanly', async () => {
+    for (const relPath of [
+      'nextjs-frontend/app/stories/page.tsx',
+      'nextjs-frontend/app/stories/create/page.tsx',
+      'nextjs-frontend/app/stories/[storyId]/page.tsx',
+      'nextjs-frontend/app/chat/story/page.tsx',
+      'nextjs-frontend/app/chat/story/[storyId]/page.tsx',
+      'nextjs-frontend/app/response-lab/page.tsx',
+      'nextjs-frontend/styles/story-studio.css',
+      'nextjs-frontend/components/story/story-studio.tsx',
+      'nextjs-frontend/components/story/story-lobby.tsx',
+      'nextjs-frontend/components/story/story-chat-view.tsx',
+      'nextjs-frontend/components/story/story-hud.tsx',
     ]) {
-      const res = await originalGlobalFetch(`${BASE_URL}${fromPath}`, { redirect: 'manual' });
-      assert.equal(res.status, 301, `Expected 301 for ${fromPath}, got ${res.status}`);
-      assert.equal(res.headers.get('location'), expectedLocation);
+      assert.ok(existsSync(path.join(REPO_ROOT, relPath)), `Missing expected Next.js Story module: ${relPath}`);
     }
   });
 
-  test('F12.3: Cheerio DOM smoke verifies Story Studio & Lobby pages include Atlas CSS and shared scripts', async () => {
-    const createHtml = await (await originalGlobalFetch(`${BASE_URL}/create-story`)).text();
-    const $create = cheerio.load(createHtml);
-    assert.ok($create('link[href*="story-studio.css"]').length >= 1, 'create-story.html must load story-studio.css');
-    assert.ok($create('script[src*="story-studio.js"]').length >= 1, 'create-story.html must load story-studio.js');
-
-    const lobbyHtml = await (await originalGlobalFetch(`${BASE_URL}/story?id=${wikiStoryId}`)).text();
-    const $lobby = cheerio.load(lobbyHtml);
-    assert.ok($lobby('script[src*="story-lobby.js"]').length >= 1, 'story.html must load story-lobby.js');
-  });
-
-  test('F12.4: Discover & Chat HTML pages expose Story mode navigation and HUD containers', async () => {
-    const indexHtml = await (await originalGlobalFetch(`${BASE_URL}/`)).text();
-    const $idx = cheerio.load(indexHtml);
-    assert.ok($idx('a[href="/stories"], [data-mode="stories"], #modeStoriesBtn').length >= 1, 'Discover/sidebar must expose Stories entry');
-
-    const chatHtml = await (await originalGlobalFetch(`${BASE_URL}/chat`)).text();
-    assert.match(chatHtml, /story|hud|slash|autoplay/i);
+  test('F12.4: Next.js Sidebar & Chat expose Story mode navigation and HUD components', async () => {
+    const sidebarSrc = readFileSync(path.join(REPO_ROOT, 'nextjs-frontend/components/layout/sidebar.tsx'), 'utf8');
+    assert.match(sidebarSrc, /href="\/stories"/);
+    const storyViewSrc = readFileSync(path.join(REPO_ROOT, 'nextjs-frontend/components/story/story-chat-view.tsx'), 'utf8');
+    assert.match(storyViewSrc, /StoryHud|StorySlashBar|StoryDrawer/);
   });
 
   test('F12.5: Next.js Story parity files & shared externalDir config exist cleanly', async () => {
@@ -2391,9 +2394,8 @@ describe('Tier 1 — Story Mode Feature Coverage (F1–F12)', () => {
     assert.match(nextConfig, /externalDir:\s*true/);
     for (const relPath of [
       'nextjs-frontend/types/story.ts',
-      'nextjs-frontend/app/stories/page.tsx',
-      'nextjs-frontend/app/stories/create/page.tsx',
-      'nextjs-frontend/app/stories/[storyId]/page.tsx',
+      'nextjs-frontend/lib/routes.ts',
+      'nextjs-frontend/scripts/build-app.mjs',
     ]) {
       assert.ok(existsSync(path.join(REPO_ROOT, relPath)), `Expected Next.js parity file: ${relPath}`);
     }
@@ -3162,11 +3164,13 @@ describe('Tier 2 — Story Mode Boundary & Corner Cases (F1–F12)', () => {
     assert.equal(res.status, 404);
   });
 
-  test('F12.B4: Story static JS & CSS assets return 200 with no-cache header', async () => {
-    for (const asset of ['/js/story-studio.js', '/js/story-lobby.js', '/css/story-studio.css']) {
+  test('F12.B4: Story UI ships in nextjs-frontend and the API gateway serves no legacy story assets', async () => {
+    for (const rel of ['styles/story-studio.css', 'components/story/story-studio.tsx', 'components/story/story-lobby.tsx']) {
+      assert.equal(existsSync(path.join(process.cwd(), 'nextjs-frontend', rel)), true, `${rel} must exist`);
+    }
+    for (const asset of ['/js/story-studio.js', '/js/story-lobby.js']) {
       const res = await originalGlobalFetch(`${BASE_URL}${asset}`);
-      assert.equal(res.status, 200, `Asset ${asset} should serve 200`);
-      assert.match(res.headers.get('cache-control') || '', /no-cache/);
+      assert.notEqual(res.status, 200, `Legacy asset ${asset} must not be served`);
     }
   });
 
@@ -3514,8 +3518,7 @@ describe('Tier 3 — Cross-Feature Pairwise Interactions (14)', () => {
     assert.ok(listRes.data.stories.some((s) => s.originType === 'wiki'));
     assert.ok(listRes.data.stories.some((s) => s.originType === 'original'));
 
-    const pageRes = await originalGlobalFetch(`${BASE_URL}/stories`);
-    assert.equal(pageRes.status, 200);
+    assert.equal(existsSync(path.join(process.cwd(), 'nextjs-frontend', 'app', 'stories', 'page.tsx')), true);
   });
 
   test('CF13 (F10 × F12): GET /api/chats (findAllLean) returns both Character & Story sessions with mode & storyId', async () => {

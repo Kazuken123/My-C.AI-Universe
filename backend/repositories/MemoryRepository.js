@@ -1,6 +1,6 @@
 import { BaseRepository } from './BaseRepository.js';
 import { CharacterMemory } from '../models/CharacterMemory.js';
-import { ValidationError } from '../ai/errors.js';
+import { ValidationError } from '../core/errors.js';
 
 /**
  * MemoryRepository Class

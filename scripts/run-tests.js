@@ -62,11 +62,14 @@ export function runTestFile(file, { root = projectRoot, timeout = DEFAULT_TIMEOU
       stderr: child.stderr || ''
     };
   } finally {
-    if (path.dirname(path.resolve(directory)) !== path.resolve(tmpdir()) ||
-        !path.basename(directory).startsWith('cai-test-')) {
-      throw new Error('Refusing cleanup outside the test temporary directory');
+    if (
+      path.dirname(path.resolve(directory)) === path.resolve(tmpdir()) &&
+      path.basename(directory).startsWith('cai-test-')
+    ) {
+      rmSync(directory, { recursive: true, force: true, maxRetries: 3 });
+    } else {
+      console.error('Refusing cleanup outside the test temporary directory:', directory);
     }
-    rmSync(directory, { recursive: true, force: true, maxRetries: 3 });
   }
 }
 

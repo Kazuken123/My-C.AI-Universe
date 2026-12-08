@@ -34,7 +34,7 @@ export const CHARACTER_CATEGORIES = [
 
 export type CharacterCategoryType = typeof CHARACTER_CATEGORIES[number];
 
-export { RELATIONSHIP_PRESETS as RELATIONSHIP_STAGE_PRESETS } from '../../frontend/js/relationship-contract.js';
+export { RELATIONSHIP_PRESETS as RELATIONSHIP_STAGE_PRESETS } from '../../shared/domain/relationship-contract.js';
 
 export const PRESET_AVATAR_SEEDS = [
   'CyberKnight',
