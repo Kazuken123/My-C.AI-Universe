@@ -237,7 +237,53 @@ export function createUniverseControls(env = globalThis) {
     let frame;
     let statusTimer;
     let swipeTimer;
+    let scrollAnimFrame = 0;
+    let scrollAnimTarget = null;
+    const isRealBrowser = typeof globalThis.window !== 'undefined' && window === globalThis.window && typeof performance !== 'undefined';
     const cards = () => [...track.querySelectorAll(':scope > .bento-cell:has([data-char-card])')];
+
+    function cancelScrollAnim() {
+      if (scrollAnimFrame) {
+        cancelAnimationFrame(scrollAnimFrame);
+        scrollAnimFrame = 0;
+      }
+      scrollAnimTarget = null;
+    }
+
+    function animateScrollTo(targetLeft, durationMs = 460) {
+      const maxLeft = Math.max(0, track.scrollWidth - track.clientWidth);
+      const clampedTarget = Math.max(0, Math.min(maxLeft, targetLeft));
+      if (!isRealBrowser || !motionAllowed()) {
+        track.scrollTo({ left: clampedTarget, behavior: motionAllowed() ? 'smooth' : 'instant' });
+        return;
+      }
+      cancelScrollAnim();
+      const startLeft = track.scrollLeft;
+      const distance = clampedTarget - startLeft;
+      if (Math.abs(distance) < 1) {
+        track.scrollLeft = clampedTarget;
+        queueUpdate();
+        return;
+      }
+      scrollAnimTarget = clampedTarget;
+      const startTime = performance.now();
+      const step = (now) => {
+        const elapsed = Math.max(0, now - startTime);
+        const t = Math.min(1, elapsed / durationMs);
+        // Smooth ease-out quartic curve that always animates regardless of OS reduced-motion overrides
+        const eased = 1 - Math.pow(1 - t, 4);
+        track.scrollLeft = startLeft + distance * eased;
+        if (t < 1) {
+          scrollAnimFrame = requestAnimationFrame(step);
+        } else {
+          track.scrollLeft = clampedTarget;
+          scrollAnimFrame = 0;
+          scrollAnimTarget = null;
+          queueUpdate();
+        }
+      };
+      scrollAnimFrame = requestAnimationFrame(step);
+    }
 
     function preloadUpcomingCards() {
       try {
@@ -306,9 +352,15 @@ export function createUniverseControls(env = globalThis) {
         swipeTimer = setTimeout(() => {
           rail.classList.remove('is-swiping');
           delete rail.dataset.swipeDir;
-        }, 360);
+        }, 480);
       }
-      track.scrollBy({ left: direction * stride * count, behavior: motionAllowed() ? 'smooth' : 'instant' });
+      const delta = direction * stride * count;
+      if (isRealBrowser && motionAllowed()) {
+        const baseLeft = scrollAnimTarget !== null ? scrollAnimTarget : track.scrollLeft;
+        animateScrollTo(baseLeft + delta, 460);
+      } else {
+        track.scrollBy({ left: delta, behavior: motionAllowed() ? 'smooth' : 'instant' });
+      }
     }
     previous.addEventListener('click', () => move(-1), { signal });
     previous.addEventListener('pointerenter', preloadUpcomingCards, { signal });
@@ -316,17 +368,20 @@ export function createUniverseControls(env = globalThis) {
     next.addEventListener('pointerenter', preloadUpcomingCards, { signal });
     next.addEventListener('focus', preloadUpcomingCards, { signal });
     next.addEventListener('touchstart', preloadUpcomingCards, { passive: true, signal });
+    track.addEventListener('wheel', cancelScrollAnim, { passive: true, signal });
+    track.addEventListener('touchstart', cancelScrollAnim, { passive: true, signal });
+    track.addEventListener('pointerdown', cancelScrollAnim, { passive: true, signal });
     track.addEventListener('scroll', queueUpdate, { passive: true, signal });
     track.addEventListener('keydown', event => {
       if (event.target !== track) return;
       if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') { event.preventDefault(); move(event.key === 'ArrowRight' ? 1 : -1); }
-      if (event.key === 'Home' || event.key === 'End') { event.preventDefault(); track.scrollTo({ left: event.key === 'Home' ? 0 : track.scrollWidth, behavior: motionAllowed() ? 'smooth' : 'instant' }); }
+      if (event.key === 'Home' || event.key === 'End') { event.preventDefault(); animateScrollTo(event.key === 'Home' ? 0 : track.scrollWidth, 480); }
     }, { signal });
     const size = new ResizeObserver(queueUpdate); size.observe(track);
     const content = new MutationObserver(queueUpdate); content.observe(track, { childList: true, attributes: true, attributeFilter: ['aria-busy'] });
     update();
     preloadUpcomingCards();
-    return () => { controller.abort(); size.disconnect(); content.disconnect(); cancelAnimationFrame(frame); clearTimeout(statusTimer); clearTimeout(swipeTimer); };
+    return () => { controller.abort(); cancelScrollAnim(); size.disconnect(); content.disconnect(); cancelAnimationFrame(frame); clearTimeout(statusTimer); clearTimeout(swipeTimer); };
   }
   const scan = () => {
     for (const collection of [islands, rails]) for (const [element, cleanup] of collection) if (!element.isConnected) { cleanup(); collection.delete(element); }

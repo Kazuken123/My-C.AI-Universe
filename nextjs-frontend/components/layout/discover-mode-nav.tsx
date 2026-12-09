@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   peekDiscoverTransition,
   recordDiscoverTransition,
@@ -15,11 +16,15 @@ interface ThumbMetrics {
   ready: boolean;
 }
 
+const LEAVE_DELAY_MS = 155;
+
 export function DiscoverModeNav({ active }: { active: DiscoverMode }) {
+  const router = useRouter();
   const navRef = useRef<HTMLElement>(null);
   const charRef = useRef<HTMLAnchorElement>(null);
   const storyRef = useRef<HTMLAnchorElement>(null);
   const hasMountedRef = useRef(false);
+  const navTimerRef = useRef<number | null>(null);
 
   const [displayMode, setDisplayMode] = useState<DiscoverMode>(active);
   const [thumb, setThumb] = useState<ThumbMetrics>({
@@ -32,6 +37,15 @@ export function DiscoverModeNav({ active }: { active: DiscoverMode }) {
   useEffect(() => {
     setDisplayMode(active);
   }, [active]);
+
+  useEffect(() => {
+    return () => {
+      if (navTimerRef.current !== null) {
+        window.clearTimeout(navTimerRef.current);
+        navTimerRef.current = null;
+      }
+    };
+  }, []);
 
   const measureMode = useCallback((mode: DiscoverMode): { x: number; width: number } | null => {
     const target = mode === 'characters' ? charRef.current : storyRef.current;
@@ -130,10 +144,40 @@ export function DiscoverModeNav({ active }: { active: DiscoverMode }) {
     return () => observer.disconnect();
   }, [displayMode, measureMode]);
 
-  const handleSelect = (target: DiscoverMode) => {
-    if (target === active) return;
+  const handleSelect = (
+    event: React.MouseEvent<HTMLAnchorElement>,
+    target: DiscoverMode,
+    href: string
+  ) => {
+    if (target === active) {
+      event.preventDefault();
+      return;
+    }
     recordDiscoverTransition(active, target);
     setDisplayMode(target);
+
+    if (
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey ||
+      event.button !== 0
+    ) {
+      return;
+    }
+
+    event.preventDefault();
+    const container = navRef.current?.closest('.content-container');
+    if (container) {
+      container.setAttribute('data-leave-dir', target === 'stories' ? 'to-left' : 'to-right');
+    }
+    if (navTimerRef.current !== null) {
+      window.clearTimeout(navTimerRef.current);
+    }
+    navTimerRef.current = window.setTimeout(() => {
+      navTimerRef.current = null;
+      router.push(href);
+    }, LEAVE_DELAY_MS);
   };
 
   return (
@@ -161,7 +205,7 @@ export function DiscoverModeNav({ active }: { active: DiscoverMode }) {
       <Link
         ref={charRef}
         href="/"
-        onClick={() => handleSelect('characters')}
+        onClick={(e) => handleSelect(e, 'characters', '/')}
         className={`discover-mode-btn ${displayMode === 'characters' ? 'active' : ''}`}
         aria-current={active === 'characters' ? 'page' : undefined}
       >
@@ -170,7 +214,7 @@ export function DiscoverModeNav({ active }: { active: DiscoverMode }) {
       <Link
         ref={storyRef}
         href="/stories"
-        onClick={() => handleSelect('stories')}
+        onClick={(e) => handleSelect(e, 'stories', '/stories')}
         className={`discover-mode-btn ${displayMode === 'stories' ? 'active' : ''}`}
         aria-current={active === 'stories' ? 'page' : undefined}
       >

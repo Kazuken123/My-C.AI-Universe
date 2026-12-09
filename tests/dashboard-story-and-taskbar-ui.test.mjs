@@ -39,19 +39,18 @@ test('Stories catalog keeps Oshi no Ko in the stories grid and wires discover mo
   assert.match(atlasCss, /\.orbit-discover\[data-discover-mode="stories"\]\s+\.bento-character-grid\.character-track\s*\{/);
 });
 
-test('Character rail uses hover-only progressive edge blur rectangles and pure horizontal scroll without bounce keyframes', () => {
+test('Character rail uses hover-only pure black edge gradients without white blur haze or bounce keyframes', () => {
   const orbitCss = read('nextjs-frontend/styles/orbit.css');
+  const orbitMotionJs = read('nextjs-frontend/lib/scene/orbit-motion.js');
 
   assert.match(orbitCss, /\.rail-arrow\s*\{[^}]*border-radius:\s*0;[^}]*opacity:\s*0;/s);
   assert.doesNotMatch(orbitCss, /\.rail-arrow\s*\{[^}]*border-radius:\s*999px/s);
   assert.match(orbitCss, /\.character-rail:hover\s+\.rail-arrow[\s\S]*?opacity:\s*1;/);
-  assert.match(orbitCss, /\.rail-arrow::before\s*\{[^}]*backdrop-filter:\s*blur\(/s);
-  assert.match(orbitCss, /\.rail-arrow::after\s*\{[^}]*backdrop-filter:\s*blur\(/s);
-  assert.match(orbitCss, /\.rail-prev::before\s*\{[^}]*mask-image:\s*linear-gradient\(/s);
-  assert.match(orbitCss, /\.rail-prev::after\s*\{[^}]*mask-image:\s*linear-gradient\(/s);
-  assert.match(orbitCss, /\.rail-next::before\s*\{[^}]*mask-image:\s*linear-gradient\(/s);
-  assert.match(orbitCss, /\.rail-next::after\s*\{[^}]*mask-image:\s*linear-gradient\(/s);
+  assert.match(orbitCss, /\.rail-prev::before\s*\{[^}]*background:\s*linear-gradient\(90deg,\s*rgba\(4,\s*5,\s*10,/s);
+  assert.match(orbitCss, /\.rail-next::before\s*\{[^}]*background:\s*linear-gradient\(270deg,\s*rgba\(4,\s*5,\s*10,/s);
+  assert.doesNotMatch(orbitCss, /\.rail-arrow::(?:before|after)\s*\{[^}]*backdrop-filter:/s);
   assert.doesNotMatch(orbitCss, /orbitRailSwipeNext|orbitRailSwipePrev/);
+  assert.match(orbitMotionJs, /function animateScrollTo/);
 });
 
 test('Taskbar, switch, search, and Scene spark are glassy black with right-fading taskbar glass gradient and zero purple', () => {
@@ -103,7 +102,7 @@ test('Sidebar account area uses compact unified card with bounded 34px avatar an
   assert.match(baseCss, /\.persona-badge-sub\s+img\s*\{[^}]*object-fit:\s*cover;/s);
 });
 
-test('Characters <-> Stories switch renders sliding glass thumb and directional stage motion with reduced-motion fallback', () => {
+test('Characters <-> Stories switch renders sliding glass thumb, exit/enter choreography, and stays active regardless of OS reduced-motion', () => {
   const discoverNav = read('nextjs-frontend/components/layout/discover-mode-nav.tsx');
   const charCatalog = read('nextjs-frontend/components/characters/character-catalog.tsx');
   const storyCatalog = read('nextjs-frontend/components/story/story-catalog.tsx');
@@ -112,14 +111,18 @@ test('Characters <-> Stories switch renders sliding glass thumb and directional 
   assert.ok(discoverNav.includes('className="discover-mode-thumb"'));
   assert.ok(discoverNav.includes('recordDiscoverTransition'));
   assert.ok(discoverNav.includes('peekDiscoverTransition'));
+  assert.ok(discoverNav.includes('data-leave-dir'));
   assert.ok(charCatalog.includes('consumeDiscoverTransition'));
   assert.ok(charCatalog.includes('data-enter-dir={enterDir}'));
   assert.ok(storyCatalog.includes('consumeDiscoverTransition'));
   assert.ok(storyCatalog.includes('data-enter-dir={enterDir}'));
 
-  assert.match(atlasCss, /\.discover-mode-thumb\s*\{[^}]*transition:[^}]*transform 260ms/s);
+  assert.match(atlasCss, /\.discover-mode-thumb\s*\{[^}]*transition:[^}]*transform 340ms/s);
   assert.match(atlasCss, /\.discover-mode-btn:active\s*\{[^}]*transform:\s*scale\(0\.96\)/s);
   assert.match(atlasCss, /@keyframes discoverEnterFromRight/);
   assert.match(atlasCss, /@keyframes discoverEnterFromLeft/);
-  assert.match(atlasCss, /@media \(prefers-reduced-motion: reduce\)/);
+  assert.match(atlasCss, /@keyframes discoverLeaveToLeft/);
+  assert.match(atlasCss, /@keyframes discoverLeaveToRight/);
+  assert.match(atlasCss, /animation-timeline:\s*auto\s*!important;/);
+  assert.doesNotMatch(atlasCss, /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[^}]*discover-mode-thumb/s);
 });

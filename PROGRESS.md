@@ -1,5 +1,18 @@
 # 📈 Project Progress & Architecture Log — My C.AI Universe
 
+## 2026-12-09 - Pure-Black Rail Edge Gradients, rAF Smooth Rail Scrolling & OS-Reduced-Motion-Resilient Mode Transitions
+
+- **Pure-Black `<` / `>` Hover Edge Gradients (`nextjs-frontend/styles/orbit.css`)**:
+  - Removed the double stacked `backdrop-filter: blur(8px/22px) saturate(125%/135%)` pseudo-element haze layers on `.rail-arrow::before` / `.rail-arrow::after` that produced a white frosted band over bright character cards on hover, keeping only a single deep pure-black directional fade gradient (`rgba(4, 5, 10, 0.94)` -> `0`) on `.rail-prev::before` and `.rail-next::before`.
+- **Smooth Quartic-Eased `<` / `>` Character Rail Motion (`nextjs-frontend/lib/scene/orbit-motion.js`)**:
+  - Replaced Chromium's OS-gated native `track.scrollBy({ behavior: 'smooth' })` (which Windows silently downgrades to a `0ms` teleport when OS reduced-motion is enabled) with a cancellable `requestAnimationFrame` ease-out quartic horizontal scroll animator (`animateScrollTo`, `460ms`, cancelled cleanly on user wheel/touch/pointerdown or re-click).
+- **Visible `Characters` ↔ `Stories` Exit/Enter Choreography (`nextjs-frontend/components/layout/discover-mode-nav.tsx`, `nextjs-frontend/styles/atlas.css`)**:
+  - Removed `@media (prefers-reduced-motion: reduce)` kill-switches on `.discover-mode-thumb`, `.discover-mode-btn`, and `.content-container[data-enter-dir]` (matching `orbit-motion.js`'s explicit motion policy), and added `animation-timeline: auto !important` so `.orbit-roster`'s scroll-driven `view()` timeline cannot suppress horizontal entry animations.
+  - Added a `155ms` outgoing slide (`data-leave-dir="to-left"|"to-right"`, `discoverLeaveToLeft`/`discoverLeaveToRight`) paired with a `340ms` gliding glass thumb and `380ms` incoming directional sweep (`±48px`, `scale(0.986)` -> `1`).
+- **Verification**:
+  - Live `1440×900` isolated local SQLite browser verification confirmed pure-black `<` / `>` hover edges with zero white haze, continuous intermediate scroll trajectory (`313.60 -> -348.80 -> -557.60 -> -662.40 -> -704.80 -> -718.40` forward and back), and active `data-leave-dir` / `data-enter-dir` + `data-animate="true"` sliding thumb across `/` ↔ `/stories`.
+  - Updated `tests/dashboard-story-and-taskbar-ui.test.mjs`; all unit, lint, typecheck, build, and root test suites verified clean.
+
 ## 2026-12-09 - Sidebar Account Card Fix & Characters ↔ Stories Switching Motion
 
 - **Sidebar Account Area Fix (`nextjs-frontend/components/layout/sidebar.tsx`, `nextjs-frontend/styles/base.css`)**:
