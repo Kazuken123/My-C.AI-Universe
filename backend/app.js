@@ -270,36 +270,98 @@ export class ApplicationServer {
         next();
       });
 
-      this.app.use(express.static(this.staticWebDir));
+      // Directories such as out/stories/ coexist with out/stories.html in a Next export,
+      // so directory redirects are disabled and clean URLs are resolved below.
+      this.app.use(express.static(this.staticWebDir, { redirect: false, index: 'index.html' }));
 
-      const staticPageMap = [
-        { routes: ['/', '/dashboard', '/characters', '/stories'], candidates: ['index.html'] },
-        { routes: ['/chat'], candidates: ['chat.html', path.join('chat', 'index.html')] },
-        { routes: ['/auth', '/login'], candidates: ['auth.html', path.join('auth', 'index.html')] },
-        { routes: ['/profile-setup', '/setup'], candidates: ['profile-setup.html', path.join('profile-setup', 'index.html')] },
-        { routes: ['/reset-password', '/forgot-password'], candidates: ['reset-password.html', path.join('reset-password', 'index.html')] },
-        { routes: ['/create'], candidates: ['create.html', path.join('create', 'index.html')] },
-        { routes: ['/chats'], candidates: ['chats.html', path.join('chats', 'index.html')] },
-        { routes: ['/personas'], candidates: ['personas.html', path.join('personas', 'index.html')] },
-        { routes: ['/create-story'], candidates: ['create-story.html', path.join('create-story', 'index.html')] },
-        { routes: ['/story'], candidates: ['story.html', path.join('story', 'index.html')] }
-      ];
+      const pageAliases = {
+        '/dashboard': '/',
+        '/login': '/auth',
+        '/setup': '/profile-setup',
+        '/forgot-password': '/reset-password',
+        '/create-story': '/stories/create',
+        '/story': '/stories'
+      };
 
-      for (const entry of staticPageMap) {
-        this.app.get(entry.routes, (_req, res, next) => {
-          for (const rel of entry.candidates) {
-            const fullPath = path.join(this.staticWebDir, rel);
-            if (fs.existsSync(fullPath)) {
-              return res.sendFile(fullPath);
-            }
-          }
-          return next();
-        });
-      }
+      this.app.get(/.*/, (req, res, next) => {
+        if (req.path.startsWith('/api/')) return next();
+        const page = this.#resolveStaticPage(pageAliases[req.path] || req.path);
+        if (page) return res.sendFile(page);
+        const redirectTarget = this.#resolveDynamicExportRedirect(req);
+        if (redirectTarget) return res.redirect(302, redirectTarget);
+        return next();
+      });
     }
   }
 
+  #resolveDynamicExportRedirect(req) {
+    const storyChatMatch = req.path.match(/^\/chat\/story\/([^/]+)\/?$/);
+    if (storyChatMatch) {
+      const id = this.#safeDecodeSegment(storyChatMatch[1]);
+      if (id && id !== '_shell') return this.#buildQueryRedirect('/chat/story', id, req.query);
+    }
+    const charChatMatch = req.path.match(/^\/chat\/([^/]+)\/?$/);
+    if (charChatMatch) {
+      const id = this.#safeDecodeSegment(charChatMatch[1]);
+      if (id && id !== 'story' && id !== '_shell') return this.#buildQueryRedirect('/chat', id, req.query);
+    }
+    const storyLobbyMatch = req.path.match(/^\/stories\/([^/]+)\/?$/);
+    if (storyLobbyMatch) {
+      const id = this.#safeDecodeSegment(storyLobbyMatch[1]);
+      if (id && id !== 'create' && id !== '_shell') return this.#buildQueryRedirect('/stories', id, req.query);
+    }
+    return null;
+  }
+
+  #buildQueryRedirect(basePath, id, query = {}) {
+    const params = new URLSearchParams();
+    params.set('id', id);
+    for (const [key, val] of Object.entries(query || {})) {
+      if (key === 'id' || val === undefined || val === null) continue;
+      if (Array.isArray(val)) {
+        for (const item of val) params.append(key, String(item));
+      } else {
+        params.set(key, String(val));
+      }
+    }
+    return `${basePath}?${params.toString()}`;
+  }
+
+  #safeDecodeSegment(segment) {
+    try {
+      return decodeURIComponent(segment).trim();
+    } catch {
+      return null;
+    }
+  }
+
+  #resolveStaticPage(urlPath) {
+    let decoded;
+    try {
+      decoded = decodeURIComponent(urlPath);
+    } catch {
+      return null;
+    }
+    const clean = decoded.replace(/\/+$/, '');
+    const candidates = clean ? [`${clean}.html`, `${clean}/index.html`] : ['index.html'];
+    for (const rel of candidates) {
+      const fullPath = path.resolve(this.staticWebDir, `.${path.posix.sep}${rel.replace(/^\/+/, '')}`);
+      if (!fullPath.startsWith(this.staticWebDir + path.sep)) continue;
+      if (fs.existsSync(fullPath) && fs.statSync(fullPath).isFile()) return fullPath;
+    }
+    return null;
+  }
+
   #configureErrorHandling() {
+    this.app.use((req, res, next) => {
+      const wantsPage = req.method === 'GET' && !req.path.startsWith('/api/') && req.accepts(['html', 'json']) === 'html';
+      const notFoundPage = this.staticWebDir ? path.join(this.staticWebDir, '404.html') : null;
+      if (wantsPage && notFoundPage && fs.existsSync(notFoundPage)) {
+        return res.status(404).sendFile(notFoundPage);
+      }
+      return next();
+    });
+
     this.app.use((_req, res) => {
       res.status(404).json({
         error: { message: 'Route not found', code: 404 }

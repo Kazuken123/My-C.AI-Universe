@@ -1,5 +1,21 @@
 # 📈 Project Progress & Architecture Log — My C.AI Universe
 
+## 2026-12-09 - Render Single-Service Next.js Static Export Build, Clean-URL Routing & Fontshare CSP Fix
+
+- **Root Cause Diagnosis (`https://my-c-ai-universe.onrender.com/`)**:
+  - Render hosts the production deployment as a single Node/Express Web Service (`npm install` -> `node server.js`). While `/healthz` (`200 OK`) and `/api/health` (`200 OK`, connected to Turso) stayed healthy, retiring the committed `frontend/` directory in `fa4f9b5` left `nextjs-frontend/out/` (gitignored) unbuilt during Render's root `npm install`. `resolveDefaultStaticWebDir()` in `backend/app.js` therefore resolved `this.staticWebDir = null`, causing `/` and all browser routes to fall through to Express's JSON `404` handler (`{"error":{"message":"Route not found","code":404}}`).
+  - Secondary Next.js static export behaviors identified during local smoke testing:
+    1. Next.js `output: 'export'` emits sibling files and directories (`out/stories.html` alongside `out/stories/create.html`), causing default `express.static` to issue `301 /stories/` directory redirects instead of serving `stories.html`.
+    2. Direct web path bookmarks (`/chat/:characterId`, `/chat/story/:storyId`, `/stories/:storyId`) require `302` redirects to their static query entrypoints (`/chat?id=...`, `/chat/story?id=...`, `/stories?id=...`) because only `_shell.html` exists under dynamic segments in `out/`.
+    3. `nextjs-frontend/app/globals.css` imports `General Sans`, `Cabinet Grotesk`, and `Satoshi` from `https://api.fontshare.com` / `https://cdn.fontshare.com`, which needed to be allowlisted in `backend/middlewares/security.js` CSP (`style-src` and `font-src`).
+- **Fixes Implemented (`scripts/render-postinstall.mjs`, `package.json`, `backend/app.js`, `backend/middlewares/security.js`, `tests/static-export-serving.test.mjs`)**:
+  - Added `scripts/render-postinstall.mjs` wired to `"postinstall"` in root `package.json` (plus `"build:web"`): when `RENDER === 'true'` (and `SKIP_FRONTEND_BUILD !== '1'`), root `npm install` installs `nextjs-frontend` dependencies (`--include=dev`) and executes `npm run build:app` to produce `nextjs-frontend/out/` prior to server boot, remaining a fast ~120ms no-op in local dev, CI, and test suites.
+  - Updated `backend/app.js` static hosting to disable `express.static` directory redirects (`{ redirect: false, index: 'index.html' }`), resolve clean routes and legacy aliases safely via `#resolveStaticPage()` with path-traversal protection, redirect dynamic bookmark paths (`/chat/:id`, `/chat/story/:id`, `/stories/:id`) to their static query shells while preserving query parameters, and return `out/404.html` on missing HTML routes while keeping JSON `404` for `/api/*`.
+  - Allowlisted `https://api.fontshare.com` (`style-src`) and `https://cdn.fontshare.com` (`font-src`) in `securityHeadersMiddleware()`.
+- **Verification**:
+  - Added `tests/static-export-serving.test.mjs` (Red -> Green TDD) covering clean URLs, `/stories` vs `/stories/create` sibling resolution, legacy aliases, dynamic deep-link `302` redirects with preserved query strings, Fontshare CSP headers, HTML `404.html` vs JSON `/api/*` `404`, traversal blocking, and `shouldBuildFrontend()` env gating.
+  - Smoke-tested a real 22-page `nextjs-frontend/out/` build through `ApplicationServer` across 17 live routes (`ALL ROUTES OK`), cleaned `nextjs-frontend/out/`, and verified `npm run lint`, `npm run check` (`241/241` JS files, `0` architecture violations), and `npm test` (`79/79` test files passed).
+
 ## 2026-12-08 - Enterprise Architecture Hardening, High-Capacity Scaling & Unified Next.js Web/App Frontend (v2.8.0)
 
 - **Single-Frontend Consolidation onto `nextjs-frontend/` (Web + Static Mobile/Desktop Export)**:
