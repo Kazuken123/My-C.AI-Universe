@@ -87,3 +87,39 @@ test('Taskbar, switch, search, and Scene spark are glassy black with right-fadin
   // Sidebar storyline search glassy black
   assert.match(atlasCss, /\.sidebar-storylines-filter-input\s*\{[^}]*background:\s*linear-gradient\(180deg,[^}]*backdrop-filter:\s*blur\(/s);
 });
+
+test('Sidebar account area uses compact unified card with bounded 34px avatar and no duplicate persona pill', () => {
+  const sidebarTsx = read('nextjs-frontend/components/layout/sidebar.tsx');
+  const baseCss = read('nextjs-frontend/styles/base.css');
+
+  assert.ok(sidebarTsx.includes('className="sidebar-unified-card"'));
+  assert.ok(sidebarTsx.includes('className="unified-avatar-anchor"'));
+  assert.ok(sidebarTsx.includes('className="unified-user-meta"'));
+  assert.ok(!sidebarTsx.includes('className="auth-user-meta-wrap"'), 'Must not regress to unstyled auth-user-meta-wrap');
+  assert.ok(!sidebarTsx.includes('className="sidebar-footer-row"'), 'Must not stack duplicate persona-pill row below account card');
+
+  assert.match(baseCss, /\.auth-user-avatar-tag,\s*\.unified-avatar-anchor\s+\.auth-user-avatar-tag\s*\{[^}]*width:\s*34px;[^}]*height:\s*34px;/s);
+  assert.match(baseCss, /\.sidebar\.collapsed\s+\.unified-user-meta/);
+  assert.match(baseCss, /\.persona-badge-sub\s+img\s*\{[^}]*object-fit:\s*cover;/s);
+});
+
+test('Characters <-> Stories switch renders sliding glass thumb and directional stage motion with reduced-motion fallback', () => {
+  const discoverNav = read('nextjs-frontend/components/layout/discover-mode-nav.tsx');
+  const charCatalog = read('nextjs-frontend/components/characters/character-catalog.tsx');
+  const storyCatalog = read('nextjs-frontend/components/story/story-catalog.tsx');
+  const atlasCss = read('nextjs-frontend/styles/atlas.css');
+
+  assert.ok(discoverNav.includes('className="discover-mode-thumb"'));
+  assert.ok(discoverNav.includes('recordDiscoverTransition'));
+  assert.ok(discoverNav.includes('peekDiscoverTransition'));
+  assert.ok(charCatalog.includes('consumeDiscoverTransition'));
+  assert.ok(charCatalog.includes('data-enter-dir={enterDir}'));
+  assert.ok(storyCatalog.includes('consumeDiscoverTransition'));
+  assert.ok(storyCatalog.includes('data-enter-dir={enterDir}'));
+
+  assert.match(atlasCss, /\.discover-mode-thumb\s*\{[^}]*transition:[^}]*transform 260ms/s);
+  assert.match(atlasCss, /\.discover-mode-btn:active\s*\{[^}]*transform:\s*scale\(0\.96\)/s);
+  assert.match(atlasCss, /@keyframes discoverEnterFromRight/);
+  assert.match(atlasCss, /@keyframes discoverEnterFromLeft/);
+  assert.match(atlasCss, /@media \(prefers-reduced-motion: reduce\)/);
+});

@@ -1,9 +1,13 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { sortStoryCatalog } from '../../../shared/domain/story-catalog.js';
 import { DiscoverModeNav } from '@/components/layout/discover-mode-nav';
+import {
+  consumeDiscoverTransition,
+  type DiscoverEnterDirection,
+} from '@/lib/discover-transition';
 import type { StorySummaryWithLike } from '@/types/story';
 import { api } from '@/lib/api';
 import { formatCount } from '@/lib/character-utils';
@@ -34,6 +38,12 @@ export function StoryCatalog() {
   const [originFilter, setOriginFilter] = useState<OriginFilter>('all');
   const [sort, setSort] = useState<'popular' | 'likes' | 'newest'>('popular');
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [enterDir, setEnterDir] = useState<DiscoverEnterDirection>('none');
+
+  useLayoutEffect(() => {
+    const dir = consumeDiscoverTransition('stories');
+    if (dir !== 'none') setEnterDir(dir);
+  }, []);
 
   const fetchStories = useCallback(async () => {
     const req = ++requestId.current;
@@ -120,7 +130,11 @@ export function StoryCatalog() {
   const gridStories = sortStoryCatalog(stories, sort);
 
   return (
-    <div className="content-container atlas-workspace">
+    <div
+      className="content-container atlas-workspace"
+      data-discover-mode="stories"
+      data-enter-dir={enterDir}
+    >
       <DiscoverModeNav active="stories" />
       <header className="discover-topbar universe-searchbar">
         <div className="topbar-title-group">

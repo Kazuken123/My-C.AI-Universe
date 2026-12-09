@@ -1,10 +1,181 @@
-import Link from 'next/link';
+'use client';
 
-export function DiscoverModeNav({ active }: { active: 'characters' | 'stories' }) {
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import Link from 'next/link';
+import {
+  peekDiscoverTransition,
+  recordDiscoverTransition,
+  type DiscoverMode,
+} from '@/lib/discover-transition';
+
+interface ThumbMetrics {
+  x: number;
+  width: number;
+  animate: boolean;
+  ready: boolean;
+}
+
+export function DiscoverModeNav({ active }: { active: DiscoverMode }) {
+  const navRef = useRef<HTMLElement>(null);
+  const charRef = useRef<HTMLAnchorElement>(null);
+  const storyRef = useRef<HTMLAnchorElement>(null);
+  const hasMountedRef = useRef(false);
+
+  const [displayMode, setDisplayMode] = useState<DiscoverMode>(active);
+  const [thumb, setThumb] = useState<ThumbMetrics>({
+    x: 0,
+    width: 0,
+    animate: false,
+    ready: false,
+  });
+
+  useEffect(() => {
+    setDisplayMode(active);
+  }, [active]);
+
+  const measureMode = useCallback((mode: DiscoverMode): { x: number; width: number } | null => {
+    const target = mode === 'characters' ? charRef.current : storyRef.current;
+    if (!target) return null;
+    return {
+      x: target.offsetLeft,
+      width: target.offsetWidth,
+    };
+  }, []);
+
+  useLayoutEffect(() => {
+    const targetMetrics = measureMode(displayMode);
+    if (!targetMetrics) return;
+
+    if (!hasMountedRef.current) {
+      hasMountedRef.current = true;
+      const { from } = peekDiscoverTransition(active);
+      const startMetrics = from && from !== active ? measureMode(from) : null;
+      if (startMetrics) {
+        setThumb({
+          x: startMetrics.x,
+          width: startMetrics.width,
+          animate: false,
+          ready: true,
+        });
+        let frame2 = 0;
+        const frame1 = window.requestAnimationFrame(() => {
+          frame2 = window.requestAnimationFrame(() => {
+            const settled = measureMode(active);
+            if (!settled) return;
+            setThumb({
+              x: settled.x,
+              width: settled.width,
+              animate: true,
+              ready: true,
+            });
+          });
+        });
+        return () => {
+          window.cancelAnimationFrame(frame1);
+          if (frame2) window.cancelAnimationFrame(frame2);
+        };
+      }
+
+      setThumb({
+        x: targetMetrics.x,
+        width: targetMetrics.width,
+        animate: false,
+        ready: true,
+      });
+      return;
+    }
+
+    setThumb({
+      x: targetMetrics.x,
+      width: targetMetrics.width,
+      animate: true,
+      ready: true,
+    });
+  }, [active, displayMode, measureMode]);
+
+  useEffect(() => {
+    const nav = navRef.current;
+    if (!nav || typeof ResizeObserver === 'undefined') return;
+    let skippedInitial = false;
+    const sync = () => {
+      const m = measureMode(displayMode);
+      if (!m) return;
+      setThumb((prev) => {
+        if (
+          prev.ready &&
+          Math.abs(m.x - prev.x) < 0.5 &&
+          Math.abs(m.width - prev.width) < 0.5
+        ) {
+          return prev;
+        }
+        return {
+          x: m.x,
+          width: m.width,
+          animate: false,
+          ready: prev.ready || m.width > 0,
+        };
+      });
+    };
+    const observer = new ResizeObserver(() => {
+      if (!skippedInitial) {
+        skippedInitial = true;
+        return;
+      }
+      sync();
+    });
+    observer.observe(nav);
+    if (document.fonts && document.fonts.status !== 'loaded') {
+      document.fonts.ready.then(sync).catch(() => {});
+    }
+    return () => observer.disconnect();
+  }, [displayMode, measureMode]);
+
+  const handleSelect = (target: DiscoverMode) => {
+    if (target === active) return;
+    recordDiscoverTransition(active, target);
+    setDisplayMode(target);
+  };
+
   return (
-    <nav className="atlas-discover-mode-toggle" aria-label="Discover mode">
-      <Link href="/" className={`discover-mode-btn ${active === 'characters' ? 'active' : ''}`} aria-current={active === 'characters' ? 'page' : undefined}>Characters</Link>
-      <Link href="/stories" className={`discover-mode-btn ${active === 'stories' ? 'active' : ''}`} aria-current={active === 'stories' ? 'page' : undefined}>Stories</Link>
+    <nav
+      ref={navRef}
+      className="atlas-discover-mode-toggle"
+      aria-label="Discover mode"
+      data-active-mode={displayMode}
+      data-thumb-ready={thumb.ready ? 'true' : 'false'}
+    >
+      <span
+        className="discover-mode-thumb"
+        aria-hidden="true"
+        data-animate={thumb.animate ? 'true' : 'false'}
+        style={
+          thumb.ready
+            ? {
+                width: `${thumb.width}px`,
+                transform: `translate3d(${thumb.x}px, 0, 0)`,
+                opacity: 1,
+              }
+            : { opacity: 0 }
+        }
+      />
+      <Link
+        ref={charRef}
+        href="/"
+        onClick={() => handleSelect('characters')}
+        className={`discover-mode-btn ${displayMode === 'characters' ? 'active' : ''}`}
+        aria-current={active === 'characters' ? 'page' : undefined}
+      >
+        Characters
+      </Link>
+      <Link
+        ref={storyRef}
+        href="/stories"
+        onClick={() => handleSelect('stories')}
+        className={`discover-mode-btn ${displayMode === 'stories' ? 'active' : ''}`}
+        aria-current={active === 'stories' ? 'page' : undefined}
+      >
+        Stories
+      </Link>
     </nav>
   );
 }

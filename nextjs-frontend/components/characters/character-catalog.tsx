@@ -1,8 +1,12 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { DiscoverModeNav } from '@/components/layout/discover-mode-nav';
+import {
+  consumeDiscoverTransition,
+  type DiscoverEnterDirection,
+} from '@/lib/discover-transition';
 import { flushSync } from 'react-dom';
 import type { Character, CharacterSortOption } from '@/types/character';
 import { CharacterCard } from './character-card';
@@ -27,6 +31,12 @@ export function CharacterCatalog() {
   const [search, setSearch] = useState('');
   const [activeCategory, setActiveCategory] = useState('All Canon');
   const [sort, setSort] = useState<CharacterSortOption>('popular');
+  const [enterDir, setEnterDir] = useState<DiscoverEnterDirection>('none');
+
+  useLayoutEffect(() => {
+    const dir = consumeDiscoverTransition('characters');
+    if (dir !== 'none') setEnterDir(dir);
+  }, []);
 
   const fetchCharacters = useCallback(async () => {
     const currentRequest = ++requestId.current;
@@ -73,7 +83,11 @@ export function CharacterCatalog() {
   const hasFilters = Boolean(search || activeCategory !== 'All Canon');
 
   return (
-    <div className="content-container orbit-discover">
+    <div
+      className="content-container orbit-discover"
+      data-discover-mode="characters"
+      data-enter-dir={enterDir}
+    >
       <DiscoverModeNav active="characters" />
       <header className="discover-topbar universe-searchbar">
         <div className="topbar-title-group"><span className="topbar-index">YOUR UNIVERSE</span><span className="topbar-heading">Discover</span></div>

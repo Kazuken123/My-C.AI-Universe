@@ -32,3 +32,30 @@ test('response lab shared client exposes controller factory and option labels', 
   assert.equal(typeof lab.optionLabel(0), 'string');
   assert.notEqual(lab.optionLabel(0), lab.optionLabel(1));
 });
+
+test('discover transition tracks directional Characters <-> Stories switches and expires stale records', async () => {
+  const {
+    getDiscoverDirection,
+    recordDiscoverTransition,
+    peekDiscoverTransition,
+    consumeDiscoverTransition,
+  } = await import('../../lib/discover-transition.ts');
+
+  assert.equal(getDiscoverDirection('characters', 'stories'), 'from-right');
+  assert.equal(getDiscoverDirection('stories', 'characters'), 'from-left');
+  assert.equal(getDiscoverDirection('characters', 'characters'), 'none');
+
+  recordDiscoverTransition('characters', 'stories', 1000);
+  assert.deepEqual(peekDiscoverTransition('stories', 1200), {
+    from: 'characters',
+    direction: 'from-right',
+  });
+  assert.equal(consumeDiscoverTransition('stories', 1250), 'from-right');
+  assert.equal(consumeDiscoverTransition('stories', 1260), 'none');
+
+  recordDiscoverTransition('stories', 'characters', 2000);
+  assert.equal(consumeDiscoverTransition('characters', 2100), 'from-left');
+
+  recordDiscoverTransition('characters', 'stories', 3000);
+  assert.equal(consumeDiscoverTransition('stories', 5000), 'none');
+});

@@ -10,6 +10,9 @@ import { api } from '@/lib/api';
 import { resolveAvatarUrl } from '@/lib/character-utils';
 import { characterChatHref, storyChatHref } from '@/lib/routes';
 import { deduplicateSessionsByCharacter, DedupedChatSession } from '@/lib/chat-utils';
+import { recordDiscoverTransition } from '@/lib/discover-transition';
+
+const SAFE_AVATAR_URL_RE = /^(https?:\/\/|\/(?!\/)|data:image\/(png|jpeg|jpg|webp|gif);base64,)/i;
 
 interface SidebarProps {
   isMobileOpen: boolean;
@@ -147,7 +150,12 @@ export function Sidebar({
       <nav className="sidebar-nav" aria-label="Workspace Views">
         <Link
           href="/"
-          onClick={onMobileClose}
+          onClick={() => {
+            if (pathname.startsWith('/stories')) {
+              recordDiscoverTransition('stories', 'characters');
+            }
+            onMobileClose();
+          }}
           className={cn('nav-item', pathname === '/' && 'active')}
           title="Discover"
           aria-label="Discover"
@@ -160,7 +168,12 @@ export function Sidebar({
         </Link>
         <Link
           href="/stories"
-          onClick={onMobileClose}
+          onClick={() => {
+            if (pathname === '/' || pathname.startsWith('/characters')) {
+              recordDiscoverTransition('characters', 'stories');
+            }
+            onMobileClose();
+          }}
           className={cn('nav-item', pathname.startsWith('/stories') && 'active')}
           title="Stories"
           aria-label="Stories"
@@ -359,48 +372,71 @@ export function Sidebar({
         )}
       </div>
 
-      {/* 5. Footer Area: Auth State & Persona / Theme Row */}
+      {/* 5. Footer Area: Unified Account & Identity Card + Settings */}
       <div className="sidebar-footer">
         <div className="sidebar-account-box" id="sidebar-account-section">
           {user ? (
             <div className="auth-user-view" id="authUserView">
-              <Link
-                href="/profile"
-                onClick={onMobileClose}
-                className="auth-user-meta-wrap"
-                title="Edit Profile and Persona"
-              >
-                <span className="auth-user-avatar-tag" id="authUserAvatar">
-                  {user.avatar && /^(https?:\/\/|\/(?!\/)|data:image\/(png|jpeg|jpg|webp|gif);base64,)/i.test(user.avatar) ? (
-                    /* eslint-disable-next-line @next/next/no-img-element */
-                    <img
-                      src={user.avatar}
-                      alt={user.displayName}
-                      className="h-full w-full rounded-full object-cover"
-                    />
-                  ) : (
-                    user.avatar || user.displayName?.[0] || '👤'
-                  )}
-                </span>
-                <div className="auth-user-text">
-                  <div className="auth-user-name" id="authUserName">
-                    {user.displayName || user.username}
+              <div className="sidebar-unified-card">
+                <Link
+                  href="/profile"
+                  onClick={onMobileClose}
+                  className="sidebar-unified-switcher"
+                  id="sidebar-persona-pill"
+                  title="Edit Profile & Active Identity"
+                >
+                  <div className="unified-avatar-anchor">
+                    <span className="auth-user-avatar-tag" id="authUserAvatar">
+                      {user.avatar && SAFE_AVATAR_URL_RE.test(user.avatar) ? (
+                        /* eslint-disable-next-line @next/next/no-img-element */
+                        <img
+                          src={user.avatar}
+                          alt={user.displayName || user.username}
+                        />
+                      ) : (
+                        (user.avatar || user.displayName?.[0] || user.username?.[0] || 'U').slice(0, 2)
+                      )}
+                    </span>
+                    <span
+                      className="persona-badge-sub"
+                      id="sidebar-persona-emoji"
+                      title={`Active Identity: ${activePersona.name || 'Traveler'}`}
+                    >
+                      {SAFE_AVATAR_URL_RE.test(activePersona.avatar) ? (
+                        /* eslint-disable-next-line @next/next/no-img-element */
+                        <img src={activePersona.avatar} alt="" />
+                      ) : (
+                        (activePersona.avatar || activePersona.name.slice(0, 2)).slice(0, 2)
+                      )}
+                    </span>
                   </div>
-                  <div className="auth-user-handle" id="authUserHandle">
-                    @{user.username}
+                  <div className="unified-user-meta">
+                    <div className="auth-user-name" id="authUserName">
+                      {user.displayName || user.username}
+                    </div>
+                    <div className="unified-persona-row">
+                      <span className="persona-status-pip" aria-hidden="true" />
+                      <span className="persona-name" id="sidebar-persona-name">
+                        {activePersona.name || 'Traveler'}
+                      </span>
+                    </div>
+                    <span className="sr-only" id="authUserHandle">
+                      @{user.username}
+                    </span>
                   </div>
-                </div>
-              </Link>
-              <button
-                className="icon-btn auth-signout-btn"
-                id="authSignOutBtn"
-                type="button"
-                title="Sign Out"
-                aria-label="Sign out"
-                onClick={() => logout()}
-              >
-                <i className="ph-light ph-sign-out" />
-              </button>
+                  <i className="ph-light ph-caret-up-down persona-caret" aria-hidden="true" />
+                </Link>
+                <button
+                  className="icon-btn auth-signout-btn"
+                  id="authSignOutBtn"
+                  type="button"
+                  title="Sign Out"
+                  aria-label="Sign out"
+                  onClick={() => logout()}
+                >
+                  <i className="ph-light ph-sign-out" />
+                </button>
+              </div>
             </div>
           ) : (
             <div className="auth-guest-view" id="authGuestView">
@@ -417,30 +453,6 @@ export function Sidebar({
               </Link>
             </div>
           )}
-        </div>
-
-        <div className="sidebar-footer-row">
-          <Link
-            href="/personas"
-            onClick={onMobileClose}
-            className="persona-pill"
-            id="sidebar-persona-pill"
-            title="Switch Active Roleplay Identity"
-          >
-            <span className="persona-monogram" id="sidebar-persona-emoji">
-              { /^(https?:\/\/|\/(?!\/)|data:image\/(png|jpeg|jpg|webp|gif);base64,)/i.test(activePersona.avatar) ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={activePersona.avatar} alt="" className="persona-avatar-image" />
-              ) : (activePersona.avatar || activePersona.name.slice(0, 2)).slice(0, 3) }
-            </span>
-            <div className="persona-info">
-              <div className="persona-name" id="sidebar-persona-name">
-                {activePersona.name || 'Traveler'}
-              </div>
-              <div className="persona-sub">Active Identity</div>
-            </div>
-            <i className="ph-light ph-caret-up-down persona-caret" />
-          </Link>
         </div>
 
         <div className="sidebar-footer-controls">

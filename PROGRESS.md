@@ -1,5 +1,18 @@
 # 📈 Project Progress & Architecture Log — My C.AI Universe
 
+## 2026-12-09 - Sidebar Account Card Fix & Characters ↔ Stories Switching Motion
+
+- **Sidebar Account Area Fix (`nextjs-frontend/components/layout/sidebar.tsx`, `nextjs-frontend/styles/base.css`)**:
+  - **Root Cause**: `Sidebar` still rendered the legacy `.auth-user-meta-wrap` / bare `.auth-user-avatar-tag` markup alongside a duplicate `.sidebar-footer-row` `.persona-pill`, while `base.css` only constrained `.unified-avatar-anchor .auth-user-avatar-tag` (`34×34px`). Uploaded/Google `96×96px` avatars therefore expanded to full natural size, overflowing the account card and pushing the `Settings` button off the bottom of the `100vh` sidebar.
+  - **Fix**: Unified the authenticated sidebar footer onto `.sidebar-unified-card` (`unified-avatar-anchor`, `34×34px` `.auth-user-avatar-tag`, `.persona-badge-sub`, `.unified-user-meta`, `.auth-signout-btn`), removed the duplicate `.persona-pill` row, added defense-in-depth `34×34px` sizing on bare `.auth-user-avatar-tag` and image sizing on `.persona-badge-sub img`, and updated `.sidebar.collapsed` rules so collapsed mode stacks the centered `34×34px` avatar, sign-out button, and `Settings` icon cleanly.
+- **Characters ↔ Stories Switching Motion (`nextjs-frontend/lib/discover-transition.ts`, `nextjs-frontend/components/layout/discover-mode-nav.tsx`, `nextjs-frontend/components/characters/character-catalog.tsx`, `nextjs-frontend/components/story/story-catalog.tsx`, `nextjs-frontend/styles/atlas.css`)**:
+  - Added cross-route transition state (`discover-transition.ts`) recording `Characters` ↔ `Stories` direction (`from-right` / `from-left`) with a `1400ms` freshness TTL across both the top `DiscoverModeNav` switch and left sidebar `Discover` / `Stories` links.
+  - Upgraded `DiscoverModeNav` with a GPU-accelerated smoked-glass sliding thumb (`.discover-mode-thumb`, `260ms cubic-bezier(0.32, 0.72, 0, 1)`) using double-`requestAnimationFrame` cross-route handoff and tactile `:active { transform: scale(0.96); }` press compression, while preventing initial `ResizeObserver` / loaded `document.fonts.ready` microtasks from snapping the animation.
+  - Aligned desktop padding on `.content-container.atlas-workspace[data-discover-mode="stories"]` to match `.orbit-discover` (`clamp(28px, 4vw, 72px)`), locking `nav.atlas-discover-mode-toggle` at the exact same `(x, y)` coordinate across `/` and `/stories` (`0px` shift), and added directional stage entry keyframes (`discoverEnterFromRight` / `discoverEnterFromLeft`, `animation-fill-mode: backwards`) with `@media (prefers-reduced-motion: reduce)` support.
+- **Verification**:
+  - Expanded `nextjs-frontend/tests/unit/routes-and-lab.test.mjs` (`24/24` unit tests) and `tests/dashboard-story-and-taskbar-ui.test.mjs`.
+  - Visually verified at `1440×900` in an isolated local SQLite browser session: `34×34px` avatar and full footer inside viewport in both expanded & collapsed sidebar states, `0px` horizontal shift on `nav.atlas-discover-mode-toggle` (`x: 313.60, y: 18`), `data-animate="true"` sliding thumb, and `from-right` / `from-left` directional content transitions.
+
 ## 2026-12-09 - Render Single-Service Next.js Static Export Build, Clean-URL Routing & Fontshare CSP Fix
 
 - **Root Cause Diagnosis (`https://my-c-ai-universe.onrender.com/`)**:
