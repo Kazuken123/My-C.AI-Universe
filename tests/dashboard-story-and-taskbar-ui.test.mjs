@@ -118,6 +118,7 @@ test('Characters <-> Stories switch renders sliding glass thumb, exit/enter chor
   assert.ok(storyCatalog.includes('data-enter-dir={enterDir}'));
 
   assert.match(atlasCss, /\.discover-mode-thumb\s*\{[^}]*transition:[^}]*transform 340ms/s);
+  assert.match(atlasCss, /\.discover-mode-btn:hover\s*\{[^}]*background:\s*transparent;/s);
   assert.match(atlasCss, /\.discover-mode-btn:active\s*\{[^}]*transform:\s*scale\(0\.96\)/s);
   assert.match(atlasCss, /@keyframes discoverEnterFromRight/);
   assert.match(atlasCss, /@keyframes discoverEnterFromLeft/);

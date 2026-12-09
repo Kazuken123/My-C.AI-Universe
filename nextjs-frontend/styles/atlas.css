@@ -145,7 +145,9 @@
 }
 .discover-mode-btn:hover {
   color: #ffffff;
-  background: rgba(255, 255, 255, 0.07);
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
 }
 .discover-mode-btn:active {
   transform: scale(0.96);

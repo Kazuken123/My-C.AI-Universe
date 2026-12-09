@@ -916,8 +916,7 @@
   .canon-milestone-card,
   .canon-seg-btn,
   .story-step-pill,
-  .lobby-choice-card,
-  .discover-mode-btn {
+  .lobby-choice-card {
     transition: none !important;
     animation: none !important;
   }
