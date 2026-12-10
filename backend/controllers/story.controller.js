@@ -131,7 +131,7 @@ export class StoryController extends BaseController {
 
   async getStories(req, res) {
     try {
-      const { origin = '', q = '', mine = '' } = req.query || {};
+      const { origin = '', q = '', mine = '', sort, limit, offset } = req.query || {};
       const isMine = String(mine).toLowerCase() === 'true';
 
       if (isMine) {
@@ -143,9 +143,12 @@ export class StoryController extends BaseController {
           q: typeof q === 'string' ? q : '',
           mine: true,
           viewerUserId: req.user.id,
-          isAdmin: req.user.role === 'admin'
+          isAdmin: req.user.role === 'admin',
+          sort,
+          limit,
+          offset
         });
-        return this.sendJson(res, { stories: stories.map(s => s.toJSON()) });
+        return this.sendJson(res, { stories });
       }
 
       const stories = await this.repository.findAllFiltered({
@@ -153,9 +156,12 @@ export class StoryController extends BaseController {
         q: typeof q === 'string' ? q : '',
         mine: false,
         viewerUserId: null,
-        isAdmin: false
+        isAdmin: false,
+        sort,
+        limit,
+        offset
       });
-      return this.sendJson(res, { stories: stories.map(s => s.toJSON()) });
+      return this.sendJson(res, { stories });
     } catch (error) {
       return this.handleError(res, error, 'Failed to list stories');
     }

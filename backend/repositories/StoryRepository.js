@@ -3,7 +3,8 @@ import {
   Story,
   StoryCastMember,
   StoryLorebookEntry,
-  StoryMemory
+  StoryMemory,
+  parseJsonArray
 } from '../models/Story.js';
 
 /**
@@ -26,7 +27,10 @@ export class StoryRepository extends BaseRepository {
     q = '',
     mine = false,
     viewerUserId = null,
-    isAdmin = false
+    isAdmin = false,
+    sort = 'popular',
+    limit = 200,
+    offset = 0
   } = {}, targetDb = null) {
     const conn = targetDb || this.db;
     const whereClauses = [];
@@ -50,46 +54,157 @@ export class StoryRepository extends BaseRepository {
       params.push(origin);
     }
 
-    let sql = 'SELECT * FROM stories';
-    if (whereClauses.length > 0) {
-      sql += ' WHERE ' + whereClauses.join(' AND ');
-    }
-    sql += ' ORDER BY interactions DESC, updated_at DESC';
-
-    const rows = await conn.prepare(sql).all(...params);
-    let stories = rows.map(row => Story.fromDatabaseRow(row));
-
     const search = typeof q === 'string' ? q.trim().toLowerCase() : '';
     if (search) {
-      stories = stories.filter(s =>
-        s.title.toLowerCase().includes(search) ||
-        (s.tagline && s.tagline.toLowerCase().includes(search)) ||
-        (s.worldPremise && s.worldPremise.toLowerCase().includes(search)) ||
-        (Array.isArray(s.genreTags) && s.genreTags.some(tag => tag.toLowerCase().includes(search)))
-      );
+      const escaped = search.replace(/[\\%_]/g, '\\$&');
+      const pattern = `%${escaped}%`;
+      whereClauses.push(`(
+        LOWER(COALESCE(title, '')) LIKE ? ESCAPE '\\'
+        OR LOWER(COALESCE(tagline, '')) LIKE ? ESCAPE '\\'
+        OR LOWER(COALESCE(world_premise, '')) LIKE ? ESCAPE '\\'
+        OR EXISTS (
+          SELECT 1
+          FROM json_each(
+            CASE
+              WHEN json_valid(genre_tags_json) AND json_type(genre_tags_json) = 'array'
+              THEN genre_tags_json
+              ELSE '[]'
+            END
+          )
+          WHERE LOWER(CAST(value AS TEXT)) LIKE ? ESCAPE '\\'
+        )
+      )`);
+      params.push(pattern, pattern, pattern, pattern);
     }
 
-    if (stories.length === 0) return stories;
+    const orderMap = {
+      popular: 'COALESCE(interactions, 0) DESC, updated_at DESC',
+      likes: 'COALESCE(likes, 0) DESC, updated_at DESC',
+      newest: 'created_at DESC, updated_at DESC',
+      name: 'LOWER(title) ASC, updated_at DESC'
+    };
+    const orderBy = orderMap[sort] || orderMap.popular;
 
-    const storyIds = stories.map(s => s.id);
+    const parsedLimit = Number.parseInt(limit, 10);
+    const safeLimit = Number.isFinite(parsedLimit) && parsedLimit > 0 ? Math.min(parsedLimit, 200) : 200;
+    const parsedOffset = Number.parseInt(offset, 10);
+    const safeOffset = Number.isFinite(parsedOffset) && parsedOffset >= 0 ? parsedOffset : 0;
+
+    let sql = `
+      SELECT
+        id,
+        origin_type,
+        title,
+        tagline,
+        cover_image,
+        wiki_source_url,
+        genre_tags_json,
+        tone_style,
+        visibility,
+        creator,
+        owner_user_id,
+        interactions,
+        likes,
+        created_at,
+        updated_at,
+        CASE
+          WHEN json_valid(arcs_json) AND json_type(arcs_json) = 'array'
+          THEN json_array_length(arcs_json)
+          ELSE 0
+        END AS arc_count,
+        CASE
+          WHEN json_valid(starting_hooks_json) AND json_type(starting_hooks_json) = 'array'
+          THEN json_array_length(starting_hooks_json)
+          ELSE 0
+        END AS hook_count,
+        CASE
+          WHEN json_valid(canon_overrides_json) AND json_type(canon_overrides_json) = 'array'
+          THEN json_array_length(canon_overrides_json)
+          ELSE 0
+        END AS canon_overrides_count
+      FROM stories
+    `;
+    if (whereClauses.length > 0) {
+      sql += ` WHERE ${whereClauses.join(' AND ')}`;
+    }
+    sql += ` ORDER BY ${orderBy} LIMIT ? OFFSET ?`;
+
+    const rows = await conn.prepare(sql).all(...params, safeLimit, safeOffset);
+    if (rows.length === 0) return [];
+
+    const storyIds = rows.map(row => row.id);
     const placeholders = storyIds.map(() => '?').join(',');
     const castRows = await conn
-      .prepare(`SELECT * FROM story_cast WHERE story_id IN (${placeholders}) ORDER BY sort_order ASC`)
+      .prepare(`
+        SELECT id, story_id, name, role_tier, avatar, sort_order, cast_count
+        FROM (
+          SELECT
+            id,
+            story_id,
+            name,
+            role_tier,
+            avatar,
+            sort_order,
+            COUNT(*) OVER (PARTITION BY story_id) AS cast_count,
+            ROW_NUMBER() OVER (PARTITION BY story_id ORDER BY sort_order ASC, id ASC) AS rn
+          FROM story_cast
+          WHERE story_id IN (${placeholders})
+        )
+        WHERE rn <= 4
+        ORDER BY story_id ASC, sort_order ASC, id ASC
+      `)
       .all(...storyIds);
 
     const castByStory = new Map();
     for (const row of castRows) {
-      const list = castByStory.get(row.story_id);
-      if (list) list.push(row);
-      else castByStory.set(row.story_id, [row]);
+      let entry = castByStory.get(row.story_id);
+      if (!entry) {
+        entry = {
+          castCount: Number(row.cast_count ?? 0) || 0,
+          preview: []
+        };
+        castByStory.set(row.story_id, entry);
+      }
+      entry.preview.push({
+        id: row.id,
+        storyId: row.story_id,
+        name: String(row.name || '').trim(),
+        roleTier: String(row.role_tier || 'supporting').trim() || 'supporting',
+        avatar: String(row.avatar || '').trim(),
+        sortOrder: Number(row.sort_order ?? 0) || 0
+      });
     }
 
-    for (const story of stories) {
-      const rowsForStory = castByStory.get(story.id) || [];
-      story.cast = rowsForStory.map(r => StoryCastMember.fromDatabaseRow(r));
-    }
+    return rows.map(row => {
+      const parsedGenreTags = parseJsonArray(row.genre_tags_json, ['Roleplay'])
+        .map(tag => String(tag || '').trim())
+        .filter(Boolean);
+      const genreTags = parsedGenreTags.length > 0 ? parsedGenreTags : ['Roleplay'];
+      const castEntry = castByStory.get(row.id);
 
-    return stories;
+      return {
+        id: row.id,
+        originType: String(row.origin_type || 'original').trim() || 'original',
+        title: String(row.title || '').trim(),
+        tagline: String(row.tagline || '').trim(),
+        coverImage: String(row.cover_image || '').trim(),
+        wikiSourceUrl: String(row.wiki_source_url || '').trim(),
+        genreTags,
+        toneStyle: String(row.tone_style || '').trim(),
+        visibility: String(row.visibility || 'public').trim() || 'public',
+        creator: String(row.creator || '@you').trim() || '@you',
+        ownerUserId: row.owner_user_id ? String(row.owner_user_id).trim() : null,
+        interactions: Number(row.interactions ?? 0) || 0,
+        likes: Number(row.likes ?? 0) || 0,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+        castCount: castEntry ? castEntry.castCount : 0,
+        arcCount: Number(row.arc_count ?? 0) || 0,
+        hookCount: Number(row.hook_count ?? 0) || 0,
+        canonOverridesCount: Number(row.canon_overrides_count ?? 0) || 0,
+        cast: castEntry ? castEntry.preview : []
+      };
+    });
   }
 
   async findById(id, targetDb = null) {
