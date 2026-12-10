@@ -14,6 +14,7 @@ import {
   type GlmReasoningLevel,
 } from '@/lib/chat-utils';
 import type { GlmEndpointStatus } from '@/types/api';
+import { createStreamingBufferStore, type StreamingBufferStore } from '@/lib/streaming-buffer-store';
 import { ChatSessionModel } from '../../../shared/client/chat-session-model.js';
 import { characterChatHref } from '@/lib/routes';
 import { useAuth } from '@/context/auth-context';
@@ -60,7 +61,6 @@ export function ChatView({
   // Streaming state
   const [actionError, setActionError] = useState('');
   const [isStreaming, setIsStreaming] = useState(false);
-  const [streamingBuffer, setStreamingBuffer] = useState('');
 
   // Modals & Drawers
   const [isMemoriesOpen, setIsMemoriesOpen] = useState(false);
@@ -69,10 +69,30 @@ export function ChatView({
   const [isVoiceModalOpen, setIsVoiceModalOpen] = useState(false);
   const currentAudioRef = useRef<HTMLAudioElement | null>(null);
   const activeBlobUrlRef = useRef<string | null>(null);
+  const streamingBufferStoreRef = useRef<StreamingBufferStore | null>(null);
+  if (!streamingBufferStoreRef.current) {
+    streamingBufferStoreRef.current = createStreamingBufferStore();
+  }
   const sessionModelRef = useRef<ChatSessionModel<ChatSession, Character> | null>(null);
   if (!sessionModelRef.current) {
     sessionModelRef.current = new ChatSessionModel<ChatSession, Character>({ client: api });
   }
+
+  // Stable refs for row action callbacks so memoized ChatMessageRow props stay referentially stable
+  const sessionRef = useRef<ChatSession | null>(session);
+  sessionRef.current = session;
+  const characterRef = useRef<Character | null>(character);
+  characterRef.current = character;
+  const aiProviderRef = useRef<string>(aiProvider);
+  aiProviderRef.current = aiProvider;
+  const reasoningLevelRef = useRef<GlmReasoningLevel>(reasoningLevel);
+  reasoningLevelRef.current = reasoningLevel;
+  const activePersonaIdRef = useRef<string>(activePersonaId);
+  activePersonaIdRef.current = activePersonaId;
+  const autoTTSRef = useRef<boolean>(autoTTS);
+  autoTTSRef.current = autoTTS;
+  const isStreamingRef = useRef<boolean>(isStreaming);
+  isStreamingRef.current = isStreaming;
 
   useEffect(() => {
     const model = sessionModelRef.current;
@@ -106,8 +126,10 @@ export function ChatView({
       window.speechSynthesis.cancel();
     }
 
-    const currentVoiceId = session?.voiceIdOverride || session?.voice_id_override || character?.voiceId || character?.voice_id;
-    const targetSessionId = sessionIdOverride || session?.id;
+    const currentSession = sessionRef.current;
+    const currentCharacter = characterRef.current;
+    const currentVoiceId = currentSession?.voiceIdOverride || currentSession?.voice_id_override || currentCharacter?.voiceId || currentCharacter?.voice_id;
+    const targetSessionId = sessionIdOverride || currentSession?.id;
     const isPersistedTurn = Boolean(
       targetSessionId &&
       !targetSessionId.startsWith('session_local_') &&
@@ -169,7 +191,7 @@ export function ChatView({
     utterance.onerror = onEnd;
 
     window.speechSynthesis.speak(utterance);
-  }, [session, character]);
+  }, []);
 
   const handleSelectSessionVoice = async (voiceId: string, voiceName: string) => {
     if (session?.id) {
@@ -351,8 +373,8 @@ export function ChatView({
       };
     });
 
+    streamingBufferStoreRef.current?.reset();
     setIsStreaming(true);
-    setStreamingBuffer('');
 
     const memoryPayload = session.messages.slice(-40).map((m) => ({
       role: m.role,
@@ -372,10 +394,10 @@ export function ChatView({
           message: text,
           memory: memoryPayload,
         },
-        // onToken: typewriter append
+        // onToken: typewriter append (isolated to streaming store to avoid transcript re-renders)
         (token) => {
           accumulatedTokens += token;
-          setStreamingBuffer((prev) => prev + token);
+          streamingBufferStoreRef.current?.append(token);
         },
         // onDone: finalized by backend
         async (doneChunk) => {
@@ -436,7 +458,7 @@ export function ChatView({
       throw streamErr;
     } finally {
       setIsStreaming(false);
-      setStreamingBuffer('');
+      streamingBufferStoreRef.current?.reset();
     }
   };
 
@@ -444,8 +466,8 @@ export function ChatView({
   const handleContinueScene = async () => {
     if (!character || !session || isStreaming || pendingSessionChange.current) return;
 
+    streamingBufferStoreRef.current?.reset();
     setIsStreaming(true);
-    setStreamingBuffer('');
 
     try {
       const res = await api.sendChatMessage({
@@ -492,17 +514,18 @@ export function ChatView({
       alert(msg);
     } finally {
       setIsStreaming(false);
-      setStreamingBuffer('');
+      streamingBufferStoreRef.current?.reset();
     }
   };
 
   // Variant Swiping (0ms optimistic update + 250ms debounced sync via ChatSessionModel)
-  const handleSelectVariant = (messageId: string, index: number) => {
-    if (!session) return;
+  const handleSelectVariant = useCallback((messageId: string, index: number) => {
+    const currentSession = sessionRef.current;
+    if (!currentSession) return;
     const model = sessionModelRef.current;
     if (model) {
-      if (model.getState().session?.id !== session.id) {
-        model.setSession(session);
+      if (model.getState().session?.id !== currentSession.id) {
+        model.setSession(currentSession);
       }
       const updatedMsg = model.swipeVariant(messageId, index, { isIndex: true });
       const nextSession = model.getState().session;
@@ -512,7 +535,7 @@ export function ChatView({
       }
     }
     setSession((prev) => {
-      if (prev?.id !== session.id) return prev;
+      if (prev?.id !== currentSession.id) return prev;
       return {
         ...prev,
         messages: prev.messages.map((m) =>
@@ -526,21 +549,24 @@ export function ChatView({
         ),
       };
     });
-  };
+  }, []);
 
   // Regenerate new alternative take
-  const handleRegenerate = async (messageId: string) => {
-    if (!character || !session || isStreaming || pendingSessionChange.current) return;
+  const handleRegenerate = useCallback(async (messageId: string) => {
+    const currentCharacter = characterRef.current;
+    const currentSession = sessionRef.current;
+    if (!currentCharacter || !currentSession || isStreamingRef.current || pendingSessionChange.current) return;
+    streamingBufferStoreRef.current?.reset();
     setIsStreaming(true);
-    setStreamingBuffer('');
 
     try {
+      const currentProvider = aiProviderRef.current;
       const res = await api.sendChatMessage({
-        charId: character.id,
-        sessionId: session.id,
-        personaId: activePersonaId,
-        provider: aiProvider,
-        ...(aiProvider === 'colab_glm' ? { reasoningLevel } : {}),
+        charId: currentCharacter.id,
+        sessionId: currentSession.id,
+        personaId: activePersonaIdRef.current,
+        provider: currentProvider,
+        ...(currentProvider === 'colab_glm' ? { reasoningLevel: reasoningLevelRef.current } : {}),
         message: '',
         regenerate: true,
         messageId,
@@ -548,7 +574,7 @@ export function ChatView({
 
       if (res.message) {
         setSession((prev) => {
-          if (prev?.id !== session.id) return prev;
+          if (prev?.id !== currentSession.id) return prev;
           return {
             ...prev,
             messages: prev.messages.map((m) => (m.id === messageId ? res.message! : m)),
@@ -557,65 +583,68 @@ export function ChatView({
           };
         });
       } else {
-        const updated = await api.getChatSession(res.sessionId || session.id);
-        setSession(current => current?.id === session.id ? updated : current);
+        const updated = await api.getChatSession(res.sessionId || currentSession.id);
+        setSession(current => current?.id === currentSession.id ? updated : current);
       }
 
-      if (autoTTS && res.response) {
-        speakText(res.response, res.message?.id || messageId, res.message?.selectedVariantIndex ?? 0, res.sessionId || session.id);
+      if (autoTTSRef.current && res.response) {
+        speakText(res.response, res.message?.id || messageId, res.message?.selectedVariantIndex ?? 0, res.sessionId || currentSession.id);
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to regenerate take';
       alert(msg);
     } finally {
       setIsStreaming(false);
-      setStreamingBuffer('');
+      streamingBufferStoreRef.current?.reset();
     }
-  };
+  }, [speakText]);
 
   // Pin message to character memory
-  const handlePinMessage = async (messageId: string) => {
-    if (!session) return;
-    const msg = session.messages.find((m) => m.id === messageId);
+  const handlePinMessage = useCallback(async (messageId: string) => {
+    const currentSession = sessionRef.current;
+    if (!currentSession) return;
+    const msg = currentSession.messages.find((m) => m.id === messageId);
     if (!msg) return;
 
     try {
-      const res = await api.updateChatMessage(session.id, messageId, {
+      const res = await api.updateChatMessage(currentSession.id, messageId, {
         isPinned: !msg.isPinned,
       });
-      setSession(current => current?.id === session.id ? res.session : current);
+      setSession(current => current?.id === currentSession.id ? res.session : current);
     } catch {
       // ignore
     }
-  };
+  }, []);
 
   // Edit message
-  const handleEditMessage = async (messageId: string, newContent: string) => {
-    if (!session) return;
+  const handleEditMessage = useCallback(async (messageId: string, newContent: string) => {
+    const currentSession = sessionRef.current;
+    if (!currentSession) return;
     try {
-      const res = await api.updateChatMessage(session.id, messageId, {
+      const res = await api.updateChatMessage(currentSession.id, messageId, {
         content: newContent,
       });
-      setSession(current => current?.id === session.id ? res.session : current);
+      setSession(current => current?.id === currentSession.id ? res.session : current);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to update message';
       alert(msg);
     }
-  };
+  }, []);
 
   // Rewind storyline
-  const handleRewindMessage = async (messageId: string) => {
-    if (!session) return;
+  const handleRewindMessage = useCallback(async (messageId: string) => {
+    const currentSession = sessionRef.current;
+    if (!currentSession) return;
     if (!confirm('Rewind conversation to this turn? Later messages will be discarded.')) return;
 
     try {
-      const updated = await api.rewindChatSession(session.id, messageId);
-      setSession(current => current?.id === session.id ? updated : current);
+      const updated = await api.rewindChatSession(currentSession.id, messageId);
+      setSession(current => current?.id === currentSession.id ? updated : current);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to rewind storyline';
       alert(msg);
     }
-  };
+  }, []);
 
   // Save relationship override
   const handleSaveRelationshipOverride = async (overrides: {
@@ -719,7 +748,7 @@ export function ChatView({
         messages={session?.messages || []}
         userPersonaName={personaDisplayName}
         isStreaming={isStreaming}
-        streamingBuffer={streamingBuffer}
+        streamingStore={streamingBufferStoreRef.current}
         onSelectVariant={handleSelectVariant}
         onRegenerate={handleRegenerate}
         onPinMessage={handlePinMessage}
