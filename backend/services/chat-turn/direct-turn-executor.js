@@ -204,7 +204,7 @@ export async function executeCharacterTurn(pipeline, input, { sessionById = null
     pipeline.charsRepo.findById(charId),
     sessionId
       ? Promise.resolve(sessionById)
-      : (userId ? pipeline.sessionsRepo.findAll(charId, userId).then(arr => arr[0] || null) : Promise.resolve(null)),
+      : (userId ? pipeline.sessionsRepo.findLatestForCharacter(charId, userId) : Promise.resolve(null)),
     personaId ? pipeline.personasRepo.findById(personaId, userId) : Promise.resolve(null)
   ]);
 

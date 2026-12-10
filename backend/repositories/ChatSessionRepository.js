@@ -186,6 +186,33 @@ export class ChatSessionRepository extends BaseRepository {
   }
 
   /**
+   * Find the most recently updated chat session for a character and optional userId
+   * @param {string} characterId
+   * @param {string|null} userId
+   * @param {Object} [targetDb]
+   * @returns {Promise<ChatSession|null>}
+   */
+  async findLatestForCharacter(characterId, userId = null, targetDb = null) {
+    if (!characterId) return null;
+    const conn = targetDb || this.db;
+    let query = 'SELECT * FROM chat_sessions WHERE character_id = ?';
+    const params = [characterId];
+
+    if (userId) {
+      query += ' AND user_id = ?';
+      params.push(userId);
+    } else {
+      query += ' AND user_id IS NULL';
+    }
+
+    query += ' ORDER BY updated_at DESC LIMIT 1';
+    const row = await conn.prepare(query).get(...params);
+    if (!row) return null;
+
+    return await this._hydrateSession(row, conn);
+  }
+
+  /**
    * Find all chat sessions (optionally filtered by characterId and userId)
    * @param {string|null} characterId
    * @param {string|null} userId
@@ -219,6 +246,33 @@ export class ChatSessionRepository extends BaseRepository {
     }
 
     return hydratedSessions;
+  }
+
+  /**
+   * Find the most recently updated story session for a given storyId and optional userId
+   * @param {string} storyId
+   * @param {string|null} userId
+   * @param {Object} [targetDb]
+   * @returns {Promise<ChatSession|null>}
+   */
+  async findLatestForStory(storyId, userId = null, targetDb = null) {
+    if (!storyId) return null;
+    const conn = targetDb || this.db;
+    let query = "SELECT * FROM chat_sessions WHERE mode = 'story' AND story_id = ?";
+    const params = [storyId];
+
+    if (userId) {
+      query += ' AND user_id = ?';
+      params.push(userId);
+    } else {
+      query += ' AND user_id IS NULL';
+    }
+
+    query += ' ORDER BY updated_at DESC LIMIT 1';
+    const row = await conn.prepare(query).get(...params);
+    if (!row) return null;
+
+    return await this._hydrateSession(row, conn);
   }
 
   /**
