@@ -17,7 +17,22 @@ import { AmbientCanvas } from '@/components/layout/ambient-canvas';
 import { ShellLayout } from '@/components/layout/shell-layout';
 import { UniverseRuntime } from '@/components/layout/universe-runtime';
 
+const DEFAULT_SITE_URL = 'https://my-c-ai-universe.onrender.com';
+
+function resolveMetadataBase(): URL {
+  const raw = (process.env.NEXT_PUBLIC_SITE_URL || process.env.RENDER_EXTERNAL_URL || '').trim();
+  if (raw) {
+    try {
+      return new URL(raw);
+    } catch {
+      // Ignore malformed environment URL and fall back to default site origin.
+    }
+  }
+  return new URL(DEFAULT_SITE_URL);
+}
+
 export const metadata: Metadata = {
+  metadataBase: resolveMetadataBase(),
   title: 'My C.AI Universe — Relational Character Studio',
   description:
     'Interactive character roleplay directory backed by relational SQL persistence, semantic recall, and multi-variant scene branching.',

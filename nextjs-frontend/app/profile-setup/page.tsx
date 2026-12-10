@@ -5,6 +5,9 @@ import { ProfileSetupView } from '@/components/profile/profile-setup-view';
 export const metadata: Metadata = {
   title: 'Profile & Persona Setup · My C.AI Universe',
   description: 'Set up your display name, username handle, and active roleplay persona.',
+  alternates: {
+    canonical: '/profile-setup',
+  },
 };
 
 export default function ProfileSetupPage() {

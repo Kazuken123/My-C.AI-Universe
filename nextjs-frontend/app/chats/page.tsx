@@ -7,6 +7,9 @@ import { SavedChatsFrame } from '@/components/chat/saved-chats-frame';
 export const metadata: Metadata = {
   title: 'Narrative Chats · My C.AI Universe',
   description: 'Manage and resume your saved chats across characters.',
+  alternates: {
+    canonical: '/chats',
+  },
 };
 
 export default function ChatsPage() {

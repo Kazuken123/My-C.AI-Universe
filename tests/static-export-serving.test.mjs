@@ -57,9 +57,24 @@ test('Express serves a Next.js static export with clean URLs, aliases, 404 page,
     assert.equal((await page('/chat?id=kana')).body, '<html>Chat Page</html>');
     assert.equal((await page('/chat/story?id=oshi')).body, '<html>Story Chat Page</html>');
     assert.equal((await page('/characters')).body, '<html>Characters Page</html>');
-    assert.equal((await page('/login')).body, '<html>Auth Page</html>');
-    assert.equal((await page('/setup')).body, '<html>Profile Setup Page</html>');
-    assert.equal((await page('/dashboard')).body, '<html>Discover Page</html>');
+
+    const aliasExpectations = [
+      ['/dashboard', '/'],
+      ['/dashboard/', '/'],
+      ['/login', '/auth'],
+      ['/login?return=%2Fprofile', '/auth?return=%2Fprofile'],
+      ['/setup', '/profile-setup'],
+      ['/forgot-password', '/reset-password'],
+      ['/create-story', '/stories/create'],
+      ['/story', '/stories'],
+      ['/story?id=oshi-no-ko', '/stories?id=oshi-no-ko']
+    ];
+    for (const [aliasPath, expectedLocation] of aliasExpectations) {
+      const aliasRes = await page(aliasPath);
+      assert.equal(aliasRes.status, 301, `Expected 301 for alias ${aliasPath}`);
+      assert.equal(aliasRes.location, expectedLocation, `Expected Location ${expectedLocation} for alias ${aliasPath}`);
+    }
+
     assert.equal((await page('/_next/static/chunk.js')).status, 200);
 
     const deepChat = await page('/chat/kana-arima?opener=hello');
@@ -98,4 +113,87 @@ test('Render postinstall builds the static frontend only on Render and can be sk
   assert.equal(shouldBuildFrontend({ CI: 'true' }), false);
   assert.equal(shouldBuildFrontend({ RENDER: 'true' }), true);
   assert.equal(shouldBuildFrontend({ RENDER: 'true', SKIP_FRONTEND_BUILD: '1' }), false);
+});
+
+function walkFiles(dir, predicate, results = []) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      walkFiles(full, predicate, results);
+    } else if (predicate(full, entry.name)) {
+      results.push(full);
+    }
+  }
+  return results;
+}
+
+test('Next.js routes configure metadataBase and canonical tags in source and static export HTML', () => {
+  const frontendDir = path.resolve(process.cwd(), 'nextjs-frontend');
+  const appDir = path.join(frontendDir, 'app');
+  const rootLayout = fs.readFileSync(path.join(appDir, 'layout.tsx'), 'utf8');
+  assert.match(rootLayout, /metadataBase:/);
+  assert.match(rootLayout, /NEXT_PUBLIC_SITE_URL/);
+  assert.match(rootLayout, /RENDER_EXTERNAL_URL/);
+  assert.match(rootLayout, /https:\/\/my-c-ai-universe\.onrender\.com/);
+
+  const pageFiles = walkFiles(appDir, (_full, name) => name === 'page.tsx');
+  assert.ok(pageFiles.length > 0, 'Expected Next.js page.tsx files');
+  for (const pageFile of pageFiles) {
+    const content = fs.readFileSync(pageFile, 'utf8');
+    const siblingLayout = path.join(path.dirname(pageFile), 'layout.tsx');
+    const layoutContent = fs.existsSync(siblingLayout) ? fs.readFileSync(siblingLayout, 'utf8') : '';
+    const hasCanonical =
+      /alternates:\s*\{[^}]*canonical\b/s.test(content) ||
+      /alternates:\s*\{[^}]*canonical\b/s.test(layoutContent) ||
+      /export\s*\{[^}]*metadata[^}]*\}\s*from\s+['"]@\/app\//.test(content);
+    assert.equal(
+      hasCanonical,
+      true,
+      `Expected canonical metadata in ${path.relative(process.cwd(), pageFile)} or sibling layout.tsx`
+    );
+  }
+
+  const outDir = path.join(frontendDir, 'out');
+  if (!fs.existsSync(outDir)) return;
+
+  const htmlFiles = walkFiles(outDir, (full, name) => {
+    if (!name.endsWith('.html')) return false;
+    const rel = path.relative(outDir, full).replaceAll(path.sep, '/');
+    return rel !== '404.html' && rel !== '404/index.html' && rel !== '_not-found.html';
+  });
+  assert.ok(htmlFiles.length > 0, 'Expected exported HTML files in nextjs-frontend/out');
+
+  const canonicalByRel = new Map();
+  for (const htmlFile of htmlFiles) {
+    const rel = path.relative(outDir, htmlFile).replaceAll(path.sep, '/');
+    const html = fs.readFileSync(htmlFile, 'utf8');
+    const matches = [...html.matchAll(/<link\s+rel="canonical"\s+href="([^"]+)"\s*\/?>/g)];
+    assert.equal(matches.length, 1, `Expected exactly one canonical link in ${rel}, found ${matches.length}`);
+    const href = matches[0][1];
+    assert.match(href, /^https:\/\/my-c-ai-universe\.onrender\.com(\/.*)?$/, `Expected absolute canonical URL in ${rel}`);
+    canonicalByRel.set(rel, href);
+  }
+
+  const expectedCanonicals = {
+    'index.html': 'https://my-c-ai-universe.onrender.com',
+    'characters.html': 'https://my-c-ai-universe.onrender.com',
+    'create.html': 'https://my-c-ai-universe.onrender.com/create',
+    'characters/create.html': 'https://my-c-ai-universe.onrender.com/create',
+    'stories.html': 'https://my-c-ai-universe.onrender.com/stories',
+    'stories/create.html': 'https://my-c-ai-universe.onrender.com/stories/create',
+    'auth.html': 'https://my-c-ai-universe.onrender.com/auth',
+    'personas.html': 'https://my-c-ai-universe.onrender.com/personas',
+    'profile.html': 'https://my-c-ai-universe.onrender.com/profile',
+    'profile-setup.html': 'https://my-c-ai-universe.onrender.com/profile-setup',
+    'reset-password.html': 'https://my-c-ai-universe.onrender.com/reset-password',
+    'chat.html': 'https://my-c-ai-universe.onrender.com/chat',
+    'chat/story.html': 'https://my-c-ai-universe.onrender.com/chat/story',
+    'chats.html': 'https://my-c-ai-universe.onrender.com/chats',
+    'admin.html': 'https://my-c-ai-universe.onrender.com/admin',
+    'response-lab.html': 'https://my-c-ai-universe.onrender.com/response-lab'
+  };
+
+  for (const [rel, expectedHref] of Object.entries(expectedCanonicals)) {
+    assert.equal(canonicalByRel.get(rel), expectedHref, `Unexpected canonical URL for ${rel}`);
+  }
 });
