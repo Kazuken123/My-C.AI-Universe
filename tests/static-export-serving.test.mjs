@@ -22,7 +22,11 @@ function makeNextExportLayout() {
   writeFile(dir, 'chat/story.html', '<html>Story Chat Page</html>');
   writeFile(dir, 'characters.html', '<html>Characters Page</html>');
   writeFile(dir, 'auth.html', '<html>Auth Page</html>');
+  writeFile(dir, 'chats.html', '<html>Chats Page</html>');
+  writeFile(dir, 'personas.html', '<html>Personas Page</html>');
+  writeFile(dir, 'profile.html', '<html>Profile Page</html>');
   writeFile(dir, 'profile-setup.html', '<html>Profile Setup Page</html>');
+  writeFile(dir, 'reset-password.html', '<html>Reset Password Page</html>');
   writeFile(dir, '_next/static/chunk.js', 'console.log(1)');
   return dir;
 }
@@ -41,6 +45,7 @@ test('Express serves a Next.js static export with clean URLs, aliases, 404 page,
         status: res.status,
         location: res.headers.get('location'),
         csp: res.headers.get('content-security-policy') || '',
+        robotsTag: res.headers.get('x-robots-tag'),
         body: await res.text()
       };
     };
@@ -48,19 +53,60 @@ test('Express serves a Next.js static export with clean URLs, aliases, 404 page,
     const home = await page('/');
     assert.equal(home.status, 200);
     assert.equal(home.body, '<html>Discover Page</html>');
+    assert.equal(home.robotsTag, null);
     assert.match(home.csp, /https:\/\/api\.fontshare\.com/);
     assert.match(home.csp, /https:\/\/cdn\.fontshare\.com/);
 
-    assert.equal((await page('/stories')).body, '<html>Stories Page</html>');
-    assert.equal((await page('/stories?id=oshi-no-ko')).body, '<html>Stories Page</html>');
-    assert.equal((await page('/stories/create')).body, '<html>Story Create Page</html>');
-    assert.equal((await page('/chat?id=kana')).body, '<html>Chat Page</html>');
-    assert.equal((await page('/chat/story?id=oshi')).body, '<html>Story Chat Page</html>');
-    assert.equal((await page('/characters')).body, '<html>Characters Page</html>');
-    assert.equal((await page('/login')).body, '<html>Auth Page</html>');
-    assert.equal((await page('/setup')).body, '<html>Profile Setup Page</html>');
-    assert.equal((await page('/dashboard')).body, '<html>Discover Page</html>');
-    assert.equal((await page('/_next/static/chunk.js')).status, 200);
+    const publicPages = [
+      ['/stories', '<html>Stories Page</html>'],
+      ['/stories?id=oshi-no-ko', '<html>Stories Page</html>'],
+      ['/stories/create', '<html>Story Create Page</html>'],
+      ['/chat?id=kana', '<html>Chat Page</html>'],
+      ['/chat/story?id=oshi', '<html>Story Chat Page</html>'],
+      ['/characters', '<html>Characters Page</html>'],
+      ['/dashboard', '<html>Discover Page</html>']
+    ];
+    for (const [route, expectedBody] of publicPages) {
+      const res = await page(route);
+      assert.equal(res.body, expectedBody);
+      assert.equal(res.robotsTag, null, `Expected no X-Robots-Tag on public route ${route}`);
+    }
+
+    const staticAsset = await page('/_next/static/chunk.js');
+    assert.equal(staticAsset.status, 200);
+    assert.equal(staticAsset.robotsTag, null);
+
+    const noindexPages = [
+      ['/auth', '<html>Auth Page</html>'],
+      ['/auth.html', '<html>Auth Page</html>'],
+      ['/auth/', '<html>Auth Page</html>'],
+      ['///auth///', '<html>Auth Page</html>'],
+      ['/chats', '<html>Chats Page</html>'],
+      ['/chats.html', '<html>Chats Page</html>'],
+      ['/chats/', '<html>Chats Page</html>'],
+      ['/personas', '<html>Personas Page</html>'],
+      ['/personas.html', '<html>Personas Page</html>'],
+      ['/profile', '<html>Profile Page</html>'],
+      ['/profile.html', '<html>Profile Page</html>'],
+      ['/profile-setup', '<html>Profile Setup Page</html>'],
+      ['/profile-setup.html', '<html>Profile Setup Page</html>'],
+      ['/reset-password', '<html>Reset Password Page</html>'],
+      ['/reset-password.html', '<html>Reset Password Page</html>'],
+      ['/login', '<html>Auth Page</html>'],
+      ['/setup', '<html>Profile Setup Page</html>'],
+      ['/forgot-password', '<html>Reset Password Page</html>']
+    ];
+    for (const [route, expectedBody] of noindexPages) {
+      const res = await page(route);
+      assert.equal(res.status, 200, `Expected 200 on ${route}`);
+      assert.equal(res.body, expectedBody);
+      assert.equal(res.robotsTag, 'noindex, nofollow', `Expected X-Robots-Tag on ${route}`);
+    }
+
+    for (const variant of ['/AUTH', '/AUTH.HTML', '/PROFILE/', '/LOGIN', '/SETUP', '/FORGOT-PASSWORD']) {
+      const res = await page(variant);
+      assert.equal(res.robotsTag, 'noindex, nofollow', `Expected X-Robots-Tag on variant ${variant}`);
+    }
 
     const deepChat = await page('/chat/kana-arima?opener=hello');
     assert.equal(deepChat.status, 302);
