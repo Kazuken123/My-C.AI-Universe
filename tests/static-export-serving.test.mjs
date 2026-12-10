@@ -51,12 +51,14 @@ test('Express serves a Next.js static export with clean URLs, aliases, 404 page,
     assert.match(home.csp, /https:\/\/api\.fontshare\.com/);
     assert.match(home.csp, /https:\/\/cdn\.fontshare\.com/);
 
-    assert.equal((await page('/stories')).body, '<html>Stories Page</html>');
-    assert.equal((await page('/stories?id=oshi-no-ko')).body, '<html>Stories Page</html>');
+    assert.match((await page('/stories')).body, /Stories Page/);
+    assert.match((await page('/stories')).body, /rel="canonical"/);
+    assert.match((await page('/stories?id=oshi-no-ko')).body, /Stories Page/);
     assert.equal((await page('/stories/create')).body, '<html>Story Create Page</html>');
     assert.equal((await page('/chat?id=kana')).body, '<html>Chat Page</html>');
     assert.equal((await page('/chat/story?id=oshi')).body, '<html>Story Chat Page</html>');
-    assert.equal((await page('/characters')).body, '<html>Characters Page</html>');
+    assert.match((await page('/characters')).body, /Characters Page/);
+    assert.match((await page('/characters')).body, /rel="canonical"/);
     assert.equal((await page('/login')).body, '<html>Auth Page</html>');
     assert.equal((await page('/setup')).body, '<html>Profile Setup Page</html>');
     assert.equal((await page('/dashboard')).body, '<html>Discover Page</html>');
@@ -70,9 +72,9 @@ test('Express serves a Next.js static export with clean URLs, aliases, 404 page,
     assert.equal(deepStoryChat.status, 302);
     assert.equal(deepStoryChat.location, '/chat/story?id=oshi-no-ko&session=s1');
 
-    const deepStoryLobby = await page('/stories/oshi-no-ko');
-    assert.equal(deepStoryLobby.status, 302);
-    assert.equal(deepStoryLobby.location, '/stories?id=oshi-no-ko');
+    const missingStoryLobby = await page('/stories/nonexistent-story-id');
+    assert.equal(missingStoryLobby.status, 404);
+    assert.equal(missingStoryLobby.body, '<html>Not Found Page</html>');
 
     const missing = await page('/does-not-exist');
     assert.equal(missing.status, 404);

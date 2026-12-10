@@ -55,6 +55,9 @@ export function StoryLobby({ storyId }: { storyId: string }) {
   const { user, loading: authLoading } = useAuth();
   const isAdmin = user?.role === 'admin';
 
+  const initialStoryId = storyId && storyId !== '_shell' ? storyId : '';
+  const [resolvedStoryId, setResolvedStoryId] = useState<string>(initialStoryId);
+
   const [story, setStory] = useState<StoryWithLike | null>(null);
   const [personas, setPersonas] = useState<UserPersona[]>([]);
   const [existingSessions, setExistingSessions] = useState<ChatSessionSummary[]>([]);
@@ -74,12 +77,40 @@ export function StoryLobby({ storyId }: { storyId: string }) {
   const [isLaunching, setIsLaunching] = useState(false);
   const [isDeletingStory, setIsDeletingStory] = useState(false);
 
+  useEffect(() => {
+    if (storyId && storyId !== '_shell') {
+      setResolvedStoryId(storyId);
+      return;
+    }
+    if (typeof window === 'undefined') return;
+    const match = window.location.pathname.match(/^\/stories\/([^/]+)\/?$/);
+    if (match && match[1]) {
+      try {
+        const decoded = decodeURIComponent(match[1]).trim();
+        if (decoded && decoded !== '_shell' && decoded !== 'create') {
+          setResolvedStoryId(decoded);
+          return;
+        }
+      } catch {
+        // ignore malformed URI sequence
+      }
+    }
+    const queryId = new URLSearchParams(window.location.search).get('id')?.trim();
+    if (queryId && queryId !== '_shell') {
+      setResolvedStoryId(queryId);
+    } else {
+      setLoading(false);
+      setError('Story not found.');
+    }
+  }, [storyId]);
+
   const loadLobby = useCallback(async () => {
+    if (!resolvedStoryId) return;
     setLoading(true);
     setError(null);
     try {
       const [storyRes, personasRes, sessionsRes] = await Promise.all([
-        api.getStory(storyId),
+        api.getStory(resolvedStoryId),
         user ? api.getPersonas().catch(() => [] as UserPersona[]) : Promise.resolve([] as UserPersona[]),
         user ? api.getChatSessions().catch(() => [] as ChatSessionSummary[]) : Promise.resolve([] as ChatSessionSummary[]),
       ]);
@@ -103,13 +134,13 @@ export function StoryLobby({ storyId }: { storyId: string }) {
     } finally {
       setLoading(false);
     }
-  }, [storyId, user]);
+  }, [resolvedStoryId, user]);
 
   useEffect(() => {
-    if (!authLoading) {
+    if (!authLoading && resolvedStoryId) {
       loadLobby();
     }
-  }, [authLoading, loadLobby]);
+  }, [authLoading, resolvedStoryId, loadLobby]);
 
   useEffect(() => {
     if (!isAdmin) {

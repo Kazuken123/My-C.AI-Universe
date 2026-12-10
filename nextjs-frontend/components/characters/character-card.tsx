@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import type { Character } from '@/types/character';
 import { formatCount, resolveAvatarUrl } from '@/lib/character-utils';
 import { api } from '@/lib/api';
-import { characterChatHref } from '@/lib/routes';
+import { characterChatHref, characterProfileHref } from '@/lib/routes';
 import { cn } from '@/lib/utils';
 
 export interface CharacterCardProps {
@@ -101,7 +101,15 @@ export function CharacterCard({
               />
             </div>
             <div className="cai-card-info">
-              <div className="cai-card-name">{character.name}</div>
+              <div className="cai-card-name">
+                <Link
+                  href={characterProfileHref(character.id)}
+                  onClick={(e) => e.stopPropagation()}
+                  className="text-inherit no-underline hover:underline focus:underline"
+                >
+                  {character.name}
+                </Link>
+              </div>
               <div className="cai-card-creator">Authored by {creatorLabel}</div>
               <div className="cai-card-tagline">{character.tagline || ''}</div>
             </div>
