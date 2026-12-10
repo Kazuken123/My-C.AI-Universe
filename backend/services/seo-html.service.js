@@ -33,17 +33,26 @@ function truncateText(value, maxLength = 160) {
   return `${clean.slice(0, Math.max(0, maxLength - 1)).trimEnd()}…`;
 }
 
+export function stripTrailingSlashes(value) {
+  const str = String(value ?? '');
+  let end = str.length;
+  while (end > 0 && str.charCodeAt(end - 1) === 47) {
+    end -= 1;
+  }
+  return end === str.length ? str : str.slice(0, end);
+}
+
 function resolveOrigin(req) {
   const envPublicUrl = String(process.env.PUBLIC_BASE_URL || '').trim();
   if (envPublicUrl) {
-    return envPublicUrl.replace(/\/+$/, '');
+    return stripTrailingSlashes(envPublicUrl);
   }
   const host = req && typeof req.get === 'function' ? req.get('host') : '';
   if (host) {
     const protocol = req.protocol || 'http';
-    return `${protocol}://${host}`.replace(/\/+$/, '');
+    return stripTrailingSlashes(`${protocol}://${host}`);
   }
-  return String(config.PUBLIC_BASE_URL || 'http://localhost:3000').replace(/\/+$/, '');
+  return stripTrailingSlashes(config.PUBLIC_BASE_URL || 'http://localhost:3000');
 }
 
 function resolveSafePublicImageUrl(rawUrl, origin) {

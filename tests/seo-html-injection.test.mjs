@@ -190,3 +190,21 @@ test('Express injects canonical metadata, JSON-LD, directory links, enforces dra
     fs.rmSync(staticDir, { recursive: true, force: true });
   }
 });
+
+test('stripTrailingSlashes removes trailing slashes in linear time without regex backtracking', async () => {
+  const { stripTrailingSlashes } = await import('../backend/services/seo-html.service.js');
+
+  assert.equal(stripTrailingSlashes('https://example.com///'), 'https://example.com');
+  assert.equal(stripTrailingSlashes('https://example.com/'), 'https://example.com');
+  assert.equal(stripTrailingSlashes('https://example.com'), 'https://example.com');
+  assert.equal(stripTrailingSlashes('////'), '');
+  assert.equal(stripTrailingSlashes(''), '');
+
+  const pathological = `http://${'/'.repeat(60000)}a`;
+  const start = performance.now();
+  const result = stripTrailingSlashes(pathological);
+  const elapsedMs = performance.now() - start;
+
+  assert.equal(result, pathological);
+  assert.ok(elapsedMs < 50, `Expected linear-time execution (<50ms), took ${elapsedMs.toFixed(2)}ms`);
+});
