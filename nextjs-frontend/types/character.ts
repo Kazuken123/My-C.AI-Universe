@@ -16,6 +16,7 @@ export interface CharacterListParams {
   search?: string;
   category?: string;
   sort?: CharacterSortOption;
+  view?: 'summary' | 'full';
 }
 
 export type CharacterExpressionsMap = Partial<
