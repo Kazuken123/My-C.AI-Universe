@@ -32,6 +32,8 @@ export const config = {
   OLLAMA_MODEL: process.env.OLLAMA_MODEL || 'qwen2.5:1.5b',
   MEMORY_SERVICE_URL: process.env.MEMORY_SERVICE_URL || 'http://localhost:5001',
   GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID || '',
+  FACEBOOK_APP_ID: process.env.FACEBOOK_APP_ID || '',
+  FACEBOOK_APP_SECRET: process.env.FACEBOOK_APP_SECRET || '',
   HF_TOKEN: process.env.HF_TOKEN || '',
   MODAL_GEMMA_ENDPOINT: process.env.MODAL_GEMMA_ENDPOINT || '',
   MODAL_API_KEY: process.env.MODAL_API_KEY || 'universe-secret-key-2026',
