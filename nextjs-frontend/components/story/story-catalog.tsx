@@ -326,7 +326,10 @@ export function StoryCatalog() {
                             className="story-card-cover"
                             src={safeCover}
                             alt={story.title || 'Story cover'}
+                            width={76}
+                            height={96}
                             loading="lazy"
+                            decoding="async"
                             onError={(e) => {
                               e.currentTarget.onerror = null;
                               e.currentTarget.src = '/favicon.svg';

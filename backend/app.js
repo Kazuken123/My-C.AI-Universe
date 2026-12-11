@@ -263,16 +263,26 @@ export class ApplicationServer {
     });
 
     if (this.staticWebDir && fs.existsSync(this.staticWebDir)) {
-      this.app.use((req, res, next) => {
-        if (req.path.endsWith('.js') || req.path.endsWith('.css') || req.path.endsWith('.html')) {
-          res.setHeader('Cache-Control', 'no-cache, must-revalidate');
-        }
-        next();
-      });
+      const nextStaticDir = path.resolve(this.staticWebDir, '_next', 'static') + path.sep;
 
       // Directories such as out/stories/ coexist with out/stories.html in a Next export,
       // so directory redirects are disabled and clean URLs are resolved below.
-      this.app.use(express.static(this.staticWebDir, { redirect: false, index: 'index.html' }));
+      this.app.use(express.static(this.staticWebDir, {
+        redirect: false,
+        index: 'index.html',
+        setHeaders: (res, filePath) => {
+          const resolvedFilePath = path.resolve(filePath);
+          if (resolvedFilePath.startsWith(nextStaticDir)) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          } else if (
+            resolvedFilePath.endsWith('.js')
+            || resolvedFilePath.endsWith('.css')
+            || resolvedFilePath.endsWith('.html')
+          ) {
+            res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+          }
+        }
+      }));
 
       const pageAliases = {
         '/dashboard': '/',
@@ -286,7 +296,10 @@ export class ApplicationServer {
       this.app.get(/.*/, (req, res, next) => {
         if (req.path.startsWith('/api/')) return next();
         const page = this.#resolveStaticPage(pageAliases[req.path] || req.path);
-        if (page) return res.sendFile(page);
+        if (page) {
+          res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+          return res.sendFile(page);
+        }
         const redirectTarget = this.#resolveDynamicExportRedirect(req);
         if (redirectTarget) return res.redirect(302, redirectTarget);
         return next();
@@ -357,6 +370,7 @@ export class ApplicationServer {
       const wantsPage = req.method === 'GET' && !req.path.startsWith('/api/') && req.accepts(['html', 'json']) === 'html';
       const notFoundPage = this.staticWebDir ? path.join(this.staticWebDir, '404.html') : null;
       if (wantsPage && notFoundPage && fs.existsSync(notFoundPage)) {
+        res.setHeader('Cache-Control', 'no-cache, must-revalidate');
         return res.status(404).sendFile(notFoundPage);
       }
       return next();
