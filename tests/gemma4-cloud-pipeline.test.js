@@ -100,3 +100,47 @@ test('4. ModalGemmaProvider integrates with AIGateway with multi-turn history sa
   assert.ok(providerCode.includes('top_p: typeof options?.top_p === \'number\' ? options.top_p : 0.95'), 'Default top_p must be 0.95');
   assert.ok(providerCode.includes('top_k: typeof options?.top_k === \'number\' ? options.top_k : 64'), 'Default top_k must be 64');
 });
+
+test('5. MODAL_API_KEY fails closed with no hardcoded default and uses constant-time comparison', async () => {
+  const modalCode = readFileSync(path.join(rootDir, 'cloud_training', 'modal_gemma4_server.py'), 'utf8');
+  assert.ok(modalCode.includes('hmac.compare_digest'), 'Modal server must compare tokens using hmac.compare_digest');
+  assert.ok(modalCode.includes('modal.Secret.from_name("gemma4-api-secret")'), 'Modal server must default to named Modal secret');
+  assert.ok(!modalCode.includes('universe-secret-key-2026'), 'Modal server must not embed a hardcoded default API key');
+
+  const configCode = readFileSync(path.join(rootDir, 'backend', 'config', 'index.js'), 'utf8');
+  assert.ok(!configCode.includes('universe-secret-key-2026'), 'backend/config/index.js must not embed a hardcoded default API key');
+
+  const previousModalKey = process.env.MODAL_API_KEY;
+  try {
+    delete process.env.MODAL_API_KEY;
+
+    // Fresh import of backend/config/index.js with MODAL_API_KEY unset
+    const { config } = await import(`../backend/config/index.js?modal_unset=${Date.now()}`);
+    assert.strictEqual(config.MODAL_API_KEY, '', 'config.MODAL_API_KEY must be empty when MODAL_API_KEY is unset');
+    assert.strictEqual(modalGemmaProvider.apiKey, '', 'modalGemmaProvider.apiKey must be empty when MODAL_API_KEY is unset');
+
+    // Whitespace-only MODAL_API_KEY must also be treated as empty
+    process.env.MODAL_API_KEY = '   ';
+    assert.strictEqual(modalGemmaProvider.apiKey, '', 'modalGemmaProvider.apiKey must trim whitespace-only keys to empty');
+
+    // generateChat and generateChatStream must throw AIError(503) before issuing a network request
+    const { AIError } = await import('../backend/ai/errors.js');
+    const port = new ModalGemmaProvider();
+    await assert.rejects(
+      () => port.generateChat({ name: 'Kana Arima' }, 'Hello'),
+      (err) => err instanceof AIError && err.status === 503
+    );
+
+    await assert.rejects(async () => {
+      for await (const _ of port.generateChatStream({ name: 'Kana Arima' }, 'Hello')) {
+        // noop
+      }
+    }, (err) => err instanceof AIError && err.status === 503);
+  } finally {
+    if (previousModalKey === undefined) {
+      delete process.env.MODAL_API_KEY;
+    } else {
+      process.env.MODAL_API_KEY = previousModalKey;
+    }
+  }
+});
