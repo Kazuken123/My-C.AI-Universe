@@ -149,6 +149,18 @@ test('M3: resolveAvatarUrl handles relative avatars and Dicebear fallbacks', asy
     resolveAvatarUrl('//evil.example/avatar.png', 'Kurisu'),
     'https://api.dicebear.com/9.x/adventurer/svg?seed=Kurisu'
   );
+  assert.equal(
+    resolveAvatarUrl('data:image/png;base64,iVBORw0KGgo=', 'Kurisu'),
+    'data:image/png;base64,iVBORw0KGgo='
+  );
+  assert.equal(
+    resolveAvatarUrl('data:image/png;base64,<script>alert(1)</script>', 'Kurisu'),
+    'https://api.dicebear.com/9.x/adventurer/svg?seed=Kurisu'
+  );
+  assert.equal(
+    resolveAvatarUrl('/assets/avatars/custom.png?tag=<script>'),
+    '/assets/avatars/custom.png?tag=%3Cscript%3E&v=5'
+  );
 });
 
 test('M4: stripStreamingRelState removes complete and incomplete streaming REL_STATE blocks', async () => {
