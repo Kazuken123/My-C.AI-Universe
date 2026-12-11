@@ -271,6 +271,13 @@ describe('SharedClientCore — Slice 5: UniverseClient & ApiError', () => {
         return true;
       }
     );
+
+    const storyMem = await client.getStoryMemories('sess/with spaces');
+    assert.deepEqual(storyMem, { ok: true });
+    assert.equal(
+      requests[requests.length - 1].url,
+      'http://localhost:3000/api/memories?sessionId=sess%2Fwith%20spaces'
+    );
   });
 });
 
