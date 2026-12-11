@@ -220,6 +220,30 @@ test('Express serves a Next.js static export with clean URLs, aliases, 404 page,
     const traversal = await page('/..%2f..%2fpackage.json');
     assert.notEqual(traversal.status, 200);
     assert.doesNotMatch(traversal.body, /"name"/);
+
+    // Preloaded static HTML and 404 responses perform zero per-request filesystem checks
+    let perRequestFsCalls = 0;
+    const origExistsSync = fs.existsSync;
+    const origStatSync = fs.statSync;
+    fs.existsSync = (...args) => {
+      perRequestFsCalls += 1;
+      return origExistsSync(...args);
+    };
+    fs.statSync = (...args) => {
+      perRequestFsCalls += 1;
+      return origStatSync(...args);
+    };
+    try {
+      assert.equal((await page('/stories')).status, 200);
+      assert.equal((await page('/dashboard')).status, 200);
+      assert.equal((await page('/does-not-exist')).status, 404);
+      assert.equal((await page('/stories/_shell')).status, 404);
+      assert.equal((await page('/stories/nonexistent')).status, 404);
+      assert.equal(perRequestFsCalls, 0, 'Expected zero per-request fs.existsSync/statSync calls');
+    } finally {
+      fs.existsSync = origExistsSync;
+      fs.statSync = origStatSync;
+    }
   } finally {
     await storyRepository.deleteById(publicStoryId).catch(() => {});
     await storyRepository.deleteById(draftStoryId).catch(() => {});

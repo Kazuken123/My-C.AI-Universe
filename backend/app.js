@@ -53,7 +53,10 @@ export class ApplicationServer {
         : resolveDefaultStaticWebDir();
     this.healthCacheMs = Math.max(0, Number(healthCacheMs) || 0);
     this.healthCache = { expiresAt: 0, payload: null, inFlight: null };
+    this.staticHtmlPages = new Map();
+    this.notFoundHtml = null;
 
+    this.#preloadStaticPages();
     this.#initializeDatabase();
     this.#configureMiddleware();
     this.#configureRoutes();
@@ -312,11 +315,12 @@ export class ApplicationServer {
         try {
           if (req.path.startsWith('/api/')) return next();
           const aliasedPath = pageAliases[req.path] || req.path;
-          const page = this.#resolveStaticPage(aliasedPath);
-          if (page) {
+          const pageHtml = this.#getPreloadedStaticPage(aliasedPath);
+          if (pageHtml !== null) {
             const allowed = await this.#validateStaticQueryEntity(aliasedPath, req, res);
             if (!allowed) return next();
-            return res.sendFile(page);
+            res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+            return res.type('html').send(pageHtml);
           }
           const redirectTarget = await this.#resolveDynamicExportRedirect(req, res);
           if (redirectTarget) return res.redirect(302, redirectTarget);
@@ -336,12 +340,48 @@ export class ApplicationServer {
     return value.slice(0, end);
   }
 
-  #stripLeadingSlashes(value) {
-    let start = 0;
-    while (start < value.length && value.charCodeAt(start) === 47) {
-      start += 1;
+  #preloadStaticPages() {
+    this.staticHtmlPages.clear();
+    this.notFoundHtml = null;
+    if (!this.staticWebDir || !fs.existsSync(this.staticWebDir)) {
+      return;
     }
-    return value.slice(start);
+
+    const notFoundPath = path.join(this.staticWebDir, '404.html');
+    if (fs.existsSync(notFoundPath) && fs.statSync(notFoundPath).isFile()) {
+      this.notFoundHtml = fs.readFileSync(notFoundPath, 'utf8');
+    }
+
+    const indexPages = [];
+    const walk = (dir, relPrefix = '') => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (entry.isSymbolicLink()) continue;
+        const relPosix = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
+        const fullPath = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          if (entry.name === '_next') continue;
+          walk(fullPath, relPosix);
+        } else if (entry.isFile() && entry.name.toLowerCase().endsWith('.html')) {
+          const lowerName = entry.name.toLowerCase();
+          if (lowerName === '_shell.html') continue;
+          const html = fs.readFileSync(fullPath, 'utf8');
+          if (relPosix === 'index.html') {
+            this.staticHtmlPages.set('/', html);
+          } else if (lowerName === 'index.html') {
+            indexPages.push([`/${relPrefix}`, html]);
+          } else {
+            this.staticHtmlPages.set(`/${relPosix.slice(0, -5)}`, html);
+          }
+        }
+      }
+    };
+
+    walk(this.staticWebDir);
+    for (const [routePath, html] of indexPages) {
+      if (!this.staticHtmlPages.has(routePath)) {
+        this.staticHtmlPages.set(routePath, html);
+      }
+    }
   }
 
   #isInternalShellPath(urlPath) {
@@ -470,28 +510,21 @@ export class ApplicationServer {
     }
   }
 
-  #resolveStaticPage(urlPath) {
+  #getPreloadedStaticPage(urlPath) {
     let decoded;
     try {
-      decoded = decodeURIComponent(urlPath);
+      decoded = decodeURIComponent(String(urlPath || ''));
     } catch {
       return null;
     }
-    const clean = this.#stripTrailingSlashes(decoded);
-    const candidates = clean ? [`${clean}.html`, `${clean}/index.html`] : ['index.html'];
-    for (const rel of candidates) {
-      const fullPath = path.resolve(this.staticWebDir, `.${path.posix.sep}${this.#stripLeadingSlashes(rel)}`);
-      if (!fullPath.startsWith(this.staticWebDir + path.sep)) continue;
-      if (fs.existsSync(fullPath) && fs.statSync(fullPath).isFile()) return fullPath;
-    }
-    return null;
+    const clean = this.#stripTrailingSlashes(decoded) || '/';
+    return this.staticHtmlPages.get(clean) ?? null;
   }
 
   #sendNotFound(req, res) {
     const wantsPage = req.method === 'GET' && !req.path.startsWith('/api/') && req.accepts(['html', 'json']) === 'html';
-    const notFoundPage = this.staticWebDir ? path.join(this.staticWebDir, '404.html') : null;
-    if (wantsPage && notFoundPage && fs.existsSync(notFoundPage)) {
-      return res.status(404).sendFile(notFoundPage);
+    if (wantsPage && this.notFoundHtml !== null) {
+      return res.status(404).type('html').send(this.notFoundHtml);
     }
     return res.status(404).json({
       error: { message: 'Route not found', code: 404 }
