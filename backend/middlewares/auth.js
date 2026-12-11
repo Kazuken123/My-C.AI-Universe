@@ -51,7 +51,8 @@ export async function optionalAuth(req, _res, next) {
  * Enforces authenticated identity, returning 401 Unauthorized if not authenticated
  */
 export function requireAuth(req, res, next) {
-  optionalAuth(req, res, () => {
+  return optionalAuth(req, res, (err) => {
+    if (err) return next(err);
     if (!req.user) {
       return res.status(401).json({
         error: {
@@ -61,7 +62,7 @@ export function requireAuth(req, res, next) {
       });
     }
     return next();
-  });
+  }).catch(next);
 }
 
 /**
@@ -69,7 +70,8 @@ export function requireAuth(req, res, next) {
  * Enforces admin role, returning 401 if unauthenticated and 403 if not admin
  */
 export function requireAdmin(req, res, next) {
-  requireAuth(req, res, () => {
+  return requireAuth(req, res, (err) => {
+    if (err) return next(err);
     if (!req.user || req.user.role !== 'admin') {
       return res.status(403).json({
         error: {
@@ -79,5 +81,5 @@ export function requireAdmin(req, res, next) {
       });
     }
     return next();
-  });
+  }).catch(next);
 }
