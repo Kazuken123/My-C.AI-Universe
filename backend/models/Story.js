@@ -1,7 +1,6 @@
 import crypto from 'node:crypto';
 import { BaseEntity } from './BaseEntity.js';
 import { ValidationError } from '../core/errors.js';
-import { RESERVED_USERNAMES } from '../config/index.js';
 
 export const ALLOWED_ORIGIN_TYPES = new Set(['wiki', 'original']);
 export const ALLOWED_VISIBILITIES = new Set(['public', 'draft']);
@@ -420,18 +419,7 @@ export class Story extends BaseEntity {
     if (!user) return false;
     if (typeof user.isAdmin === 'function' && user.isAdmin()) return true;
     if (user.role === 'admin') return true;
-    if (this.ownerUserId) {
-      return Boolean(user.id && this.ownerUserId === user.id);
-    }
-    const creatorHandle = String(this.creator || '').trim().toLowerCase();
-    const cleanHandle = creatorHandle.startsWith('@') ? creatorHandle.slice(1) : creatorHandle;
-    if (RESERVED_USERNAMES.has(cleanHandle)) {
-      return false;
-    }
-    if (creatorHandle && user.username && creatorHandle === `@${user.username.toLowerCase()}`) {
-      return true;
-    }
-    return false;
+    return Boolean(this.ownerUserId && user.id && this.ownerUserId === user.id);
   }
 
   static sanitizeExpressions(raw, { strict = false } = {}) {
