@@ -3,27 +3,44 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const pyPath = path.resolve(process.cwd(), 'memory-service/memory_service.py');
+const pyTestPath = path.resolve(process.cwd(), 'memory-service/tests/test_memory_service.py');
 const pySource = fs.readFileSync(pyPath, 'utf8');
+const pyTestSource = fs.readFileSync(pyTestPath, 'utf8');
 
-// 1. Đảm bảo save_memories sử dụng ghi file nguyên tử qua os.replace
-assert.equal(
-  pySource.includes('os.replace('),
-  true,
-  'save_memories phải ghi qua file tạm và dùng os.replace để đảm bảo tính nguyên tử (atomic write)'
+// 1. Ensure save_memories uses locking, fsync, and atomic os.replace
+assert.match(
+  pySource,
+  /threading\.RLock\s*\(/,
+  'MemoryService must guard state and disk writes with threading.RLock'
+);
+assert.match(
+  pySource,
+  /\bos\.fsync\s*\(/,
+  'save_memories must flush and fsync temporary files before replacing'
+);
+assert.match(
+  pySource,
+  /\bos\.replace\s*\(/,
+  'save_memories must atomically replace memories.json via os.replace'
 );
 
-// 2. Đảm bảo retrieve_relevant_memories dùng np.dot trực tiếp trên các vector float32 đã chuẩn hóa
-assert.equal(
-  pySource.includes('np.dot(memory_embeddings, query_embedding[0])'),
-  true,
-  'retrieve_relevant_memories phải dùng np.dot trên vector đã chuẩn hóa thay vì tính lại L2 norm'
+// 2. Ensure retrieve_relevant_memories uses float32 np.dot similarity
+assert.match(
+  pySource,
+  /\bnp\.dot\s*\(\s*memory_embeddings\s*,\s*query_embedding\[0\]\s*\)/,
+  'retrieve_relevant_memories must compute similarities via np.dot on normalized float32 vectors'
 );
 
-// 3. Đảm bảo get_all_memories loại bỏ story_summary và cô lập session_id khi session_id là None
-assert.equal(
-  pySource.includes("if (m.get('source') or m.get('metadata', {}).get('source')) != 'story_summary'"),
-  true,
-  'get_all_memories phải loại bỏ bản ghi nội bộ story_summary'
+// 3. Ensure story_summary records are filtered and runtime tests cover concurrency and rollback
+assert.match(
+  pySource,
+  /def\s+_is_story_summary\b[\s\S]*?story_summary/i,
+  'memory_service.py must define a case-insensitive story_summary filter'
+);
+assert.match(
+  pyTestSource,
+  /def\s+test_multithreaded_add_and_delete_stress\b/,
+  'Python unittest suite must include a multi-threaded stress test'
 );
 
-console.log('✅ [PASS] TASK-03: Dịch vụ Python Memory Service đã cô lập session, ghi file nguyên tử và tối ưu np.dot.');
+console.log('✅ [PASS] TASK-03: Python Memory Service enforces locking, atomic writes, np.dot, and runtime unittest coverage.');
