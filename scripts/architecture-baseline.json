@@ -1,0 +1,50 @@
+{
+  "description": "Ratchet allowlist for verified legacy cross-layer imports. New violations fail CI immediately; when a legacy import is refactored away, its entry must be removed from this file.",
+  "allowedViolations": [
+    {
+      "from": "backend/controllers/admin.controller.js",
+      "to": "backend/db/database.js",
+      "reason": "Legacy admin controller direct database access"
+    },
+    {
+      "from": "backend/controllers/admin.controller.js",
+      "to": "backend/repositories/index.js",
+      "reason": "Legacy admin controller direct repository access"
+    },
+    {
+      "from": "backend/controllers/character.controller.js",
+      "to": "backend/repositories/index.js",
+      "reason": "Legacy character controller direct repository access"
+    },
+    {
+      "from": "backend/controllers/chat.controller.js",
+      "to": "backend/repositories/index.js",
+      "reason": "Legacy chat controller direct repository access"
+    },
+    {
+      "from": "backend/controllers/memory.controller.js",
+      "to": "backend/repositories/index.js",
+      "reason": "Legacy memory controller direct repository access"
+    },
+    {
+      "from": "backend/controllers/persona.controller.js",
+      "to": "backend/repositories/index.js",
+      "reason": "Legacy persona controller direct repository access"
+    },
+    {
+      "from": "backend/controllers/story.controller.js",
+      "to": "backend/repositories/index.js",
+      "reason": "Legacy story controller direct repository access"
+    },
+    {
+      "from": "backend/routes/response-lab.route.js",
+      "to": "backend/services/response-lab.service.js",
+      "reason": "Legacy response-lab route direct service import"
+    },
+    {
+      "from": "nextjs-frontend/tests/unit/core.test.mjs",
+      "to": "backend/ai/providerSelection.js",
+      "reason": "Legacy frontend unit test importing backend provider selection"
+    }
+  ]
+}
