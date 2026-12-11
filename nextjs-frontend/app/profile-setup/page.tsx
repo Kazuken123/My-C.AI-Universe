@@ -1,11 +1,14 @@
 import React, { Suspense } from 'react';
 import type { Metadata } from 'next';
 import { ProfileSetupView } from '@/components/profile/profile-setup-view';
+import { buildPageMetadata } from '@/lib/seo';
 
-export const metadata: Metadata = {
-  title: 'Profile & Persona Setup · My C.AI Universe',
+export const metadata: Metadata = buildPageMetadata({
+  title: 'Profile & Persona Setup',
   description: 'Set up your display name, username handle, and active roleplay persona.',
-};
+  path: '/profile-setup',
+  noIndex: true,
+});
 
 export default function ProfileSetupPage() {
   return (

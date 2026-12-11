@@ -1,12 +1,15 @@
 import React, { Suspense } from 'react';
 import type { Metadata } from 'next';
 import { ResponseLabView } from '@/components/response-lab/response-lab-view';
+import { buildPageMetadata } from '@/lib/seo';
 
-export const metadata: Metadata = {
-  title: 'Response Lab · My C.AI Universe',
+export const metadata: Metadata = buildPageMetadata({
+  title: 'Response Lab',
   description:
-    'Explore character responses, choose what feels right, and build your private preference collection.',
-};
+    'Compare AI character responses and save your private preference collection.',
+  path: '/response-lab',
+  noIndex: true,
+});
 
 export default function ResponseLabPage() {
   return (

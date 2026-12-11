@@ -1,6 +1,7 @@
 import React, { Suspense } from 'react';
 import type { Metadata } from 'next';
 import { DynamicStoryChatClient } from './client-entry';
+import { buildPageMetadata } from '@/lib/seo';
 
 interface StoryChatPageProps {
   params: {
@@ -12,11 +13,12 @@ export function generateStaticParams() {
   return [{ storyId: '_shell' }];
 }
 
-export const metadata: Metadata = {
-  title: 'Ensemble Story Scene · My C.AI Universe',
+export const metadata: Metadata = buildPageMetadata({
+  title: 'Interactive Story Scene',
   description:
-    'Real-time multi-character interactive story powered by the Hybrid Two-Tier Story Director and live World State HUD.',
-};
+    'Play through a real-time multi-character interactive story where your choices shape the unfolding scene.',
+  path: '/chat/story',
+});
 
 export default function StoryChatPage({ params }: StoryChatPageProps) {
   return (
