@@ -3,7 +3,7 @@ import cors from 'cors';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { config, validateEnvironment } from './config/index.js';
+import { config, validateEnvironment, RESERVED_USERNAMES } from './config/index.js';
 import apiRoutes from './routes/index.js';
 import { mediaAssetStore } from './services/media-asset.store.js';
 import { DatabaseConnection } from './db/database.js';
@@ -20,7 +20,8 @@ import {
   characterRepository,
   chatSessionRepository,
   personaRepository,
-  memoryRepository
+  memoryRepository,
+  storyRepository
 } from './repositories/index.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -270,6 +271,30 @@ export class ApplicationServer {
         next();
       });
 
+      // Block internal Next.js static-export _shell placeholder routes before static serving.
+      this.app.use((req, res, next) => {
+        if (!req.path.startsWith('/api/') && this.#isInternalShellPath(req.path)) {
+          res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+          return this.#sendNotFound(req, res);
+        }
+        return next();
+      });
+
+      // Validate explicit .html entity query routes before express.static serves them directly.
+      this.app.use(async (req, res, next) => {
+        try {
+          if (req.method === 'GET' && !req.path.startsWith('/api/') && req.path.toLowerCase().endsWith('.html')) {
+            const allowed = await this.#validateStaticQueryEntity(req.path, req, res);
+            if (!allowed) {
+              return this.#sendNotFound(req, res);
+            }
+          }
+          return next();
+        } catch (err) {
+          return next(err);
+        }
+      });
+
       // Directories such as out/stories/ coexist with out/stories.html in a Next export,
       // so directory redirects are disabled and clean URLs are resolved below.
       this.app.use(express.static(this.staticWebDir, { redirect: false, index: 'index.html' }));
@@ -283,32 +308,142 @@ export class ApplicationServer {
         '/story': '/stories'
       };
 
-      this.app.get(/.*/, (req, res, next) => {
-        if (req.path.startsWith('/api/')) return next();
-        const page = this.#resolveStaticPage(pageAliases[req.path] || req.path);
-        if (page) return res.sendFile(page);
-        const redirectTarget = this.#resolveDynamicExportRedirect(req);
-        if (redirectTarget) return res.redirect(302, redirectTarget);
-        return next();
+      this.app.get(/.*/, async (req, res, next) => {
+        try {
+          if (req.path.startsWith('/api/')) return next();
+          const aliasedPath = pageAliases[req.path] || req.path;
+          const page = this.#resolveStaticPage(aliasedPath);
+          if (page) {
+            const allowed = await this.#validateStaticQueryEntity(aliasedPath, req, res);
+            if (!allowed) return next();
+            return res.sendFile(page);
+          }
+          const redirectTarget = await this.#resolveDynamicExportRedirect(req, res);
+          if (redirectTarget) return res.redirect(302, redirectTarget);
+          return next();
+        } catch (err) {
+          return next(err);
+        }
       });
     }
   }
 
-  #resolveDynamicExportRedirect(req) {
+  #stripTrailingSlashes(value) {
+    let end = value.length;
+    while (end > 0 && value.charCodeAt(end - 1) === 47) {
+      end -= 1;
+    }
+    return value.slice(0, end);
+  }
+
+  #stripLeadingSlashes(value) {
+    let start = 0;
+    while (start < value.length && value.charCodeAt(start) === 47) {
+      start += 1;
+    }
+    return value.slice(start);
+  }
+
+  #isInternalShellPath(urlPath) {
+    let decoded;
+    try {
+      decoded = decodeURIComponent(String(urlPath || ''));
+    } catch {
+      return false;
+    }
+    const normalized = decoded.replace(/\\/g, '/');
+    const segments = normalized.split('/');
+    for (const seg of segments) {
+      const lower = seg.trim().toLowerCase();
+      if (lower === '_shell' || lower === '_shell.html') {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  async #resolveOptionalUser(req, res) {
+    if (req.user !== undefined) {
+      return req.user;
+    }
+    await new Promise((resolve, reject) => {
+      Promise.resolve(optionalAuth(req, res, (err) => (err ? reject(err) : resolve()))).catch(reject);
+    });
+    return req.user || null;
+  }
+
+  async #canAccessStory(id, req, res) {
+    const info = await storyRepository.findAccessInfoById(id);
+    if (!info) return false;
+    if (info.visibility !== 'draft') return true;
+    const user = await this.#resolveOptionalUser(req, res);
+    if (!user) return false;
+    if (user.role === 'admin' || (typeof user.isAdmin === 'function' && user.isAdmin())) {
+      return true;
+    }
+    if (info.ownerUserId) {
+      return Boolean(user.id && info.ownerUserId === user.id);
+    }
+    const creatorHandle = String(info.creator || '').trim().toLowerCase();
+    const cleanHandle = creatorHandle.startsWith('@') ? creatorHandle.slice(1) : creatorHandle;
+    if (RESERVED_USERNAMES.has(cleanHandle)) {
+      return false;
+    }
+    if (creatorHandle && user.username && creatorHandle === `@${String(user.username).toLowerCase()}`) {
+      return true;
+    }
+    return false;
+  }
+
+  async #validateStaticQueryEntity(routePath, req, res) {
+    const rawId = Array.isArray(req.query?.id) ? req.query.id[0] : req.query?.id;
+    const id = typeof rawId === 'string' ? rawId.trim() : '';
+    if (!id) return true;
+
+    let decoded;
+    try {
+      decoded = decodeURIComponent(String(routePath || ''));
+    } catch {
+      return false;
+    }
+    let clean = this.#stripTrailingSlashes(decoded).toLowerCase();
+    if (clean.endsWith('.html')) {
+      clean = clean.slice(0, -5);
+    }
+
+    if (clean === '/chat') {
+      return await characterRepository.existsById(id);
+    }
+    if (clean === '/stories' || clean === '/chat/story') {
+      return await this.#canAccessStory(id, req, res);
+    }
+    return true;
+  }
+
+  async #resolveDynamicExportRedirect(req, res) {
     const storyChatMatch = req.path.match(/^\/chat\/story\/([^/]+)\/?$/);
     if (storyChatMatch) {
       const id = this.#safeDecodeSegment(storyChatMatch[1]);
-      if (id && id !== '_shell') return this.#buildQueryRedirect('/chat/story', id, req.query);
+      if (id && id !== '_shell' && (await this.#canAccessStory(id, req, res))) {
+        return this.#buildQueryRedirect('/chat/story', id, req.query);
+      }
+      return null;
     }
     const charChatMatch = req.path.match(/^\/chat\/([^/]+)\/?$/);
     if (charChatMatch) {
       const id = this.#safeDecodeSegment(charChatMatch[1]);
-      if (id && id !== 'story' && id !== '_shell') return this.#buildQueryRedirect('/chat', id, req.query);
+      if (id && id !== 'story' && id !== '_shell' && (await characterRepository.existsById(id))) {
+        return this.#buildQueryRedirect('/chat', id, req.query);
+      }
+      return null;
     }
     const storyLobbyMatch = req.path.match(/^\/stories\/([^/]+)\/?$/);
     if (storyLobbyMatch) {
       const id = this.#safeDecodeSegment(storyLobbyMatch[1]);
-      if (id && id !== 'create' && id !== '_shell') return this.#buildQueryRedirect('/stories', id, req.query);
+      if (id && id !== 'create' && id !== '_shell' && (await this.#canAccessStory(id, req, res))) {
+        return this.#buildQueryRedirect('/stories', id, req.query);
+      }
+      return null;
     }
     return null;
   }
@@ -342,30 +477,30 @@ export class ApplicationServer {
     } catch {
       return null;
     }
-    const clean = decoded.replace(/\/+$/, '');
+    const clean = this.#stripTrailingSlashes(decoded);
     const candidates = clean ? [`${clean}.html`, `${clean}/index.html`] : ['index.html'];
     for (const rel of candidates) {
-      const fullPath = path.resolve(this.staticWebDir, `.${path.posix.sep}${rel.replace(/^\/+/, '')}`);
+      const fullPath = path.resolve(this.staticWebDir, `.${path.posix.sep}${this.#stripLeadingSlashes(rel)}`);
       if (!fullPath.startsWith(this.staticWebDir + path.sep)) continue;
       if (fs.existsSync(fullPath) && fs.statSync(fullPath).isFile()) return fullPath;
     }
     return null;
   }
 
-  #configureErrorHandling() {
-    this.app.use((req, res, next) => {
-      const wantsPage = req.method === 'GET' && !req.path.startsWith('/api/') && req.accepts(['html', 'json']) === 'html';
-      const notFoundPage = this.staticWebDir ? path.join(this.staticWebDir, '404.html') : null;
-      if (wantsPage && notFoundPage && fs.existsSync(notFoundPage)) {
-        return res.status(404).sendFile(notFoundPage);
-      }
-      return next();
+  #sendNotFound(req, res) {
+    const wantsPage = req.method === 'GET' && !req.path.startsWith('/api/') && req.accepts(['html', 'json']) === 'html';
+    const notFoundPage = this.staticWebDir ? path.join(this.staticWebDir, '404.html') : null;
+    if (wantsPage && notFoundPage && fs.existsSync(notFoundPage)) {
+      return res.status(404).sendFile(notFoundPage);
+    }
+    return res.status(404).json({
+      error: { message: 'Route not found', code: 404 }
     });
+  }
 
-    this.app.use((_req, res) => {
-      res.status(404).json({
-        error: { message: 'Route not found', code: 404 }
-      });
+  #configureErrorHandling() {
+    this.app.use((req, res) => {
+      return this.#sendNotFound(req, res);
     });
 
     this.app.use((error, req, res, _next) => {

@@ -17,6 +17,7 @@ export function generateMetadata(): Metadata {
   return {
     title: 'Roleplay Scene · My C.AI Universe',
     description: 'Real-time streaming roleplay chat with autonomous AI persona.',
+    robots: { index: false, follow: false },
   };
 }
 
