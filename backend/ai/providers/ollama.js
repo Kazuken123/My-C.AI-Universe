@@ -129,7 +129,3 @@ export class OllamaPort {
 
 export const OllamaProvider = OllamaPort;
 export const ollamaProvider = new OllamaPort();
-
-export async function chatWithOllama(character, userMsg, memory = null, options = {}) {
-  return ollamaProvider.generateChat(character, userMsg, memory, options);
-}
