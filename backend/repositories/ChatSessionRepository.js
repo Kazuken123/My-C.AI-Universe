@@ -136,11 +136,114 @@ export class ChatSessionRepository extends BaseRepository {
     });
   }
 
+  async commitLookaheadState(sessionId, {
+    expectedRevision,
+    expectedMessageCount,
+    expectedLastMessageId = null,
+    expectedUserMessageId = null,
+    updateFn
+  } = {}) {
+    if (!sessionId || typeof updateFn !== 'function') return false;
+    return await this.runInTransaction(async (db) => {
+      const row = await db.prepare(
+        'SELECT id, revision, affinity, trust, strain, relationship_stage, relationship_mood, narrative_state FROM chat_sessions WHERE id = ?'
+      ).get(sessionId);
+      if (!row || Number(row.revision) !== Number(expectedRevision)) {
+        return false;
+      }
+
+      const countRow = await db.prepare('SELECT COUNT(*) AS count FROM chat_messages WHERE session_id = ?').get(sessionId);
+      if (Number(countRow?.count ?? 0) !== Number(expectedMessageCount)) {
+        return false;
+      }
+
+      if (expectedLastMessageId) {
+        const lastMsg = await db.prepare(
+          'SELECT id, position FROM chat_messages WHERE session_id = ? ORDER BY position DESC, created_at DESC LIMIT 1'
+        ).get(sessionId);
+        if (!lastMsg || lastMsg.id !== expectedLastMessageId || Number(lastMsg.position) !== Number(expectedMessageCount) - 1) {
+          return false;
+        }
+      }
+
+      if (expectedUserMessageId) {
+        const userMsg = await db.prepare(
+          'SELECT id, position FROM chat_messages WHERE session_id = ? AND id = ?'
+        ).get(sessionId, expectedUserMessageId);
+        if (!userMsg || Number(userMsg.position) !== Number(expectedMessageCount) - 2) {
+          return false;
+        }
+      }
+
+      let currentNarrative;
+      try {
+        currentNarrative = JSON.parse(row.narrative_state || '{}') || {};
+      } catch {
+        currentNarrative = {};
+      }
+
+      const currentSnapshot = {
+        affinity: Number(row.affinity ?? 0),
+        trust: Number(row.trust ?? row.affinity ?? 0),
+        strain: Number(row.strain ?? 0),
+        relationshipStage: row.relationship_stage,
+        relationshipMood: row.relationship_mood,
+        revision: Number(row.revision ?? 0),
+        narrativeState: currentNarrative
+      };
+
+      const next = updateFn(currentSnapshot);
+      if (!next) return false;
+
+      const nextAffinity = typeof next.affinity === 'number' ? next.affinity : currentSnapshot.affinity;
+      const nextTrust = typeof next.trust === 'number' ? next.trust : currentSnapshot.trust;
+      const nextStrain = typeof next.strain === 'number' ? next.strain : currentSnapshot.strain;
+      const nextStage = typeof next.relationshipStage === 'string' && next.relationshipStage.trim()
+        ? next.relationshipStage.trim()
+        : currentSnapshot.relationshipStage;
+      const nextMood = typeof next.relationshipMood === 'string' && next.relationshipMood.trim()
+        ? next.relationshipMood.trim()
+        : currentSnapshot.relationshipMood;
+      const nextNarrative = next.narrativeState ?? currentSnapshot.narrativeState;
+
+      await db.prepare(
+        'UPDATE chat_sessions SET narrative_state = ?, affinity = ?, trust = ?, strain = ?, relationship_stage = ?, relationship_mood = ? WHERE id = ? AND revision = ?'
+      ).run(
+        JSON.stringify(nextNarrative || {}),
+        nextAffinity,
+        nextTrust,
+        nextStrain,
+        nextStage,
+        nextMood,
+        sessionId,
+        Number(expectedRevision)
+      );
+
+      if (next.updateTurnEvent && expectedLastMessageId) {
+        const updatedAfter = snapshot({
+          affinity: nextAffinity,
+          trust: nextTrust,
+          strain: nextStrain,
+          relationshipStage: nextStage,
+          relationshipMood: nextMood,
+          narrativeState: nextNarrative
+        });
+        await db.prepare(
+          "UPDATE chat_state_events SET after_state = ? WHERE session_id = ? AND message_id = ? AND kind = 'turn'"
+        ).run(JSON.stringify(updatedAfter), sessionId, expectedLastMessageId);
+      }
+
+      return true;
+    });
+  }
+
   async restoreStateAt(session, position) {
     const forgotten = session.narrativeState?.forgottenMemoryKeys || [];
     const found = await this.findStateAtPosition(session.id, position);
     Object.assign(session, found.state);
     session.narrativeState = session.narrativeState || {};
+    delete session.narrativeState.lookaheadAppraisal;
+    delete session.narrativeState.lookaheadDirectorBeat;
     session.narrativeState.forgottenMemoryKeys = [...new Set([...(session.narrativeState.forgottenMemoryKeys || []), ...forgotten])];
     session.narrativeState.memories = activeMemories(session.narrativeState);
     const stateOptions = { invalidateEventsFrom: position + 1 };

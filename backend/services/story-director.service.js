@@ -580,6 +580,19 @@ export class StoryDirectorService {
       };
     }
 
+    if (nextState.turnIndex === 1) {
+      return {
+        beatType: 'npc_interjection',
+        label: nextState.arcTitle ? `${nextState.arcTitle} Opening` : 'Opening Beat',
+        activatedCastIds: [],
+        eventHook: null,
+        directorDirective: 'Establish the opening scene momentum and let present characters react organically.',
+        triggeredMilestone: null,
+        divergenceDelta: 0,
+        tensionDelta: 1
+      };
+    }
+
     return null;
   }
 
@@ -700,6 +713,195 @@ export class StoryDirectorService {
     };
 
     return validatedBeat;
+  }
+
+  /**
+   * Validate a pre-computed lookahead beat against current turn state and user input.
+   * Rejects immediately on slash commands, revision/message-count mismatch, or state drift.
+   */
+  #validateLookaheadBeat({ lookahead, nextState, session, slashCommand }) {
+    if (!lookahead || !lookahead.beat || typeof lookahead.beat !== 'object') return null;
+    if (slashCommand) return null;
+    if (Number(lookahead.forTurnIndex) !== Number(nextState.turnIndex)) return null;
+    if (lookahead.arcId !== undefined && String(lookahead.arcId || '') !== String(nextState.arcId || '')) return null;
+    if (lookahead.location !== undefined && String(lookahead.location || '') !== String(nextState.location || '')) return null;
+    if (
+      lookahead.sourceRevision !== undefined &&
+      session?.revision !== undefined &&
+      Number(lookahead.sourceRevision) !== Number(session.revision)
+    ) {
+      return null;
+    }
+    const msgCount = Array.isArray(session?.messages) ? session.messages.length : null;
+    if (
+      lookahead.sourceMessageCount !== undefined &&
+      msgCount !== null &&
+      Number(lookahead.sourceMessageCount) !== msgCount
+    ) {
+      return null;
+    }
+    return lookahead.beat;
+  }
+
+  /**
+   * Synchronous (0ms) live-turn beat resolver:
+   * Runs Tier-1 pacing, consumes a validated pre-computed lookahead beat when available,
+   * or falls back immediately to deterministic Tier-1 beat generation without blocking prose.
+   */
+  resolveTurnBeat({
+    story = {},
+    session = {},
+    storyState = null,
+    userText = '',
+    slashCommand = null,
+    autoPlay = false,
+    storySummary = ''
+  } = {}) {
+    const storyConfig = session?.storyConfig || {};
+    const tier1 = this.runTier1Pacing(story, storyState ?? session?.narrativeState?.story ?? null, {
+      storyConfig,
+      userText,
+      slashCommand,
+      autoPlay,
+      storySummary
+    });
+
+    const nextState = tier1.storyState;
+
+    if (tier1.isRecap) {
+      const directive = slashCommand?.args
+        ? `Answer the user's recap question using only established story facts without advancing the plot: ${slashCommand.args}\n${tier1.deterministicRecap}`
+        : tier1.deterministicRecap;
+      return {
+        storyState: nextState,
+        deterministicRecap: tier1.deterministicRecap,
+        usedLookahead: false,
+        directorBeat: {
+          beatType: 'recap',
+          label: 'Story Recap',
+          activatedCastIds: [],
+          eventHook: null,
+          directorDirective: directive,
+          mutatePlot: false
+        }
+      };
+    }
+
+    if (!tier1.needsDirector) {
+      return { storyState: nextState, directorBeat: null, usedLookahead: false };
+    }
+
+    const mergedOverrides = getEffectiveOverrides(story, storyConfig);
+    const npcRoster = getNpcRoster(story, storyConfig);
+    const lookahead = session?.narrativeState?.lookaheadDirectorBeat || null;
+    const validLookaheadBeat = this.#validateLookaheadBeat({
+      lookahead,
+      nextState,
+      session,
+      slashCommand
+    });
+
+    const usedLookahead = Boolean(validLookaheadBeat);
+    const rawBeat = validLookaheadBeat || this.#buildDeterministicFallbackBeat({
+      story,
+      nextState,
+      npcRoster,
+      storyConfig,
+      slashCommand,
+      autoPlay,
+      allowedMilestones: tier1.allowedMilestones || [],
+      mergedOverrides
+    });
+
+    const validatedBeat = this.#postValidateAndApplyBeat({
+      beat: rawBeat,
+      story,
+      storyConfig,
+      nextState,
+      mergedOverrides,
+      npcRoster,
+      slashCommand
+    });
+
+    return {
+      storyState: nextState,
+      directorBeat: validatedBeat,
+      usedLookahead
+    };
+  }
+
+  /**
+   * Post-turn asynchronous lookahead: pre-computes the next turn's Plot Director beat
+   * off the live turn critical path.
+   */
+  async computeLookaheadBeat({
+    story = {},
+    session = {},
+    storyState = null,
+    recentHistory = [],
+    provider = 'gemini',
+    signal = null
+  } = {}) {
+    if (typeof this.ai?.generateStructured !== 'function') return null;
+
+    const storyConfig = session?.storyConfig || {};
+    const currentState = storyState ?? session?.narrativeState?.story ?? initStoryState(story, storyConfig);
+    const projectedTier1 = this.runTier1Pacing(story, currentState, {
+      storyConfig,
+      userText: '',
+      slashCommand: null,
+      autoPlay: false
+    });
+
+    const projectedState = projectedTier1.storyState;
+    const mergedOverrides = getEffectiveOverrides(story, storyConfig);
+    const npcRoster = getNpcRoster(story, storyConfig);
+
+    const activeArc = (Array.isArray(story?.arcs) ? story.arcs : []).find(
+      a => String(a?.id) === String(projectedState.arcId) || String(a?.title) === String(projectedState.arcTitle)
+    ) || story?.arcs?.[0] || null;
+    const erasedMilestones = (Array.isArray(activeArc?.canonMilestones) ? activeArc.canonMilestones : [])
+      .filter(m => m && isMilestoneErased(m, mergedOverrides));
+
+    const prompt = this.#buildDirectorPrompt({
+      story,
+      storyConfig,
+      nextState: projectedState,
+      mergedOverrides,
+      allowedMilestones: projectedTier1.allowedMilestones || [],
+      erasedMilestones,
+      npcRoster,
+      userText: '',
+      recentHistory,
+      slashCommand: null,
+      autoPlay: false
+    });
+
+    const directorProvider = provider === 'ollama' ? 'ollama' : 'gemini';
+    try {
+      const rawBeat = await this.ai.generateStructured({
+        provider: directorProvider,
+        task: 'appraisal',
+        prompt,
+        schema: STORY_DIRECTOR_SCHEMA,
+        temperature: 0.3,
+        timeout: 6000,
+        ...(signal ? { signal } : {})
+      });
+      if (!rawBeat || typeof rawBeat !== 'object') return null;
+      return {
+        forTurnIndex: projectedState.turnIndex,
+        arcId: projectedState.arcId || null,
+        location: projectedState.location || '',
+        sourceRevision: session?.revision,
+        sourceMessageCount: Array.isArray(session?.messages) ? session.messages.length : undefined,
+        sourceMessageId: Array.isArray(session?.messages) ? (session.messages.at(-1)?.id || null) : null,
+        beat: rawBeat,
+        createdAt: new Date().toISOString()
+      };
+    } catch {
+      return null;
+    }
   }
 
   /**
@@ -1003,13 +1205,9 @@ export class StoryDirectorService {
     if (repo && memoriesToRecord.length > 0 && story?.id && session?.id) {
       const saveFn = repo.addMemory?.bind(repo) || repo.saveStoryMemory?.bind(repo);
       if (typeof saveFn === 'function') {
-        for (const mem of memoriesToRecord) {
-          try {
-            await saveFn(mem);
-          } catch {
-            // Non-fatal story memory logging
-          }
-        }
+        await Promise.allSettled(
+          memoriesToRecord.map(mem => Promise.resolve().then(() => saveFn(mem)))
+        );
       }
     }
 

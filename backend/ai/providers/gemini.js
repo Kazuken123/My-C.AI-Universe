@@ -105,15 +105,59 @@ export class GeminiPort {
     return text;
   }
 
+  #resolveDeadlineAt(options = {}) {
+    if (Number.isFinite(Number(options?.deadlineAt))) {
+      return Number(options.deadlineAt);
+    }
+    if (Number.isFinite(Number(options?.deadlineMs)) && Number(options.deadlineMs) > 0) {
+      return Date.now() + Math.floor(Number(options.deadlineMs));
+    }
+    return null;
+  }
+
+  #computeAttemptTimeout(baseTimeout, deadlineAt) {
+    if (deadlineAt === null) return baseTimeout;
+    const remaining = deadlineAt - Date.now();
+    if (remaining <= 0) return 0;
+    return Math.min(baseTimeout, remaining);
+  }
+
+  #abortableSleep(ms, signal) {
+    if (ms <= 0) return Promise.resolve();
+    if (signal?.aborted) {
+      return Promise.reject(signal.reason || new AIError('Gemini request deadline exceeded', 504));
+    }
+    return new Promise((resolve, reject) => {
+      const onAbort = () => {
+        clearTimeout(timer);
+        reject(signal.reason || new AIError('Gemini request deadline exceeded', 504));
+      };
+      const timer = setTimeout(() => {
+        signal?.removeEventListener('abort', onAbort);
+        resolve();
+      }, ms);
+      signal?.addEventListener('abort', onAbort, { once: true });
+    });
+  }
+
   async generateChat(character, userMsg, memory = null, options = {}) {
     const ai = this.#getClient();
     const modelsToTry = options.modelOverride ? [options.modelOverride] : this.#getModelsToTry();
     const contents = this.#toGeminiContents(
       buildNormalizedTurns({ character, userMsg, memory, options: { ...options, provider: 'gemini' } })
     );
+    const deadlineAt = this.#resolveDeadlineAt(options);
+    const baseTimeout = options.timeout || config.AI_TIMEOUT || 30000;
     let lastError = null;
 
     for (let i = 0; i < modelsToTry.length; i++) {
+      if (options.signal?.aborted) {
+        throw options.signal.reason || new AIError('Gemini request deadline exceeded', 504);
+      }
+      if (deadlineAt !== null && deadlineAt - Date.now() <= (i === 0 ? 0 : 300)) {
+        break;
+      }
+
       const currentModel = modelsToTry[i];
       const systemPrompt = buildSystemInstruction(character, {
         ...options,
@@ -124,8 +168,17 @@ export class GeminiPort {
       });
       let attempt = 0;
       const maxRetries = 1;
+      let stopModelFallback = false;
 
       while (attempt <= maxRetries) {
+        if (options.signal?.aborted) {
+          throw options.signal.reason || new AIError('Gemini request deadline exceeded', 504);
+        }
+        const attemptTimeout = this.#computeAttemptTimeout(baseTimeout, deadlineAt);
+        if (deadlineAt !== null && attemptTimeout <= 0) {
+          throw options.signal?.reason || new AIError('Gemini request deadline exceeded', 504);
+        }
+
         try {
           const response = await ai.models.generateContent({
             model: currentModel,
@@ -134,7 +187,7 @@ export class GeminiPort {
               systemInstruction: systemPrompt,
               ...(options.signal ? { abortSignal: options.signal } : {}),
               temperature: options.isRegenerate ? 0.95 : 0.85,
-              httpOptions: { timeout: options.timeout || config.AI_TIMEOUT || 30000 },
+              httpOptions: { timeout: attemptTimeout },
               ...(options.labAlternatives ? { responseMimeType: 'application/json', responseJsonSchema: responseAlternativesSchema(options) } : {}),
               safetySettings: PERMISSIVE_SAFETY_SETTINGS
             }
@@ -178,9 +231,13 @@ export class GeminiPort {
             error.message?.includes('RESOURCE_EXHAUSTED');
 
           if (isTransientError && attempt < maxRetries) {
-            attempt++;
-            await new Promise(res => setTimeout(res, 800));
-            continue;
+            const rem = deadlineAt !== null ? deadlineAt - Date.now() : Infinity;
+            const backoffMs = deadlineAt !== null ? Math.min(800, Math.max(0, rem - 350)) : 800;
+            if (rem > 400 && backoffMs > 0) {
+              attempt++;
+              await this.#abortableSleep(backoffMs, options.signal);
+              continue;
+            }
           }
 
           const isAuthError =
@@ -190,14 +247,20 @@ export class GeminiPort {
             error.status === 403;
           const isSafetyError = error.status === 400 && error.message?.includes('safety filter');
 
-          if (!isAuthError && !isSafetyError && i < modelsToTry.length - 1) {
+          if (isAuthError || isSafetyError) {
+            stopModelFallback = true;
+          } else if (i < modelsToTry.length - 1 && (deadlineAt === null || deadlineAt - Date.now() > 300)) {
             console.warn(`[GEMINI PORT] Model '${currentModel}' failed (${error.status || 'ERR'}). Falling back to '${modelsToTry[i + 1]}'...`);
           }
           break;
         }
       }
+      if (stopModelFallback) break;
     }
 
+    if (deadlineAt !== null && deadlineAt - Date.now() <= 0 && !lastError) {
+      throw new AIError('Gemini request deadline exceeded', 504);
+    }
     if (lastError?.message?.includes('quota') || lastError?.message?.includes('rate limit') || lastError?.message?.includes('RESOURCE_EXHAUSTED') || lastError?.status === 429) {
       throw new AIError('Gemini quota exceeded', 429, lastError);
     }
@@ -219,9 +282,17 @@ export class GeminiPort {
     const modelsToTry = options.modelOverride ? [options.modelOverride] : this.#getModelsToTry();
     const isStory = Boolean(options.storyMode || options.mode === 'story');
     const streamTimeout = options.timeout || (isStory ? (config.AI_TIMEOUT || 30000) : (config.GEMINI_STREAM_TIMEOUT || 18000));
+    const deadlineAt = this.#resolveDeadlineAt(options);
     let lastError = null;
 
     for (let i = 0; i < modelsToTry.length; i++) {
+      if (options.signal?.aborted) {
+        throw options.signal.reason || new AIError('Gemini stream deadline exceeded', 504);
+      }
+      if (deadlineAt !== null && deadlineAt - Date.now() <= (i === 0 ? 0 : 300)) {
+        break;
+      }
+
       const currentModel = modelsToTry[i];
       const systemPrompt = buildSystemInstruction(character, {
         ...options,
@@ -233,8 +304,17 @@ export class GeminiPort {
       let attempt = 0;
       const maxRetries = 1;
       let hasYielded = false;
+      let stopModelFallback = false;
 
       while (attempt <= maxRetries) {
+        if (options.signal?.aborted) {
+          throw options.signal.reason || new AIError('Gemini stream deadline exceeded', 504);
+        }
+        const attemptTimeout = this.#computeAttemptTimeout(streamTimeout, deadlineAt);
+        if (deadlineAt !== null && attemptTimeout <= 0) {
+          throw options.signal?.reason || new AIError('Gemini stream deadline exceeded', 504);
+        }
+
         const startedAt = Date.now();
         try {
           const stream = await ai.models.generateContentStream({
@@ -244,7 +324,7 @@ export class GeminiPort {
               systemInstruction: systemPrompt,
               ...(options.signal ? { abortSignal: options.signal } : {}),
               temperature: options.isRegenerate ? 0.95 : 0.85,
-              httpOptions: { timeout: streamTimeout },
+              httpOptions: { timeout: attemptTimeout },
               safetySettings: PERMISSIVE_SAFETY_SETTINGS
             }
           });
@@ -252,6 +332,9 @@ export class GeminiPort {
           let finished = false;
           let lastFinishReason = null;
           for await (const chunk of stream) {
+            if (options.signal?.aborted) {
+              throw options.signal.reason || new AIError('Gemini stream deadline exceeded', 504);
+            }
             const reason = chunk.candidates?.[0]?.finishReason;
             if (reason) {
               lastFinishReason = reason;
@@ -292,16 +375,34 @@ export class GeminiPort {
             err.status === 503 ||
             err.message?.includes('RESOURCE_EXHAUSTED');
 
+          const isAuthOrSafetyError =
+            err.status === 401 ||
+            err.status === 403 ||
+            (err.status === 400 && err.message?.includes('safety filter'));
+
+          if (isAuthOrSafetyError) {
+            stopModelFallback = true;
+            break;
+          }
+
           if (isTransientError && attempt < maxRetries && Date.now() - startedAt < 5000) {
-            attempt++;
-            await new Promise(res => setTimeout(res, 800));
-            continue;
+            const rem = deadlineAt !== null ? deadlineAt - Date.now() : Infinity;
+            const backoffMs = deadlineAt !== null ? Math.min(800, Math.max(0, rem - 350)) : 800;
+            if (rem > 400 && backoffMs > 0) {
+              attempt++;
+              await this.#abortableSleep(backoffMs, options.signal);
+              continue;
+            }
           }
           break;
         }
       }
+      if (stopModelFallback) break;
     }
 
+    if (deadlineAt !== null && deadlineAt - Date.now() <= 0 && !lastError) {
+      throw new AIError('Gemini stream deadline exceeded', 504);
+    }
     if (lastError) {
       if (lastError instanceof AIError) throw lastError;
       if (lastError?.message?.includes('quota') || lastError?.message?.includes('rate limit') || lastError?.message?.includes('RESOURCE_EXHAUSTED') || lastError?.status === 429) {

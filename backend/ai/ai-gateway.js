@@ -332,6 +332,78 @@ export async function fetchWithTimeout(url, fetchOptions = {}, timeoutMs = confi
   }
 }
 
+function createDeadlineError(message = 'AI request deadline exceeded') {
+  const err = new AIError(message, 504);
+  err.code = 'AI_TIMEOUT';
+  return err;
+}
+
+function linkAbortSignal(callerSignal = null, deadlineMs = 0, timeoutMessage = 'AI request deadline exceeded') {
+  const controller = new AbortController();
+  const hasDeadline = Number.isFinite(Number(deadlineMs)) && Number(deadlineMs) > 0;
+  const deadlineAt = hasDeadline ? Date.now() + Math.floor(Number(deadlineMs)) : null;
+
+  let onCallerAbort = null;
+  if (callerSignal) {
+    if (callerSignal.aborted) {
+      controller.abort(callerSignal.reason || createDeadlineError(timeoutMessage));
+    } else {
+      onCallerAbort = () => {
+        if (!controller.signal.aborted) {
+          controller.abort(callerSignal.reason || createDeadlineError(timeoutMessage));
+        }
+      };
+      callerSignal.addEventListener('abort', onCallerAbort, { once: true });
+    }
+  }
+
+  let timer = null;
+  if (hasDeadline && !controller.signal.aborted) {
+    timer = setTimeout(() => {
+      if (!controller.signal.aborted) {
+        controller.abort(createDeadlineError(timeoutMessage));
+      }
+    }, Math.floor(Number(deadlineMs)));
+    timer.unref?.();
+  }
+
+  const cleanup = () => {
+    if (timer) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    if (callerSignal && onCallerAbort) {
+      callerSignal.removeEventListener('abort', onCallerAbort);
+      onCallerAbort = null;
+    }
+  };
+
+  return { controller, signal: controller.signal, deadlineAt, cleanup };
+}
+
+function nextWithAbort(iterator, signal) {
+  if (!signal) return iterator.next();
+  if (signal.aborted) {
+    return Promise.reject(signal.reason || createDeadlineError('AI stream deadline exceeded'));
+  }
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      reject(signal.reason || createDeadlineError('AI stream deadline exceeded'));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    Promise.resolve(iterator.next()).then(
+      (res) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(res);
+      },
+      (err) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(err);
+      }
+    );
+  });
+}
+
 function invokeChat(port, character, userMsg, memory, options) {
   if (typeof port.generateChat === 'function') {
     return port.generateChat(character, userMsg, memory, options);
@@ -390,49 +462,66 @@ export class AIGateway {
     const resolvedProvider = resolveProviderForCharacter(character, options?.provider, allowed);
     const safeOptions = { ...options, provider: normalizeProvider(resolvedProvider, allowed) };
 
+    if (safeOptions.signal?.aborted) {
+      throw safeOptions.signal.reason || createDeadlineError('AI request deadline exceeded');
+    }
+
     if (this.activeCount >= this.maxConcurrency && this.requestQueue.length >= this.maxQueueSize) {
       throw new ServiceUnavailableError('AI gateway overloaded; please retry shortly');
     }
 
     const rawDeadline = options?.deadlineMs ?? this.defaultDeadlineMs;
     const deadlineMs = Number.isFinite(Number(rawDeadline)) ? Math.max(0, Number(rawDeadline)) : this.defaultDeadlineMs;
+    const effectiveDeadlineAt = Number.isFinite(Number(options?.deadlineAt))
+      ? Number(options.deadlineAt)
+      : (deadlineMs > 0 ? Date.now() + deadlineMs : null);
+    const effectiveBudgetMs = effectiveDeadlineAt ? Math.max(1, effectiveDeadlineAt - Date.now()) : deadlineMs;
 
     return new Promise((resolve, reject) => {
-      const abortController = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const linked = linkAbortSignal(safeOptions.signal || null, effectiveBudgetMs, 'AI request deadline exceeded');
+      const boundedTimeout = effectiveBudgetMs > 0
+        ? Math.min(safeOptions.timeout || effectiveBudgetMs, effectiveBudgetMs)
+        : safeOptions.timeout;
+
       const job = {
         character,
         userMsg,
         memory,
-        options: abortController && !safeOptions.signal
-          ? { ...safeOptions, signal: abortController.signal }
-          : safeOptions,
+        options: {
+          ...safeOptions,
+          signal: linked.signal,
+          ...(effectiveDeadlineAt ? { deadlineAt: effectiveDeadlineAt, deadlineMs: effectiveBudgetMs } : {}),
+          ...(boundedTimeout ? { timeout: boundedTimeout } : {})
+        },
         settled: false,
-        timer: null,
         resolve: (value) => {
           if (job.settled) return;
           job.settled = true;
-          if (job.timer) clearTimeout(job.timer);
+          linked.cleanup();
           resolve(value);
         },
         reject: (err) => {
           if (job.settled) return;
           job.settled = true;
-          if (job.timer) clearTimeout(job.timer);
+          linked.cleanup();
           reject(err);
         }
       };
 
-      if (deadlineMs > 0) {
-        job.timer = setTimeout(() => {
-          if (job.settled) return;
-          const idx = this.requestQueue.indexOf(job);
-          if (idx !== -1) this.requestQueue.splice(idx, 1);
-          try { abortController?.abort(); } catch {}
-          this.isProcessing = this.activeCount > 0 || this.requestQueue.length > 0;
-          job.reject(new AIError('AI request deadline exceeded', 504));
-        }, deadlineMs);
-        job.timer.unref?.();
+      const onAbort = () => {
+        if (job.settled) return;
+        const idx = this.requestQueue.indexOf(job);
+        if (idx !== -1) this.requestQueue.splice(idx, 1);
+        this.isProcessing = this.activeCount > 0 || this.requestQueue.length > 0;
+        const reason = linked.signal.reason;
+        job.reject(reason instanceof Error ? reason : createDeadlineError('AI request deadline exceeded'));
+      };
+
+      if (linked.signal.aborted) {
+        onAbort();
+        return;
       }
+      linked.signal.addEventListener('abort', onAbort, { once: true });
 
       this.requestQueue.push(job);
       this.#pumpQueue();
@@ -443,43 +532,96 @@ export class AIGateway {
     const allowed = this.providers.size > 0 ? [...this.providers.keys()] : ALLOWED_PROVIDERS;
     const preferredName = resolveProviderForCharacter(character, options?.provider, allowed);
     const safeOptions = { ...options, provider: preferredName };
+
+    const rawDeadline = options?.deadlineMs;
+    const hasExplicitDeadline = Number.isFinite(Number(rawDeadline)) && Number(rawDeadline) > 0;
+    const effectiveDeadlineAt = Number.isFinite(Number(options?.deadlineAt))
+      ? Number(options.deadlineAt)
+      : (hasExplicitDeadline ? Date.now() + Math.floor(Number(rawDeadline)) : null);
+    const remainingBudgetMs = effectiveDeadlineAt ? Math.max(0, effectiveDeadlineAt - Date.now()) : 0;
+
+    if (safeOptions.signal?.aborted || (effectiveDeadlineAt !== null && remainingBudgetMs <= 0)) {
+      throw safeOptions.signal?.reason || createDeadlineError('AI stream deadline exceeded');
+    }
+
+    const linked = (safeOptions.signal || effectiveDeadlineAt !== null)
+      ? linkAbortSignal(safeOptions.signal || null, remainingBudgetMs, 'AI stream deadline exceeded')
+      : null;
+    const activeSignal = linked?.signal || null;
+
+    const buildAttemptOptions = () => {
+      const rem = effectiveDeadlineAt ? Math.max(1, effectiveDeadlineAt - Date.now()) : undefined;
+      return {
+        ...safeOptions,
+        ...(activeSignal ? { signal: activeSignal } : {}),
+        ...(effectiveDeadlineAt ? { deadlineAt: effectiveDeadlineAt, deadlineMs: rem } : {}),
+        ...(rem ? { timeout: Math.min(safeOptions.timeout || rem, rem) } : {})
+      };
+    };
+
     const primaryProvider = this.providers.get(preferredName);
     const fallbackName = this.#fallbackProviderFor(preferredName);
     const fallbackProvider = this.providers.get(fallbackName);
 
-    const primaryStream = primaryProvider ? invokeChatStream(primaryProvider, character, userMsg, memory, safeOptions) : null;
-    if (primaryStream) {
-      let hasYielded = false;
-      try {
-        for await (const token of primaryStream) {
-          hasYielded = true;
-          yield token;
-        }
-        return;
-      } catch (streamErr) {
-        if (hasYielded) {
-          throw streamErr instanceof AIError
-            ? streamErr
-            : new AIError(streamErr?.message || 'Stream interrupted mid-generation', 503, streamErr);
-        }
-        console.warn(`[AI GATEWAY] Primary streaming provider ${preferredName} failed before first token, falling back to ${fallbackName}:`, streamErr?.message);
-        if (!fallbackProvider) throw streamErr;
+    const streamOptions = buildAttemptOptions();
+    const primaryStream = primaryProvider ? invokeChatStream(primaryProvider, character, userMsg, memory, streamOptions) : null;
+    try {
+      if (primaryStream) {
+        let hasYielded = false;
+        const primaryIter = primaryStream[Symbol.asyncIterator]();
         try {
-          const fallbackStream = invokeChatStream(fallbackProvider, character, userMsg, memory, safeOptions);
-          if (fallbackStream) {
-            for await (const token of fallbackStream) {
-              yield token;
-            }
-          } else {
-            yield await invokeChat(fallbackProvider, character, userMsg, memory, safeOptions);
+          while (true) {
+            const { value, done } = await nextWithAbort(primaryIter, activeSignal);
+            if (done) break;
+            hasYielded = true;
+            yield value;
           }
-        } catch (fallbackErr) {
-          throw (streamErr instanceof AIError ? streamErr : fallbackErr);
+          return;
+        } catch (streamErr) {
+          primaryIter.return?.().catch(() => {});
+          if (activeSignal?.aborted) {
+            throw activeSignal.reason || createDeadlineError('AI stream deadline exceeded');
+          }
+          if (hasYielded) {
+            throw streamErr instanceof AIError
+              ? streamErr
+              : new AIError(streamErr?.message || 'Stream interrupted mid-generation', 503, streamErr);
+          }
+          const remAfterPrimary = effectiveDeadlineAt ? effectiveDeadlineAt - Date.now() : Infinity;
+          if (!fallbackProvider || remAfterPrimary <= 250) {
+            throw streamErr;
+          }
+          console.warn(`[AI GATEWAY] Primary streaming provider ${preferredName} failed before first token, falling back to ${fallbackName}:`, streamErr?.message);
+          try {
+            const fallbackOptions = buildAttemptOptions();
+            const fallbackStream = invokeChatStream(fallbackProvider, character, userMsg, memory, fallbackOptions);
+            if (fallbackStream) {
+              const fallbackIter = fallbackStream[Symbol.asyncIterator]();
+              try {
+                while (true) {
+                  const { value, done } = await nextWithAbort(fallbackIter, activeSignal);
+                  if (done) break;
+                  yield value;
+                }
+              } finally {
+                fallbackIter.return?.().catch(() => {});
+              }
+            } else {
+              yield await invokeChat(fallbackProvider, character, userMsg, memory, fallbackOptions);
+            }
+          } catch (fallbackErr) {
+            if (activeSignal?.aborted) {
+              throw activeSignal.reason || createDeadlineError('AI stream deadline exceeded');
+            }
+            throw (streamErr instanceof AIError ? streamErr : fallbackErr);
+          }
         }
+      } else {
+        const fullReply = await this.chat(character, userMsg, memory, streamOptions);
+        yield fullReply;
       }
-    } else {
-      const fullReply = await this.chat(character, userMsg, memory, safeOptions);
-      yield fullReply;
+    } finally {
+      linked?.cleanup();
     }
   }
 
@@ -604,13 +746,30 @@ export class AIGateway {
       try {
         response = await invokeChat(primaryProvider, character, userMsg, memory, options);
       } catch (primaryErr) {
-        if (job.settled) return;
+        if (job.settled || options.signal?.aborted) {
+          if (!job.settled) {
+            throw options.signal?.reason || primaryErr;
+          }
+          return;
+        }
+        const remainingMs = Number.isFinite(Number(options.deadlineAt))
+          ? Number(options.deadlineAt) - Date.now()
+          : Infinity;
+        if (remainingMs <= 250) {
+          throw primaryErr;
+        }
         console.warn(`[AI GATEWAY] Primary provider ${preferredName} failed, trying fallback (${fallbackName}):`, primaryErr?.message);
         try {
           if (!fallbackProvider) throw primaryErr;
-          response = await invokeChat(fallbackProvider, character, userMsg, memory, options);
+          const fallbackOptions = Number.isFinite(remainingMs)
+            ? { ...options, deadlineMs: remainingMs, timeout: Math.min(options.timeout || remainingMs, remainingMs) }
+            : options;
+          response = await invokeChat(fallbackProvider, character, userMsg, memory, fallbackOptions);
         } catch (fallbackError) {
           if (job.settled) return;
+          if (options.signal?.aborted) {
+            throw options.signal.reason || fallbackError;
+          }
           if (options.requireComplete || options.failOnProviderError) {
             throw (primaryErr instanceof AIError ? primaryErr : fallbackError);
           }

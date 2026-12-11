@@ -58,6 +58,29 @@ export function narrativeContext(session, query = '') {
   };
 }
 
+export function getValidatedLookaheadAppraisal(session) {
+  const lookahead = session?.narrativeState?.lookaheadAppraisal;
+  if (!lookahead || !lookahead.appraisal || typeof lookahead.appraisal !== 'object') {
+    return null;
+  }
+  const currentRevision = session?.revision;
+  const currentMessageCount = Array.isArray(session?.messages) ? session.messages.length : 0;
+  if (
+    lookahead.sourceRevision !== undefined &&
+    currentRevision !== undefined &&
+    Number(lookahead.sourceRevision) !== Number(currentRevision)
+  ) {
+    return null;
+  }
+  if (
+    lookahead.sourceMessageCount !== undefined &&
+    Number(lookahead.sourceMessageCount) !== currentMessageCount
+  ) {
+    return null;
+  }
+  return lookahead;
+}
+
 // Shared by normal chat and the lab. Callers control persistence; this only prepares a turn.
 export async function prepareResponseContext({
   character,
@@ -72,38 +95,57 @@ export async function prepareResponseContext({
   provider,
   reasoningLevel = 'off',
   evaluate = true,
+  useLookahead = false,
+  precomputedLookahead = undefined,
+  writingPreferences: preloadedPreferences = undefined,
   userId = null,
   appraiser = appraisalService,
   relationships = relationshipService,
   preferences = responsePreferencesService
 }) {
   const context = narrativeContext(session, query);
-  const appraisal = evaluate
-    ? await appraiser.appraise({
-        character,
-        session,
-        userText: message.trim(),
-        history,
-        memories: context.memories,
-        persona,
-        pinnedMessages,
-        storySummary,
-        retrievedMemories: memories
-      })
-    : null;
-  const evaluatedState = relationships.evaluateAppraisal({ userText: message || '', session, character, appraisal });
+  let appraisal;
+  let evaluatedState;
+
+  if (useLookahead) {
+    const lookahead = precomputedLookahead !== undefined
+      ? precomputedLookahead
+      : getValidatedLookaheadAppraisal(session);
+    appraisal = lookahead?.appraisal || null;
+    // Lookahead appraisal deltas were already committed to session state post-turn;
+    // evaluate deterministically with appraisal: null to preserve scores without double-counting.
+    evaluatedState = relationships.evaluateAppraisal({ userText: message || '', session, character, appraisal: null });
+  } else {
+    appraisal = evaluate
+      ? await appraiser.appraise({
+          character,
+          session,
+          userText: message.trim(),
+          history,
+          memories: context.memories,
+          persona,
+          pinnedMessages,
+          storySummary,
+          retrievedMemories: memories
+        })
+      : null;
+    evaluatedState = relationships.evaluateAppraisal({ userText: message || '', session, character, appraisal });
+  }
+
   // Review examples steer writing only; they never enter appraisal or story state.
-  const writingPreferences = userId
-    ? await preferences.forContext({
-        userId,
-        characterId: character.id,
-        personaId: persona?.id || null,
-        stage: evaluatedState.relationshipStage,
-        mood: evaluatedState.relationshipMood,
-        message,
-        setup: storySummary || ''
-      })
-    : null;
+  const writingPreferences = preloadedPreferences !== undefined
+    ? preloadedPreferences
+    : (userId
+        ? await preferences.forContext({
+            userId,
+            characterId: character.id,
+            personaId: persona?.id || null,
+            stage: evaluatedState.relationshipStage,
+            mood: evaluatedState.relationshipMood,
+            message,
+            setup: storySummary || ''
+          })
+        : null);
   return {
     context,
     appraisal,

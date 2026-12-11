@@ -5,7 +5,8 @@ import path from 'node:path';
 if (process.env.NODE_ENV !== 'test' || !process.env.SQLITE_PATH || process.env.TURSO_DATABASE_URL?.trim() || !process.env.DOTENV_CONFIG_PATH || path.dirname(process.env.SQLITE_PATH) !== process.env.DATA_DIR) {
   throw new Error('Use scripts/run-tests.js for isolated storage.');
 }
-const { AppraisalService } = await import('../backend/services/appraisal.service.js');
+const { AppraisalService, APPRAISAL_LIMITS } = await import('../backend/services/appraisal.service.js');
+const { backgroundTaskRegistry } = await import('../backend/core/background-tasks.js');
 const { ChatController } = await import('../backend/controllers/chat.controller.js');
 const { Character } = await import('../backend/models/Character.js');
 const { ChatSession } = await import('../backend/models/ChatSession.js');
@@ -68,16 +69,16 @@ test('added context is bounded and clipped sources are labelled incomplete', asy
     storySummary: 's'.repeat(7000),
     retrievedMemories: Array.from({ length: 6 }, () => ({ content: 'm'.repeat(3000), source: 'conversation' }))
   });
-  assert.equal(data.character.background.length, 5000);
-  assert.equal(data.character.coreMemory.length, 3000);
-  assert.equal(data.persona.description.length, 2000);
-  assert.equal(data.pinnedMessages.length, 8);
-  assert.ok(data.pinnedMessages[0].content.startsWith('4:'));
-  assert.ok(data.pinnedMessages.every(message => message.content.length === 4000 && message.truncated));
-  assert.equal(data.storySummary.content.length, 6000);
+  assert.equal(data.character.background.length, APPRAISAL_LIMITS.characterBackground);
+  assert.equal(data.character.coreMemory.length, APPRAISAL_LIMITS.characterCoreMemory);
+  assert.equal(data.persona.description.length, APPRAISAL_LIMITS.personaDescription);
+  assert.equal(data.pinnedMessages.length, APPRAISAL_LIMITS.pinnedMessagesCount);
+  assert.ok(data.pinnedMessages[0].content.startsWith('7:'));
+  assert.ok(data.pinnedMessages.every(message => message.content.length === APPRAISAL_LIMITS.pinnedMessageContent && message.truncated));
+  assert.equal(data.storySummary.content.length, APPRAISAL_LIMITS.storySummary);
   assert.equal(data.storySummary.truncated, true);
   assert.equal(data.retrievedMemories.length, 4);
-  assert.ok(data.retrievedMemories.every(memory => memory.content.length === 2000 && memory.truncated));
+  assert.ok(data.retrievedMemories.every(memory => memory.content.length === APPRAISAL_LIMITS.retrievedMemoryContent && memory.truncated));
 });
 
 function response() {
@@ -128,6 +129,7 @@ async function sendFixture({ requestedPersonaId, persistedAvailable = true, newS
     body: { charId: character.id, ...(newSession ? {} : { sessionId: session.id }), message: userText, ...(requestedPersonaId ? { personaId: requestedPersonaId } : {}) }
   }, res);
   assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+  await backgroundTaskRegistry.drain();
   return { captured, lookups, personas, storySummary, retrievedMemories };
 }
 

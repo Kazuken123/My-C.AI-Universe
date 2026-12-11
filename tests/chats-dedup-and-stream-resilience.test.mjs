@@ -10,6 +10,7 @@ import { ChatController } from '../backend/controllers/chat.controller.js';
 import { ChatSession } from '../backend/models/ChatSession.js';
 import { Character } from '../backend/models/Character.js';
 import { relationshipService } from '../backend/services/relationship.service.js';
+import { backgroundTaskRegistry } from '../backend/core/background-tasks.js';
 
 function createStorageMock(initial = {}) {
   const store = new Map(Object.entries(initial).map(([k, v]) => [k, JSON.stringify(v)]));
@@ -302,6 +303,7 @@ describe('ChatController SSE early flush & keepalive cleanup', () => {
       });
 
       await mockCtrl.sendChatMessage(req, res);
+      await backgroundTaskRegistry.drain();
 
       assert.equal(sawHeadersBeforeAppraisal, true);
       assert.equal(sawConnectedBeforeAppraisal, true);
