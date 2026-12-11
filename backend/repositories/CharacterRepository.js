@@ -1,6 +1,49 @@
 import { BaseRepository } from './BaseRepository.js';
 import { Character } from '../models/Character.js';
 
+const CHARACTER_SUMMARY_COLUMNS = [
+  'id',
+  'name',
+  'tagline',
+  'avatar',
+  'categories_json',
+  'creator',
+  'owner_user_id',
+  'interactions',
+  'likes',
+  'is_liked',
+  'created_at',
+  'updated_at'
+].join(', ');
+
+function parseCategoriesJson(value) {
+  if (Array.isArray(value)) return value;
+  if (typeof value !== 'string' || !value.trim()) return [];
+  try {
+    const parsed = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function mapCharacterSummaryRow(row) {
+  return {
+    id: row.id,
+    name: row.name || '',
+    tagline: row.tagline || '',
+    avatar: row.avatar || '',
+    categories: parseCategoriesJson(row.categories_json),
+    creator: row.creator || '',
+    ownerUserId: row.owner_user_id || null,
+    interactions: Number(row.interactions) || 0,
+    likes: Number(row.likes) || 0,
+    isLiked: Boolean(row.is_liked),
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  };
+}
+
 /**
  * CharacterRepository Class
  * Manages relational SQL persistence for Character domain entities.
@@ -22,12 +65,25 @@ export class CharacterRepository extends BaseRepository {
   }
 
   /**
+   * Find all characters as lightweight summary objects ordered by created_at DESC
+   * @param {Object} [targetDb]
+   * @returns {Promise<Array<Object>>}
+   */
+  async findAllSummary(targetDb = null) {
+    const conn = targetDb || this.db;
+    const rows = await conn
+      .prepare(`SELECT ${CHARACTER_SUMMARY_COLUMNS} FROM characters ORDER BY created_at DESC`)
+      .all();
+    return rows.map(mapCharacterSummaryRow);
+  }
+
+  /**
    * Find characters with search, category filter, and sorting
    * @param {Object} [options]
-   * @returns {Promise<Character[]>}
+   * @returns {Promise<Array<Object|Character>>}
    */
   async findAllFiltered(
-    { search = '', category = 'All', sort = 'popular', limit = 200, offset = 0 } = {},
+    { search = '', category = 'All', sort = 'popular', limit = 200, offset = 0, view = 'summary' } = {},
     targetDb = null
   ) {
     const conn = targetDb || this.db;
@@ -65,9 +121,13 @@ export class CharacterRepository extends BaseRepository {
     const parsedOffset = Number.parseInt(offset, 10);
     const safeOffset = Number.isFinite(parsedOffset) && parsedOffset >= 0 ? parsedOffset : 0;
 
-    const sql = `SELECT * FROM characters WHERE ${whereClauses.join(' AND ')} ORDER BY ${orderBy} LIMIT ? OFFSET ?`;
+    const isFullView = view === 'full';
+    const selectClause = isFullView ? '*' : CHARACTER_SUMMARY_COLUMNS;
+    const sql = `SELECT ${selectClause} FROM characters WHERE ${whereClauses.join(' AND ')} ORDER BY ${orderBy} LIMIT ? OFFSET ?`;
     const rows = await conn.prepare(sql).all(...params, safeLimit, safeOffset);
-    return rows.map(row => Character.fromDatabaseRow(row));
+    return isFullView
+      ? rows.map(row => Character.fromDatabaseRow(row))
+      : rows.map(mapCharacterSummaryRow);
   }
 
   /**
@@ -84,24 +144,11 @@ export class CharacterRepository extends BaseRepository {
     const placeholders = uniqueIds.map(() => '?').join(', ');
     const rows = await conn
       .prepare(
-        `SELECT id, name, avatar, tagline, categories_json, interactions, likes, creator, created_at, updated_at FROM characters WHERE id IN (${placeholders})`
+        `SELECT ${CHARACTER_SUMMARY_COLUMNS} FROM characters WHERE id IN (${placeholders})`
       )
       .all(...uniqueIds);
 
-    return rows.map(row => ({
-      id: row.id,
-      name: row.name || '',
-      avatar: row.avatar || '',
-      tagline: row.tagline || '',
-      categories: typeof row.categories_json === 'string'
-        ? (() => { try { const parsed = JSON.parse(row.categories_json); return Array.isArray(parsed) ? parsed : []; } catch { return []; } })()
-        : (Array.isArray(row.categories_json) ? row.categories_json : []),
-      interactions: Number(row.interactions) || 0,
-      likes: Number(row.likes) || 0,
-      creator: row.creator || '',
-      createdAt: row.created_at,
-      updatedAt: row.updated_at
-    }));
+    return rows.map(mapCharacterSummaryRow);
   }
 
   /**

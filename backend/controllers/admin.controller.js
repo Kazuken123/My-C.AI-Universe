@@ -304,7 +304,7 @@ export class AdminController extends BaseController {
    */
   async getCharacters(_req, res) {
     try {
-      const characters = await this.charRepo.findAll();
+      const characters = await this.charRepo.findAllSummary();
       const compactList = characters.map(c => ({
         id: c.id,
         name: c.name,
