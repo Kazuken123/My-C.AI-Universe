@@ -19,6 +19,7 @@ import type { ChatMessage, ChatSession } from '@/types/chat';
 import type { StoryNarrativeState, StoryTurnDirectorEvent, StoryWithLike } from '@/types/story';
 import type { UserPersona } from '@/types/persona';
 import { api } from '@/lib/api';
+import { runAsyncAction } from '@/lib/client-resilience';
 import {
   clearActiveSessionForStory,
   getActiveSessionForStory,
@@ -557,29 +558,67 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
     setEditingId(null);
   }, []);
 
-  const handleSaveEdit = useCallback(async (msgId: string) => {
-    const trimmed = editTextRef.current.trim();
-    if (trimmed) {
-      await modelRef.current?.editMessage(msgId, trimmed);
-    }
-    setEditingId(null);
-  }, []);
+  const runModelAction = useCallback(
+    (action: () => Promise<unknown>, fallbackMessage: string) =>
+      runAsyncAction(action, {
+        fallbackMessage,
+        onClearError: () => setActionError(''),
+        onError: setActionError,
+      }),
+    []
+  );
+
+  const handleSaveEdit = useCallback(
+    async (msgId: string) => {
+      const trimmed = editTextRef.current.trim();
+      if (!trimmed) {
+        setEditingId(null);
+        return;
+      }
+      const ok = await runModelAction(
+        () => modelRef.current?.editMessage(msgId, trimmed) ?? Promise.resolve(),
+        'Failed to save message edit.'
+      );
+      if (ok) {
+        setEditingId(null);
+      }
+    },
+    [runModelAction]
+  );
 
   const handleSwipeVariant = useCallback((msgId: string, delta: number) => {
     modelRef.current?.swipeVariant(msgId, delta);
   }, []);
 
-  const handleRegenerateVariant = useCallback((msgId: string) => {
-    modelRef.current?.regenerateVariant(msgId);
-  }, []);
+  const handleRegenerateVariant = useCallback(
+    (msgId: string) => {
+      void runModelAction(
+        () => modelRef.current?.regenerateVariant(msgId) ?? Promise.resolve(),
+        'Failed to generate alternative take.'
+      );
+    },
+    [runModelAction]
+  );
 
-  const handleTogglePin = useCallback((msgId: string) => {
-    modelRef.current?.togglePinMessage(msgId);
-  }, []);
+  const handleTogglePin = useCallback(
+    (msgId: string) => {
+      void runModelAction(
+        () => modelRef.current?.togglePinMessage(msgId) ?? Promise.resolve(),
+        'Failed to update pinned message.'
+      );
+    },
+    [runModelAction]
+  );
 
-  const handleRewind = useCallback((msgId: string) => {
-    modelRef.current?.rewindToMessage(msgId);
-  }, []);
+  const handleRewind = useCallback(
+    (msgId: string) => {
+      void runModelAction(
+        () => modelRef.current?.rewindToMessage(msgId) ?? Promise.resolve(),
+        'Failed to rewind storyline.'
+      );
+    },
+    [runModelAction]
+  );
 
   if (authLoading || loading) {
     return (

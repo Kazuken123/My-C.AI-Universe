@@ -15,6 +15,7 @@ import type { Character } from '@/types/character';
 import type { ChatSession } from '@/types/chat';
 import type { CharacterMemory } from '@/types/memory';
 import { api } from '@/lib/api';
+import { getErrorMessage } from '@/lib/client-resilience';
 import { cn } from '@/lib/utils';
 
 export interface ChatDrawerMemoriesProps {
@@ -38,6 +39,7 @@ export function ChatDrawerMemories({
   const [fetchError, setFetchError] = useState(false);
   const [newMemoryText, setNewMemoryText] = useState('');
   const [addingMemory, setAddingMemory] = useState(false);
+  const [addError, setAddError] = useState('');
 
   const fetchMemories = useCallback(async () => {
     if (!character.id) return;
@@ -55,6 +57,7 @@ export function ChatDrawerMemories({
 
   useEffect(() => {
     if (isOpen) {
+      setAddError('');
       fetchMemories();
     }
   }, [isOpen, fetchMemories]);
@@ -63,11 +66,14 @@ export function ChatDrawerMemories({
     e.preventDefault();
     if (!newMemoryText.trim()) return;
 
+    setAddError('');
     setAddingMemory(true);
     try {
       await api.addMemory(character.id, newMemoryText.trim());
       setNewMemoryText('');
       fetchMemories();
+    } catch (err: unknown) {
+      setAddError(getErrorMessage(err, 'Could not add memory. Please try again.'));
     } finally {
       setAddingMemory(false);
     }
@@ -206,6 +212,11 @@ export function ChatDrawerMemories({
                     <span>Add</span>
                   </button>
                 </div>
+                {addError && (
+                  <p className="text-xs text-rose-400" role="alert">
+                    {addError}
+                  </p>
+                )}
               </form>
 
               {/* Memory List */}

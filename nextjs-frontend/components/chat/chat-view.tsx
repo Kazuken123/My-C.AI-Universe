@@ -7,6 +7,7 @@ import type { Character } from '@/types/character';
 import type { ChatSession, ChatMessage, RelationshipMetrics } from '@/types/chat';
 import type { UserPersona } from '@/types/persona';
 import { api } from '@/lib/api';
+import { getErrorMessage, isAbortError } from '@/lib/client-resilience';
 import {
   resolveSupportedProvider,
   sanitizeTextForSpeech,
@@ -73,6 +74,7 @@ export function ChatView({
   if (!streamingBufferStoreRef.current) {
     streamingBufferStoreRef.current = createStreamingBufferStore();
   }
+  const streamAbortRef = useRef<AbortController | null>(null);
   const sessionModelRef = useRef<ChatSessionModel<ChatSession, Character> | null>(null);
   if (!sessionModelRef.current) {
     sessionModelRef.current = new ChatSessionModel<ChatSession, Character>({ client: api });
@@ -97,6 +99,8 @@ export function ChatView({
   useEffect(() => {
     const model = sessionModelRef.current;
     return () => {
+      streamAbortRef.current?.abort();
+      streamAbortRef.current = null;
       model?.destroy();
     };
   }, []);
@@ -267,6 +271,8 @@ export function ChatView({
     // Late responses from the previous route must not commit state.
     sessionRequest.current += 1;
     pendingSessionChange.current = false;
+    streamAbortRef.current?.abort();
+    streamAbortRef.current = null;
   }, []);
 
   const userId = user?.id;
@@ -373,6 +379,7 @@ export function ChatView({
       };
     });
 
+    setActionError('');
     streamingBufferStoreRef.current?.reset();
     setIsStreaming(true);
 
@@ -382,6 +389,9 @@ export function ChatView({
     }));
 
     let accumulatedTokens = '';
+    streamAbortRef.current?.abort();
+    const abortController = new AbortController();
+    streamAbortRef.current = abortController;
 
     try {
       await api.sendChatMessageStream(
@@ -448,15 +458,22 @@ export function ChatView({
           if (autoTTS && finalResponse) {
             speakText(finalResponse, finalAiMsg.id, finalAiMsg.selectedVariantIndex ?? 0, doneChunk.sessionId || session.id);
           }
-        }
+        },
+        { abortController }
       );
-    } catch (streamErr) {
+    } catch (streamErr: unknown) {
+      if (isAbortError(streamErr)) {
+        return;
+      }
       // An interrupted stream may already have committed. Read before allowing a manual retry.
       try { setSession(await api.getChatSession(session.id)); }
       catch { setSession(prev => prev ? {...prev,messages:prev.messages.filter(m=>m.id!==tempUserMsgId)} : prev); }
-      setActionError('Connection interrupted. Review the conversation before sending again.');
+      setActionError(getErrorMessage(streamErr, 'Connection interrupted. Review the conversation before sending again.'));
       throw streamErr;
     } finally {
+      if (streamAbortRef.current === abortController) {
+        streamAbortRef.current = null;
+      }
       setIsStreaming(false);
       streamingBufferStoreRef.current?.reset();
     }

@@ -3,6 +3,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, ReactNode } from 'react';
 import { api } from '@/lib/api';
 import { getAuthToken, removeAuthToken, TOKEN_STORAGE_KEY } from '@/lib/auth';
+import { hydrateAuthSession } from '@/lib/client-resilience';
 import type { AuthResponse, User, LoginCredentials, RegisterPayload, SocialAuthPayload, UpdateProfilePayload } from '@/types/auth';
 
 export interface AuthContextType {
@@ -26,31 +27,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState<boolean>(true);
 
   const refreshUser = useCallback(async (): Promise<User | null> => {
-    const currentToken = getAuthToken();
-    if (!currentToken) {
-      setUser(null);
-      setTokenState(null);
-      setLoading(false);
-      return null;
-    }
-
-    setTokenState(currentToken);
-    try {
-      const res = await api.getMe(currentToken);
-      if (res && res.authenticated && res.user) {
-        setUser(res.user);
-        return res.user;
-      }
-    } catch {
-      // Token expired or invalid on backend
-    }
-
-    // Clear stale token
-    removeAuthToken();
-    setUser(null);
-    setTokenState(null);
-    setLoading(false);
-    return null;
+    return hydrateAuthSession<User>({
+      getAuthToken,
+      removeAuthToken,
+      getMe: (currentToken) => api.getMe(currentToken),
+      setUser,
+      setToken: setTokenState,
+      setLoading,
+    });
   }, []);
 
   const login = useCallback(async (credentials: LoginCredentials): Promise<User> => {
