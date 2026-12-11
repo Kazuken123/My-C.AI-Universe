@@ -1,36 +1,30 @@
 import crypto from 'node:crypto';
 import { User } from '../models/User.js';
-import { UserPersona } from '../models/UserPersona.js';
 import { userRepository, personaRepository, passwordResetRepository, mediaAssetRepository } from '../repositories/index.js';
-import { emailService } from './email.service.js';
 import { MediaAssetStore, mediaAssetStore } from './media-asset.store.js';
-import { AuthenticationError, ConflictError, ValidationError, NotFoundError } from '../core/errors.js';
-import { config, RESERVED_USERNAMES } from '../config/index.js';
+import { AuthenticationError, ConflictError, ValidationError } from '../core/errors.js';
+import { RESERVED_USERNAMES } from '../config/index.js';
+import { isSafeImageRef } from '../../shared/domain/image-ref.js';
+import { validateUsername } from '../../shared/domain/username.js';
+import {
+  generateToken as generateSessionToken,
+  verifyToken as verifySessionToken,
+  getUserFromToken as resolveUserFromToken
+} from './auth/token.helper.js';
+import { verifySocialProviderToken } from './auth/oauth.helper.js';
+import {
+  FailedAttemptTracker,
+  maskEmail as maskResetEmail,
+  requestPasswordReset as requestPasswordResetFlow,
+  verifyResetCode as verifyResetCodeFlow,
+  resetPassword as resetPasswordFlow
+} from './auth/password-reset.helper.js';
+import { createStarterPersona } from './auth/starter-persona.helper.js';
 
 export { RESERVED_USERNAMES };
 
-const JWT_SECRET = config.JWT_SECRET;
-const TOKEN_TTL_MS = 14 * 24 * 60 * 60 * 1000; // 14 days
-
 /**
- * Base64URL helper
- */
-function base64UrlEncode(str) {
-  return Buffer.from(str)
-    .toString('base64')
-    .replace(/=/g, '')
-    .replace(/\+/g, '-')
-    .replace(/\//g, '_');
-}
-
-function base64UrlDecode(str) {
-  str = str.replace(/-/g, '+').replace(/_/g, '/');
-  while (str.length % 4) str += '=';
-  return Buffer.from(str, 'base64').toString('utf8');
-}
-
-/**
- * AuthService Class (OOP Authentication, Session Token & Account Lifecycle Manager)
+ * AuthService Class (OOP Authentication, Session Token & Account Lifecycle Facade)
  */
 export class AuthService {
   constructor(
@@ -47,25 +41,17 @@ export class AuthService {
     this.mediaStore = (mediaStore === mediaAssetStore && mediaAssetRepo !== mediaAssetRepository)
       ? new MediaAssetStore({ mediaAssetRepo })
       : mediaStore;
-    this.failedResetAttempts = new Map();
+    this.failedResetAttempts = new FailedAttemptTracker();
   }
 
   /**
    * Validate whether an avatar input string is safe against XSS and protocol smuggling
+   * Delegates to the shared image-reference validator.
    * @param {string} avatar
    * @returns {boolean}
    */
   static isSafeAvatar(avatar) {
-    if (!avatar || typeof avatar !== 'string') return false;
-    const str = avatar.trim();
-    if (!str) return false;
-    // Allow short glyphs / emojis (<= 8 chars) that contain no dangerous script/markup symbols
-    if (str.length <= 8 && !/[<>"'\/\\&;:]/.test(str)) {
-      return true;
-    }
-    // Allow safe http/https URLs, relative paths starting with single /, or safe raster data URLs
-    const SAFE_URL_REGEX = /^(https?:\/\/|\/(?!\/)|data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$)/i;
-    return SAFE_URL_REGEX.test(str);
+    return isSafeImageRef(avatar);
   }
 
   /**
@@ -74,14 +60,7 @@ export class AuthService {
    * @returns {string}
    */
   static maskEmail(email) {
-    if (!email || typeof email !== 'string') return '';
-    const parts = email.split('@');
-    if (parts.length !== 2) return email;
-    const [name, domain] = parts;
-    if (name.length <= 2) {
-      return `${name[0] || '*'}***@${domain}`;
-    }
-    return `${name[0]}***${name[name.length - 1]}@${domain}`;
+    return maskResetEmail(email);
   }
 
   /**
@@ -90,30 +69,7 @@ export class AuthService {
    * @returns {string}
    */
   generateToken(user) {
-    const header = { alg: 'HS256', typ: 'JWT' };
-    const pwdFingerprint = user.passwordHash
-      ? crypto.createHash('sha256').update(user.passwordHash).digest('hex').slice(0, 12)
-      : '';
-    const payload = {
-      sub: user.id,
-      username: user.username,
-      displayName: user.displayName,
-      role: user.role || 'user',
-      pwd: pwdFingerprint,
-      exp: Date.now() + TOKEN_TTL_MS
-    };
-
-    const encodedHeader = base64UrlEncode(JSON.stringify(header));
-    const encodedPayload = base64UrlEncode(JSON.stringify(payload));
-    const signature = crypto
-      .createHmac('sha256', JWT_SECRET)
-      .update(`${encodedHeader}.${encodedPayload}`)
-      .digest('base64')
-      .replace(/=/g, '')
-      .replace(/\+/g, '-')
-      .replace(/\//g, '_');
-
-    return `${encodedHeader}.${encodedPayload}.${signature}`;
+    return generateSessionToken(user);
   }
 
   /**
@@ -122,43 +78,7 @@ export class AuthService {
    * @returns {Object} payload
    */
   verifyToken(token) {
-    if (!token || typeof token !== 'string') {
-      throw new AuthenticationError('Token missing or invalid');
-    }
-
-    const parts = token.split('.');
-    if (parts.length !== 3) {
-      throw new AuthenticationError('Malformed token format');
-    }
-
-    const [encodedHeader, encodedPayload, signature] = parts;
-    const expectedSig = crypto
-      .createHmac('sha256', JWT_SECRET)
-      .update(`${encodedHeader}.${encodedPayload}`)
-      .digest('base64')
-      .replace(/=/g, '')
-      .replace(/\+/g, '-')
-      .replace(/\//g, '_');
-
-    const expectedBuf = Buffer.from(expectedSig);
-    const actualBuf = Buffer.from(signature);
-
-    if (expectedBuf.length !== actualBuf.length || !crypto.timingSafeEqual(expectedBuf, actualBuf)) {
-      throw new AuthenticationError('Invalid token signature');
-    }
-
-    let payload;
-    try {
-      payload = JSON.parse(base64UrlDecode(encodedPayload));
-    } catch {
-      throw new AuthenticationError('Invalid token payload');
-    }
-
-    if (payload.exp && Date.now() > payload.exp) {
-      throw new AuthenticationError('Session token expired');
-    }
-
-    return payload;
+    return verifySessionToken(token);
   }
 
   /**
@@ -207,16 +127,7 @@ export class AuthService {
     });
 
     const savedUser = await this.userRepo.create(user);
-
-    // Give the new user a fresh personal starter persona
-    const starterPersona = new UserPersona({
-      userId: savedUser.id,
-      name: savedUser.displayName || 'Adventurer',
-      avatar: '🌟',
-      description: `Default roleplay identity for @${savedUser.username}. Customize or create more in Personas!`,
-      isDefault: true
-    });
-    await this.personaRepo.save(starterPersona, savedUser.id);
+    await createStarterPersona(this.personaRepo, savedUser, { fallbackName: 'Adventurer' });
 
     const token = this.generateToken(savedUser);
     return {
@@ -269,10 +180,11 @@ export class AuthService {
       user.displayName = cleanName;
     }
     if (username !== undefined) {
-      const cleanUsername = String(username).trim().toLowerCase();
-      if (!/^[a-zA-Z0-9_]{3,25}$/.test(cleanUsername)) {
-        throw new ValidationError('Username must be 3 to 25 characters and contain only letters, numbers, and underscores', 'username');
+      const usernameCheck = validateUsername(username);
+      if (!usernameCheck.valid) {
+        throw new ValidationError(usernameCheck.message, 'username');
       }
+      const cleanUsername = usernameCheck.username;
       if (RESERVED_USERNAMES.has(cleanUsername) && !user.isAdmin()) {
         throw new ValidationError(`Username "${cleanUsername}" is reserved and cannot be claimed`, 'username');
       }
@@ -301,121 +213,13 @@ export class AuthService {
    * @returns {Promise<{ user: Object, token: string, isNewUser: boolean }>}
    */
   async socialAuth({ provider, providerId, email, name, avatar, token } = {}) {
-    const cleanProvider = String(provider || '').trim().toLowerCase();
-    if (!['google', 'facebook'].includes(cleanProvider)) {
-      throw new ValidationError('Unsupported social authentication provider', 'provider');
-    }
-
-    if (!token || typeof token !== 'string' || !token.trim()) {
-      throw new AuthenticationError('Valid OAuth provider token is required');
-    }
-
-    let verifiedEmail = '';
-    let verifiedName = '';
-    let verifiedAvatar = '';
-    let verifiedProviderId = '';
-
-    // Deterministic mock strictly gated to automated test suite
-    if (
-      config.IS_TEST &&
-      token === 'test_mock_google_oauth_token' &&
-      cleanProvider === 'google'
-    ) {
-      verifiedEmail = String(email || '').trim().toLowerCase();
-      verifiedName = String(name || '').trim();
-      verifiedAvatar = String(avatar || '').trim();
-      verifiedProviderId = String(providerId || '').trim();
-    } else if (cleanProvider === 'google') {
-      const cleanToken = token.trim();
-      const isJwtIdToken = cleanToken.split('.').length === 3 && /^eyJ/i.test(cleanToken);
-
-      let tokenRes;
-      let tokenInfoRes = null;
-      try {
-        if (isJwtIdToken) {
-          tokenRes = await fetch(
-            `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(cleanToken)}`
-          );
-        } else {
-          const userinfoPromise = fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
-            headers: { Authorization: `Bearer ${cleanToken}` }
-          });
-          if (config.GOOGLE_CLIENT_ID) {
-            const tokenInfoPromise = fetch(
-              `https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(cleanToken)}`
-            );
-            [tokenRes, tokenInfoRes] = await Promise.all([userinfoPromise, tokenInfoPromise]);
-          } else {
-            tokenRes = await userinfoPromise;
-          }
-        }
-      } catch {
-        throw new AuthenticationError('Failed to contact Google OAuth verification service');
-      }
-
-      if (!tokenRes.ok || (tokenInfoRes && !tokenInfoRes.ok)) {
-        throw new AuthenticationError('Invalid or expired Google OAuth token');
-      }
-
-      const payload = await tokenRes.json().catch(() => null);
-      if (!payload || !payload.email) {
-        throw new AuthenticationError('Google OAuth token did not return a valid email');
-      }
-
-      const emailVerified = payload.email_verified === true || payload.email_verified === 'true';
-      if (!emailVerified) {
-        throw new AuthenticationError('Google account email is not verified');
-      }
-
-      if (config.GOOGLE_CLIENT_ID) {
-        if (isJwtIdToken) {
-          if (payload.aud !== config.GOOGLE_CLIENT_ID) {
-            throw new AuthenticationError('Google OAuth token audience mismatch');
-          }
-        } else {
-          const tokenInfo = await tokenInfoRes.json().catch(() => null);
-          const tokenClientId = tokenInfo?.aud || tokenInfo?.azp;
-          if (!tokenClientId || (tokenInfo?.aud !== config.GOOGLE_CLIENT_ID && tokenInfo?.azp !== config.GOOGLE_CLIENT_ID)) {
-            throw new AuthenticationError('Google OAuth token audience mismatch');
-          }
-          if (tokenInfo?.sub && payload.sub && String(tokenInfo.sub) !== String(payload.sub)) {
-            throw new AuthenticationError('Google OAuth token subject mismatch');
-          }
-        }
-      }
-
-      verifiedEmail = String(payload.email).trim().toLowerCase();
-      verifiedName = String(payload.name || '').trim();
-      verifiedAvatar = String(payload.picture || '').trim();
-      verifiedProviderId = String(payload.sub || '').trim();
-    } else if (cleanProvider === 'facebook') {
-      let fbRes;
-      try {
-        fbRes = await fetch(
-          `https://graph.facebook.com/me?fields=id,name,email,picture.type(large)&access_token=${encodeURIComponent(token)}`
-        );
-      } catch {
-        throw new AuthenticationError('Failed to contact Facebook OAuth verification service');
-      }
-
-      if (!fbRes.ok) {
-        throw new AuthenticationError('Invalid or expired Facebook OAuth token');
-      }
-
-      const payload = await fbRes.json().catch(() => null);
-      if (!payload || !payload.email || !payload.id) {
-        throw new AuthenticationError('Facebook OAuth token did not return a verified email and id');
-      }
-
-      verifiedEmail = String(payload.email).trim().toLowerCase();
-      verifiedName = String(payload.name || '').trim();
-      verifiedAvatar = String(payload.picture?.data?.url || '').trim();
-      verifiedProviderId = String(payload.id).trim();
-    }
-
-    if (!verifiedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(verifiedEmail)) {
-      throw new ValidationError('Valid verified email address is required from social provider', 'email');
-    }
+    const {
+      cleanProvider,
+      verifiedEmail,
+      verifiedName,
+      verifiedAvatar,
+      verifiedProviderId
+    } = await verifySocialProviderToken({ provider, providerId, email, name, avatar, token });
 
     // 1. Look up existing user by provider and providerId
     let user = verifiedProviderId ? await this.userRepo.findByProvider(cleanProvider, verifiedProviderId) : null;
@@ -446,14 +250,7 @@ export class AuthService {
       const personas = await this.personaRepo.findAll(user.id);
       if (!personas || personas.length === 0) {
         try {
-          const defaultPersona = new UserPersona({
-            userId: user.id,
-            name: user.displayName || user.username,
-            avatar: '🌟',
-            description: `Default roleplay identity for @${user.username}. Customize or create more in Personas!`,
-            isDefault: true
-          });
-          await this.personaRepo.save(defaultPersona, user.id);
+          await createStarterPersona(this.personaRepo, user, { fallbackName: user.username });
         } catch {
           // ignore
         }
@@ -489,15 +286,7 @@ export class AuthService {
     });
 
     const savedUser = await this.userRepo.create(newUser);
-
-    const starterPersona = new UserPersona({
-      userId: savedUser.id,
-      name: savedUser.displayName || 'Adventurer',
-      avatar: '🌟',
-      description: `Default roleplay identity for @${savedUser.username}. Customize or create more in Personas!`,
-      isDefault: true
-    });
-    await this.personaRepo.save(starterPersona, savedUser.id);
+    await createStarterPersona(this.personaRepo, savedUser, { fallbackName: 'Adventurer' });
 
     const sessionToken = this.generateToken(savedUser);
     return {
@@ -529,63 +318,13 @@ export class AuthService {
    * @returns {Promise<Object>}
    */
   async requestPasswordReset({ email, baseUrl }) {
-    if (!email || typeof email !== 'string') {
-      throw new ValidationError('Email is required', 'email');
-    }
-
-    const cleanEmail = String(email).trim().toLowerCase();
-    let user = await this.userRepo.findByEmail(cleanEmail);
-
-    if (!user) {
-      user = await this.userRepo.findByUsername(cleanEmail);
-    }
-
-    if (!user) {
-      return {
-        success: true,
-        message: 'A 6-digit verification code has been sent to your email address if an account exists.',
-        email: AuthService.maskEmail(cleanEmail)
-      };
-    }
-
-    const targetEmail = user.email || cleanEmail;
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(targetEmail)) {
-      throw new ValidationError('This account does not have a valid email configured to receive verification codes');
-    }
-
-    // Invalidate previous active codes for this email and reset failed attempt counter
-    await this.passwordResetRepo.invalidateByEmail(targetEmail);
-    this.failedResetAttempts.delete(targetEmail);
-
-    // Generate cryptographically secure 6-digit OTP
-    const code = String(crypto.randomInt(100000, 999999));
-    const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
-    const id = `reset_${crypto.randomUUID()}`;
-
-    await this.passwordResetRepo.createReset({
-      id,
-      email: targetEmail,
-      code,
-      expiresAt
+    return await requestPasswordResetFlow({
+      email,
+      baseUrl,
+      userRepo: this.userRepo,
+      passwordResetRepo: this.passwordResetRepo,
+      failedResetAttempts: this.failedResetAttempts
     });
-
-    const emailResult = await emailService.sendPasswordResetOtp({
-      email: targetEmail,
-      code,
-      baseUrl
-    });
-
-    const response = {
-      success: true,
-      message: 'A 6-digit verification code has been sent to your email address.',
-      email: AuthService.maskEmail(targetEmail)
-    };
-
-    if (config.IS_TEST && emailResult.previewCode) {
-      response.previewCode = emailResult.previewCode;
-    }
-
-    return response;
   }
 
   /**
@@ -594,34 +333,13 @@ export class AuthService {
    * @returns {Promise<{ valid: boolean }>}
    */
   async verifyResetCode({ email, code }) {
-    if (!email || !code) {
-      throw new ValidationError('Email and verification code are required');
-    }
-
-    const cleanEmail = String(email).trim().toLowerCase();
-    const cleanCode = String(code).trim();
-
-    const row = await this.passwordResetRepo.findActiveByEmailAndCode(cleanEmail, cleanCode);
-
-    if (!row) {
-      const attempts = (this.failedResetAttempts.get(cleanEmail) || 0) + 1;
-      this.failedResetAttempts.set(cleanEmail, attempts);
-      if (attempts >= 5) {
-        try {
-          await this.passwordResetRepo.invalidateByEmail(cleanEmail);
-        } catch {}
-        this.failedResetAttempts.delete(cleanEmail);
-        throw new ValidationError('Too many failed verification attempts. Verification code has been invalidated for security. Please request a new code.');
-      }
-      throw new ValidationError('Invalid or previously used verification code');
-    }
-
-    if (Date.now() > new Date(row.expires_at).getTime()) {
-      throw new ValidationError('Verification code has expired');
-    }
-
-    this.failedResetAttempts.delete(cleanEmail);
-    return { valid: true };
+    return await verifyResetCodeFlow({
+      email,
+      code,
+      userRepo: this.userRepo,
+      passwordResetRepo: this.passwordResetRepo,
+      failedResetAttempts: this.failedResetAttempts
+    });
   }
 
   /**
@@ -630,27 +348,15 @@ export class AuthService {
    * @returns {Promise<{ success: boolean, message: string }>}
    */
   async resetPassword({ email, code, newPassword }) {
-    await this.verifyResetCode({ email, code });
-
-    if (!newPassword || typeof newPassword !== 'string' || newPassword.length < 6) {
-      throw new ValidationError('New password must contain at least 6 characters', 'newPassword');
-    }
-
-    const cleanEmail = String(email).trim().toLowerCase();
-    const user = (await this.userRepo.findByEmail(cleanEmail)) || (await this.userRepo.findByUsername(cleanEmail));
-    if (!user) {
-      throw new NotFoundError('User account not found');
-    }
-
-    const newHash = User.hashPassword(newPassword);
-    await this.userRepo.updatePassword(user.id, newHash);
-
-    await this.passwordResetRepo.markUsedByEmailAndCode(cleanEmail, String(code).trim());
-
-    return {
-      success: true,
-      message: 'Password changed successfully. You can now sign in.'
-    };
+    return await resetPasswordFlow({
+      email,
+      code,
+      newPassword,
+      userRepo: this.userRepo,
+      passwordResetRepo: this.passwordResetRepo,
+      failedResetAttempts: this.failedResetAttempts,
+      verifyFn: (args) => this.verifyResetCode(args)
+    });
   }
 
   /**
@@ -676,20 +382,7 @@ export class AuthService {
    * @returns {Promise<User|null>}
    */
   async getUserFromToken(token) {
-    try {
-      const payload = this.verifyToken(token);
-      const user = await this.userRepo.findById(payload.sub);
-      if (!user) return null;
-      if (user.passwordHash) {
-        const expectedPwd = crypto.createHash('sha256').update(user.passwordHash).digest('hex').slice(0, 12);
-        if (!payload.pwd || payload.pwd !== expectedPwd) {
-          return null;
-        }
-      }
-      return user;
-    } catch {
-      return null;
-    }
+    return await resolveUserFromToken(token, this.userRepo, (rawToken) => this.verifyToken(rawToken));
   }
 }
 
