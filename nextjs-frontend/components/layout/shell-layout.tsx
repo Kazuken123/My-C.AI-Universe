@@ -83,9 +83,16 @@ export function ShellLayout({ children }: { children: React.ReactNode }) {
 
   if (isStandaloneAuth) {
     return (
-      <div className="relative min-h-screen w-full flex items-center justify-center p-4 md:p-8 overflow-y-auto">
-        {children}
-      </div>
+      <>
+        <a href="#main-workspace" className="skip-link">Skip to workspace</a>
+        <main
+          id="main-workspace"
+          tabIndex={-1}
+          className="relative min-h-screen w-full flex items-center justify-center p-4 md:p-8 overflow-y-auto"
+        >
+          {children}
+        </main>
+      </>
     );
   }
 
@@ -102,7 +109,7 @@ export function ShellLayout({ children }: { children: React.ReactNode }) {
           aria-label="Open Navigation Menu"
           onClick={() => setIsMobileOpen(true)}
         >
-          <i className="ph-light ph-list" />
+          <i className="ph-light ph-list" aria-hidden="true" />
         </button>
         <Link href="/" className="mobile-brand">
           <span className="brand-mark" aria-hidden="true">
@@ -119,7 +126,7 @@ export function ShellLayout({ children }: { children: React.ReactNode }) {
             title="Settings"
             onClick={() => setIsSettingsOpen(true)}
           >
-            <i className="ph-light ph-gear" />
+            <i className="ph-light ph-gear" aria-hidden="true" />
           </button>
         </div>
       </header>
@@ -135,7 +142,7 @@ export function ShellLayout({ children }: { children: React.ReactNode }) {
           profileVersion={profileVersion}
         />
 
-        <main className="main-workspace" id="main-workspace">
+        <main className="main-workspace" id="main-workspace" tabIndex={-1}>
           {children}
         </main>
       </div>
@@ -156,20 +163,20 @@ export function ShellLayout({ children }: { children: React.ReactNode }) {
 
       {/* Mobile Bottom Navigation Dock */}
       <nav className="mobile-bottom-nav" aria-label="Mobile Navigation">
-        <Link href="/" className={cn('mobile-nav-tab', pathname === '/' && 'active')} data-page="discover">
-          <i className="ph-light ph-compass" />
+        <Link href="/" className={cn('mobile-nav-tab', pathname === '/' && 'active')} aria-current={pathname === '/' ? 'page' : undefined} data-page="discover">
+          <i className="ph-light ph-compass" aria-hidden="true" />
           <span>Discover</span>
         </Link>
-        <Link href="/create" className={cn('mobile-nav-tab', pathname.startsWith('/create') && 'active')} data-page="create">
-          <i className="ph-light ph-sparkle" />
+        <Link href="/create" className={cn('mobile-nav-tab', pathname.startsWith('/create') && 'active')} aria-current={pathname.startsWith('/create') ? 'page' : undefined} data-page="create">
+          <i className="ph-light ph-sparkle" aria-hidden="true" />
           <span>Studio</span>
         </Link>
-        <Link href="/chats" className={cn('mobile-nav-tab', pathname.startsWith('/chats') && 'active')} data-page="chats">
-          <i className="ph-light ph-chats-circle" />
+        <Link href="/chats" className={cn('mobile-nav-tab', pathname.startsWith('/chats') && 'active')} aria-current={pathname.startsWith('/chats') ? 'page' : undefined} data-page="chats">
+          <i className="ph-light ph-chats-circle" aria-hidden="true" />
           <span>Chats</span>
         </Link>
-        <Link href="/personas" className={cn('mobile-nav-tab', pathname.startsWith('/personas') && 'active')} data-page="personas">
-          <i className="ph-light ph-identification-card" />
+        <Link href="/personas" className={cn('mobile-nav-tab', pathname.startsWith('/personas') && 'active')} aria-current={pathname.startsWith('/personas') ? 'page' : undefined} data-page="personas">
+          <i className="ph-light ph-identification-card" aria-hidden="true" />
           <span>Personas</span>
         </Link>
         <button
@@ -179,7 +186,7 @@ export function ShellLayout({ children }: { children: React.ReactNode }) {
           aria-label="Open Workspace Menu"
           onClick={() => setIsMobileOpen((prev) => !prev)}
         >
-          <i className="ph-light ph-squares-four" />
+          <i className="ph-light ph-squares-four" aria-hidden="true" />
           <span>Menu</span>
         </button>
       </nav>

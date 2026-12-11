@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { useAuth } from '@/hooks/use-auth';
 import { DoubleBezel } from '@/components/ui/double-bezel';
+import { Tabs, TabList, Tab, TabPanel } from '@/components/ui/tabs';
 import { LoginForm } from '@/components/auth/login-form';
 import { RegisterForm } from '@/components/auth/register-form';
 import { ApiError } from '@/types/api';
@@ -262,59 +263,53 @@ function AuthContent() {
           /* ========================================================== */
           /* State A: Login / Register Tabbed Gateway                   */
           /* ========================================================== */
-          <div className="flex flex-col gap-5 animate-fadeIn">
-            <header className="flex flex-col gap-1.5 text-left">
-              <h1 className="font-display text-2xl font-extrabold text-white tracking-tight transition-all duration-200">
-                {activeTab === 'signin' ? 'Sign In to Universe' : 'Create Universe Account'}
-              </h1>
-              <p className="text-xs text-text-secondary leading-relaxed transition-all duration-200">
-                {activeTab === 'signin'
-                  ? 'Access your custom personas and branching storyline chats.'
-                  : 'Create an account to store custom personas and branching storyline chats.'}
-              </p>
-            </header>
+          <Tabs value={activeTab} onValueChange={setActiveTab} idPrefix="auth-mode">
+            <div className="flex flex-col gap-5 animate-fadeIn">
+              <header className="flex flex-col gap-1.5 text-left">
+                <h1 className="font-display text-2xl font-extrabold text-white tracking-tight transition-all duration-200">
+                  {activeTab === 'signin' ? 'Sign In to Universe' : 'Create Universe Account'}
+                </h1>
+                <p className="text-xs text-text-secondary leading-relaxed transition-all duration-200">
+                  {activeTab === 'signin'
+                    ? 'Access your custom personas and branching storyline chats.'
+                    : 'Create an account to store custom personas and branching storyline chats.'}
+                </p>
+              </header>
 
-            {/* Sliding Spring Pill Mode Switcher Tabs */}
-            <div
-              className="relative flex p-1 rounded-xl bg-canvas border border-border-hairline shadow-inner"
-              role="tablist"
-              aria-label="Authentication Mode"
-            >
-              {/* Sliding Pill Indicator */}
-              <div
-                className={cn(
-                  'absolute top-1 bottom-1 w-[calc(50%-4px)] rounded-lg bg-core-elevated border border-accent/40 shadow-card transition-transform duration-300 ease-spring pointer-events-none',
-                  activeTab === 'signin' ? 'left-1 translate-x-0' : 'left-1 translate-x-full'
-                )}
-                aria-hidden="true"
-              />
-
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'signin'}
-                onClick={() => setActiveTab('signin')}
-                className={cn(
-                  'relative z-10 flex-1 py-2 text-center text-xs sm:text-sm font-bold transition-colors duration-200 cursor-pointer',
-                  activeTab === 'signin' ? 'text-white' : 'text-text-muted hover:text-text-primary'
-                )}
+              {/* Sliding Spring Pill Mode Switcher Tabs */}
+              <TabList
+                className="relative flex p-1 rounded-xl bg-canvas border border-border-hairline shadow-inner"
+                aria-label="Authentication Mode"
               >
-                Sign In
-              </button>
+                {/* Sliding Pill Indicator */}
+                <div
+                  className={cn(
+                    'absolute top-1 bottom-1 w-[calc(50%-4px)] rounded-lg bg-core-elevated border border-accent/40 shadow-card transition-transform duration-300 ease-spring pointer-events-none',
+                    activeTab === 'signin' ? 'left-1 translate-x-0' : 'left-1 translate-x-full'
+                  )}
+                  aria-hidden="true"
+                />
 
-              <button
-                type="button"
-                role="tab"
-                aria-selected={activeTab === 'signup'}
-                onClick={() => setActiveTab('signup')}
-                className={cn(
-                  'relative z-10 flex-1 py-2 text-center text-xs sm:text-sm font-bold transition-colors duration-200 cursor-pointer',
-                  activeTab === 'signup' ? 'text-white' : 'text-text-muted hover:text-text-primary'
-                )}
-              >
-                Create Account
-              </button>
-            </div>
+                <Tab
+                  value="signin"
+                  className={cn(
+                    'relative z-10 flex-1 py-2 text-center text-xs sm:text-sm font-bold transition-colors duration-200 cursor-pointer',
+                    activeTab === 'signin' ? 'text-white' : 'text-text-muted hover:text-text-primary'
+                  )}
+                >
+                  Sign In
+                </Tab>
+
+                <Tab
+                  value="signup"
+                  className={cn(
+                    'relative z-10 flex-1 py-2 text-center text-xs sm:text-sm font-bold transition-colors duration-200 cursor-pointer',
+                    activeTab === 'signup' ? 'text-white' : 'text-text-muted hover:text-text-primary'
+                  )}
+                >
+                  Create Account
+                </Tab>
+              </TabList>
 
             {/* Social Authentication Buttons */}
             <div className="flex flex-col gap-2.5 pt-1">
@@ -386,19 +381,21 @@ function AuthContent() {
               <span className="flex-1 h-px bg-border-hairline" />
             </div>
 
-            {/* Active Mode Form */}
-            {activeTab === 'signin' ? (
-              <LoginForm
-                returnUrl={returnUrl}
-                onSwitchToSignUp={() => setActiveTab('signup')}
-              />
-            ) : (
-              <RegisterForm
-                returnUrl={returnUrl}
-                onSwitchToSignIn={() => setActiveTab('signin')}
-              />
-            )}
-          </div>
+              {/* Active Mode Form */}
+              <TabPanel value="signin">
+                <LoginForm
+                  returnUrl={returnUrl}
+                  onSwitchToSignUp={() => setActiveTab('signup')}
+                />
+              </TabPanel>
+              <TabPanel value="signup">
+                <RegisterForm
+                  returnUrl={returnUrl}
+                  onSwitchToSignIn={() => setActiveTab('signin')}
+                />
+              </TabPanel>
+            </div>
+          </Tabs>
         )}
       </DoubleBezel>
     </div>

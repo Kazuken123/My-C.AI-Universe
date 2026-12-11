@@ -7,6 +7,7 @@ import type { ChatSession } from '@/types/chat';
 import { api } from '@/lib/api';
 import { storyLobbyHref } from '@/lib/routes';
 import { useAuth } from '@/context/auth-context';
+import { Tabs, TabList, Tab, TabPanel } from '@/components/ui/tabs';
 import { safeStoryImgSrc } from './story-studio-editors';
 
 export interface StoryDrawerProps {
@@ -122,56 +123,38 @@ export function StoryDrawer({
             </div>
           </div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Close inspector">
-            <i className="ph-light ph-x" />
+            <i className="ph-light ph-x" aria-hidden="true" />
           </button>
         </div>
 
         <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '.75rem' }}>
           <Link href={storyLobbyHref(story.id)} className="btn-secondary btn-sm">
-            <i className="ph-light ph-compass" />
+            <i className="ph-light ph-compass" aria-hidden="true" />
             <span>Pre-Play Lobby</span>
           </Link>
           {canEdit && (
             <Link href={`/stories/create?id=${encodeURIComponent(story.id)}`} className="btn-secondary btn-sm">
-              <i className="ph-light ph-sliders" />
+              <i className="ph-light ph-sliders" aria-hidden="true" />
               <span>Edit Universe</span>
             </Link>
           )}
         </div>
 
-        <div className="story-drawer-tabs" role="tablist" aria-label="Story Inspector Tabs">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'cast'}
-            className="story-drawer-tab"
-            onClick={() => setTab('cast')}
-          >
-            Cast ({cast.length})
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'events'}
-            className="story-drawer-tab"
-            onClick={() => setTab('events')}
-          >
-            Canon &amp; Events
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'memories'}
-            className="story-drawer-tab"
-            onClick={() => setTab('memories')}
-          >
-            Memories
-          </button>
-        </div>
+        <Tabs value={tab} onValueChange={setTab} idPrefix="story-drawer">
+          <TabList className="story-drawer-tabs" aria-label="Story Inspector Tabs">
+            <Tab value="cast" className="story-drawer-tab">
+              Cast ({cast.length})
+            </Tab>
+            <Tab value="events" className="story-drawer-tab">
+              Canon &amp; Events
+            </Tab>
+            <Tab value="memories" className="story-drawer-tab">
+              Memories
+            </Tab>
+          </TabList>
 
-        <div style={{ flex: 1, overflowY: 'auto', paddingRight: '2px' }}>
-          {tab === 'cast' && (
-            <div>
+          <div style={{ flex: 1, overflowY: 'auto', paddingRight: '2px' }}>
+            <TabPanel value="cast">
               {sortedCast.length === 0 ? (
                 <p className="story-drawer-empty">No cast members defined yet.</p>
               ) : (
@@ -232,13 +215,11 @@ export function StoryDrawer({
                   );
                 })
               )}
-            </div>
-          )}
+            </TabPanel>
 
-          {tab === 'events' && (
-            <div>
+            <TabPanel value="events">
               <div className="story-drawer-section-label">
-                <i className="ph-light ph-lightning" />
+                <i className="ph-light ph-lightning" aria-hidden="true" />
                 <span>Active Scene Events</span>
               </div>
               {activeEvents.length === 0 ? (
@@ -258,7 +239,7 @@ export function StoryDrawer({
               )}
 
               <div className="story-drawer-section-label">
-                <i className="ph-light ph-git-branch" />
+                <i className="ph-light ph-git-branch" aria-hidden="true" />
                 <span>Canon &amp; Session Overrides ({allOverrides.length})</span>
               </div>
               {allOverrides.length === 0 ? (
@@ -279,7 +260,7 @@ export function StoryDrawer({
               {story.originType === 'wiki' && activeArc && (
                 <>
                   <div className="story-drawer-section-label">
-                    <i className="ph-light ph-path" />
+                    <i className="ph-light ph-path" aria-hidden="true" />
                     <span>Arc Timeline · {activeArc.title}</span>
                   </div>
                   {(activeArc.canonMilestones || []).map((ms, idx) => {
@@ -305,13 +286,11 @@ export function StoryDrawer({
                   })}
                 </>
               )}
-            </div>
-          )}
+            </TabPanel>
 
-          {tab === 'memories' && (
-            <div>
+            <TabPanel value="memories">
               <div className="story-drawer-section-label">
-                <i className="ph-light ph-push-pin" />
+                <i className="ph-light ph-push-pin" aria-hidden="true" />
                 <span>Pinned Context ({pinnedMsgs.length})</span>
               </div>
               {pinnedMsgs.length === 0 ? (
@@ -328,7 +307,7 @@ export function StoryDrawer({
               )}
 
               <div className="story-drawer-section-label">
-                <i className="ph-light ph-film-slate" />
+                <i className="ph-light ph-film-slate" aria-hidden="true" />
                 <span>Director Beats</span>
               </div>
               {directorBeats.length === 0 ? (
@@ -347,7 +326,7 @@ export function StoryDrawer({
               )}
 
               <div className="story-drawer-section-label">
-                <i className="ph-light ph-database" />
+                <i className="ph-light ph-database" aria-hidden="true" />
                 <span>Recorded Story Memories</span>
               </div>
               {loadingMemories ? (
@@ -362,9 +341,9 @@ export function StoryDrawer({
                   </div>
                 ))
               )}
-            </div>
-          )}
-        </div>
+            </TabPanel>
+          </div>
+        </Tabs>
       </aside>
     </div>
   );

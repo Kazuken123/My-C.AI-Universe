@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import type { StoryWithLike } from '@/types/story';
+import { getNextOptionIndex } from '@/lib/tabs-navigation';
 import { safeStoryImgSrc } from './story-studio-editors';
 
 const STORY_SLASH_COMMANDS = [
@@ -34,10 +35,12 @@ export function StorySlashBar({
   isStreaming,
 }: StorySlashBarProps) {
   const [forceOpen, setForceOpen] = useState(false);
+  const [dismissed, setDismissed] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(0);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   const trimmedStart = value.trimStart();
-  const isSlashTyping = trimmedStart.startsWith('/') || forceOpen;
+  const isSlashTyping = (trimmedStart.startsWith('/') && !dismissed) || forceOpen;
 
   const cast = Array.isArray(story.cast) ? story.cast : [];
   const presentLower = new Set(presentCastNames.map((n) => String(n || '').toLowerCase()));
@@ -61,12 +64,40 @@ export function StorySlashBar({
       ).map((c) => ({ kind: 'command' as const, ...c }))
     : [];
 
-  const showPalette = isSlashTyping && (castItems.length > 0 || cmdItems.length > 0);
+  const options = [...cmdItems, ...castItems];
+  const showPalette = isSlashTyping && options.length > 0;
+  const safeActiveIndex = options.length > 0 ? Math.min(activeIndex, options.length - 1) : 0;
+  const activeOptionId = showPalette ? `story-slash-option-${safeActiveIndex}` : undefined;
+
+  useEffect(() => {
+    setActiveIndex(0);
+  }, [trimmedStart, forceOpen]);
+
+  const selectOption = (opt: (typeof options)[number]) => {
+    if (opt.kind === 'command') {
+      const nextVal = opt.cmd === '/recap' ? '/recap' : `${opt.cmd} `;
+      onChange(nextVal);
+      setDismissed(false);
+      if (opt.cmd === '/recap') {
+        setForceOpen(false);
+        onSend('/recap');
+      } else {
+        textareaRef.current?.focus();
+      }
+      return;
+    }
+
+    onChange(`${opt.cmd} `);
+    setForceOpen(false);
+    setDismissed(true);
+    textareaRef.current?.focus();
+  };
 
   const handleSubmit = (e?: React.FormEvent) => {
     e?.preventDefault();
     if (isStreaming) return;
     setForceOpen(false);
+    setDismissed(false);
     const clean = value.trim();
     if (!clean) {
       onContinue();
@@ -79,55 +110,62 @@ export function StorySlashBar({
     <div className="atlas-chat-composer p-4 md:p-5 border-t border-border-hairline bg-canvas/85 backdrop-blur-md">
       <div className="chat-composer-inner" style={{ position: 'relative', maxWidth: '880px', margin: '0 auto' }}>
         {showPalette && (
-          <div className="story-slash-palette" id="storySlashPalette" role="listbox" aria-label="Story Director Slash Commands">
-            <div className="story-slash-palette-head">
+          <div className="story-slash-palette">
+            <div className="story-slash-palette-head" id="storySlashPaletteHead">
               {spaceMatch ? `Select Cast for ${spaceMatch[1]}` : 'Director Steering Commands'}
             </div>
-            {cmdItems.map((c) => (
-              <button
-                key={c.cmd}
-                type="button"
-                className="story-slash-item"
-                onClick={() => {
-                  const nextVal = c.cmd === '/recap' ? '/recap' : `${c.cmd} `;
-                  onChange(nextVal);
-                  if (c.cmd === '/recap') {
-                    setForceOpen(false);
-                    onSend('/recap');
-                  } else {
-                    textareaRef.current?.focus();
-                  }
-                }}
-              >
-                <span className="story-slash-item-left">
-                  <span className="story-slash-cmd">{c.usage}</span>
-                  <span className="story-slash-desc">{c.desc}</span>
-                </span>
-              </button>
-            ))}
-            {castItems.map((m) => (
-              <button
-                key={m.cmd}
-                type="button"
-                className="story-slash-item"
-                onClick={() => {
-                  onChange(`${m.cmd} `);
-                  setForceOpen(false);
-                  textareaRef.current?.focus();
-                }}
-              >
-                <span className="story-slash-item-left">
-                  {m.avatar && (
-                    /* eslint-disable-next-line @next/next/no-img-element */
-                    <img className="story-slash-item-avatar" src={safeStoryImgSrc(m.avatar)} alt="" />
-                  )}
-                  <span className="story-slash-cmd">{m.title}</span>
-                </span>
-                <span className={`story-slash-badge ${m.present ? '' : 'is-dormant'}`}>
-                  {m.present ? 'In scene' : 'Dormant'}
-                </span>
-              </button>
-            ))}
+            <div
+              id="storySlashPalette"
+              role="listbox"
+              aria-label="Story Director Slash Commands"
+            >
+              {options.map((opt, idx) => {
+                const optionId = `story-slash-option-${idx}`;
+                const isSelected = idx === safeActiveIndex;
+                if (opt.kind === 'command') {
+                  return (
+                    <div
+                      key={opt.cmd}
+                      id={optionId}
+                      role="option"
+                      aria-selected={isSelected}
+                      className="story-slash-item"
+                      onMouseEnter={() => setActiveIndex(idx)}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => selectOption(opt)}
+                    >
+                      <span className="story-slash-item-left">
+                        <span className="story-slash-cmd">{opt.usage}</span>
+                        <span className="story-slash-desc">{opt.desc}</span>
+                      </span>
+                    </div>
+                  );
+                }
+                return (
+                  <div
+                    key={opt.cmd}
+                    id={optionId}
+                    role="option"
+                    aria-selected={isSelected}
+                    className="story-slash-item"
+                    onMouseEnter={() => setActiveIndex(idx)}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => selectOption(opt)}
+                  >
+                    <span className="story-slash-item-left">
+                      {opt.avatar && (
+                        /* eslint-disable-next-line @next/next/no-img-element */
+                        <img className="story-slash-item-avatar" src={safeStoryImgSrc(opt.avatar)} alt="" />
+                      )}
+                      <span className="story-slash-cmd">{opt.title}</span>
+                    </span>
+                    <span className={`story-slash-badge ${opt.present ? '' : 'is-dormant'}`}>
+                      {opt.present ? 'In scene' : 'Dormant'}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         )}
 
@@ -135,8 +173,15 @@ export function StorySlashBar({
           <button
             type="button"
             className="btn-secondary btn-sm"
+            aria-label="Toggle slash commands"
+            aria-expanded={showPalette}
+            aria-controls={showPalette ? 'storySlashPalette' : undefined}
             title="Director Slash Commands (/event, /summon, /timeskip, /meanwhile, /recap)"
-            onClick={() => setForceOpen((o) => !o)}
+            onClick={() => {
+              setDismissed(false);
+              setForceOpen((o) => !o);
+              textareaRef.current?.focus();
+            }}
           >
             <span>/</span>
           </button>
@@ -158,15 +203,37 @@ export function StorySlashBar({
             rows={2}
             value={value}
             disabled={isStreaming}
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded={showPalette}
+            aria-controls={showPalette ? 'storySlashPalette' : undefined}
+            aria-activedescendant={activeOptionId}
+            aria-label={`Message composer for ${story.title}`}
             placeholder={`Act in ${story.title} or type / for /event, /summon, /timeskip, /meanwhile, /recap...`}
             onChange={(e) => {
               onChange(e.target.value);
+              setDismissed(false);
               if (!e.target.value.startsWith('/')) setForceOpen(false);
             }}
             onKeyDown={(e) => {
-              if (e.key === 'Escape' && showPalette) {
-                setForceOpen(false);
-                return;
+              if (showPalette) {
+                const nextIdx = getNextOptionIndex(safeActiveIndex, options.length, e.key);
+                if (nextIdx !== null) {
+                  e.preventDefault();
+                  setActiveIndex(nextIdx);
+                  return;
+                }
+                if (e.key === 'Escape') {
+                  e.preventDefault();
+                  setForceOpen(false);
+                  setDismissed(true);
+                  return;
+                }
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault();
+                  selectOption(options[safeActiveIndex]);
+                  return;
+                }
               }
               if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();

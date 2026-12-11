@@ -128,6 +128,7 @@
   border-block-start: 1px solid var(--border-hairline);
 }
 
+.atlas-chat-state h1,
 .atlas-chat-state h2 {
   font-size: 1.25rem;
   color: var(--text-primary);
@@ -509,6 +510,12 @@
 
 .story-meter-pill:hover {
   border-color: var(--accent-border);
+}
+
+.story-meter-readout {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
 }
 
 .story-meter-pill strong {

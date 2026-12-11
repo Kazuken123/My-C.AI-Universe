@@ -2,7 +2,6 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import type { Character } from '@/types/character';
 import { formatCount, resolveAvatarUrl } from '@/lib/character-utils';
 import { api } from '@/lib/api';
@@ -19,7 +18,6 @@ export function CharacterCard({
   character,
   spanClass = 'bento-cell',
 }: CharacterCardProps) {
-  const router = useRouter();
   const [likes, setLikes] = useState(character.likes || 0);
   const [isLiked, setIsLiked] = useState(Boolean(character.isLiked ?? character.is_liked));
   const [isLiking, setIsLiking] = useState(false);
@@ -62,26 +60,11 @@ export function CharacterCard({
     }
   };
 
-  const handleCardClick = () => {
-    router.push(characterChatHref(character.id));
-  };
-
   return (
     <div className={spanClass}>
-      <div
+      <article
         className="double-bezel-shell card-shell"
         data-char-card={character.id}
-        style={{ cursor: 'pointer' }}
-        onClick={handleCardClick}
-        onKeyDown={(event) => {
-          if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
-            event.preventDefault();
-            handleCardClick();
-          }
-        }}
-        tabIndex={0}
-        role="group"
-        aria-label={`Character: ${character.name}. Press Enter to open chat.`}
       >
         <div className="double-bezel-core cai-card">
           <div className="cai-card-top">
@@ -118,7 +101,7 @@ export function CharacterCard({
           <div className="cai-card-footer">
             <div className="cai-card-stats">
               <button
-                className={cn('like-btn', isLiked && 'liked')}
+                className={cn('like-btn cai-card-action-elevated', isLiked && 'liked')}
                 onClick={handleLike}
                 type="button"
                 title="Like character"
@@ -126,7 +109,7 @@ export function CharacterCard({
                 aria-pressed={isLiked}
                 disabled={isLiking}
               >
-                <i className={isLiked ? 'ph-fill ph-heart' : 'ph-light ph-heart'} />
+                <i className={isLiked ? 'ph-fill ph-heart' : 'ph-light ph-heart'} aria-hidden="true" />
                 <span>{formatCount(likes)}</span>
               </button>
               <span className="mono-tag">
@@ -136,27 +119,25 @@ export function CharacterCard({
             <div className="cai-card-actions">
               <Link
                 href={`/create?id=${encodeURIComponent(character.id)}`}
-                className="icon-btn"
+                className="icon-btn cai-card-action-elevated"
                 title="Edit character"
                 aria-label={`Edit ${character.name}`}
-                onClick={(e) => e.stopPropagation()}
               >
-                <i className="ph-light ph-pencil-simple" />
+                <i className="ph-light ph-pencil-simple" aria-hidden="true" />
               </Link>
               <Link
                 href={characterChatHref(character.id)}
-                className="btn-secondary btn-sm"
+                className="btn-secondary btn-sm cai-card-primary-link"
                 aria-label={`Open chat with ${character.name}`}
                 title={`Open chat with ${character.name}`}
-                onClick={(e) => e.stopPropagation()}
               >
-                <i className="ph-light ph-chat-circle-dots" />
+                <i className="ph-light ph-chat-circle-dots" aria-hidden="true" />
                 <span>Open chat</span>
               </Link>
             </div>
           </div>
         </div>
-      </div>
+      </article>
     </div>
   );
 }

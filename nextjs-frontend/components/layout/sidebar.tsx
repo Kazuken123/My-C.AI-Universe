@@ -115,7 +115,7 @@ export function Sidebar({
               title={isCollapsed ? 'Expand Sidebar ([)' : 'Collapse Sidebar ([)'}
               onClick={onToggleCollapse}
             >
-              <i className="ph-light ph-sidebar-simple" />
+              <i className="ph-light ph-sidebar-simple" aria-hidden="true" />
             </button>
             <button
               className="icon-btn mobile-sidebar-close"
@@ -124,7 +124,7 @@ export function Sidebar({
               aria-label="Close Navigation Menu"
               onClick={onMobileClose}
             >
-              <i className="ph-light ph-x" />
+              <i className="ph-light ph-x" aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -141,7 +141,7 @@ export function Sidebar({
         <Link href="/create" onClick={onMobileClose} className="btn-island btn-island-full" aria-label="Create a character">
           <span>New Character</span>
           <span className="btn-island-icon" aria-hidden="true">
-            <i className="ph-light ph-arrow-up-right" />
+            <i className="ph-light ph-arrow-up-right" aria-hidden="true" />
           </span>
         </Link>
       </div>
@@ -162,7 +162,7 @@ export function Sidebar({
           aria-current={pathname === '/' ? 'page' : undefined}
           data-page="discover"
         >
-          <i className="ph-light ph-compass" />
+          <i className="ph-light ph-compass" aria-hidden="true" />
           <span>Discover</span>
           <kbd className="nav-kbd">1</kbd>
         </Link>
@@ -180,7 +180,7 @@ export function Sidebar({
           aria-current={pathname.startsWith('/stories') ? 'page' : undefined}
           data-page="stories"
         >
-          <i className="ph-light ph-book-open-text" />
+          <i className="ph-light ph-book-open-text" aria-hidden="true" />
           <span>Stories</span>
         </Link>
         <Link
@@ -189,9 +189,10 @@ export function Sidebar({
           className={cn('nav-item', pathname.startsWith('/create') && 'active')}
           title="Studio"
           aria-label="Studio"
+          aria-current={pathname.startsWith('/create') ? 'page' : undefined}
           data-page="create"
         >
-          <i className="ph-light ph-sparkle" />
+          <i className="ph-light ph-sparkle" aria-hidden="true" />
           <span>Studio</span>
           <kbd className="nav-kbd">2</kbd>
         </Link>
@@ -201,9 +202,10 @@ export function Sidebar({
           className={cn('nav-item', pathname.startsWith('/chats') && 'active')}
           title="Chats"
           aria-label="Chats"
+          aria-current={pathname.startsWith('/chats') ? 'page' : undefined}
           data-page="chats"
         >
-          <i className="ph-light ph-chats-circle" />
+          <i className="ph-light ph-chats-circle" aria-hidden="true" />
           <span>Chats</span>
           <kbd className="nav-kbd">3</kbd>
         </Link>
@@ -213,9 +215,10 @@ export function Sidebar({
           className={cn('nav-item', pathname.startsWith('/personas') && 'active')}
           title="Personas"
           aria-label="Personas"
+          aria-current={pathname.startsWith('/personas') ? 'page' : undefined}
           data-page="personas"
         >
-          <i className="ph-light ph-identification-card" />
+          <i className="ph-light ph-identification-card" aria-hidden="true" />
           <span>Personas</span>
           <kbd className="nav-kbd">4</kbd>
         </Link>
@@ -226,9 +229,10 @@ export function Sidebar({
             className={cn('nav-item nav-item-admin', pathname.startsWith('/admin') && 'active')}
             title="Admin SOC"
             aria-label="Admin SOC"
+            aria-current={pathname.startsWith('/admin') ? 'page' : undefined}
             data-page="admin"
           >
-            <i className="ph-light ph-shield-check" />
+            <i className="ph-light ph-shield-check" aria-hidden="true" />
             <span>Admin SOC</span>
           </Link>
         )}
@@ -274,7 +278,7 @@ export function Sidebar({
               aria-label="Clear filter"
               onClick={() => setStorylineFilter('')}
             >
-              <i className="ph-light ph-x" />
+              <i className="ph-light ph-x" aria-hidden="true" />
             </button>
           )}
         </div>
@@ -347,6 +351,7 @@ export function Sidebar({
                 href={href}
                 onClick={onMobileClose}
                 className={cn('recent-chat-item', isCurrentChat && 'active')}
+                aria-current={isCurrentChat ? 'page' : undefined}
               >
                 <span className="recent-chat-avatar-wrap">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -434,7 +439,7 @@ export function Sidebar({
                   aria-label="Sign out"
                   onClick={() => logout()}
                 >
-                  <i className="ph-light ph-sign-out" />
+                  <i className="ph-light ph-sign-out" aria-hidden="true" />
                 </button>
               </div>
             </div>
@@ -448,7 +453,7 @@ export function Sidebar({
               >
                 <span>Sign In / Register</span>
                 <span className="btn-island-icon" aria-hidden="true">
-                  <i className="ph-light ph-user-circle" />
+                  <i className="ph-light ph-user-circle" aria-hidden="true" />
                 </span>
               </Link>
             </div>
@@ -466,7 +471,7 @@ export function Sidebar({
               onOpenSettings?.();
             }}
           >
-            <i className="ph-light ph-gear" />
+            <i className="ph-light ph-gear" aria-hidden="true" />
             <span>Settings</span>
           </button>
         </div>
