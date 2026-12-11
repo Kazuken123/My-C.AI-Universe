@@ -252,10 +252,16 @@ test('EBAP-02: every Next.js AI_PROVIDERS option is accepted by backend normaliz
 
 test('VOICE-01: ApiError.fromResponse and ApiClient.synthesizeMessageVoice extract nested error.message instead of [object Object]', async () => {
   const { ApiError } = await import('../../types/api.ts');
+  const { ApiError: SharedApiError, UniverseClient } = await import('../../../shared/client/universe-client.js');
   const { readFileSync } = await import('node:fs');
   const path = await import('node:path');
   const { fileURLToPath } = await import('node:url');
 
+  assert.strictEqual(
+    ApiError,
+    SharedApiError,
+    'Frontend types/api.ts must re-export the canonical shared ApiError class'
+  );
   assert.equal(typeof ApiError.fromResponse, 'function');
 
   const structuredErr = ApiError.fromResponse(
@@ -279,11 +285,60 @@ test('VOICE-01: ApiError.fromResponse and ApiClient.synthesizeMessageVoice extra
   assert.equal(stringErr.message, 'Rate limit exceeded');
   assert.equal(stringErr.status, 429);
 
+  const voiceClient = new UniverseClient({
+    baseUrl: 'http://127.0.0.1:3000',
+    getToken: () => 'test-token',
+    fetchImpl: async () => ({
+      ok: false,
+      status: 400,
+      json: async () => ({
+        error: {
+          message: 'No spoken dialogue found in message (only actions/silent notes)',
+          code: 400,
+          field: 'text',
+        },
+      }),
+    }),
+  });
+
+  await assert.rejects(
+    () => voiceClient.synthesizeMessageVoice({ sessionId: 'sess-1', messageId: 'msg-1' }),
+    (err) => {
+      assert.ok(err instanceof ApiError, 'Error thrown by UniverseClient.synthesizeMessageVoice must satisfy instanceof frontend ApiError');
+      assert.equal(err.status, 400);
+      assert.equal(err.code, 400);
+      assert.equal(err.field, 'text');
+      assert.equal(err.message, 'No spoken dialogue found in message (only actions/silent notes)');
+      return true;
+    }
+  );
+
+  const networkFailClient = new UniverseClient({
+    baseUrl: 'http://127.0.0.1:3000',
+    getToken: () => 'test-token',
+    fetchImpl: async () => {
+      throw new TypeError('Failed to fetch');
+    },
+  });
+
+  await assert.rejects(
+    () => networkFailClient.synthesizeMessageVoice({ sessionId: 'sess-1', messageId: 'msg-1' }),
+    (err) => {
+      assert.equal(err instanceof ApiError, false);
+      const wrapped = ApiError.fromResponse(err, 500, 'Voice synthesis failed');
+      assert.ok(wrapped instanceof ApiError);
+      assert.equal(wrapped.status, 500);
+      assert.equal(wrapped.message, 'Voice synthesis failed');
+      return true;
+    }
+  );
+
   const apiSrc = readFileSync(
     path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../lib/api.ts'),
     'utf8'
   );
-  assert.match(apiSrc, /ApiError\.fromResponse\(/, 'ApiClient.synthesizeMessageVoice must construct errors via ApiError.fromResponse');
+  assert.match(apiSrc, /if \(err instanceof ApiError\) throw err;/, 'ApiClient.synthesizeMessageVoice must rethrow ApiError instances');
+  assert.match(apiSrc, /ApiError\.fromResponse\(/, 'ApiClient.synthesizeMessageVoice must construct fallback errors via ApiError.fromResponse');
 });
 
 test('VOICE-02: CharacterStudio renders VoicePickerModal and ChatView autoTTS forwards messageId & variantIndex', async () => {
