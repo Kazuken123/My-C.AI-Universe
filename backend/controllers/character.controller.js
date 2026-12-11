@@ -291,12 +291,46 @@ export class CharacterController extends BaseController {
     }
   }
 
+  async #authorizeCharacterImageTarget(req, res) {
+    const rawCharacterId = req.body?.characterId;
+    if (rawCharacterId === undefined || rawCharacterId === null) {
+      return { allowed: true, characterId: undefined };
+    }
+    if (typeof rawCharacterId !== 'string') {
+      throw new ValidationError('Invalid characterId: must be a string', 'characterId');
+    }
+    const characterId = rawCharacterId.trim();
+    if (!characterId) {
+      return { allowed: true, characterId: undefined };
+    }
+
+    const character = await this.repository.findById(characterId);
+    if (!character) {
+      throw new NotFoundError('Character not found');
+    }
+    if (!character.canModify(req.user)) {
+      this.sendError(res, 'You do not have permission to generate images for this character.', 403);
+      return { allowed: false, characterId };
+    }
+    return { allowed: true, characterId };
+  }
+
   async generateCharacterImage(req, res) {
     try {
       if (!req.user || !req.user.id) {
         return this.sendError(res, 'Authentication required to generate AI images', 401);
       }
-      const result = await this.imageGenerator.generateCharacterPortrait(req.body || {});
+      const target = await this.#authorizeCharacterImageTarget(req, res);
+      if (!target.allowed) return;
+
+      const payload = { ...(req.body || {}) };
+      if (target.characterId) {
+        payload.characterId = target.characterId;
+      } else {
+        delete payload.characterId;
+      }
+
+      const result = await this.imageGenerator.generateCharacterPortrait(payload);
       return this.sendJson(res, result);
     } catch (error) {
       return this.handleError(res, error, 'Failed to generate character portrait');
@@ -308,7 +342,17 @@ export class CharacterController extends BaseController {
       if (!req.user || !req.user.id) {
         return this.sendError(res, 'Authentication required to generate character expressions', 401);
       }
-      const result = await this.imageGenerator.generateCharacterExpressionSet(req.body || {});
+      const target = await this.#authorizeCharacterImageTarget(req, res);
+      if (!target.allowed) return;
+
+      const payload = { ...(req.body || {}) };
+      if (target.characterId) {
+        payload.characterId = target.characterId;
+      } else {
+        delete payload.characterId;
+      }
+
+      const result = await this.imageGenerator.generateCharacterExpressionSet(payload);
       return this.sendJson(res, result);
     } catch (error) {
       return this.handleError(res, error, 'Failed to generate character expressions');
