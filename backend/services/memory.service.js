@@ -140,13 +140,23 @@ export class SemanticMemoryService {
   }
 
   /**
+   * Preload authoritative SQL memory rows for a character + session context.
+   */
+  async preloadContextMemories(characterId, sessionId = null) {
+    if (!characterId) return [];
+    return await this.repository.findForContext(characterId, sessionId);
+  }
+
+  /**
    * Retrieve top-K relevant memories scoped to character lore + active session
    */
-  async retrieveRelevantMemories(query, characterId, topK = 4, sessionId = null) {
+  async retrieveRelevantMemories(query, characterId, topK = 4, sessionId = null, { preloadedRows = null } = {}) {
     const pyResults = await this.pyClient.retrieveMemories(query, characterId, topK, 0.25, sessionId);
     // Python is a ranking cache, never an authority for existence, scope, or text.
-    // Read SQL after the upstream call so a deletion during retrieval is respected.
-    const charMemories = await this.repository.findForContext(characterId, sessionId);
+    // Read SQL after the upstream call whenever Python retrieval ran so a deletion during retrieval is respected.
+    const charMemories = (pyResults === null && Array.isArray(preloadedRows))
+      ? preloadedRows
+      : await this.repository.findForContext(characterId, sessionId);
     if (Array.isArray(pyResults) && pyResults.length > 0) {
       const allowed = new Map(charMemories.map(memory => [memory.id, memory]));
       const ranked = [];

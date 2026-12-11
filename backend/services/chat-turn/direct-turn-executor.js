@@ -161,7 +161,7 @@ ${existingVariants.length > 0 ? `- Do NOT repeat previous takes:\n${existingVari
 /**
  * Execute a direct character conversation turn (standard chat, continuation, regenerate, or `/update`).
  */
-export async function executeCharacterTurn(pipeline, input, { sessionById = null, provider, reasoningLevel, onReady, onToken, onThought } = {}) {
+export async function executeCharacterTurn(pipeline, input, { sessionById = null, provider, reasoningLevel, onReady, onToken, onThought, preloaded = null } = {}) {
   const {
     user = null,
     userId = user?.id ?? null,
@@ -200,12 +200,19 @@ export async function executeCharacterTurn(pipeline, input, { sessionById = null
     throw new ValidationError(`Message too long (max ${config.MAX_MESSAGE_LENGTH} characters)`, 'message');
   }
 
+  const hasPreloadedCharacter = Boolean(preloaded && preloaded.charId === charId && (preloaded.character !== undefined || preloaded.characterError));
+  const hasPreloadedPersona = Boolean(preloaded && personaId && (preloaded.persona !== undefined || preloaded.personaError));
+
   const [character, sessionLookup, preloadedPersona] = await Promise.all([
-    pipeline.charsRepo.findById(charId),
+    hasPreloadedCharacter
+      ? (preloaded.characterError ? Promise.reject(preloaded.characterError) : Promise.resolve(preloaded.character))
+      : pipeline.charsRepo.findById(charId),
     sessionId
       ? Promise.resolve(sessionById)
       : (userId ? pipeline.sessionsRepo.findAll(charId, userId).then(arr => arr[0] || null) : Promise.resolve(null)),
-    personaId ? pipeline.personasRepo.findById(personaId, userId) : Promise.resolve(null)
+    hasPreloadedPersona
+      ? (preloaded.personaError ? Promise.reject(preloaded.personaError) : Promise.resolve(preloaded.persona))
+      : (personaId ? pipeline.personasRepo.findById(personaId, userId) : Promise.resolve(null))
   ]);
 
   if (!character) {
@@ -228,6 +235,25 @@ export async function executeCharacterTurn(pipeline, input, { sessionById = null
   }
 
   let session = sessionLookup;
+  const expectedPreferencePersonaId = preloadedPersona
+    ? preloadedPersona.id
+    : (session?.personaId && session.personaId !== 'persona_default' ? session.personaId : null);
+  const canPreloadPreferences = Boolean(
+    userId &&
+    typeof pipeline.preferencesService?.loadRows === 'function' &&
+    typeof pipeline.preferencesService?.selectFromRows === 'function'
+  );
+  const preferenceRowsPromise = canPreloadPreferences
+    ? pipeline.preferencesService.loadRows({
+        userId,
+        characterId: charId,
+        personaId: expectedPreferencePersonaId
+      })
+    : undefined;
+  if (preferenceRowsPromise) {
+    preferenceRowsPromise.catch(() => {});
+  }
+
   const activePersona = await resolveActivePersona({
     personasRepo: pipeline.personasRepo,
     preloadedPersona,
@@ -279,9 +305,27 @@ export async function executeCharacterTurn(pipeline, input, { sessionById = null
     ? `${lastHistoryText.slice(-200)} ${rawQueryText}`
     : (rawQueryText || lastHistoryText.slice(-200) || character.name);
 
+  const canReusePreloadedMemories = Boolean(
+    !isNewSession &&
+    preloaded &&
+    preloaded.charId === charId &&
+    preloaded.sessionId === session.id
+  );
+  const preloadedContextMemories = (canReusePreloadedMemories && !preloaded.contextMemoriesError && Array.isArray(preloaded.contextMemories))
+    ? preloaded.contextMemories
+    : null;
+  const hasPreloadedStorySummary = Boolean(
+    canReusePreloadedMemories &&
+    (preloaded.storySummary !== undefined || preloaded.storySummaryError)
+  );
+
   const [relevantMemories, storySummary] = await Promise.all([
-    pipeline.memoryService.retrieveRelevantMemories(queryForMemory, charId, 4, session.id),
-    pipeline.memoryService.getSessionStorySummary(session.id)
+    preloadedContextMemories !== null
+      ? pipeline.memoryService.retrieveRelevantMemories(queryForMemory, charId, 4, session.id, { preloadedRows: preloadedContextMemories })
+      : pipeline.memoryService.retrieveRelevantMemories(queryForMemory, charId, 4, session.id),
+    hasPreloadedStorySummary
+      ? (preloaded.storySummaryError ? Promise.reject(preloaded.storySummaryError) : Promise.resolve(preloaded.storySummary))
+      : pipeline.memoryService.getSessionStorySummary(session.id)
   ]);
 
   const beforeState = snapshot(session);
@@ -299,7 +343,9 @@ export async function executeCharacterTurn(pipeline, input, { sessionById = null
     storySummary,
     provider: effectiveProvider,
     reasoningLevel,
-    evaluate: !regenerate && !isContinue
+    evaluate: !regenerate && !isContinue,
+    preloadedPreferenceRows: preferenceRowsPromise,
+    preloadedPreferencePersonaId: expectedPreferencePersonaId
   });
 
   if (regenerate) {

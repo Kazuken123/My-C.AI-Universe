@@ -117,6 +117,8 @@ export class ChatTurnPipeline {
       charId,
       storyId,
       sessionId,
+      personaId,
+      message,
       provider: requestedProvider,
       reasoningLevel: rawReasoningLevel,
       autoPlay = false
@@ -125,7 +127,38 @@ export class ChatTurnPipeline {
     const provider = requestedProvider === undefined ? undefined : normalizeProviderName(requestedProvider);
     const reasoningLevel = normalizeReasoningLevel(rawReasoningLevel);
 
-    const sessionById = sessionId ? await this.sessionsRepo.findById(sessionId, userId) : null;
+    const isSlashCommand = typeof message === 'string' && message.trim().startsWith('/update ');
+    const preloadCharacterMode = typeof charId === 'string' && charId.length > 0 && !isSlashCommand;
+    const preloadStoryMode = Boolean(!charId && storyId);
+    const canPreloadPersona = Boolean(personaId && !isSlashCommand);
+    const canPreloadContextMemories = Boolean(
+      preloadCharacterMode &&
+      sessionId &&
+      typeof this.memoryService?.preloadContextMemories === 'function'
+    );
+
+    const [
+      sessionRes,
+      charRes,
+      storySummaryRes,
+      contextMemoriesRes,
+      storyRes,
+      storyMemoriesRes,
+      personaRes
+    ] = await Promise.allSettled([
+      sessionId ? this.sessionsRepo.findById(sessionId, userId) : Promise.resolve(null),
+      preloadCharacterMode ? this.charsRepo.findById(charId) : Promise.resolve(undefined),
+      (preloadCharacterMode && sessionId) ? this.memoryService.getSessionStorySummary(sessionId) : Promise.resolve(undefined),
+      canPreloadContextMemories ? this.memoryService.preloadContextMemories(charId, sessionId) : Promise.resolve(undefined),
+      preloadStoryMode ? this.storiesRepo.findById(storyId) : Promise.resolve(undefined),
+      (preloadStoryMode && sessionId) ? this.storiesRepo.findMemoriesBySession(sessionId, 10) : Promise.resolve(undefined),
+      canPreloadPersona ? this.personasRepo.findById(personaId, userId) : Promise.resolve(undefined)
+    ]);
+
+    if (sessionRes.status === 'rejected') {
+      throw sessionRes.reason;
+    }
+    const sessionById = sessionRes.value;
     if (sessionId && !sessionById) {
       throw new NotFoundError('Chat session not found');
     }
@@ -136,6 +169,16 @@ export class ChatTurnPipeline {
     );
 
     if (isStoryMode) {
+      const preloadedStory = {
+        story: preloadStoryMode && storyRes.status === 'fulfilled' ? storyRes.value : undefined,
+        storyError: preloadStoryMode && storyRes.status === 'rejected' ? storyRes.reason : null,
+        storyId: preloadStoryMode ? storyId : null,
+        storyMemories: preloadStoryMode && sessionId && storyMemoriesRes.status === 'fulfilled' ? storyMemoriesRes.value : undefined,
+        storyMemoriesError: preloadStoryMode && sessionId && storyMemoriesRes.status === 'rejected' ? storyMemoriesRes.reason : null,
+        sessionId: sessionId || null,
+        persona: canPreloadPersona && personaRes.status === 'fulfilled' ? personaRes.value : undefined,
+        personaError: canPreloadPersona && personaRes.status === 'rejected' ? personaRes.reason : null
+      };
       return await executeStoryTurn(
         this,
         {
@@ -149,14 +192,27 @@ export class ChatTurnPipeline {
           autoPlay: Boolean(autoPlay)
         },
         sessionById,
-        { onReady, onToken, onThought, onDirector }
+        { onReady, onToken, onThought, onDirector, preloaded: preloadedStory }
       );
     }
+
+    const preloadedCharacter = {
+      character: preloadCharacterMode && charRes.status === 'fulfilled' ? charRes.value : undefined,
+      characterError: preloadCharacterMode && charRes.status === 'rejected' ? charRes.reason : null,
+      charId: preloadCharacterMode ? charId : null,
+      storySummary: preloadCharacterMode && sessionId && storySummaryRes.status === 'fulfilled' ? storySummaryRes.value : undefined,
+      storySummaryError: preloadCharacterMode && sessionId && storySummaryRes.status === 'rejected' ? storySummaryRes.reason : null,
+      contextMemories: canPreloadContextMemories && contextMemoriesRes.status === 'fulfilled' ? contextMemoriesRes.value : undefined,
+      contextMemoriesError: canPreloadContextMemories && contextMemoriesRes.status === 'rejected' ? contextMemoriesRes.reason : null,
+      sessionId: sessionId || null,
+      persona: canPreloadPersona && personaRes.status === 'fulfilled' ? personaRes.value : undefined,
+      personaError: canPreloadPersona && personaRes.status === 'rejected' ? personaRes.reason : null
+    };
 
     return await executeCharacterTurn(
       this,
       { ...input, user, userId },
-      { sessionById, provider, reasoningLevel, onReady, onToken, onThought }
+      { sessionById, provider, reasoningLevel, onReady, onToken, onThought, preloaded: preloadedCharacter }
     );
   }
 

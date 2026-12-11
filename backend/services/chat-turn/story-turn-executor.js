@@ -11,7 +11,7 @@ import { resolveActivePersona } from './turn-context.js';
 /**
  * Execute an interactive multi-cast Story Mode turn (including regenerate, slash commands, and auto-play).
  */
-export async function executeStoryTurn(pipeline, input, existingSession = null, { onReady, onToken, onThought, onDirector } = {}) {
+export async function executeStoryTurn(pipeline, input, existingSession = null, { onReady, onToken, onThought, onDirector, preloaded = null } = {}) {
   const {
     user = null,
     userId = null,
@@ -48,12 +48,36 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
     throw new ValidationError('Story ID is required', 'storyId');
   }
 
-  const [storyEntity, sessionLookup, preloadedPersona] = await Promise.all([
-    pipeline.storiesRepo.findById(targetStoryId),
+  const hasPreloadedStory = Boolean(
+    preloaded &&
+    preloaded.storyId === targetStoryId &&
+    (preloaded.story !== undefined || preloaded.storyError)
+  );
+  const hasPreloadedPersona = Boolean(
+    preloaded &&
+    personaId &&
+    (preloaded.persona !== undefined || preloaded.personaError)
+  );
+  const hasPreloadedMemories = Boolean(
+    existingSession &&
+    preloaded &&
+    preloaded.sessionId === existingSession.id &&
+    (preloaded.storyMemories !== undefined || preloaded.storyMemoriesError)
+  );
+
+  const [storyEntity, sessionLookup, preloadedPersona, fetchedStoryMemories] = await Promise.all([
+    hasPreloadedStory
+      ? (preloaded.storyError ? Promise.reject(preloaded.storyError) : Promise.resolve(preloaded.story))
+      : pipeline.storiesRepo.findById(targetStoryId),
     existingSession
       ? Promise.resolve(existingSession)
       : (userId ? pipeline.sessionsRepo.findAllByStory(targetStoryId, userId).then(arr => arr[0] || null) : Promise.resolve(null)),
-    personaId ? pipeline.personasRepo.findById(personaId, userId) : Promise.resolve(null)
+    hasPreloadedPersona
+      ? (preloaded.personaError ? Promise.reject(preloaded.personaError) : Promise.resolve(preloaded.persona))
+      : (personaId ? pipeline.personasRepo.findById(personaId, userId) : Promise.resolve(null)),
+    hasPreloadedMemories
+      ? (preloaded.storyMemoriesError ? Promise.reject(preloaded.storyMemoriesError) : Promise.resolve(preloaded.storyMemories))
+      : (existingSession ? pipeline.storiesRepo.findMemoriesBySession(existingSession.id, 10) : Promise.resolve(undefined))
   ]);
 
   if (!storyEntity) {
@@ -130,7 +154,11 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
 
   const pinnedMessages = session.getPinnedMessages().map(m => m.toJSON());
   const personaContext = activePersona ? activePersona.toJSON() : null;
-  const storyMemories = isNewSession ? [] : await pipeline.storiesRepo.findMemoriesBySession(session.id, 10);
+  const storyMemories = isNewSession
+    ? []
+    : (fetchedStoryMemories !== undefined
+        ? fetchedStoryMemories
+        : await pipeline.storiesRepo.findMemoriesBySession(session.id, 10));
   const storySubject = { ...story, name: story.title, mode: 'story' };
 
   if (regenerate) {
