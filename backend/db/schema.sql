@@ -231,7 +231,7 @@ CREATE TABLE IF NOT EXISTS story_memories (
     id TEXT PRIMARY KEY,
     story_id TEXT NOT NULL,
     session_id TEXT NOT NULL,
-    kind TEXT NOT NULL DEFAULT 'event' CHECK (kind IN ('event', 'fact', 'npc_update', 'divergence')),
+    kind TEXT NOT NULL DEFAULT 'event' CHECK (kind IN ('event', 'fact', 'npc_update', 'divergence', 'chronicle')),
     content TEXT NOT NULL,
     created_at TEXT NOT NULL,
     FOREIGN KEY (story_id) REFERENCES stories(id) ON DELETE CASCADE,

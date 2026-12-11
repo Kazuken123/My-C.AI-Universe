@@ -210,12 +210,53 @@ export function compileStorySystemPrompt(story = {}, session = {}, context = {})
     sections.push(`[ACTIVE CAST IN SCENE]\n${dossiers}`);
   }
 
+  const worldLedgerNpcs = storyState?.worldLedger?.npcs || {};
+  const worldLedgerFactions = storyState?.worldLedger?.factions || {};
+
   if (dormantCast.length > 0) {
     const dormantLines = dormantCast.slice(0, 15).map(c => {
+      const ledger = worldLedgerNpcs[String(c.id)] ||
+        Object.values(worldLedgerNpcs).find(n => n?.name && String(n.name).toLowerCase().trim() === String(c.name).toLowerCase().trim()) ||
+        null;
+      if (ledger) {
+        const loc = String(ledger.location || 'Off-screen').slice(0, 80);
+        const status = String(ledger.status || 'Active off-screen').slice(0, 80);
+        const agenda = String(ledger.agenda || c.motivation || 'Pursuing personal goals').slice(0, 120);
+        const facts = Array.isArray(ledger.knownFacts) && ledger.knownFacts.length > 0
+          ? ledger.knownFacts.slice(-6).join('; ')
+          : 'None beyond prior scene';
+        return `- ${c.name} (${c.roleTier || 'supporting'}): Location: ${loc} | Status: ${status} | Agenda: ${agenda} | Known Facts: ${facts}`;
+      }
       const summary = c.motivation || c.canonArcIntro || c.personality || 'Off-screen character';
       return `- ${c.name} (${c.roleTier || 'supporting'}): ${String(summary).slice(0, 160)}`;
     }).join('\n');
     sections.push(`[DORMANT CAST DIRECTORY (OFF-SCREEN)]\n${dormantLines}`);
+  }
+
+  const activeFactionEntries = Object.values(worldLedgerFactions).filter(f => f && f.name).slice(0, 8);
+  if (activeFactionEntries.length > 0) {
+    const factionLines = activeFactionEntries.map(f => {
+      const loc = String(f.location || 'Off-screen').slice(0, 80);
+      const status = String(f.status || 'Active').slice(0, 80);
+      const agenda = String(f.agenda || 'Pursuing faction interests').slice(0, 120);
+      const facts = Array.isArray(f.knownFacts) && f.knownFacts.length > 0
+        ? f.knownFacts.slice(-6).join('; ')
+        : 'None beyond established lore';
+      return `- ${f.name}: Location: ${loc} | Status: ${status} | Agenda: ${agenda} | Known Facts: ${facts}`;
+    }).join('\n');
+    sections.push(`[ACTIVE FACTIONS (OFF-SCREEN)]\n${factionLines}`);
+  }
+
+  if (context?.directorBeat?.beatType === 'offscreen_pov' && context.directorBeat.directorDirective) {
+    sections.push(
+      `[OFF-SCREEN POV CUTAWAY DIRECTIVE]\n` +
+      `Directive: ${String(context.directorBeat.directorDirective).trim()}\n` +
+      `Cutaway Guardrails:\n` +
+      `- Keep the off-screen cutaway brief (1 to 2 paragraphs), then return seamlessly to the player's current scene.\n` +
+      `- Strictly preserve player agency: NEVER narrate dialogue, internal thoughts, actions, or choices for the player.\n` +
+      `- Strictly enforce anti-telepathy: off-screen NPCs may ONLY reference facts listed in their Known Facts above or directly witnessed in their own scene.\n` +
+      `- Record resulting off-screen location, status, agenda, and learned facts inside "offscreenDeltas" in the hidden [[STORY_STATE:...]] tag.`
+    );
   }
 
   // 5. STRICT ENSEMBLE RULES & CONDITIONAL <thought>
@@ -275,8 +316,8 @@ export function compileStorySystemPrompt(story = {}, session = {}, context = {})
   sections.push(
     `[HIDDEN STORY STATE TAG (MANDATORY)]\n` +
     `On the very last line of your response after all prose, output EXACTLY one single-line tag tracking scene state changes:\n` +
-    `[[STORY_STATE:{"location":"<current location>","time":"<time label>","presentCast":["<Exact NPC Name>"],"npcDeltas":{"<Exact NPC Name>":{"trust":0,"affinity":0,"disposition":"<stance>","note":"<optional 1-line shift>"}},"eventUpdate":"<new/resolved event or empty string>","divergenceDelta":0,"tensionDelta":0}]]\n` +
-    `Rules: Use exact NPC names. Keep trust/affinity integer deltas within -5..5. Never invent stats for the player's own character.`
+    `[[STORY_STATE:{"location":"<current location>","time":"<time label>","presentCast":["<Exact NPC Name>"],"npcDeltas":{"<Exact NPC Name>":{"trust":0,"affinity":0,"disposition":"<stance>","note":"<optional 1-line shift>"}},"offscreenDeltas":{"<Exact Off-Screen NPC or Faction Name>":{"entityType":"npc","location":"<where>","status":"<state>","agenda":"<goal>","knownFacts":["<concise fact>"]}},"eventUpdate":"<new/resolved event or empty string>","divergenceDelta":0,"tensionDelta":0}]]\n` +
+    `Rules: Use exact NPC names. Keep trust/affinity integer deltas within -5..5. Omit offscreenDeltas or set {} if no off-screen entity changed. Never invent stats for the player's own character.`
   );
 
   return sections.join('\n\n');

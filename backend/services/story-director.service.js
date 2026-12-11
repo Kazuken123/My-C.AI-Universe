@@ -7,7 +7,7 @@ export const STORY_DIRECTOR_SCHEMA = {
   properties: {
     beatType: {
       type: 'string',
-      enum: ['none', 'npc_entrance', 'npc_interjection', 'canon_event', 'butterfly_twist', 'world_event', 'scene_shift']
+      enum: ['none', 'npc_entrance', 'npc_interjection', 'canon_event', 'butterfly_twist', 'world_event', 'scene_shift', 'offscreen_pov']
     },
     label: { type: 'string' },
     activatedCastIds: { type: 'array', items: { type: 'string' } },
@@ -22,10 +22,32 @@ export const STORY_DIRECTOR_SCHEMA = {
     directorDirective: { type: 'string' },
     triggeredMilestone: { type: ['string', 'null'] },
     divergenceDelta: { type: 'number' },
-    tensionDelta: { type: 'number' }
+    tensionDelta: { type: 'number' },
+    worldUpdates: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          entityType: { type: 'string', enum: ['npc', 'faction'] },
+          target: { type: 'string' },
+          location: { type: 'string' },
+          status: { type: 'string' },
+          agenda: { type: 'string' },
+          learnedFact: { type: 'string' },
+          knownFacts: { type: 'array', items: { type: 'string' } }
+        },
+        required: ['entityType', 'target']
+      }
+    }
   },
   required: ['beatType', 'activatedCastIds', 'directorDirective']
 };
+
+const MAX_KNOWN_FACTS = 6;
+const MAX_ACTIVE_FACTIONS = 8;
+const OFFSCREEN_STALE_TURNS = 4;
+const HIGH_TENSION_THRESHOLD = 65;
+const THREAT_EVENT_RE = /\b(attack|ambush|threat|danger|crisis|assault|siege|raid|breach|emergency|intruder|assassin|fire|explosion|monster|enemy|hostile|trap|sabotage|blackout|kidnap|battle|fight|clash|betrayal)\b/i;
 
 const STOPWORDS = new Set([
   'the', 'a', 'an', 'of', 'in', 'on', 'at', 'to', 'is', 'was', 'were', 'be', 'been',
@@ -177,6 +199,255 @@ function resolveStartingArcOrHook(story = {}, storyConfig = {}) {
   return { kind: 'none', item: null };
 }
 
+function normalizeFactionKey(name) {
+  return String(name || '').trim().toLowerCase().replace(/\s+/g, ' ').slice(0, 80);
+}
+
+function mergeKnownFacts(existing = [], additions = []) {
+  const result = [];
+  const seen = new Set();
+  for (const raw of [...(Array.isArray(existing) ? existing : []), ...(Array.isArray(additions) ? additions : [])]) {
+    const cleaned = String(raw || '').trim().slice(0, 160);
+    if (!cleaned) continue;
+    const key = cleaned.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(cleaned);
+  }
+  return result.slice(-MAX_KNOWN_FACTS);
+}
+
+function pruneFactions(factions = {}) {
+  const entries = Object.entries(factions);
+  if (entries.length <= MAX_ACTIVE_FACTIONS) return factions;
+  entries.sort((a, b) => Number(b[1]?.lastUpdatedTurn ?? 0) - Number(a[1]?.lastUpdatedTurn ?? 0));
+  return Object.fromEntries(entries.slice(0, MAX_ACTIVE_FACTIONS));
+}
+
+/**
+ * Initialize compact off-screen worldLedger for all non-player cast members and story factions.
+ */
+export function initWorldLedger(
+  story = {},
+  storyConfig = {},
+  { presentCastIds = [], location = 'Opening Scene', turnIndex = 0 } = {}
+) {
+  const npcRoster = getNpcRoster(story, storyConfig);
+  const presentSet = new Set((presentCastIds || []).map(String));
+  const safeTurn = Number.isFinite(Number(turnIndex)) ? Number(turnIndex) : 0;
+  const sceneLocation = String(location || 'Opening Scene').trim().slice(0, 120) || 'Opening Scene';
+
+  const npcs = {};
+  for (const member of npcRoster) {
+    const cid = String(member.id);
+    const isPresent = presentSet.has(cid);
+    const agendaSource = member.motivation || member.canonArcIntro || member.personality || 'Pursuing personal goals';
+    npcs[cid] = {
+      name: member.name,
+      location: isPresent ? sceneLocation : 'Off-screen',
+      status: isPresent ? 'In current scene' : 'Active off-screen',
+      agenda: String(agendaSource).trim().slice(0, 180),
+      knownFacts: [],
+      lastUpdatedTurn: safeTurn
+    };
+  }
+
+  const factions = {};
+  const factionLore = (Array.isArray(story?.lorebooks) ? story.lorebooks : [])
+    .filter(l => l && String(l.category || '').toLowerCase() === 'faction' && l.title);
+
+  for (const entry of factionLore.slice(0, MAX_ACTIVE_FACTIONS)) {
+    const key = normalizeFactionKey(entry.title);
+    if (!key || factions[key]) continue;
+    factions[key] = {
+      name: String(entry.title).trim().slice(0, 80),
+      location: 'Off-screen',
+      status: 'Active',
+      agenda: String(entry.content || 'Pursuing faction interests').trim().slice(0, 180),
+      knownFacts: [],
+      lastUpdatedTurn: safeTurn
+    };
+  }
+
+  return { npcs, factions };
+}
+
+function ensureWorldLedger(storyState, story = {}, storyConfig = {}) {
+  const initial = initWorldLedger(story, storyConfig, {
+    presentCastIds: storyState?.presentCastIds || [],
+    location: storyState?.location || 'Opening Scene',
+    turnIndex: storyState?.turnIndex ?? 0
+  });
+
+  if (!storyState.worldLedger || typeof storyState.worldLedger !== 'object') {
+    storyState.worldLedger = initial;
+    return storyState.worldLedger;
+  }
+
+  if (!storyState.worldLedger.npcs || typeof storyState.worldLedger.npcs !== 'object') {
+    storyState.worldLedger.npcs = {};
+  }
+  if (!storyState.worldLedger.factions || typeof storyState.worldLedger.factions !== 'object') {
+    storyState.worldLedger.factions = {};
+  }
+
+  for (const [cid, entry] of Object.entries(initial.npcs)) {
+    if (!storyState.worldLedger.npcs[cid]) {
+      storyState.worldLedger.npcs[cid] = entry;
+    } else {
+      const existing = storyState.worldLedger.npcs[cid];
+      existing.name = existing.name || entry.name;
+      existing.location = existing.location || entry.location;
+      existing.status = existing.status || entry.status;
+      existing.agenda = existing.agenda || entry.agenda;
+      existing.knownFacts = mergeKnownFacts(existing.knownFacts, []);
+      existing.lastUpdatedTurn = Number.isFinite(Number(existing.lastUpdatedTurn))
+        ? Number(existing.lastUpdatedTurn)
+        : 0;
+    }
+  }
+
+  for (const [fkey, entry] of Object.entries(initial.factions)) {
+    if (!storyState.worldLedger.factions[fkey] && Object.keys(storyState.worldLedger.factions).length < MAX_ACTIVE_FACTIONS) {
+      storyState.worldLedger.factions[fkey] = entry;
+    }
+  }
+
+  storyState.worldLedger.factions = pruneFactions(storyState.worldLedger.factions);
+  return storyState.worldLedger;
+}
+
+/**
+ * Apply validated off-screen NPC or faction updates into worldLedger with strict bounds.
+ */
+export function applyWorldLedgerUpdates(
+  worldLedger,
+  rawUpdates,
+  { npcRoster = [], story = {}, storyConfig = {}, turnIndex = 0 } = {}
+) {
+  if (!worldLedger || typeof worldLedger !== 'object' || !rawUpdates) return [];
+  if (!worldLedger.npcs || typeof worldLedger.npcs !== 'object') worldLedger.npcs = {};
+  if (!worldLedger.factions || typeof worldLedger.factions !== 'object') worldLedger.factions = {};
+
+  const playerCastId = resolvePlayerCastId(storyConfig);
+  const playerMember = playerCastId
+    ? (Array.isArray(story?.cast) ? story.cast : []).find(c => String(c.id) === playerCastId)
+    : null;
+  const playerNameLower = playerMember?.name ? String(playerMember.name).toLowerCase().trim() : '';
+
+  const rosterById = new Map(npcRoster.map(c => [String(c.id), c]));
+  const rosterByName = new Map(npcRoster.map(c => [String(c.name).toLowerCase().trim(), c]));
+  const safeTurn = Number.isFinite(Number(turnIndex)) ? Number(turnIndex) : 0;
+
+  let items = [];
+  if (Array.isArray(rawUpdates)) {
+    items = rawUpdates;
+  } else if (typeof rawUpdates === 'object') {
+    items = Object.entries(rawUpdates).map(([target, delta]) => ({
+      ...(delta && typeof delta === 'object' ? delta : {}),
+      target: delta?.target || target
+    }));
+  }
+
+  const applied = [];
+  for (const raw of items) {
+    if (!raw || typeof raw !== 'object') continue;
+    const targetRaw = String(raw.target || raw.name || raw.id || '').trim();
+    if (!targetRaw) continue;
+    const targetLower = targetRaw.toLowerCase();
+
+    if ((playerCastId && targetRaw === playerCastId) || (playerNameLower && targetLower === playerNameLower)) {
+      continue;
+    }
+
+    const matchedNpc = rosterById.get(targetRaw) || rosterByName.get(targetLower) || null;
+    const explicitType = String(raw.entityType || '').trim().toLowerCase();
+    const isNpc = explicitType === 'npc' ? Boolean(matchedNpc) : (explicitType !== 'faction' && Boolean(matchedNpc));
+
+    const extraFacts = [];
+    if (typeof raw.learnedFact === 'string' && raw.learnedFact.trim()) {
+      extraFacts.push(raw.learnedFact.trim());
+    }
+    if (Array.isArray(raw.knownFacts)) {
+      extraFacts.push(...raw.knownFacts);
+    }
+
+    if (isNpc && matchedNpc) {
+      const cid = String(matchedNpc.id);
+      const existing = worldLedger.npcs[cid] || {
+        name: matchedNpc.name,
+        location: 'Off-screen',
+        status: 'Active off-screen',
+        agenda: String(matchedNpc.motivation || matchedNpc.canonArcIntro || 'Pursuing personal goals').slice(0, 180),
+        knownFacts: [],
+        lastUpdatedTurn: safeTurn
+      };
+
+      if (typeof raw.location === 'string' && raw.location.trim()) {
+        existing.location = raw.location.trim().slice(0, 120);
+      }
+      if (typeof raw.status === 'string' && raw.status.trim()) {
+        existing.status = raw.status.trim().slice(0, 120);
+      }
+      if (typeof raw.agenda === 'string' && raw.agenda.trim()) {
+        existing.agenda = raw.agenda.trim().slice(0, 180);
+      }
+      existing.knownFacts = mergeKnownFacts(existing.knownFacts, extraFacts);
+      existing.lastUpdatedTurn = safeTurn;
+      worldLedger.npcs[cid] = existing;
+
+      applied.push({
+        entityType: 'npc',
+        id: cid,
+        name: matchedNpc.name,
+        location: existing.location,
+        status: existing.status,
+        agenda: existing.agenda,
+        knownFacts: [...existing.knownFacts],
+        lastUpdatedTurn: safeTurn
+      });
+    } else if (explicitType !== 'npc') {
+      const fkey = normalizeFactionKey(targetRaw);
+      if (!fkey) continue;
+      const existing = worldLedger.factions[fkey] || {
+        name: targetRaw.slice(0, 80),
+        location: 'Off-screen',
+        status: 'Active',
+        agenda: 'Pursuing faction interests',
+        knownFacts: [],
+        lastUpdatedTurn: safeTurn
+      };
+
+      if (typeof raw.location === 'string' && raw.location.trim()) {
+        existing.location = raw.location.trim().slice(0, 120);
+      }
+      if (typeof raw.status === 'string' && raw.status.trim()) {
+        existing.status = raw.status.trim().slice(0, 120);
+      }
+      if (typeof raw.agenda === 'string' && raw.agenda.trim()) {
+        existing.agenda = raw.agenda.trim().slice(0, 180);
+      }
+      existing.knownFacts = mergeKnownFacts(existing.knownFacts, extraFacts);
+      existing.lastUpdatedTurn = safeTurn;
+      worldLedger.factions[fkey] = existing;
+      worldLedger.factions = pruneFactions(worldLedger.factions);
+
+      applied.push({
+        entityType: 'faction',
+        key: fkey,
+        name: existing.name,
+        location: existing.location,
+        status: existing.status,
+        agenda: existing.agenda,
+        knownFacts: [...existing.knownFacts],
+        lastUpdatedTurn: safeTurn
+      });
+    }
+  }
+
+  return applied;
+}
+
 /**
  * Initialize canonical narrativeState.story matching PROJECT.md §5.2.
  */
@@ -214,17 +485,26 @@ export function initStoryState(story = {}, storyConfig = {}) {
     };
   }
 
+  const initialLocation = String(activeItem?.startingScene || activeItem?.openingScene || story?.title || 'Opening Scene').slice(0, 120);
+  const presentCastIds = initialPresent.map(c => String(c.id));
+  const worldLedger = initWorldLedger(story, storyConfig, {
+    presentCastIds,
+    location: initialLocation,
+    turnIndex: 0
+  });
+
   return {
     turnIndex: 0,
     turnsSinceLastBeat: 0,
-    location: String(activeItem?.startingScene || activeItem?.openingScene || story?.title || 'Opening Scene').slice(0, 120),
+    location: initialLocation,
     timeLabel: 'Beginning',
     arcId: kind === 'arc' && activeItem?.id ? String(activeItem.id) : null,
     arcTitle: String(activeItem?.title || story?.title || 'Opening'),
-    presentCastIds: initialPresent.map(c => String(c.id)),
+    presentCastIds,
     presentCastNames: initialPresent.map(c => c.name),
     activeEvents: [],
     npcRelations,
+    worldLedger,
     loreCooldowns: {},
     npcCooldowns: {},
     canonDivergence: 0,
@@ -259,11 +539,20 @@ function findSummonTarget(args, npcRoster, storyState) {
   const query = String(args || '').trim().toLowerCase();
 
   if (query) {
+    const queryTokens = new Set(normalizeText(query).split(/\s+/).filter(Boolean));
     return (
       npcRoster.find(c => String(c.name).toLowerCase() === query) ||
       npcRoster.find(c => String(c.name).toLowerCase().startsWith(query)) ||
       npcRoster.find(c => String(c.name).toLowerCase().includes(query)) ||
-      npcRoster.find(c => Array.isArray(c.keywords) && c.keywords.some(k => String(k).toLowerCase().includes(query))) ||
+      npcRoster.find(c => query.includes(String(c.name).toLowerCase())) ||
+      npcRoster.find(c => {
+        const firstToken = normalizeText(c.name).split(/\s+/)[0];
+        return Boolean(firstToken && firstToken.length >= 3 && queryTokens.has(firstToken));
+      }) ||
+      npcRoster.find(c => Array.isArray(c.keywords) && c.keywords.some(k => {
+        const kl = String(k || '').trim().toLowerCase();
+        return Boolean(kl && (kl.includes(query) || query.includes(kl)));
+      })) ||
       null
     );
   }
@@ -360,6 +649,59 @@ export class StoryDirectorService {
     nextState.turnIndex = prevTurnIndex + 1;
     nextState.turnsSinceLastBeat = Number(nextState.turnsSinceLastBeat ?? 0) + 1;
 
+    const worldLedger = ensureWorldLedger(nextState, story, storyConfig);
+    const npcRoster = getNpcRoster(story, storyConfig);
+    const presentIdSet = new Set((nextState.presentCastIds || []).map(String));
+    const presentNameSet = new Set(
+      (nextState.presentCastNames || [])
+        .map(n => String(n || '').toLowerCase().trim())
+        .filter(Boolean)
+    );
+    const absentNpcs = npcRoster.filter(c =>
+      !presentIdSet.has(String(c.id)) && !presentNameSet.has(String(c.name).toLowerCase().trim())
+    );
+
+    const npcRelations = nextState.npcRelations || {};
+    const hasHighTension = Number(nextState.tensionLevel ?? 25) >= HIGH_TENSION_THRESHOLD;
+    const hasActiveThreatEvent = (nextState.activeEvents || []).some(ev => {
+      const text = typeof ev === 'string' ? ev : `${ev?.title || ''} ${ev?.description || ''}`;
+      return THREAT_EVENT_RE.test(text);
+    });
+
+    const offscreenCandidates = [];
+    for (const member of absentNpcs) {
+      const cid = String(member.id);
+      const ledgerEntry = worldLedger.npcs[cid];
+      const rel = npcRelations[cid] || {};
+      const isImportant = member.roleTier === 'lead' || member.roleTier === 'antagonist' ||
+        Number(rel.trust ?? 0) >= 10 || Number(rel.affinity ?? 0) >= 10;
+      const isKeyAlly = member.roleTier !== 'antagonist' && (
+        member.roleTier === 'lead' || Number(rel.trust ?? 0) >= 5 || Number(rel.affinity ?? 0) >= 5
+      );
+      const staleTurns = Math.max(0, nextState.turnIndex - Number(ledgerEntry?.lastUpdatedTurn ?? 0));
+
+      const reasons = [];
+      if (hasActiveThreatEvent && isKeyAlly) reasons.push('absent_key_ally_during_threat');
+      if (hasHighTension && isImportant) reasons.push('high_tension');
+      if (isImportant && staleTurns >= OFFSCREEN_STALE_TURNS) reasons.push('stale_offscreen_npc');
+
+      if (reasons.length > 0) {
+        offscreenCandidates.push({
+          id: cid,
+          name: member.name,
+          roleTier: member.roleTier || 'supporting',
+          staleTurns,
+          reasons
+        });
+      }
+    }
+
+    const highTensionWithAbsent = hasHighTension && absentNpcs.length > 0;
+    const recentlyRanOffscreen = nextState.lastBeat?.beatType === 'offscreen_pov' && nextState.turnsSinceLastBeat < 2;
+    const offscreenEligible = !recentlyRanOffscreen && (
+      offscreenCandidates.length > 0 || highTensionWithAbsent
+    );
+
     const mergedOverrides = getEffectiveOverrides(story, storyConfig);
     const activeArc = (Array.isArray(story?.arcs) ? story.arcs : []).find(
       a => String(a?.id) === String(nextState.arcId) || String(a?.title) === String(nextState.arcTitle)
@@ -380,14 +722,17 @@ export class StoryDirectorService {
       options?.autoPlay ||
       prevTurnIndex === 0 ||
       nextState.turnsSinceLastBeat >= 3 ||
-      approachingMilestone
+      approachingMilestone ||
+      offscreenEligible
     );
 
     return {
       storyState: nextState,
       needsDirector,
       isRecap: false,
-      allowedMilestones
+      allowedMilestones,
+      offscreenEligible,
+      offscreenCandidates
     };
   }
 
@@ -402,7 +747,10 @@ export class StoryDirectorService {
     userText,
     recentHistory,
     slashCommand,
-    autoPlay
+    autoPlay,
+    storySummary = '',
+    offscreenEligible = false,
+    offscreenCandidates = []
   }) {
     const presentSet = new Set((nextState.presentCastIds || []).map(String));
     const npcCooldowns = nextState.npcCooldowns || {};
@@ -428,6 +776,41 @@ export class StoryDirectorService {
       `Present Cast: ${(nextState.presentCastNames || []).join(', ') || 'None'}`,
       `Eligible Dormant Cast: ${eligibleDormant.map(c => `${c.id}:${c.name}(${c.roleTier})`).join(', ') || 'None'}`
     );
+
+    const worldLedger = nextState.worldLedger || { npcs: {}, factions: {} };
+    const absentLedgerLines = npcRoster
+      .filter(c => !presentSet.has(String(c.id)))
+      .slice(0, 8)
+      .map(c => {
+        const entry = worldLedger.npcs?.[String(c.id)];
+        if (!entry) return null;
+        return `- ${c.name} (${c.id}): loc="${entry.location}", status="${entry.status}", agenda="${entry.agenda}", updatedTurn=${entry.lastUpdatedTurn ?? 0}`;
+      })
+      .filter(Boolean);
+    const factionLines = Object.values(worldLedger.factions || {})
+      .slice(0, MAX_ACTIVE_FACTIONS)
+      .map(f => `- ${f.name}: loc="${f.location}", status="${f.status}", agenda="${f.agenda}", updatedTurn=${f.lastUpdatedTurn ?? 0}`);
+    if (absentLedgerLines.length > 0 || factionLines.length > 0) {
+      const ledgerBlock = ['[OFF-SCREEN WORLD LEDGER]'];
+      if (absentLedgerLines.length > 0) ledgerBlock.push('Absent NPCs:', ...absentLedgerLines);
+      if (factionLines.length > 0) ledgerBlock.push('Factions:', ...factionLines);
+      lines.push(ledgerBlock.join('\n'));
+    }
+
+    if (storySummary && String(storySummary).trim()) {
+      lines.push(`Chronicle Recap: ${String(storySummary).trim().slice(0, 800)}`);
+    }
+
+    if (offscreenEligible || slashCommand?.command === 'meanwhile') {
+      const candSummary = offscreenCandidates.length > 0
+        ? offscreenCandidates.map(c => `${c.name}(${c.reasons.join('+')})`).join(', ')
+        : 'Absent cast or active factions';
+      lines.push(
+        `[OFF-SCREEN BEAT ELIGIBLE]: ${candSummary}. ` +
+        `You may emit beatType="offscreen_pov" for a brief 1-2 paragraph cutaway that explains off-screen absences/threats, returns cleanly to the player's scene, preserves player agency (never narrates player actions/dialogue), and enforces anti-telepathy. ` +
+        `For offscreen_pov, keep activatedCastIds empty [] and include worldUpdates for off-screen NPC/faction transitions.`
+      );
+    }
 
     if (story.originType === 'wiki') {
       lines.push(`Canon Strictness: ${storyConfig?.canonStrictness || 'butterfly'} | Divergence: ${nextState.canonDivergence ?? 0}%`);
@@ -464,11 +847,22 @@ export class StoryDirectorService {
       lines.push(`Recent Context:\n${tail}`);
     }
 
-    lines.push('Output strict JSON matching schema. Cap activatedCastIds to at most 2 IDs from Eligible Dormant Cast.');
+    lines.push('Output strict JSON matching schema. Cap activatedCastIds to at most 2 IDs from Eligible Dormant Cast (and [] for offscreen_pov). Optionally emit worldUpdates for off-screen NPC/faction state transitions.');
     return lines.join('\n\n');
   }
 
-  #buildDeterministicFallbackBeat({ story, nextState, npcRoster, storyConfig, slashCommand, autoPlay, allowedMilestones, mergedOverrides }) {
+  #buildDeterministicFallbackBeat({
+    story,
+    nextState,
+    npcRoster,
+    storyConfig,
+    slashCommand,
+    autoPlay,
+    allowedMilestones,
+    mergedOverrides,
+    offscreenEligible = false,
+    offscreenCandidates = []
+  }) {
     if (slashCommand?.command === 'summon') {
       const playerCastId = resolvePlayerCastId(storyConfig);
       if (playerCastId && slashCommand.args) {
@@ -532,16 +926,44 @@ export class StoryDirectorService {
     }
 
     if (slashCommand?.command === 'meanwhile') {
-      const target = slashCommand.args ? findSummonTarget(slashCommand.args, npcRoster, nextState) : null;
+      const targetNpc = slashCommand.args ? findSummonTarget(slashCommand.args, npcRoster, nextState) : findSummonTarget('', npcRoster, nextState);
+      const ledgerFactions = Object.values(nextState?.worldLedger?.factions || {});
+      const queryLower = String(slashCommand.args || '').trim().toLowerCase();
+      const targetFaction = !targetNpc && queryLower
+        ? ledgerFactions.find(f => f.name.toLowerCase().includes(queryLower) || queryLower.includes(f.name.toLowerCase())) || { name: slashCommand.args.slice(0, 80) }
+        : null;
+
+      const worldUpdates = [];
+      if (targetNpc) {
+        const existingNpc = nextState?.worldLedger?.npcs?.[String(targetNpc.id)];
+        worldUpdates.push({
+          entityType: 'npc',
+          target: String(targetNpc.id),
+          location: existingNpc?.location || 'Off-screen',
+          status: slashCommand.args ? `Off-screen focus: ${slashCommand.args.slice(0, 80)}` : 'Pursuing off-screen agenda',
+          agenda: existingNpc?.agenda || targetNpc.motivation || 'Pursuing personal goals'
+        });
+      } else if (targetFaction) {
+        worldUpdates.push({
+          entityType: 'faction',
+          target: targetFaction.name,
+          location: targetFaction.location || 'Off-screen',
+          status: 'Active off-screen',
+          agenda: slashCommand.args ? slashCommand.args.slice(0, 160) : (targetFaction.agenda || 'Pursuing faction agenda')
+        });
+      }
+
+      const focusLabel = targetNpc?.name || targetFaction?.name || 'Elsewhere';
       return {
-        beatType: 'scene_shift',
-        label: 'Meanwhile Elsewhere',
+        beatType: 'offscreen_pov',
+        label: `Meanwhile: ${focusLabel}`,
         activatedCastIds: [],
-        eventHook: { title: 'Parallel Off-Screen Shift', description: slashCommand.args || 'Off-screen developments unfold.', ttlTurns: 2 },
-        directorDirective: `Briefly reveal an off-screen parallel beat${target ? ` involving ${target.name}` : ''}${slashCommand.args ? `: ${slashCommand.args}` : ''} while maintaining anti-telepathy boundaries.`,
+        eventHook: { title: `Meanwhile (${focusLabel})`, description: slashCommand.args || 'Off-screen developments unfold.', ttlTurns: 2 },
+        directorDirective: `Write a brief 1-2 paragraph off-screen POV cutaway focusing on ${focusLabel}${slashCommand.args ? ` (${slashCommand.args})` : ''}, strictly respecting anti-telepathy boundaries (only knownFacts or directly witnessed events), then return seamlessly to the player's scene without taking actions for the player.`,
         triggeredMilestone: null,
         divergenceDelta: 1,
-        tensionDelta: 3
+        tensionDelta: 3,
+        worldUpdates
       };
     }
 
@@ -578,6 +1000,33 @@ export class StoryDirectorService {
         divergenceDelta: 0,
         tensionDelta: 2
       };
+    }
+
+    if (offscreenEligible) {
+      const leadCandidate = offscreenCandidates[0] || null;
+      const targetNpc = leadCandidate
+        ? npcRoster.find(c => String(c.id) === String(leadCandidate.id))
+        : findSummonTarget('', npcRoster, nextState);
+      if (targetNpc) {
+        const existingNpc = nextState?.worldLedger?.npcs?.[String(targetNpc.id)];
+        return {
+          beatType: 'offscreen_pov',
+          label: `Off-Screen: ${targetNpc.name}`,
+          activatedCastIds: [],
+          eventHook: null,
+          directorDirective: `Render a brief 1-2 paragraph off-screen POV cutaway showing why ${targetNpc.name} is tied up elsewhere (${existingNpc?.agenda || targetNpc.motivation || 'handling an off-screen complication'}), respecting strict anti-telepathy boundaries, then return seamlessly to the player's scene without taking actions for the player.`,
+          triggeredMilestone: null,
+          divergenceDelta: 0,
+          tensionDelta: 1,
+          worldUpdates: [{
+            entityType: 'npc',
+            target: String(targetNpc.id),
+            location: existingNpc?.location || 'Off-screen',
+            status: 'Occupied off-screen',
+            agenda: existingNpc?.agenda || targetNpc.motivation || 'Pursuing personal goals'
+          }]
+        };
+      }
     }
 
     return null;
@@ -627,6 +1076,10 @@ export class StoryDirectorService {
     let beatType = String(beat.beatType || 'none');
     let directorDirective = String(beat.directorDirective || '').trim();
 
+    if (beatType === 'offscreen_pov') {
+      validatedCastIds.length = 0;
+    }
+
     if (story.originType === 'wiki') {
       if (triggeredMilestone && isMilestoneErased(triggeredMilestone, mergedOverrides)) {
         triggeredMilestone = null;
@@ -640,7 +1093,17 @@ export class StoryDirectorService {
       }
     }
 
-    if (beatType === 'none' || (!directorDirective && validatedCastIds.length === 0 && !eventHook)) {
+    const worldLedger = ensureWorldLedger(nextState, story, storyConfig);
+    const appliedWorldUpdates = Array.isArray(beat.worldUpdates) && beat.worldUpdates.length > 0
+      ? applyWorldLedgerUpdates(worldLedger, beat.worldUpdates, {
+          npcRoster,
+          story,
+          storyConfig,
+          turnIndex: nextState.turnIndex
+        })
+      : [];
+
+    if (beatType === 'none' || (!directorDirective && validatedCastIds.length === 0 && !eventHook && appliedWorldUpdates.length === 0)) {
       return null;
     }
 
@@ -653,6 +1116,11 @@ export class StoryDirectorService {
         if (!nextState.presentCastIds.includes(cid)) nextState.presentCastIds.push(cid);
         if (!nextState.presentCastNames.includes(member.name)) nextState.presentCastNames.push(member.name);
         nextState.npcCooldowns[cid] = 3;
+        if (worldLedger.npcs[cid]) {
+          worldLedger.npcs[cid].location = nextState.location || worldLedger.npcs[cid].location;
+          worldLedger.npcs[cid].status = 'In current scene';
+          worldLedger.npcs[cid].lastUpdatedTurn = nextState.turnIndex;
+        }
       }
     }
 
@@ -690,7 +1158,8 @@ export class StoryDirectorService {
       directorDirective,
       triggeredMilestone,
       divergenceDelta: divDelta,
-      tensionDelta: tensDelta
+      tensionDelta: tensDelta,
+      ...(appliedWorldUpdates.length > 0 ? { worldUpdates: appliedWorldUpdates } : {})
     };
 
     nextState.lastBeat = {
@@ -773,7 +1242,10 @@ export class StoryDirectorService {
         userText,
         recentHistory,
         slashCommand,
-        autoPlay
+        autoPlay,
+        storySummary,
+        offscreenEligible: Boolean(tier1.offscreenEligible),
+        offscreenCandidates: tier1.offscreenCandidates || []
       });
 
       try {
@@ -799,7 +1271,9 @@ export class StoryDirectorService {
         slashCommand,
         autoPlay,
         allowedMilestones: tier1.allowedMilestones || [],
-        mergedOverrides
+        mergedOverrides,
+        offscreenEligible: Boolean(tier1.offscreenEligible),
+        offscreenCandidates: tier1.offscreenCandidates || []
       });
     }
 
@@ -841,6 +1315,18 @@ export class StoryDirectorService {
     const loreById = new Map((Array.isArray(story?.lorebooks) ? story.lorebooks : []).map(l => [String(l.id), l]));
 
     const { cleanText, storyState: parsedState, thought } = relationshipService.extractAndStripStateTag(rawReply);
+    const worldLedger = ensureWorldLedger(nextState, story, storyConfig);
+    const prevPresentSet = new Set((nextState.presentCastIds || []).map(String));
+    let appliedOffscreenDeltas = [];
+
+    if (Array.isArray(directorBeat?.worldUpdates) && directorBeat.worldUpdates.length > 0) {
+      appliedOffscreenDeltas.push(...applyWorldLedgerUpdates(worldLedger, directorBeat.worldUpdates, {
+        npcRoster,
+        story,
+        storyConfig,
+        turnIndex: nextState.turnIndex
+      }));
+    }
 
     if (parsedState && typeof parsedState === 'object') {
       if (typeof parsedState.location === 'string' && parsedState.location.trim()) {
@@ -928,6 +1414,50 @@ export class StoryDirectorService {
         const tDelta = clampInt(parsedState.tensionDelta, -10, 15, 0);
         nextState.tensionLevel = clampInt((nextState.tensionLevel ?? 25) + tDelta, 0, 100, 25);
       }
+
+      if (parsedState.offscreenDeltas && typeof parsedState.offscreenDeltas === 'object') {
+        const narratorUpdates = applyWorldLedgerUpdates(worldLedger, parsedState.offscreenDeltas, {
+          npcRoster,
+          story,
+          storyConfig,
+          turnIndex: nextState.turnIndex
+        });
+        appliedOffscreenDeltas = [...appliedOffscreenDeltas, ...narratorUpdates];
+      }
+    }
+
+    // Keep present cast ledger locations/statuses in sync with current scene
+    const nextPresentSet = new Set((nextState.presentCastIds || []).map(String));
+    for (const cid of nextPresentSet) {
+      if (worldLedger.npcs[cid]) {
+        worldLedger.npcs[cid].location = nextState.location || worldLedger.npcs[cid].location;
+        worldLedger.npcs[cid].status = 'In current scene';
+        worldLedger.npcs[cid].lastUpdatedTurn = nextState.turnIndex;
+      }
+    }
+    for (const cid of prevPresentSet) {
+      if (!nextPresentSet.has(cid) && worldLedger.npcs[cid] && worldLedger.npcs[cid].status === 'In current scene') {
+        worldLedger.npcs[cid].status = 'Left current scene';
+        worldLedger.npcs[cid].lastUpdatedTurn = nextState.turnIndex;
+      }
+    }
+
+    // Ensure /meanwhile off-screen updates persist even if narrator omitted offscreenDeltas
+    if (slashCommand?.command === 'meanwhile' && appliedOffscreenDeltas.length === 0) {
+      const targetNpc = slashCommand.args ? findSummonTarget(slashCommand.args, npcRoster, nextState) : findSummonTarget('', npcRoster, nextState);
+      if (targetNpc) {
+        appliedOffscreenDeltas.push(...applyWorldLedgerUpdates(worldLedger, [{
+          entityType: 'npc',
+          target: String(targetNpc.id),
+          status: slashCommand.args ? `Off-screen focus: ${slashCommand.args.slice(0, 80)}` : 'Active off-screen'
+        }], { npcRoster, story, storyConfig, turnIndex: nextState.turnIndex }));
+      } else if (slashCommand.args) {
+        appliedOffscreenDeltas.push(...applyWorldLedgerUpdates(worldLedger, [{
+          entityType: 'faction',
+          target: slashCommand.args.slice(0, 80),
+          status: 'Active off-screen'
+        }], { npcRoster, story, storyConfig, turnIndex: nextState.turnIndex }));
+      }
     }
 
     // Record triggered lorebook cooldowns (skip cooldownTurns === 0)
@@ -996,6 +1526,21 @@ export class StoryDirectorService {
             content: `${member.name}: ${delta.note ? delta.note.trim() : `${delta.disposition || 'Relation shifted'} (trust ${delta.trust ?? 0}, affinity ${delta.affinity ?? 0})`}`.slice(0, 240)
           });
         }
+      }
+    }
+
+    if (appliedOffscreenDeltas.length > 0) {
+      const seenOffscreenKeys = new Set();
+      for (const upd of appliedOffscreenDeltas) {
+        const dedupeKey = `${upd.entityType}:${upd.id || upd.key}`;
+        if (seenOffscreenKeys.has(dedupeKey)) continue;
+        seenOffscreenKeys.add(dedupeKey);
+        memoriesToRecord.push({
+          storyId: story.id,
+          sessionId: session?.id || null,
+          kind: upd.entityType === 'npc' ? 'npc_update' : 'fact',
+          content: `[Off-screen] ${upd.name} @ ${upd.location}: ${upd.status}${upd.agenda ? ` — ${upd.agenda}` : ''}`.slice(0, 240)
+        });
       }
     }
 

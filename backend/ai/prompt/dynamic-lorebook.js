@@ -70,12 +70,27 @@ export function buildDormantCastCandidates(story = {}, storyState = {}, storyCon
       }
     }
 
-    const details = [
-      member.motivation ? `Motivation: ${member.motivation}` : '',
-      member.frictionTrigger ? `Trigger: ${member.frictionTrigger}` : '',
-      member.canonArcIntro ? `Arc Intro: ${member.canonArcIntro}` : '',
-      member.speechStyle ? `Voice: ${member.speechStyle}` : ''
-    ].filter(Boolean).join(' | ');
+    const ledgerNpcs = storyState?.worldLedger?.npcs || {};
+    const ledgerEntry = ledgerNpcs[id] ||
+      Object.values(ledgerNpcs).find(n => n?.name && String(n.name).toLowerCase().trim() === nameLower) ||
+      null;
+
+    const details = ledgerEntry
+      ? [
+          ledgerEntry.location ? `Location: ${ledgerEntry.location}` : '',
+          ledgerEntry.status ? `Status: ${ledgerEntry.status}` : '',
+          ledgerEntry.agenda ? `Agenda: ${ledgerEntry.agenda}` : (member.motivation ? `Motivation: ${member.motivation}` : ''),
+          Array.isArray(ledgerEntry.knownFacts) && ledgerEntry.knownFacts.length > 0
+            ? `Known Facts: ${ledgerEntry.knownFacts.slice(-6).join('; ')}`
+            : '',
+          member.speechStyle ? `Voice: ${member.speechStyle}` : ''
+        ].filter(Boolean).join(' | ')
+      : [
+          member.motivation ? `Motivation: ${member.motivation}` : '',
+          member.frictionTrigger ? `Trigger: ${member.frictionTrigger}` : '',
+          member.canonArcIntro ? `Arc Intro: ${member.canonArcIntro}` : '',
+          member.speechStyle ? `Voice: ${member.speechStyle}` : ''
+        ].filter(Boolean).join(' | ');
 
     const body = details || member.personality || 'Off-screen cast member';
     const content = `Dormant Cast — ${member.name} (${member.roleTier || 'supporting'}): ${body}`.slice(0, 800);

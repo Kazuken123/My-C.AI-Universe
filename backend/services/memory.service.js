@@ -1,4 +1,4 @@
-import { memoryRepository, chatSessionRepository } from '../repositories/index.js';
+import { memoryRepository, chatSessionRepository, storyRepository } from '../repositories/index.js';
 import { CharacterMemory } from '../models/CharacterMemory.js';
 import { memoryClient } from '../ai/memory/memoryClient.js';
 import { aiGateway } from '../ai/index.js';
@@ -313,6 +313,185 @@ Output ONLY the distilled narrative summary text:`;
       return null;
     } finally {
       this.activeSummaryLocks.delete(session.id);
+    }
+  }
+
+  /**
+   * Retrieve the latest rolling chronicle summary for a Story Mode session.
+   */
+  async getStoryChronicle(sessionId, storyRepo = storyRepository) {
+    if (!sessionId || typeof storyRepo?.findChronicleSummary !== 'function') return '';
+    try {
+      const chronicle = await storyRepo.findChronicleSummary(sessionId);
+      return chronicle ? chronicle.content : '';
+    } catch {
+      return '';
+    }
+  }
+
+  /**
+   * Hybrid Story Mode memory retrieval: combines the 4 newest episodic story_memories rows
+   * with the top 6 semantically relevant older rows scored via computeSimilarity + optional memoryClient.
+   */
+  async retrieveHybridStoryMemories({
+    query = '',
+    storyId = null,
+    sessionId = null,
+    recentLimit = 4,
+    semanticLimit = 6,
+    storyRepo = storyRepository
+  } = {}) {
+    if (!sessionId || !storyRepo) return [];
+    const safeRecent = Math.max(0, Number(recentLimit) || 4);
+    const safeSemantic = Math.max(0, Number(semanticLimit) || 6);
+
+    let allRows = [];
+    if (typeof storyRepo.getStoryMemories === 'function') {
+      allRows = await storyRepo.getStoryMemories(sessionId, {
+        excludeKinds: ['chronicle'],
+        limit: 200
+      });
+    } else if (typeof storyRepo.findMemoriesBySession === 'function') {
+      allRows = await storyRepo.findMemoriesBySession(sessionId, 200);
+      allRows = allRows.filter(m => String(m?.kind || '') !== 'chronicle');
+    }
+
+    if (!Array.isArray(allRows) || allRows.length === 0) return [];
+
+    const recent = allRows.slice(0, safeRecent);
+    const older = allRows.slice(safeRecent);
+    if (older.length === 0 || safeSemantic === 0) {
+      return recent;
+    }
+
+    const cleanQuery = String(query || '').trim();
+    if (!cleanQuery) {
+      return [...recent, ...older.slice(0, safeSemantic)];
+    }
+
+    const pyScoreById = new Map();
+    if (storyId && this.pyClient && typeof this.pyClient.retrieveMemories === 'function') {
+      try {
+        const pyResults = await this.pyClient.retrieveMemories(
+          cleanQuery,
+          `story:${storyId}`,
+          Math.min(20, safeSemantic * 2),
+          0.2,
+          sessionId
+        );
+        if (Array.isArray(pyResults)) {
+          for (const item of pyResults) {
+            if (item?.id && Number.isFinite(Number(item.similarity))) {
+              pyScoreById.set(String(item.id), Number(item.similarity));
+            }
+          }
+        }
+      } catch {
+        // Optional embedding sidecar failure degrades cleanly to token cosine similarity
+      }
+    }
+
+    const scoredOlder = older.map((mem, idx) => {
+      const lexicalSim = this.computeSimilarity(cleanQuery, mem.content || '');
+      const pySim = pyScoreById.get(String(mem.id));
+      const combinedScore = Number.isFinite(pySim)
+        ? Math.max(lexicalSim, (0.65 * pySim) + (0.35 * lexicalSim))
+        : lexicalSim;
+      return { mem, score: combinedScore, idx };
+    });
+
+    scoredOlder.sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      return a.idx - b.idx;
+    });
+
+    const topSemantic = scoredOlder.slice(0, safeSemantic).map(entry => entry.mem);
+    return [...recent, ...topSemantic];
+  }
+
+  /**
+   * Asynchronously generate a rolling Story Mode chronicle summary every 12 messages (starting at 24).
+   */
+  async updateRollingStoryChronicle(
+    session,
+    story,
+    { storyRepo = storyRepository, apiKey = process.env.GEMINI_API_KEY, generate = null } = {}
+  ) {
+    if (!session || !story?.id || !Array.isArray(session.messages) || session.messages.length < 24) return null;
+    if (typeof storyRepo?.upsertChronicleSummary !== 'function') return null;
+
+    const lockKey = `story_chronicle:${session.id}`;
+    if (this.activeSummaryLocks.has(lockKey)) return null;
+
+    const totalMsgs = session.messages.length;
+    this.activeSummaryLocks.add(lockKey);
+    try {
+      const checkpoint = await this.sessionRepo.getSummaryCheckpoint(session.id);
+      if (checkpoint && totalMsgs - Number(checkpoint.message_count) < 12) return null;
+
+      const existingChronicle = await this.getStoryChronicle(session.id, storyRepo);
+      const olderMsgs = session.messages.slice(0, totalMsgs - 10);
+      if (olderMsgs.length < 8) return null;
+
+      const conversationSnippet = olderMsgs.map(m => {
+        const text = (m.variants && m.variants[m.selectedVariantIndex]?.text) || m.content;
+        const speaker = m.role === 'user' ? 'Player' : 'Narrator';
+        return `${speaker}: ${String(text || '').slice(0, 320)}`;
+      }).join('\n');
+
+      if (!apiKey && !generate) return null;
+
+      const worldLedger = session?.narrativeState?.story?.worldLedger || {};
+      const factionSnap = Object.values(worldLedger.factions || {})
+        .slice(0, 6)
+        .map(f => `${f.name} (${f.status} @ ${f.location}: ${f.agenda})`)
+        .join('; ');
+
+      const chroniclePrompt = `You are a campaign chronicler for the interactive story "${story.title || 'Story'}". Distill the earlier turns into a cohesive rolling chronicle (4-6 sentences).
+Preserve:
+1. Major plot events, turning points, and timeline divergences
+2. Alliances, promises, betrayals, and key faction/NPC developments
+3. Unresolved threats and active off-screen agendas
+
+Earlier Story Turns:
+${conversationSnippet.slice(0, 15000)}
+
+${factionSnap ? `Active Factions:\n${factionSnap}\n` : ''}${existingChronicle ? `Previous Chronicle:\n${existingChronicle}\n` : ''}
+Output ONLY the distilled rolling chronicle text:`;
+
+      const modelsToTry = [...new Set([
+        config.GEMINI_MODEL,
+        config.GEMINI_FALLBACK_MODEL,
+        'gemini-2.5-flash',
+        'gemini-2.0-flash'
+      ].filter(Boolean))];
+
+      let summaryText = '';
+      for (const modelName of modelsToTry) {
+        try {
+          const res = generate
+            ? await generate(chroniclePrompt)
+            : await aiGateway.generateText({ provider: 'gemini', model: modelName, prompt: chroniclePrompt });
+          summaryText = (typeof res === 'string' ? res : res?.text || '').trim();
+          if (summaryText) break;
+        } catch {
+          // Continue to next fallback model
+        }
+      }
+
+      if (!summaryText) return null;
+      const saved = await this.sessionRepo.commitSummaryCheckpoint(
+        session.id,
+        totalMsgs,
+        session.revision,
+        (db) => storyRepo.upsertChronicleSummary(story.id, session.id, summaryText, db)
+      );
+      return saved ? (typeof saved.toJSON === 'function' ? saved.toJSON() : saved) : null;
+    } catch (err) {
+      console.warn('[MEMORY SERVICE] Rolling story chronicle warning:', err.message);
+      return null;
+    } finally {
+      this.activeSummaryLocks.delete(lockKey);
     }
   }
 }

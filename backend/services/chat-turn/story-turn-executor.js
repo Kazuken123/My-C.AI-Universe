@@ -130,7 +130,28 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
 
   const pinnedMessages = session.getPinnedMessages().map(m => m.toJSON());
   const personaContext = activePersona ? activePersona.toJSON() : null;
-  const storyMemories = isNewSession ? [] : await pipeline.storiesRepo.findMemoriesBySession(session.id, 10);
+  const retrievalQuery = trimmedMessage || session.messages
+    .slice(-2)
+    .map(m => (m.variants && m.variants[m.selectedVariantIndex]?.text) || m.content)
+    .filter(Boolean)
+    .join(' ');
+  const [storyMemories, storySummary] = isNewSession
+    ? [[], '']
+    : await Promise.all([
+        typeof pipeline.memoryService?.retrieveHybridStoryMemories === 'function'
+          ? pipeline.memoryService.retrieveHybridStoryMemories({
+              query: retrievalQuery,
+              storyId: story.id,
+              sessionId: session.id,
+              recentLimit: 4,
+              semanticLimit: 6,
+              storyRepo: pipeline.storiesRepo
+            })
+          : pipeline.storiesRepo.findMemoriesBySession(session.id, 10),
+        typeof pipeline.memoryService?.getStoryChronicle === 'function'
+          ? pipeline.memoryService.getStoryChronicle(session.id, pipeline.storiesRepo)
+          : Promise.resolve('')
+      ]);
   const storySubject = { ...story, name: story.title, mode: 'story' };
 
   if (regenerate) {
@@ -175,6 +196,7 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
       storyConfig: session.storyConfig,
       persona: personaContext,
       pinnedMessages,
+      storySummary,
       storyMemories,
       memories: storyMemories,
       provider: resolvedProvider,
@@ -230,7 +252,7 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
     slashCommand,
     autoPlay: isAutoAdvance,
     provider: resolvedProvider,
-    storySummary: ''
+    storySummary
   });
 
   if (directorBeat && directorBeat.beatType && directorBeat.beatType !== 'none' && typeof onDirector === 'function') {
@@ -261,6 +283,7 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
     fallbackContinuationPrompt: isAutoAdvance,
     persona: personaContext,
     pinnedMessages,
+    storySummary,
     storyMemories,
     memories: storyMemories,
     userMsg: isAutoAdvance ? '' : trimmedMessage,
@@ -375,6 +398,17 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
     }),
     'story.incrementInteractions'
   );
+
+  if (session.messages.length >= 24 && typeof pipeline.memoryService?.updateRollingStoryChronicle === 'function') {
+    pipeline.scheduleBackground(() => {
+      backgroundTaskRegistry.track(
+        pipeline.memoryService.updateRollingStoryChronicle(session, story, { storyRepo: pipeline.storiesRepo }).catch(err => {
+          console.warn('[CHAT PIPELINE] Background story chronicle warning:', err?.message || err);
+        }),
+        'story.updateRollingChronicle'
+      );
+    });
+  }
 
   return {
     response: reduced.cleanText,

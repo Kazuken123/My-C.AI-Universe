@@ -15,6 +15,7 @@ import {
 } from '../repositories/index.js';
 import { wikiScraperService } from '../services/wiki.service.js';
 import { wikiUniverseService } from '../services/wiki-universe.service.js';
+import { initWorldLedger } from '../services/story-director.service.js';
 import { AuthService } from '../services/auth.service.js';
 import { normalizeProviderName, enforceProviderAccess } from '../ai/index.js';
 import { config } from '../config/index.js';
@@ -547,6 +548,14 @@ export class StoryController extends BaseController {
         sessionOverrides
       };
 
+      const initialLocation = startingArc?.title || openingHook?.title || 'Opening Scene';
+      const presentCastIds = finalPresent.map(c => c.id);
+      const worldLedger = initWorldLedger(story, storyConfig, {
+        presentCastIds,
+        location: initialLocation,
+        turnIndex: 0
+      });
+
       const session = new ChatSession({
         userId: req.user.id,
         characterId: null,
@@ -560,14 +569,15 @@ export class StoryController extends BaseController {
           story: {
             turnIndex: 0,
             turnsSinceLastBeat: 0,
-            location: startingArc?.title || openingHook?.title || 'Opening Scene',
+            location: initialLocation,
             timeLabel: 'Scene 1',
             arcId: startingArc?.id || null,
             arcTitle: startingArc?.title || '',
-            presentCastIds: finalPresent.map(c => c.id),
+            presentCastIds,
             presentCastNames: finalPresent.map(c => c.name),
             activeEvents: [],
             npcRelations,
+            worldLedger,
             loreCooldowns: {},
             npcCooldowns: {},
             canonDivergence: sessionOverrides.length > 0 || story.canonOverrides.length > 0 ? 15 : 0,
