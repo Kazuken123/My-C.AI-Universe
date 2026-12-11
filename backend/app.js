@@ -208,7 +208,8 @@ export class ApplicationServer {
     });
 
     const requireAdminWebAccess = (req, res, next) => {
-      optionalAuth(req, res, () => {
+      return optionalAuth(req, res, (err) => {
+        if (err) return next(err);
         if (!req.user || req.user.role !== 'admin') {
           if (req.accepts('html') && !req.path.endsWith('.js') && !req.path.endsWith('.css')) {
             return res.redirect('/');
@@ -216,7 +217,7 @@ export class ApplicationServer {
           return res.status(403).json({ error: { message: 'Forbidden: Admin access required', code: 403 } });
         }
         return next();
-      });
+      }).catch(next);
     };
 
     this.app.use((req, res, next) => {
@@ -368,13 +369,17 @@ export class ApplicationServer {
       });
     });
 
-    this.app.use((error, req, res, _next) => {
+    this.app.use((error, req, res, next) => {
       logger.error('Unhandled server error', {
         requestId: req.requestId || null,
-        message: error.message,
+        message: error?.message ?? String(error),
         url: req.url,
         method: req.method
       });
+
+      if (res.headersSent) {
+        return next(error);
+      }
 
       const rawCode = error?.statusCode ?? error?.status ?? error?.code;
       const statusCode =
@@ -387,7 +392,7 @@ export class ApplicationServer {
           ? 'Internal server error'
           : (error?.message || 'Internal server error');
 
-      res.status(statusCode).json({
+      return res.status(statusCode).json({
         error: {
           message: safeMessage,
           code: statusCode

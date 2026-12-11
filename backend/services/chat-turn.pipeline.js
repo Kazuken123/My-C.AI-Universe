@@ -110,7 +110,7 @@ export class ChatTurnPipeline {
     return session;
   }
 
-  async executeTurn(input, { onReady, onToken, onThought, onDirector } = {}) {
+  async executeTurn(input, { onReady, onToken, onThought, onDirector, signal } = {}) {
     const {
       user = null,
       userId = user?.id ?? null,
@@ -149,14 +149,14 @@ export class ChatTurnPipeline {
           autoPlay: Boolean(autoPlay)
         },
         sessionById,
-        { onReady, onToken, onThought, onDirector }
+        { onReady, onToken, onThought, onDirector, signal }
       );
     }
 
     return await executeCharacterTurn(
       this,
       { ...input, user, userId },
-      { sessionById, provider, reasoningLevel, onReady, onToken, onThought }
+      { sessionById, provider, reasoningLevel, onReady, onToken, onThought, signal }
     );
   }
 

@@ -31,6 +31,17 @@ export function createSseStreamWriter(res, {
     res.removeListener?.('close', cleanup);
   };
 
+  const safeWrite = (chunk) => {
+    if (!isWritable()) return false;
+    try {
+      res.write(chunk);
+      return true;
+    } catch {
+      cleanup();
+      return false;
+    }
+  };
+
   return {
     start() {
       if (started) return;
@@ -42,23 +53,27 @@ export function createSseStreamWriter(res, {
         res.setHeader('X-Accel-Buffering', 'no');
         res.flushHeaders?.();
       }
-      if (isWritable()) {
-        res.write(': connected\n\n');
+      if (!safeWrite(': connected\n\n')) {
+        return;
       }
       res.on?.('close', cleanup);
       keepaliveTimer = setIntervalFn(() => {
-        if (isWritable()) res.write(': keepalive\n\n');
+        safeWrite(': keepalive\n\n');
       }, keepaliveMs);
       keepaliveTimer?.unref?.();
     },
     writeEvent(payload) {
-      if (isWritable()) {
-        res.write(`data: ${JSON.stringify(payload)}\n\n`);
-      }
+      safeWrite(`data: ${JSON.stringify(payload)}\n\n`);
     },
     end() {
       cleanup();
-      if (isWritable()) res.end();
+      if (isWritable()) {
+        try {
+          res.end();
+        } catch {
+          cleanup();
+        }
+      }
     },
     cleanup
   };
@@ -228,6 +243,13 @@ export class ChatController extends BaseController {
   async sendChatMessage(req, res) {
     const isStreaming = req.query?.stream === 'true' || req.headers?.accept === 'text/event-stream';
     const sse = isStreaming ? createSseStreamWriter(res) : null;
+    const abortController = new AbortController();
+    const onClientClose = () => {
+      if (!res.writableEnded && !res.ended) {
+        abortController.abort(new Error('Client disconnected'));
+      }
+    };
+    res.on?.('close', onClientClose);
 
     try {
       const result = await this.pipeline.executeTurn(
@@ -240,9 +262,14 @@ export class ChatController extends BaseController {
         {
           onReady: () => sse?.start(),
           onDirector: (director) => sse?.writeEvent({ director }),
-          onToken: (token) => sse?.writeEvent({ token })
+          onToken: (token) => sse?.writeEvent({ token }),
+          signal: abortController.signal
         }
       );
+
+      if (abortController.signal.aborted) {
+        return sse?.end();
+      }
 
       if (sse && !result.regenerated && (!result.continuation || result.autoPlay || result.storyState !== undefined) && !result.characterUpdated) {
         sse.writeEvent({
@@ -262,6 +289,9 @@ export class ChatController extends BaseController {
       }
       return this.sendJson(res, result);
     } catch (error) {
+      if (abortController.signal.aborted) {
+        return sse?.end();
+      }
       if (res.headersSent) {
         const safeMsg = error?.name === 'AIError' && error?.message
           ? error.message
@@ -271,6 +301,8 @@ export class ChatController extends BaseController {
       }
       return this.handleError(res, error, 'Chat service temporarily unavailable');
     } finally {
+      res.off?.('close', onClientClose);
+      res.removeListener?.('close', onClientClose);
       sse?.cleanup();
     }
   }
