@@ -1,6 +1,5 @@
-import React, { Suspense } from 'react';
+import React from 'react';
 import type { Metadata } from 'next';
-import { StoryCatalog } from '@/components/story/story-catalog';
 import { StoriesRouterEntry } from '@/components/story/stories-router-entry';
 
 export const metadata: Metadata = {
@@ -10,9 +9,5 @@ export const metadata: Metadata = {
 };
 
 export default function StoriesPage() {
-  return (
-    <Suspense fallback={<StoryCatalog />}>
-      <StoriesRouterEntry />
-    </Suspense>
-  );
+  return <StoriesRouterEntry />;
 }

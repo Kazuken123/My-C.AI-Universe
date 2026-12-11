@@ -59,3 +59,38 @@ test('discover transition tracks directional Characters <-> Stories switches and
   recordDiscoverTransition('characters', 'stories', 3000);
   assert.equal(consumeDiscoverTransition('stories', 5000), 'none');
 });
+
+test('character category tabs expose 9 crawlable hrefs and resolve query params cleanly', async () => {
+  const { CHARACTER_CATEGORY_TABS, resolveCharacterCategory } = await import(
+    '../../lib/catalog-filters.ts'
+  );
+  assert.equal(CHARACTER_CATEGORY_TABS.length, 9);
+  assert.equal(CHARACTER_CATEGORY_TABS[0].href, '/');
+  assert.equal(CHARACTER_CATEGORY_TABS[1].href, '/?category=anime');
+  assert.equal(
+    CHARACTER_CATEGORY_TABS.find((t) => t.label === 'Slice of Life')?.href,
+    '/?category=slice-of-life'
+  );
+  assert.equal(resolveCharacterCategory(null), 'All Canon');
+  assert.equal(resolveCharacterCategory(''), 'All Canon');
+  assert.equal(resolveCharacterCategory('anime'), 'Anime');
+  assert.equal(resolveCharacterCategory('SLICE-OF-LIFE'), 'Slice of Life');
+  assert.equal(resolveCharacterCategory('Slice of Life'), 'Slice of Life');
+  assert.equal(resolveCharacterCategory('helper'), 'Mentor');
+  assert.equal(resolveCharacterCategory('unknown-slug'), 'All Canon');
+});
+
+test('story origin tabs expose 3 public crawlable hrefs and resolve query params cleanly', async () => {
+  const { STORY_ORIGIN_TABS, resolveStoryOriginFilter } = await import(
+    '../../lib/catalog-filters.ts'
+  );
+  assert.deepEqual(
+    STORY_ORIGIN_TABS.map((t) => t.href),
+    ['/stories', '/stories?origin=wiki', '/stories?origin=original']
+  );
+  assert.equal(resolveStoryOriginFilter(null), 'all');
+  assert.equal(resolveStoryOriginFilter('wiki'), 'wiki');
+  assert.equal(resolveStoryOriginFilter('ORIGINAL'), 'original');
+  assert.equal(resolveStoryOriginFilter('mine'), 'all');
+  assert.equal(resolveStoryOriginFilter('other'), 'all');
+});

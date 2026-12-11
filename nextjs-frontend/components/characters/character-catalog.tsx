@@ -1,12 +1,17 @@
 'use client';
 
-import React, { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
+import React, { Suspense, useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { DiscoverModeNav } from '@/components/layout/discover-mode-nav';
 import {
   consumeDiscoverTransition,
   type DiscoverEnterDirection,
 } from '@/lib/discover-transition';
+import {
+  CHARACTER_CATEGORY_TABS,
+  resolveCharacterCategory,
+} from '@/lib/catalog-filters';
 import { flushSync } from 'react-dom';
 import type { Character, CharacterSortOption } from '@/types/character';
 import { CharacterCard } from './character-card';
@@ -14,7 +19,16 @@ import { OrbitHero } from './orbit-hero';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
 
-const CATEGORY_TABS = ['All Canon', 'Anime', 'Roleplay', 'Fantasy', 'Action', 'Slice of Life', 'Mystery', 'Mentor', 'Original'];
+function CategoryParamSync({ onSync }: { onSync: (category: string) => void }) {
+  const searchParams = useSearchParams();
+  const rawCategory = searchParams.get('category');
+
+  useEffect(() => {
+    onSync(resolveCharacterCategory(rawCategory));
+  }, [rawCategory, onSync]);
+
+  return null;
+}
 
 function transitionCatalog(update: () => void) {
   const run = (window as Window & { orbitViewTransition?: (callback: () => void) => unknown }).orbitViewTransition;
@@ -23,8 +37,10 @@ function transitionCatalog(update: () => void) {
 }
 
 export function CharacterCatalog() {
+  const router = useRouter();
   const searchInputRef = useRef<HTMLInputElement>(null);
   const requestId = useRef(0);
+  const [hydrated, setHydrated] = useState(false);
   const [characters, setCharacters] = useState<Character[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -32,6 +48,14 @@ export function CharacterCatalog() {
   const [activeCategory, setActiveCategory] = useState('All Canon');
   const [sort, setSort] = useState<CharacterSortOption>('popular');
   const [enterDir, setEnterDir] = useState<DiscoverEnterDirection>('none');
+
+  useEffect(() => {
+    setHydrated(true);
+  }, []);
+
+  const handleSyncCategory = useCallback((nextCategory: string) => {
+    setActiveCategory((prev) => (prev === nextCategory ? prev : nextCategory));
+  }, []);
 
   useLayoutEffect(() => {
     const dir = consumeDiscoverTransition('characters');
@@ -79,7 +103,11 @@ export function CharacterCatalog() {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  const resetFilters = () => { setSearch(''); setActiveCategory('All Canon'); };
+  const resetFilters = () => {
+    setSearch('');
+    setActiveCategory('All Canon');
+    router.push('/', { scroll: false });
+  };
   const hasFilters = Boolean(search || activeCategory !== 'All Canon');
 
   return (
@@ -88,6 +116,11 @@ export function CharacterCatalog() {
       data-discover-mode="characters"
       data-enter-dir={enterDir}
     >
+      {hydrated && (
+        <Suspense fallback={null}>
+          <CategoryParamSync onSync={handleSyncCategory} />
+        </Suspense>
+      )}
       <DiscoverModeNav active="characters" />
       <header className="discover-topbar universe-searchbar">
         <div className="topbar-title-group"><span className="topbar-index">YOUR UNIVERSE</span><span className="topbar-heading">Discover</span></div>
@@ -111,7 +144,18 @@ export function CharacterCatalog() {
           </div>
         </div>
         <div className="roster-filter-bar"><div className="category-pills" id="category-pills" role="group" aria-label="Character Categories">
-          {CATEGORY_TABS.map(category => <button key={category} type="button" onClick={() => transitionCatalog(() => setActiveCategory(category))} className={cn('category-pill', activeCategory === category && 'active')} aria-pressed={activeCategory === category}>{category}</button>)}
+          {CHARACTER_CATEGORY_TABS.map(tab => (
+            <Link
+              key={tab.label}
+              href={tab.href}
+              scroll={false}
+              onClick={() => transitionCatalog(() => setActiveCategory(tab.label))}
+              className={cn('category-pill', activeCategory === tab.label && 'active')}
+              aria-current={activeCategory === tab.label ? 'page' : undefined}
+            >
+              {tab.label}
+            </Link>
+          ))}
         </div></div>
         <div className="character-rail" data-character-rail>
         <button className="rail-arrow rail-prev" type="button" data-rail-prev aria-label="Previous characters" aria-controls="discover-grid" hidden>
