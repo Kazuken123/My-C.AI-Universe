@@ -28,7 +28,7 @@ export class ModalGemmaPort {
   }
 
   get apiKey() {
-    return process.env.MODAL_API_KEY || 'universe-secret-key-2026';
+    return (process.env.MODAL_API_KEY || '').trim();
   }
 
   get modelName() {
@@ -88,6 +88,11 @@ export class ModalGemmaPort {
 
   async generateChat(character, userMsg, memory = null, options = {}) {
     try {
+      const apiKey = this.apiKey;
+      if (!apiKey) {
+        throw new AIError('MODAL_API_KEY environment variable is required for Modal Gemma requests', 503);
+      }
+
       const messages = this.buildMessages(character, userMsg, memory, options);
       const url = `${this.endpointUrl}/v1/chat/completions`;
       const timeout = defaultTimeoutFor('modal_gemma', options);
@@ -106,7 +111,7 @@ export class ModalGemmaPort {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${this.apiKey}`
+          'Authorization': `Bearer ${apiKey}`
         },
         body: JSON.stringify(requestPayload),
         signal: options?.signal,
@@ -139,6 +144,11 @@ export class ModalGemmaPort {
         throw new AIError('Modal Gemma request cancelled by client', 499, options.signal.reason);
       }
 
+      const apiKey = this.apiKey;
+      if (!apiKey) {
+        throw new AIError('MODAL_API_KEY environment variable is required for Modal Gemma requests', 503);
+      }
+
       const messages = this.buildMessages(character, userMsg, memory, options);
       const url = `${this.endpointUrl}/v1/chat/completions`;
       const timeout = defaultTimeoutFor('modal_gemma', options);
@@ -157,7 +167,7 @@ export class ModalGemmaPort {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${this.apiKey}`
+          'Authorization': `Bearer ${apiKey}`
         },
         body: JSON.stringify(requestPayload),
         signal: options?.signal,
