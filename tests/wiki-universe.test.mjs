@@ -2,6 +2,7 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
+import { createBarrier } from './helpers/deterministic.mjs';
 
 if (
   process.env.NODE_ENV !== 'test' ||
@@ -227,14 +228,19 @@ test('Slice 3: WikiUniverseService.compileUniverse enforces concurrency<=3, emit
 
   let inFlight = 0;
   let maxInFlight = 0;
+  let fetchCalls = 0;
+  const firstWaveBarrier = createBarrier(3);
   const stubScraper = {
     validateUrl: (u) => realScraper.validateUrl(u),
     getMediaWikiApiBases: (u) => realScraper.getMediaWikiApiBases(u),
     extractAvatar: ($, b) => realScraper.extractAvatar($, b),
     async fetchSafeText(reqUrl) {
+      fetchCalls += 1;
       inFlight += 1;
       maxInFlight = Math.max(maxInFlight, inFlight);
-      await new Promise(r => setTimeout(r, 15));
+      if (fetchCalls <= 3) {
+        await firstWaveBarrier.arrive();
+      }
       inFlight -= 1;
       const urlObj = new URL(reqUrl);
       const page = urlObj.searchParams.get('page') || 'Page';
@@ -295,7 +301,7 @@ test('Slice 3: WikiUniverseService.compileUniverse enforces concurrency<=3, emit
 
   const svc = new WikiUniverseService({ wikiService: stubScraper, aiGateway: mockGateway });
   const events = [];
-  const draft = await svc.compileUniverse(
+  const compilePromise = svc.compileUniverse(
     {
       sourceUrl: 'https://oshinoko.fandom.com/wiki/Oshi_no_Ko_Wiki',
       siteOrigin: 'https://oshinoko.fandom.com',
@@ -305,6 +311,10 @@ test('Slice 3: WikiUniverseService.compileUniverse enforces concurrency<=3, emit
     },
     { onProgress: (ev) => events.push(ev) }
   );
+  await firstWaveBarrier.waitForArrivals();
+  assert.equal(inFlight, 3, `Expected exactly 3 concurrent fetches in first wave, got ${inFlight}`);
+  firstWaveBarrier.release();
+  const draft = await compilePromise;
 
   assert.ok(maxInFlight <= 3, `Expected max concurrency <= 3, got ${maxInFlight}`);
   assert.ok(events.length >= 3);

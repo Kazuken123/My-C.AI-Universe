@@ -3,13 +3,35 @@
  * Executes Tiers 1-4 across public seams with unified telemetry and reporting.
  */
 
-import { BASE_URL, ensureServerRunning, teardownServer } from './helpers/test-client.js';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { ensureServerRunning, teardownServer } from './helpers/test-client.js';
 import { runTier1Tests } from './tier1-feature-coverage.test.js';
 import { runTier2Tests } from './tier2-boundary-cases.test.js';
 import { runTier3Tests } from './tier3-cross-feature.test.js';
 import { runTier4Tests } from './tier4-real-world-workflows.test.js';
 
-async function main() {
+export function computeE2ESummary({ passed = 0, failed = 0, skipped = 0, durationMs = 0 } = {}) {
+  const totalCount = passed + failed;
+  const passRate = totalCount > 0 ? ((passed / totalCount) * 100).toFixed(1) : '0.0';
+  const durationSec = (Math.max(0, Number(durationMs) || 0) / 1000).toFixed(2);
+  const ok = failed === 0 && totalCount > 0;
+  return {
+    totalCount,
+    passed,
+    failed,
+    skipped,
+    passRate,
+    durationSec,
+    ok
+  };
+}
+
+export async function runE2ESuite({
+  tiers = [runTier1Tests, runTier2Tests, runTier3Tests, runTier4Tests],
+  ensureServer = ensureServerRunning,
+  teardown = teardownServer
+} = {}) {
   const startTime = Date.now();
   console.log('══════════════════════════════════════════════════════════════════');
   console.log('   🌌 MY C.AI UNIVERSE — FULL 4-TIER E2E TEST RUNNER');
@@ -22,69 +44,70 @@ async function main() {
 
   let serverInfo = null;
   try {
-    serverInfo = await ensureServerRunning();
+    serverInfo = await ensureServer();
     if (serverInfo.started) {
-      console.log('📡 In-process server initialized on port 3000 for E2E execution.\n');
+      console.log(`📡 In-process server initialized at ${serverInfo.url} for E2E execution.\n`);
     } else {
       console.log(`📡 Connected to active server target at ${serverInfo.url}.\n`);
     }
   } catch (err) {
     console.error('❌ Failed to establish target server connection:', err.message);
-    process.exit(1);
+    return computeE2ESummary({ passed: 0, failed: 1, skipped: 0, durationMs: Date.now() - startTime });
   }
 
   let totalPassed = 0;
   let totalFailed = 0;
+  let totalSkipped = 0;
 
   try {
-    // Tier 1
-    const t1 = await runTier1Tests();
-    totalPassed += t1.passed;
-    totalFailed += t1.failed;
-
-    // Tier 2
-    const t2 = await runTier2Tests();
-    totalPassed += t2.passed;
-    totalFailed += t2.failed;
-
-    // Tier 3
-    const t3 = await runTier3Tests();
-    totalPassed += t3.passed;
-    totalFailed += t3.failed;
-
-    // Tier 4
-    const t4 = await runTier4Tests();
-    totalPassed += t4.passed;
-    totalFailed += t4.failed;
+    for (const runTier of tiers) {
+      const result = await runTier();
+      totalPassed += result.passed || 0;
+      totalFailed += result.failed || 0;
+      totalSkipped += result.skipped || 0;
+    }
   } catch (fatalErr) {
     console.error('💥 Fatal error during E2E test run:', fatalErr);
     totalFailed++;
   } finally {
-    await teardownServer();
+    await teardown();
   }
 
-  const durationSec = ((Date.now() - startTime) / 1000).toFixed(2);
-  const totalCount = totalPassed + totalFailed;
+  const summary = computeE2ESummary({
+    passed: totalPassed,
+    failed: totalFailed,
+    skipped: totalSkipped,
+    durationMs: Date.now() - startTime
+  });
 
   console.log('\n══════════════════════════════════════════════════════════════════');
   console.log('   📊 E2E TEST EXECUTION SUMMARY');
   console.log('══════════════════════════════════════════════════════════════════');
-  console.log(`  • Total Tests  : ${totalCount}`);
-  console.log(`  • Passed       : ${totalPassed} (100.0%)`);
-  console.log(`  • Failed       : ${totalFailed}`);
-  console.log(`  • Duration     : ${durationSec}s`);
+  console.log(`  • Total Tests  : ${summary.totalCount}`);
+  console.log(`  • Passed       : ${summary.passed} (${summary.passRate}%)`);
+  console.log(`  • Failed       : ${summary.failed}`);
+  if (summary.skipped > 0) {
+    console.log(`  • Skipped      : ${summary.skipped}`);
+  }
+  console.log(`  • Duration     : ${summary.durationSec}s`);
   console.log('──────────────────────────────────────────────────────────────────');
 
-  if (totalFailed === 0) {
-    console.log('✨ [STATUS: PASSED] 100% of E2E verification assertions succeeded!');
-    process.exit(0);
+  if (summary.ok) {
+    console.log(`✨ [STATUS: PASSED] ${summary.passRate}% of E2E verification assertions succeeded!`);
   } else {
-    console.error(`❌ [STATUS: FAILED] ${totalFailed} assertions failed.`);
-    process.exit(1);
+    console.error(`❌ [STATUS: FAILED] ${summary.failed} assertions failed (${summary.passRate}% passed).`);
   }
+
+  return summary;
 }
 
-main().catch((err) => {
-  console.error('Fatal unhandled error in E2E runner:', err);
-  process.exit(1);
-});
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  runE2ESuite()
+    .then((summary) => {
+      process.exit(summary.ok ? 0 : 1);
+    })
+    .catch((err) => {
+      console.error('Fatal unhandled error in E2E runner:', err);
+      process.exit(1);
+    });
+}

@@ -1,5 +1,6 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { flushMicrotasks, useFakeClock } from './helpers/deterministic.mjs';
 
 function createTestJwt(payload) {
   const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
@@ -64,10 +65,12 @@ describe('SharedClientCore — Slice 1: auth-token', () => {
     assert.match(cookieWrites[2], /max-age=0/);
   });
 
-  it('validates JWT expiration and extracts token from cookie headers', async () => {
+  it('validates JWT expiration and extracts token from cookie headers', async (t) => {
+    const fixedNow = Date.UTC(2026, 0, 15, 12, 0, 0);
+    useFakeClock(t, { apis: ['Date'], now: fixedNow });
     const mod = await import('../shared/client/auth-token.js');
-    const expired = createTestJwt({ sub: 'u1', exp: Date.now() - 1000 });
-    const valid = createTestJwt({ sub: 'u1', exp: Date.now() + 60000 });
+    const expired = createTestJwt({ sub: 'u1', exp: fixedNow - 1000 });
+    const valid = createTestJwt({ sub: 'u1', exp: fixedNow + 60000 });
 
     assert.equal(mod.isTokenExpired(expired), true);
     assert.equal(mod.isTokenExpired(valid), false);
@@ -275,7 +278,8 @@ describe('SharedClientCore — Slice 5: UniverseClient & ApiError', () => {
 });
 
 describe('SharedClientCore — Slice 6: ChatSessionModel & barrel index', () => {
-  it('performs 0ms optimistic swipeVariant with 250ms debounced sync and deduplicated stream finalization', async () => {
+  it('performs 0ms optimistic swipeVariant with 250ms debounced sync and deduplicated stream finalization', async (t) => {
+    const clock = useFakeClock(t, { apis: ['setTimeout'] });
     const { ChatSessionModel } = await import('../shared/client/index.js');
 
     const updateCalls = [];
@@ -330,7 +334,8 @@ describe('SharedClientCore — Slice 6: ChatSessionModel & barrel index', () => 
     assert.equal(swiped2.content, 'Take 3');
     assert.equal(updateCalls.length, 0);
 
-    await new Promise((r) => setTimeout(r, 50));
+    clock.tick(model.debounceMs);
+    await flushMicrotasks();
     assert.equal(updateCalls.length, 1);
     assert.deepEqual(updateCalls[0], {
       sessionId: 'sess_1',

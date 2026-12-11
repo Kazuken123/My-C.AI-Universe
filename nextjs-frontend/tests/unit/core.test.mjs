@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { useFakeClock } from '../../../tests/helpers/deterministic.mjs';
 
 // Test token generator helper
 function createTestToken(payload) {
@@ -28,20 +29,22 @@ test('cn merges classes and resolves tailwind conflicts', async () => {
   assert.equal(result, 'py-2 px-6 text-white');
 });
 
-test('isTokenExpired correctly validates token expiration against epoch in ms', async () => {
+test('isTokenExpired correctly validates token expiration against epoch in ms', async (t) => {
+  const fixedNow = Date.UTC(2026, 0, 15, 12, 0, 0);
+  useFakeClock(t, { apis: ['Date'], now: fixedNow });
   const { isTokenExpired } = await import('../../lib/auth.ts');
 
   // Expired token (exp in the past)
   const expiredToken = createTestToken({
     sub: 'user_123',
-    exp: Date.now() - 60000,
+    exp: fixedNow - 60000,
   });
   assert.equal(isTokenExpired(expiredToken), true);
 
   // Active valid token (exp in the future)
   const validToken = createTestToken({
     sub: 'user_123',
-    exp: Date.now() + 600000,
+    exp: fixedNow + 600000,
   });
   assert.equal(isTokenExpired(validToken), false);
 
@@ -176,14 +179,16 @@ test('M4: getInitials extracts first letters cleanly', async () => {
   assert.equal(getInitials(null, 'FB'), 'FB');
 });
 
-test('M4: formatRelativeTime handles date math and zero delta safely', async () => {
+test('M4: formatRelativeTime handles date math and zero delta safely', async (t) => {
+  const fixedNow = Date.UTC(2026, 0, 15, 12, 0, 0);
+  useFakeClock(t, { apis: ['Date'], now: fixedNow });
   const { formatRelativeTime } = await import('../../lib/chat-utils.ts');
   assert.equal(formatRelativeTime(null), 'just now');
   assert.equal(formatRelativeTime('invalid-date'), 'recently');
-  assert.equal(formatRelativeTime(new Date()), 'just now');
-  assert.equal(formatRelativeTime(new Date(Date.now() - 5 * 60 * 1000)), '5m ago');
-  assert.equal(formatRelativeTime(new Date(Date.now() - 2 * 3600 * 1000)), '2h ago');
-  assert.equal(formatRelativeTime(new Date(Date.now() - 3 * 86400 * 1000)), '3d ago');
+  assert.equal(formatRelativeTime(new Date(fixedNow)), 'just now');
+  assert.equal(formatRelativeTime(new Date(fixedNow - 5 * 60 * 1000)), '5m ago');
+  assert.equal(formatRelativeTime(new Date(fixedNow - 2 * 3600 * 1000)), '2h ago');
+  assert.equal(formatRelativeTime(new Date(fixedNow - 3 * 86400 * 1000)), '3d ago');
 });
 
 test('M4: deduplicateSessionsByCharacter groups sessions by character and counts threads', async () => {
