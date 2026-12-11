@@ -150,6 +150,24 @@ export async function resolveResetTarget(identifier, userRepo) {
 }
 
 /**
+ * Validate basic email format in linear time without backtracking regexes.
+ * @param {string} value
+ * @returns {boolean}
+ */
+function isValidEmailFormat(value) {
+  if (typeof value !== 'string' || value.length === 0 || value.length > 254 || /\s/.test(value)) {
+    return false;
+  }
+  const atIndex = value.indexOf('@');
+  if (atIndex <= 0 || atIndex !== value.lastIndexOf('@')) {
+    return false;
+  }
+  const domain = value.slice(atIndex + 1);
+  const dotIndex = domain.indexOf('.');
+  return dotIndex > 0 && domain.lastIndexOf('.') < domain.length - 1;
+}
+
+/**
  * Generate a 6-digit OTP and send a password reset email.
  * Preserves account-enumeration defense for unknown emails or usernames.
  */
@@ -175,7 +193,7 @@ export async function requestPasswordReset({
     };
   }
 
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(targetEmail)) {
+  if (!isValidEmailFormat(targetEmail)) {
     throw new ValidationError('This account does not have a valid email configured to receive verification codes');
   }
 

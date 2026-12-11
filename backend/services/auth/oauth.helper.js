@@ -20,6 +20,24 @@ export function resolveOAuthTimeoutMs(overrideMs) {
 }
 
 /**
+ * Validate basic email format in linear time without backtracking regexes.
+ * @param {string} value
+ * @returns {boolean}
+ */
+function isValidEmailFormat(value) {
+  if (typeof value !== 'string' || value.length === 0 || value.length > 254 || /\s/.test(value)) {
+    return false;
+  }
+  const atIndex = value.indexOf('@');
+  if (atIndex <= 0 || atIndex !== value.lastIndexOf('@')) {
+    return false;
+  }
+  const domain = value.slice(atIndex + 1);
+  const dotIndex = domain.indexOf('.');
+  return dotIndex > 0 && domain.lastIndexOf('.') < domain.length - 1;
+}
+
+/**
  * Verify a Google or Facebook OAuth token against the provider's verification endpoint
  * using bounded AbortSignal.timeout deadlines on every upstream fetch call.
  *
@@ -159,7 +177,7 @@ export async function verifySocialProviderToken({
     verifiedProviderId = String(payload.id).trim();
   }
 
-  if (!verifiedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(verifiedEmail)) {
+  if (!isValidEmailFormat(verifiedEmail)) {
     throw new ValidationError('Valid verified email address is required from social provider', 'email');
   }
 

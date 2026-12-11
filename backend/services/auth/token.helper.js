@@ -29,13 +29,13 @@ export function base64UrlDecode(str) {
 }
 
 /**
- * Compute short password hash fingerprint embedded in session tokens for revocation
- * @param {string} passwordHash
+ * Compute short revocation tag from an already-hashed credential for session token invalidation
+ * @param {string} storedHash
  * @returns {string}
  */
-export function computePasswordFingerprint(passwordHash) {
-  if (!passwordHash) return '';
-  return crypto.createHash('sha256').update(passwordHash).digest('hex').slice(0, 12);
+export function computeRevocationTag(storedHash) {
+  if (!storedHash) return '';
+  return crypto.createHash('sha256').update(storedHash).digest('hex').slice(0, 12);
 }
 
 /**
@@ -60,13 +60,13 @@ function signHmacSha256(signingInput) {
  */
 export function generateToken(user) {
   const header = { alg: 'HS256', typ: 'JWT' };
-  const pwdFingerprint = computePasswordFingerprint(user.passwordHash);
+  const revocationTag = computeRevocationTag(user.passwordHash);
   const payload = {
     sub: user.id,
     username: user.username,
     displayName: user.displayName,
     role: user.role || 'user',
-    pwd: pwdFingerprint,
+    pwd: revocationTag,
     exp: Date.now() + TOKEN_TTL_MS
   };
 
@@ -129,8 +129,8 @@ export async function getUserFromToken(token, userRepo, verifyFn = verifyToken) 
     const user = await userRepo.findById(payload.sub);
     if (!user) return null;
     if (user.passwordHash) {
-      const expectedPwd = computePasswordFingerprint(user.passwordHash);
-      if (!payload.pwd || payload.pwd !== expectedPwd) {
+      const expectedTag = computeRevocationTag(user.passwordHash);
+      if (!payload.pwd || payload.pwd !== expectedTag) {
         return null;
       }
     }
