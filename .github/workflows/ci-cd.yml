@@ -60,7 +60,7 @@ jobs:
           path: ${{ runner.temp }}/backend-results.json
           if-no-files-found: warn
           retention-days: 7
-      - name: Run frontend unit tests
+      - name: Run frontend unit and Vitest component tests
         working-directory: nextjs-frontend
         run: npm test
       - name: Lint frontend
@@ -78,9 +78,60 @@ jobs:
         working-directory: nextjs-frontend
         run: npm run build
 
+  e2e:
+    name: Frontend Playwright E2E
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: e2e-${{ github.ref }}
+      cancel-in-progress: true
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: ${{ inputs.node_version || '24' }}
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            nextjs-frontend/package-lock.json
+      - name: Install backend dependencies
+        run: npm ci
+      - name: Install frontend dependencies
+        working-directory: nextjs-frontend
+        run: npm ci
+      - name: Install Playwright Chromium browser
+        working-directory: nextjs-frontend
+        run: npx playwright install --with-deps chromium
+      - name: Build frontend for isolated E2E backend
+        working-directory: nextjs-frontend
+        env:
+          BACKEND_URL: http://127.0.0.1:3101
+        run: npm run build
+      - name: Run Playwright browser E2E suite
+        working-directory: nextjs-frontend
+        env:
+          E2E_BACKEND_PORT: '3101'
+          E2E_FRONTEND_PORT: '3100'
+          E2E_USE_PROD_SERVER: '1'
+        run: npm run test:e2e
+      - name: Upload Playwright report and traces on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: playwright-e2e-artifacts
+          path: |
+            nextjs-frontend/playwright-report
+            nextjs-frontend/test-results
+          if-no-files-found: warn
+          retention-days: 7
+
   deploy:
     name: Request Render deployment
-    needs: ci
+    needs: [ci, e2e]
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 5

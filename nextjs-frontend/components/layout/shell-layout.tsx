@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Sidebar } from '@/components/layout/sidebar';
 import { SettingsModal } from '@/components/layout/settings-modal';
+import { ErrorBoundary } from '@/components/ui/error-boundary';
 import { useNavigationShortcuts } from '@/hooks/use-navigation-shortcuts';
 import { cn } from '@/lib/utils';
 
@@ -78,13 +79,13 @@ export function ShellLayout({ children }: { children: React.ReactNode }) {
 
   // Dedicated full-screen layouts for authentication, setup, and response lab
   if (isStandaloneWorkspace) {
-    return <>{children}</>;
+    return <ErrorBoundary resetKey={pathname}>{children}</ErrorBoundary>;
   }
 
   if (isStandaloneAuth) {
     return (
       <div className="relative min-h-screen w-full flex items-center justify-center p-4 md:p-8 overflow-y-auto">
-        {children}
+        <ErrorBoundary resetKey={pathname}>{children}</ErrorBoundary>
       </div>
     );
   }
@@ -136,7 +137,7 @@ export function ShellLayout({ children }: { children: React.ReactNode }) {
         />
 
         <main className="main-workspace" id="main-workspace">
-          {children}
+          <ErrorBoundary resetKey={pathname}>{children}</ErrorBoundary>
         </main>
       </div>
 
