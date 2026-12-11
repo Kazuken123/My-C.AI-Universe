@@ -12,8 +12,7 @@ import {
   Sparkles,
   AlertCircle,
   Loader2,
-  Mic,
-  Tag
+  Mic
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
@@ -47,11 +46,9 @@ export function VoicePickerModal({
   isOpen,
   onClose,
   selectedVoiceId = '',
-  selectedVoiceName = '',
   onSelectVoice,
   title = 'Choose Character Voice',
   subtitle,
-  authorDefaultVoiceId = '',
   authorDefaultVoiceName = '',
   characterName = '',
 }: VoicePickerModalProps) {

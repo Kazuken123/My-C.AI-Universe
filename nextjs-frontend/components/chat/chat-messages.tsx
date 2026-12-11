@@ -9,10 +9,7 @@ import {
   Volume2,
   ChevronLeft,
   ChevronRight,
-  Radio,
   Check,
-  CheckCircle2,
-  RadioReceiver,
 } from 'lucide-react';
 import type { Character } from '@/types/character';
 import type { ChatMessage } from '@/types/chat';

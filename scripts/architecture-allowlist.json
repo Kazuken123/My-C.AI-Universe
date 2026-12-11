@@ -1,0 +1,40 @@
+{
+  "description": "Monotonically shrinking ratchet allowlist for legacy backend controller data-layer imports. Remove entries as controllers are refactored; never add new entries.",
+  "edges": [
+    {
+      "from": "backend/controllers/admin.controller.js",
+      "to": "backend/repositories/index.js",
+      "reason": "Legacy admin controller directly imports repositories"
+    },
+    {
+      "from": "backend/controllers/admin.controller.js",
+      "to": "backend/db/database.js",
+      "reason": "Legacy admin controller directly imports DatabaseConnection"
+    },
+    {
+      "from": "backend/controllers/character.controller.js",
+      "to": "backend/repositories/index.js",
+      "reason": "Legacy character controller directly imports characterRepository"
+    },
+    {
+      "from": "backend/controllers/chat.controller.js",
+      "to": "backend/repositories/index.js",
+      "reason": "Legacy chat controller directly imports repositories"
+    },
+    {
+      "from": "backend/controllers/memory.controller.js",
+      "to": "backend/repositories/index.js",
+      "reason": "Legacy memory controller directly imports repositories"
+    },
+    {
+      "from": "backend/controllers/persona.controller.js",
+      "to": "backend/repositories/index.js",
+      "reason": "Legacy persona controller directly imports personaRepository"
+    },
+    {
+      "from": "backend/controllers/story.controller.js",
+      "to": "backend/repositories/index.js",
+      "reason": "Legacy story controller directly imports repositories"
+    }
+  ]
+}

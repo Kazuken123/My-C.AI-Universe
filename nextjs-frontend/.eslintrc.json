@@ -1,3 +1,56 @@
 {
-  "extends": "next/core-web-vitals"
+  "extends": "next/core-web-vitals",
+  "rules": {
+    "no-unused-vars": [
+      "error",
+      {
+        "argsIgnorePattern": "^_",
+        "varsIgnorePattern": "^_",
+        "caughtErrorsIgnorePattern": "^_",
+        "ignoreRestSiblings": true
+      }
+    ],
+    "no-restricted-imports": [
+      "error",
+      {
+        "patterns": [
+          {
+            "group": [
+              "**/backend",
+              "**/backend/**",
+              "../backend/**",
+              "../../backend/**",
+              "../../../backend/**",
+              "../../../../backend/**",
+              "**/gemini-relay",
+              "**/gemini-relay/**",
+              "../gemini-relay/**",
+              "../../gemini-relay/**",
+              "../../../gemini-relay/**",
+              "../../../../gemini-relay/**"
+            ],
+            "message": "nextjs-frontend must not import from backend/ or gemini-relay/."
+          }
+        ]
+      }
+    ]
+  },
+  "overrides": [
+    {
+      "files": ["*.ts", "*.tsx"],
+      "plugins": ["@typescript-eslint"],
+      "rules": {
+        "no-unused-vars": "off",
+        "@typescript-eslint/no-unused-vars": [
+          "error",
+          {
+            "argsIgnorePattern": "^_",
+            "varsIgnorePattern": "^_",
+            "caughtErrorsIgnorePattern": "^_",
+            "ignoreRestSiblings": true
+          }
+        ]
+      }
+    }
+  ]
 }

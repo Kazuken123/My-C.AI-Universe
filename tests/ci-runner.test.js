@@ -107,3 +107,37 @@ test('EBAP-03: scripts/check-syntax.js skips gitignored scripts/eval/results art
     false
   );
 });
+
+test('scripts/check-syntax.js covers gemini-relay, postcss.config.mjs, and nextjs-frontend/tests/unit', async t => {
+  const { fileURLToPath } = await import('node:url');
+  const { collectSyntaxFiles } = await import('../scripts/check-syntax.js');
+  const repoRoot = fileURLToPath(new URL('../', import.meta.url));
+
+  const root = fixture(t);
+  mkdirSync(path.join(root, 'gemini-relay', 'api'), { recursive: true });
+  mkdirSync(path.join(root, 'gemini-relay', 'lib'), { recursive: true });
+  mkdirSync(path.join(root, 'gemini-relay', 'node_modules', 'pkg'), { recursive: true });
+  mkdirSync(path.join(root, 'nextjs-frontend', 'tests', 'unit'), { recursive: true });
+  mkdirSync(path.join(root, 'nextjs-frontend', '.next'), { recursive: true });
+  mkdirSync(path.join(root, 'nextjs-frontend', 'out'), { recursive: true });
+  writeFileSync(path.join(root, 'gemini-relay', 'api', 'relay.js'), 'export const ok = 1;\n');
+  writeFileSync(path.join(root, 'gemini-relay', 'lib', 'relay.js'), 'export const ok = 2;\n');
+  writeFileSync(path.join(root, 'gemini-relay', 'node_modules', 'pkg', 'ignored.js'), 'export const bad = ;\n');
+  writeFileSync(path.join(root, 'nextjs-frontend', 'postcss.config.mjs'), 'export default {};\n');
+  writeFileSync(path.join(root, 'nextjs-frontend', 'tests', 'unit', 'sample.test.mjs'), 'export const ok = 3;\n');
+  writeFileSync(path.join(root, 'nextjs-frontend', '.next', 'ignored.js'), 'export const bad = ;\n');
+  writeFileSync(path.join(root, 'nextjs-frontend', 'out', 'ignored.js'), 'export const bad = ;\n');
+
+  const collected = collectSyntaxFiles(root).map(f => f.replace(/\\/g, '/'));
+  assert.ok(collected.includes('gemini-relay/api/relay.js'));
+  assert.ok(collected.includes('gemini-relay/lib/relay.js'));
+  assert.ok(collected.includes('nextjs-frontend/postcss.config.mjs'));
+  assert.ok(collected.includes('nextjs-frontend/tests/unit/sample.test.mjs'));
+  assert.equal(collected.some(f => f.includes('node_modules') || f.includes('.next') || f.includes('/out/')), false);
+
+  const repoFiles = collectSyntaxFiles(repoRoot).map(f => f.replace(/\\/g, '/'));
+  assert.ok(repoFiles.includes('gemini-relay/api/relay.js'));
+  assert.ok(repoFiles.includes('gemini-relay/lib/relay.js'));
+  assert.ok(repoFiles.includes('nextjs-frontend/postcss.config.mjs'));
+  assert.ok(repoFiles.some(f => f.startsWith('nextjs-frontend/tests/unit/') && f.endsWith('.mjs')));
+});

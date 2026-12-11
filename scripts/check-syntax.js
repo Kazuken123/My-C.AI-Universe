@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
 const defaultRoot = fileURLToPath(new URL('../', import.meta.url));
+const IGNORED_DIR_NAMES = new Set(['node_modules', '.next', 'out']);
 const IGNORED_RELATIVE_DIRS = new Set([
   path.normalize('scripts/eval/results')
 ]);
@@ -17,7 +18,7 @@ export function collectSyntaxFiles(root = defaultRoot) {
       .flatMap(entry => {
         const relative = path.join(directory, entry.name);
         if (entry.isDirectory()) {
-          if (IGNORED_RELATIVE_DIRS.has(path.normalize(relative))) return [];
+          if (IGNORED_DIR_NAMES.has(entry.name) || IGNORED_RELATIVE_DIRS.has(path.normalize(relative))) return [];
           return collect(relative);
         }
         return /\.(?:js|mjs)$/.test(entry.name) ? [relative] : [];
@@ -25,8 +26,22 @@ export function collectSyntaxFiles(root = defaultRoot) {
   }
 
   return [
-    ...['server.js', 'eslint.config.mjs', 'nextjs-frontend/next.config.mjs'].filter(f => existsSync(path.join(root, f))),
-    ...['backend', 'shared', 'nextjs-frontend/lib/scene', 'nextjs-frontend/scripts', 'scripts', 'tests'].flatMap(collect)
+    ...[
+      'server.js',
+      'eslint.config.mjs',
+      'nextjs-frontend/next.config.mjs',
+      'nextjs-frontend/postcss.config.mjs'
+    ].filter(f => existsSync(path.join(root, f))),
+    ...[
+      'backend',
+      'shared',
+      'gemini-relay',
+      'nextjs-frontend/lib/scene',
+      'nextjs-frontend/scripts',
+      'nextjs-frontend/tests/unit',
+      'scripts',
+      'tests'
+    ].flatMap(collect)
   ];
 }
 
