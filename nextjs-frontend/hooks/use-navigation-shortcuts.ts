@@ -1,7 +1,15 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import {
+  getShortcutMode,
+  isValidShortcutMode,
+  resolveNavigationShortcutAction,
+  SHORTCUT_MODE_EVENT,
+  SHORTCUT_MODE_STORAGE_KEY,
+  type ShortcutMode,
+} from '@/lib/keyboard-shortcuts';
 
 interface NavigationShortcutsOptions {
   onToggleSidebar?: () => void;
@@ -9,33 +17,57 @@ interface NavigationShortcutsOptions {
 
 export function useNavigationShortcuts({ onToggleSidebar }: NavigationShortcutsOptions = {}) {
   const router = useRouter();
+  const [shortcutMode, setShortcutModeState] = useState<ShortcutMode>('single');
 
   useEffect(() => {
+    setShortcutModeState(getShortcutMode());
+
+    const handleModeEvent = (e: Event) => {
+      const detail = (e as CustomEvent<unknown>).detail;
+      if (isValidShortcutMode(detail)) {
+        setShortcutModeState(detail);
+      } else {
+        setShortcutModeState(getShortcutMode());
+      }
+    };
+
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === null || e.key === SHORTCUT_MODE_STORAGE_KEY) {
+        setShortcutModeState(getShortcutMode());
+      }
+    };
+
+    window.addEventListener(SHORTCUT_MODE_EVENT, handleModeEvent);
+    window.addEventListener('storage', handleStorage);
+    return () => {
+      window.removeEventListener(SHORTCUT_MODE_EVENT, handleModeEvent);
+      window.removeEventListener('storage', handleStorage);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (shortcutMode === 'off') return;
+
     const handleKeyDown = (e: KeyboardEvent) => {
       const activeEl = document.activeElement;
       const isInputFocused =
         activeEl instanceof HTMLInputElement ||
         activeEl instanceof HTMLTextAreaElement ||
+        activeEl instanceof HTMLSelectElement ||
         (activeEl as HTMLElement)?.isContentEditable;
 
       if (isInputFocused) return;
 
-      if (e.key === '1') {
+      const action = resolveNavigationShortcutAction(e, shortcutMode);
+      if (!action) return;
+
+      if (action.type === 'route') {
         e.preventDefault();
-        router.push('/');
-      } else if (e.key === '2') {
-        e.preventDefault();
-        router.push('/create');
-      } else if (e.key === '3') {
-        e.preventDefault();
-        router.push('/chats');
-      } else if (e.key === '4') {
-        e.preventDefault();
-        router.push('/personas');
-      } else if (e.key === '[' || (e.ctrlKey && e.key.toLowerCase() === 'b')) {
+        router.push(action.path);
+      } else if (action.type === 'toggle-sidebar') {
         e.preventDefault();
         onToggleSidebar?.();
-      } else if (e.key === '/') {
+      } else if (action.type === 'focus-search') {
         const searchInput = document.querySelector<HTMLInputElement>(
           'input[type="text"][placeholder*="search" i], input[type="text"][placeholder*="filter" i], #discoverSearch'
         );
@@ -48,5 +80,5 @@ export function useNavigationShortcuts({ onToggleSidebar }: NavigationShortcutsO
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [router, onToggleSidebar]);
+  }, [router, onToggleSidebar, shortcutMode]);
 }

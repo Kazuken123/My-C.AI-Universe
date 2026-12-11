@@ -14,6 +14,7 @@ import { formatCount } from '@/lib/character-utils';
 import { storyLobbyHref } from '@/lib/routes';
 import { useAuth } from '@/context/auth-context';
 import { cn } from '@/lib/utils';
+import { getShortcutMode, resolveNavigationShortcutAction } from '@/lib/keyboard-shortcuts';
 
 type OriginFilter = 'all' | 'wiki' | 'original' | 'mine';
 
@@ -75,9 +76,11 @@ export function StoryCatalog() {
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
+      if (event.isComposing) return;
       const active = document.activeElement;
-      if (event.key === '/' && !active?.closest('input, textarea, select, [contenteditable="true"]')) {
+      if (active?.closest('input, textarea, select, [contenteditable="true"]')) return;
+      const action = resolveNavigationShortcutAction(event, getShortcutMode());
+      if (action?.type === 'focus-search') {
         event.preventDefault();
         searchInputRef.current?.focus();
       }

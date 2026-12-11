@@ -63,7 +63,18 @@
 [data-theme="higgsfield"] .btn-island .btn-island-icon { background: #09090b; color: #ffffff; box-shadow: none; }
 [data-theme="higgsfield"] .auth-launch-btn { color: #fafafa; background: #141416; border-color: rgba(255, 255, 255, 0.14); }
 [data-theme="higgsfield"] .auth-launch-btn .btn-island-icon { background: #ffffff; color: #09090b; }
-:where(button, a, input, textarea, select):focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+:is(button, a, input, textarea, select, summary, [tabindex]:not([tabindex="-1"])):focus-visible {
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+  box-shadow:
+    0 0 0 2px var(--focus-ring-inner, #090b18),
+    0 0 0 4.5px var(--focus-ring-outer, #fdba74),
+    0 0 12px 2px var(--focus-ring-glow, rgba(253, 186, 116, 0.35));
+}
+.search-box input:not([disabled]):focus-visible {
+  outline: 2px solid transparent;
+  box-shadow: none;
+}
 :where(.nav-item, .btn-island, .btn-secondary, .btn-ghost, .icon-btn, .category-pill, .mobile-nav-tab, .sidebar-settings-link, .universe-scroll-cue, .search-box) {
   transition: transform .44s var(--fluid-ease), background-color .38s var(--fluid-ease-soft), border-color .38s var(--fluid-ease-soft), color .34s var(--fluid-ease-soft), box-shadow .48s var(--fluid-ease), opacity .36s var(--fluid-ease-soft), filter .40s var(--fluid-ease-soft);
 }
@@ -827,9 +838,13 @@ body:has(.orbit-discover) .ambient-grain { opacity: .035; }
   box-shadow: 0 10px 34px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.34), inset 0 -1px 0 rgba(255, 255, 255, 0.1);
 }
 .orbit-discover .universe-searchbar .search-box:focus-within {
-  border-color: rgba(255, 255, 255, 0.48);
+  border-color: var(--focus-ring-outer, #fdba74);
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, rgba(0, 0, 0, 0.42) 48%, rgba(0, 0, 0, 0.54) 100%);
-  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.1), 0 12px 36px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.34);
+  box-shadow:
+    0 0 0 2px var(--focus-ring-inner, #090b18),
+    0 0 0 4.5px var(--focus-ring-outer, #fdba74),
+    0 12px 36px rgba(0, 0, 0, 0.48),
+    inset 0 1px 0 rgba(255, 255, 255, 0.34);
 }
 .orbit-discover .universe-searchbar .search-box .search-icon {
   color: rgba(255, 255, 255, 0.86);

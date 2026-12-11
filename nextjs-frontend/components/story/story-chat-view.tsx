@@ -459,7 +459,7 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
                   )}
 
                   {editingId !== msg.id && (
-                    <div className="atlas-turn-actions opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-2 pt-0.5 text-text-muted text-[11px]">
+                    <div className="atlas-turn-actions opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-within:opacity-100 transition-opacity flex items-center gap-2 pt-0.5 text-text-muted text-[11px]">
                       <button
                         type="button"
                         onClick={() => {
@@ -506,7 +506,7 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
                       value={editText}
                       onChange={(e) => setEditText(e.target.value)}
                       rows={4}
-                      className="w-full rounded-lg border border-border-hairline bg-input p-2 text-xs text-text-primary focus:outline-none"
+                      className="w-full rounded-lg border border-border-hairline bg-input p-2 text-xs text-text-primary focus:border-accent"
                     />
                     <div className="flex justify-end gap-2">
                       <button type="button" className="btn-ghost btn-sm" onClick={() => setEditingId(null)}>
@@ -538,7 +538,7 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
                 )}
 
                 {editingId !== msg.id && (
-                  <div className="atlas-turn-actions opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-2 pt-0.5 text-text-muted text-[11px]">
+                  <div className="atlas-turn-actions opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-within:opacity-100 transition-opacity flex items-center gap-2 pt-0.5 text-text-muted text-[11px]">
                     {variants.length > 1 && (
                       <div className="flex items-center gap-1 rounded-md border border-border-hairline bg-input px-1.5 py-0.5 text-[10px]">
                         <button

@@ -13,6 +13,7 @@ import { CharacterCard } from './character-card';
 import { OrbitHero } from './orbit-hero';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { getShortcutMode, resolveNavigationShortcutAction } from '@/lib/keyboard-shortcuts';
 
 const CATEGORY_TABS = ['All Canon', 'Anime', 'Roleplay', 'Fantasy', 'Action', 'Slice of Life', 'Mystery', 'Mentor', 'Original'];
 
@@ -68,9 +69,11 @@ export function CharacterCatalog() {
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing) return;
+      if (event.isComposing) return;
       const active = document.activeElement;
-      if (event.key === '/' && !active?.closest('input, textarea, select, [contenteditable="true"]')) {
+      if (active?.closest('input, textarea, select, [contenteditable="true"]')) return;
+      const action = resolveNavigationShortcutAction(event, getShortcutMode());
+      if (action?.type === 'focus-search') {
         event.preventDefault();
         searchInputRef.current?.focus();
       }

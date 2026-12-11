@@ -42,6 +42,9 @@
   --accent-glow: none;
   --accent-secondary: #a2b7f5;
   --accent-chrome: #e8eaef;
+  --focus-ring-inner: #090b18;
+  --focus-ring-outer: #fdba74;
+  --focus-ring-glow: rgba(253, 186, 116, 0.35);
   --tw-rim: inset 0 1px 1px 0 rgba(255, 255, 255, 0.22);
 
   --success: #34d399;
@@ -112,6 +115,9 @@
   --accent-soft: rgba(255, 165, 130, 0.15);
   --accent-border: rgba(255, 165, 130, 0.45);
   --accent-glow: none;
+  --focus-ring-inner: #090b18;
+  --focus-ring-outer: #fdba74;
+  --focus-ring-glow: rgba(253, 186, 116, 0.35);
   --text-on-accent: #0d0d0d;
   --radius-shell: 22px;
   --radius-core: 16px;
@@ -542,10 +548,8 @@ textarea::placeholder {
 
 .form-input:focus,
 .form-textarea:focus {
-  outline: none;
   background: var(--bg-input-focus);
   border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--accent-soft);
 }
 
 .inline-input-group {
@@ -649,7 +653,6 @@ textarea::placeholder {
   font-weight: 500;
   cursor: pointer;
   color-scheme: dark;
-  outline: none;
   transition: border-color 0.25s ease, background-color 0.25s ease, box-shadow 0.25s ease, color 0.25s ease;
 }
 
@@ -660,7 +663,6 @@ textarea::placeholder {
 
 .select-control:focus {
   border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--accent-soft);
   background-color: var(--bg-core-elevated);
 }
 
@@ -697,7 +699,6 @@ textarea::placeholder {
   font-size: 0.83rem;
   font-weight: 500;
   cursor: pointer;
-  outline: none;
   white-space: nowrap;
   user-select: none;
   max-width: 100%;
@@ -724,7 +725,6 @@ textarea::placeholder {
 .custom-select-trigger:focus,
 .custom-select-trigger.active {
   border-color: var(--accent);
-  box-shadow: 0 0 0 2px var(--accent-soft);
   background: var(--bg-core-elevated);
 }
 

@@ -172,7 +172,7 @@ export function ChatDrawerHistory({
                       type="button"
                       disabled={pending}
                       onClick={(e) => handleDelete(e, sess.id)}
-                      className="opacity-0 group-hover:opacity-100 text-text-muted hover:text-rose-400 p-0.5 transition-opacity"
+                      className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus:opacity-100 focus-visible:opacity-100 text-text-muted hover:text-rose-400 p-0.5 rounded transition-opacity"
                       aria-label="Delete chat"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
