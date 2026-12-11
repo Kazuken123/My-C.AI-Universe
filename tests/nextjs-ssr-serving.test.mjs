@@ -10,15 +10,26 @@ const ROOT_DIR = path.resolve(__dirname, '..');
 const NEXT_DIR = path.join(ROOT_DIR, 'nextjs-frontend');
 const HAS_NEXT_BUILD = fs.existsSync(path.join(NEXT_DIR, '.next', 'BUILD_ID'));
 
+const HTML_ENTITY_MAP = {
+  '&amp;': '&',
+  '&lt;': '<',
+  '&gt;': '>',
+  '&quot;': '"',
+  '&#x27;': "'",
+  '&#39;': "'"
+};
+
 function decodeHtmlEntities(str) {
-  return String(str || '')
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#x27;/g, "'")
-    .replace(/&#39;/g, "'");
+  return String(str || '').replace(
+    /&(?:amp|lt|gt|quot|#x27|#39);/g,
+    (entity) => HTML_ENTITY_MAP[entity] || entity
+  );
 }
+
+test('decodeHtmlEntities decodes entities in a single pass without double-unescaping', () => {
+  assert.equal(decodeHtmlEntities('&amp;lt;script&amp;gt;'), '&lt;script&gt;');
+  assert.equal(decodeHtmlEntities('&lt;b&gt;&quot;A &amp; B&#39;s&#x27;&lt;/b&gt;'), `<b>"A & B's'</b>`);
+});
 
 test('build-app.mjs configures Next.js server build in web mode without NEXT_EXPORT_STATIC', () => {
   const buildScript = fs.readFileSync(path.join(NEXT_DIR, 'scripts', 'build-app.mjs'), 'utf8');
@@ -176,10 +187,16 @@ test(
       );
       assert.match(legacyStoryRes.headers.get('location') || '', /\/stories\/ssr-story-starlight$/);
 
-      // Express guards and API 404 remain ahead of Next.js
+      // Express guards, rate limiting, and API 404 remain ahead of Next.js
       const adminRes = await fetch(`${base}/admin`, { redirect: 'manual', headers: { Accept: 'text/html' } });
       assert.equal(adminRes.status, 302);
       assert.equal(adminRes.headers.get('location'), '/');
+      assert.ok(Number(adminRes.headers.get('x-ratelimit-limit')) > 0, '/admin should be rate-limited');
+
+      const responseLabRes = await fetch(`${base}/response-lab`, { redirect: 'manual', headers: { Accept: 'text/html' } });
+      assert.equal(responseLabRes.status, 302);
+      assert.equal(responseLabRes.headers.get('location'), '/');
+      assert.ok(Number(responseLabRes.headers.get('x-ratelimit-limit')) > 0, '/response-lab should be rate-limited');
 
       const missingApiRes = await fetch(`${base}/api/does-not-exist`);
       assert.equal(missingApiRes.status, 404);
