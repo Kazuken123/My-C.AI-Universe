@@ -9,11 +9,18 @@ export function formatCount(num?: number | string | null): string {
   return String(n);
 }
 
+const SAFE_AVATAR_URL_PATTERN =
+  /^(https?:\/\/|\/(?!\/)|data:image\/(png|jpeg|jpg|webp|gif);base64,)/i;
+
 export function resolveAvatarUrl(avatar?: string | null, name = 'Character'): string {
+  const fallback = `https://api.dicebear.com/9.x/adventurer/svg?seed=${encodeURIComponent(name.trim() || 'Hero')}`;
   if (!avatar || !avatar.trim()) {
-    return `https://api.dicebear.com/9.x/adventurer/svg?seed=${encodeURIComponent(name.trim() || 'Hero')}`;
+    return fallback;
   }
   const clean = avatar.trim();
+  if (!SAFE_AVATAR_URL_PATTERN.test(clean)) {
+    return fallback;
+  }
   if (clean.startsWith('/assets/avatars/')) {
     return `${clean}${clean.includes('?') ? '&' : '?'}v=5`;
   }
