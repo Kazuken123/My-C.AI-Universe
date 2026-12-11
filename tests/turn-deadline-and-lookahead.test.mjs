@@ -26,7 +26,8 @@ const { StoryDirectorService } = await import('../backend/services/story-directo
 const { APPRAISAL_LIMITS, validateAppraisal } = await import('../backend/services/appraisal.service.js');
 const { backgroundTaskRegistry } = await import('../backend/core/background-tasks.js');
 const { relationshipService } = await import('../backend/services/relationship.service.js');
-const { LIVE_TURN_DEADLINE_MS, createTurnDeadline } = await import('../backend/services/chat-turn/turn-deadline.js');
+const { LIVE_TURN_DEADLINE_MS, MAX_TURN_DEADLINE_MS, createTurnDeadline } = await import('../backend/services/chat-turn/turn-deadline.js');
+const { chatController } = await import('../backend/controllers/chat.controller.js');
 
 const db = getDatabase();
 after(closeDatabase);
@@ -506,4 +507,64 @@ test('7. StoryDirectorService.resolveTurnBeat consumes valid lookahead, discards
   assert.ok(maxConcurrent >= 2, `Expected parallel memory saves (maxConcurrent >= 2), got ${maxConcurrent}`);
   assert.deepEqual(saved.sort(), ['Bram: Third fact', 'First fact']);
   assert.equal(APPRAISAL_LIMITS.characterBackground, 1500);
+});
+
+test('createTurnDeadline clamps excessive/invalid budgets and ChatController strips turnDeadlineMs/signal from req.body', async () => {
+  const excessive = createTurnDeadline(999_999_999);
+  const invalid = createTurnDeadline(-50);
+  const nanBudget = createTurnDeadline(Number.NaN);
+  const valid = createTurnDeadline(250);
+  try {
+    assert.equal(excessive.budgetMs, MAX_TURN_DEADLINE_MS);
+    assert.equal(invalid.budgetMs, LIVE_TURN_DEADLINE_MS);
+    assert.equal(nanBudget.budgetMs, LIVE_TURN_DEADLINE_MS);
+    assert.equal(valid.budgetMs, 250);
+  } finally {
+    excessive.dispose();
+    invalid.dispose();
+    nanBudget.dispose();
+    valid.dispose();
+  }
+
+  let receivedInput = null;
+  const originalPipeline = chatController.pipeline;
+  chatController.pipeline = {
+    async executeTurn(input) {
+      receivedInput = input;
+      return { sessionId: 'sess_ctrl', response: 'ok' };
+    }
+  };
+  let jsonPayload = null;
+  const res = {
+    headersSent: false,
+    json(payload) {
+      jsonPayload = payload;
+      return payload;
+    },
+    status() {
+      return this;
+    }
+  };
+  try {
+    await chatController.sendChatMessage(
+      {
+        user: { id: 'u1' },
+        query: {},
+        headers: {},
+        body: {
+          charId: 'char_1',
+          message: 'hello',
+          turnDeadlineMs: 999_999_999,
+          signal: new AbortController().signal
+        }
+      },
+      res
+    );
+  } finally {
+    chatController.pipeline = originalPipeline;
+  }
+
+  assert.equal(jsonPayload?.sessionId, 'sess_ctrl');
+  assert.equal(receivedInput?.turnDeadlineMs, undefined);
+  assert.equal(receivedInput?.signal, undefined);
 });

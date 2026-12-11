@@ -235,6 +235,8 @@ export class ChatController extends BaseController {
           user: req.user || null,
           userId: req.user ? req.user.id : null,
           ...req.body,
+          turnDeadlineMs: undefined,
+          signal: undefined,
           stream: isStreaming
         },
         {

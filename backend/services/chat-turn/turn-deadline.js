@@ -1,6 +1,7 @@
 import { AIError } from '../../core/errors.js';
 
 export const LIVE_TURN_DEADLINE_MS = 5000;
+export const MAX_TURN_DEADLINE_MS = LIVE_TURN_DEADLINE_MS;
 export const MIN_FALLBACK_BUDGET_MS = 1000;
 
 /**
@@ -11,9 +12,14 @@ export const MIN_FALLBACK_BUDGET_MS = 1000;
  * @param {AbortSignal|null} [parentSignal=null]
  */
 export function createTurnDeadline(budgetMs = LIVE_TURN_DEADLINE_MS, parentSignal = null) {
-  const safeBudget = Number.isFinite(Number(budgetMs)) && Number(budgetMs) > 0
-    ? Math.floor(Number(budgetMs))
-    : LIVE_TURN_DEADLINE_MS;
+  const parsedBudget = Number(budgetMs);
+  let safeBudget = LIVE_TURN_DEADLINE_MS;
+  if (Number.isFinite(parsedBudget) && parsedBudget > 0) {
+    const flooredBudget = Math.floor(parsedBudget);
+    if (flooredBudget > 0 && flooredBudget <= MAX_TURN_DEADLINE_MS) {
+      safeBudget = flooredBudget;
+    }
+  }
 
   const controller = new AbortController();
   const startedAt = Date.now();
