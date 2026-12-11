@@ -188,15 +188,12 @@ test(
       assert.match(legacyStoryRes.headers.get('location') || '', /\/stories\/ssr-story-starlight$/);
 
       // Express guards, rate limiting, and API 404 remain ahead of Next.js
-      const adminRes = await fetch(`${base}/admin`, { redirect: 'manual', headers: { Accept: 'text/html' } });
-      assert.equal(adminRes.status, 302);
-      assert.equal(adminRes.headers.get('location'), '/');
-      assert.ok(Number(adminRes.headers.get('x-ratelimit-limit')) > 0, '/admin should be rate-limited');
-
-      const responseLabRes = await fetch(`${base}/response-lab`, { redirect: 'manual', headers: { Accept: 'text/html' } });
-      assert.equal(responseLabRes.status, 302);
-      assert.equal(responseLabRes.headers.get('location'), '/');
-      assert.ok(Number(responseLabRes.headers.get('x-ratelimit-limit')) > 0, '/response-lab should be rate-limited');
+      for (const adminPath of ['/admin', '/admin/', '/response-lab', '/response-lab/']) {
+        const guardedRes = await fetch(`${base}${adminPath}`, { redirect: 'manual', headers: { Accept: 'text/html' } });
+        assert.equal(guardedRes.status, 302, `${adminPath} should redirect unauthenticated HTML requests`);
+        assert.equal(guardedRes.headers.get('location'), '/');
+        assert.ok(Number(guardedRes.headers.get('x-ratelimit-limit')) > 0, `${adminPath} should be rate-limited`);
+      }
 
       const missingApiRes = await fetch(`${base}/api/does-not-exist`);
       assert.equal(missingApiRes.status, 404);

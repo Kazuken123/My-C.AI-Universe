@@ -281,11 +281,6 @@ export class ApplicationServer {
     });
 
     const adminWebRateLimiter = globalRateLimiter.middleware();
-    const rateLimitAdminWeb = (req, res, next) => {
-      if (req._adminWebRateLimited) return next();
-      req._adminWebRateLimited = true;
-      return adminWebRateLimiter(req, res, next);
-    };
 
     const requireAdminWebAccess = (req, res, next) => {
       optionalAuth(req, res, () => {
@@ -305,8 +300,8 @@ export class ApplicationServer {
         .replace(/\/+/g, '/')
         .replace(/[.\s]+$/, '');
 
-      if (/^\/(admin(\.html)?|js\/admin-page\.js|css\/admin\.css|response-lab(\.html)?)$/i.test(normalizedPath)) {
-        return rateLimitAdminWeb(req, res, () => requireAdminWebAccess(req, res, next));
+      if (/^\/(admin(\.html)?|js\/admin-page\.js|css\/admin\.css|response-lab(\.html)?)\/?$/i.test(normalizedPath)) {
+        return adminWebRateLimiter(req, res, () => requireAdminWebAccess(req, res, next));
       }
       return next();
     });
@@ -324,7 +319,7 @@ export class ApplicationServer {
       return res.send(`<!doctype html><html><head><meta charset="utf-8"><title>${fallbackTitle}</title></head><body><h1>${fallbackHeading}</h1></body></html>`);
     };
 
-    this.app.get(['/admin', '/admin.html'], rateLimitAdminWeb, requireAdminWebAccess, (req, res, next) => {
+    this.app.get(['/admin', '/admin.html'], (req, res, next) => {
       if (this.#hasNextBuild() && !this.staticWebDir) {
         if (req.path === '/admin.html') return res.redirect(302, '/admin');
         return next();
@@ -337,7 +332,7 @@ export class ApplicationServer {
       );
     });
 
-    this.app.get(['/response-lab', '/response-lab.html'], rateLimitAdminWeb, requireAdminWebAccess, (req, res, next) => {
+    this.app.get(['/response-lab', '/response-lab.html'], (req, res, next) => {
       if (this.#hasNextBuild() && !this.staticWebDir) {
         if (req.path === '/response-lab.html') return res.redirect(302, '/response-lab');
         return next();
