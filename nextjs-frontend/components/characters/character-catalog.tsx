@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { DiscoverModeNav } from '@/components/layout/discover-mode-nav';
 import {
@@ -22,18 +22,28 @@ function transitionCatalog(update: () => void) {
   else update();
 }
 
-export function CharacterCatalog() {
+export interface CharacterCatalogProps {
+  initialCharacters?: Character[] | null;
+  initialError?: string | null;
+}
+
+export function CharacterCatalog({
+  initialCharacters,
+  initialError = null,
+}: CharacterCatalogProps = {}) {
+  const hasInitialData = Array.isArray(initialCharacters);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const requestId = useRef(0);
-  const [characters, setCharacters] = useState<Character[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [characters, setCharacters] = useState<Character[]>(hasInitialData ? initialCharacters : []);
+  const [loading, setLoading] = useState(!hasInitialData && !initialError);
+  const [error, setError] = useState<string | null>(hasInitialData ? null : initialError);
   const [search, setSearch] = useState('');
   const [activeCategory, setActiveCategory] = useState('All Canon');
   const [sort, setSort] = useState<CharacterSortOption>('popular');
   const [enterDir, setEnterDir] = useState<DiscoverEnterDirection>('none');
+  const prevFiltersRef = useRef({ search: '', activeCategory: 'All Canon', sort: 'popular' as CharacterSortOption });
 
-  useLayoutEffect(() => {
+  useEffect(() => {
     const dir = consumeDiscoverTransition('characters');
     if (dir !== 'none') setEnterDir(dir);
   }, []);
@@ -61,10 +71,21 @@ export function CharacterCatalog() {
   }, [search, activeCategory, sort]);
 
   useEffect(() => {
+    const prev = prevFiltersRef.current;
+    const filtersChanged =
+      prev.search !== search ||
+      prev.activeCategory !== activeCategory ||
+      prev.sort !== sort;
+    prevFiltersRef.current = { search, activeCategory, sort };
+
+    if (!filtersChanged && (hasInitialData || Boolean(initialError))) {
+      return;
+    }
+
     const pendingRequests = requestId;
     const timer = setTimeout(fetchCharacters, 180);
     return () => { clearTimeout(timer); pendingRequests.current++; };
-  }, [fetchCharacters]);
+  }, [fetchCharacters, search, activeCategory, sort, hasInitialData, initialError]);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
