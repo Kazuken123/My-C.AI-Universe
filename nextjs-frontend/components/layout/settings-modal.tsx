@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation';
 import { useAuth } from '@/context/auth-context';
 import { api } from '@/lib/api';
 import { AvatarUploader } from '@/components/profile/avatar-uploader';
+import { ModalDialog } from '@/components/ui/modal-dialog';
 import { cn } from '@/lib/utils';
 import type { UserPersona } from '@/types/persona';
 
@@ -70,20 +71,6 @@ export function SettingsModal({ isOpen, onClose, onSaved }: SettingsModalProps) 
       cancelled = true;
     };
   }, [isOpen, user]);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, onClose]);
-
-  if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -151,20 +138,14 @@ export function SettingsModal({ isOpen, onClose, onSaved }: SettingsModalProps) 
   };
 
   return (
-    <div
+    <ModalDialog
       id="globalSettingsModal"
-      className="settings-modal-backdrop"
-      role="presentation"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+      isOpen={isOpen}
+      onClose={onClose}
+      variant="modal"
+      labelledBy="settingsModalTitle"
+      className="settings-modal-dialog"
     >
-      <div
-        className="settings-modal-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="settingsModalTitle"
-      >
         <header className="settings-modal-header">
           <div className="settings-modal-title-group">
             <span className="settings-modal-icon" aria-hidden="true">
@@ -372,7 +353,6 @@ export function SettingsModal({ isOpen, onClose, onSaved }: SettingsModalProps) 
             </form>
           </>
         )}
-      </div>
-    </div>
+    </ModalDialog>
   );
 }
