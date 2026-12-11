@@ -380,3 +380,96 @@ test('Slice 2: ChatTurnPipeline fixes pre-LLM rating leak, lost initial event, a
   const listed = pOk.listSessionStateMemories(afterSuccess);
   assert.equal(listed.length, 0);
 });
+
+test('Repository singletons are canonical across direct and index exports, and saveAll is removed', async () => {
+  const indexMod = await import('../backend/repositories/index.js');
+  const { characterRepository } = await import('../backend/repositories/CharacterRepository.js');
+  const { chatSessionRepository } = await import('../backend/repositories/ChatSessionRepository.js');
+  const { personaRepository } = await import('../backend/repositories/PersonaRepository.js');
+  const { memoryRepository } = await import('../backend/repositories/MemoryRepository.js');
+  const { storyRepository } = await import('../backend/repositories/StoryRepository.js');
+
+  assert.equal(indexMod.characterRepository, characterRepository);
+  assert.equal(indexMod.chatSessionRepository, chatSessionRepository);
+  assert.equal(indexMod.personaRepository, personaRepository);
+  assert.equal(indexMod.memoryRepository, memoryRepository);
+  assert.equal(indexMod.storyRepository, storyRepository);
+  assert.equal('resetRepository' in indexMod, false);
+
+  assert.equal(characterRepository.saveAll, undefined);
+  assert.equal(chatSessionRepository.saveAll, undefined);
+  assert.equal(personaRepository.saveAll, undefined);
+  assert.equal(memoryRepository.saveAll, undefined);
+});
+
+test('Consolidated save(), appendMessages(), and appendVariant() upserts and transactional rollback of character_memories deletes', async () => {
+  const { memoryRepository } = await import('../backend/repositories/MemoryRepository.js');
+  const f = await fixture();
+
+  // appendMessages() persists new messages, variants, and updated session metadata
+  const loaded = await repo.findById(f.session.id, f.user);
+  loaded.title = 'Updated via appendMessages';
+  const uMsg = loaded.addMessage({ role: 'user', content: 'First prompt' });
+  const aMsg = loaded.addMessage({ role: 'model', content: 'First answer' });
+  await repo.appendMessages(loaded, [uMsg, aMsg], {
+    events: [{ kind: 'turn', position: 2, messageId: aMsg.id, before: loaded.snapshotState() }]
+  });
+
+  // appendVariant() inserts a new variant and updates message content/selected index
+  const afterAppend = await repo.findById(f.session.id, f.user);
+  assert.equal(afterAppend.title, 'Updated via appendMessages');
+  assert.equal(afterAppend.messages.length, 3);
+  const targetMsg = afterAppend.messages[2];
+  const newVariant = targetMsg.addVariant('Second take');
+  targetMsg.selectVariant(1);
+  afterAppend.updatedAt = new Date().toISOString();
+  await repo.appendVariant(afterAppend, targetMsg, newVariant);
+
+  const afterVariant = await repo.findById(f.session.id, f.user);
+  assert.equal(afterVariant.messages[2].variants.length, 2);
+  assert.equal(afterVariant.messages[2].variants[1].text, 'Second take');
+  assert.equal(afterVariant.messages[2].content, 'Second take');
+  assert.equal(afterVariant.messages[2].selectedVariantIndex, 1);
+
+  // Seed session-scoped character_memories (conversation, story_summary, and manual)
+  await memoryRepository.save({
+    characterId: f.char,
+    sessionId: f.session.id,
+    visibility: 'session',
+    content: 'Extracted conversation memory',
+    source: 'conversation'
+  });
+  await memoryRepository.upsertStorySummary(f.char, f.session.id, 'Rolling summary text');
+  const manualMem = await memoryRepository.save({
+    characterId: f.char,
+    sessionId: f.session.id,
+    visibility: 'session',
+    content: 'User pinned manual memory',
+    source: 'manual'
+  });
+
+  // Rewind save() that fails after delegated character_memories delete must roll back all tables together
+  const toRewindFail = await repo.findById(f.session.id, f.user);
+  const rewindOpts = await repo.restoreStateAt(toRewindFail, 0);
+  toRewindFail.rewindToMessage(toRewindFail.messages[0].id);
+  await assert.rejects(
+    repo.save(toRewindFail, null, { ...rewindOpts, events: [{ kind: null, position: 0 }] })
+  );
+
+  const memsAfterFailedRewind = await db
+    .prepare('SELECT source FROM character_memories WHERE session_id = ? ORDER BY source ASC')
+    .all(f.session.id);
+  assert.deepEqual(memsAfterFailedRewind.map(r => r.source), ['conversation', 'manual', 'story_summary']);
+  assert.equal((await repo.findById(f.session.id, f.user)).messages.length, 3);
+
+  // Successful rewind deletes conversation + story_summary memories while preserving manual memory
+  const toRewindOk = await repo.findById(f.session.id, f.user);
+  const okOpts = await repo.restoreStateAt(toRewindOk, 0);
+  toRewindOk.rewindToMessage(toRewindOk.messages[0].id);
+  await repo.save(toRewindOk, null, okOpts);
+
+  const memsAfterOkRewind = await db
+    .prepare('SELECT id, source FROM character_memories WHERE session_id = ?')
+    .all(f.session.id);
+  assert.deepEqual(memsAfterOkRewind.map(r => r.id), [manualMem.id]);
+});
