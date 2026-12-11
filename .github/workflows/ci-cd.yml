@@ -39,15 +39,24 @@ jobs:
             nextjs-frontend/package-lock.json
       - name: Install backend dependencies
         run: npm ci
+      - name: Audit backend npm dependencies
+        run: npm audit --audit-level=high
       - name: Install frontend dependencies
         working-directory: nextjs-frontend
         run: npm ci
+      - name: Audit frontend npm dependencies
+        working-directory: nextjs-frontend
+        run: npm audit --audit-level=high
       - name: Check JavaScript syntax and architecture boundaries
         run: npm run check
       - name: Lint backend, shared, and scripts
         run: npm run lint
       - name: Check optional Python memory-service syntax
         run: python3 -c "import ast, pathlib; ast.parse(pathlib.Path('memory-service/memory_service.py').read_text(encoding='utf-8'))"
+      - name: Audit optional Python memory-service dependencies
+        run: |
+          python3 -m pip install --quiet pip-audit
+          pip-audit -r memory-service/requirements.txt --no-deps --disable-pip
       - name: Run all discovered regressions and isolated HTTP/SQLite tests
         run: npm test
         env:

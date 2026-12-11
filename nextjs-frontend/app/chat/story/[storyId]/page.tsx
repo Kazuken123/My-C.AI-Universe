@@ -3,9 +3,9 @@ import type { Metadata } from 'next';
 import { DynamicStoryChatClient } from './client-entry';
 
 interface StoryChatPageProps {
-  params: {
+  params: Promise<{
     storyId: string;
-  };
+  }>;
 }
 
 export function generateStaticParams() {
@@ -18,7 +18,8 @@ export const metadata: Metadata = {
     'Real-time multi-character interactive story powered by the Hybrid Two-Tier Story Director and live World State HUD.',
 };
 
-export default function StoryChatPage({ params }: StoryChatPageProps) {
+export default async function StoryChatPage({ params }: StoryChatPageProps) {
+  const { storyId } = await params;
   return (
     <Suspense
       fallback={
@@ -27,7 +28,7 @@ export default function StoryChatPage({ params }: StoryChatPageProps) {
         </div>
       }
     >
-      <DynamicStoryChatClient storyId={params.storyId} />
+      <DynamicStoryChatClient storyId={storyId} />
     </Suspense>
   );
 }
