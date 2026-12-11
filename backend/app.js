@@ -81,9 +81,13 @@ export class ApplicationServer {
 
     // Zero-DB liveness probe (exempt from CORS and rate limits for infra health checks)
     this.app.get('/healthz', (_req, res) => {
+      const renderCommit = typeof process.env.RENDER_GIT_COMMIT === 'string'
+        ? process.env.RENDER_GIT_COMMIT.trim()
+        : '';
       res.json({
         status: 'ok',
         service: 'my-cai-universe',
+        commit: renderCommit || null,
         uptimeSeconds: Math.floor(process.uptime()),
         timestamp: new Date().toISOString()
       });

@@ -79,11 +79,11 @@ jobs:
         run: npm run build
 
   deploy:
-    name: Request Render deployment
+    name: Request and verify Render deployment
     needs: ci
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     concurrency:
       group: render-production
       cancel-in-progress: false
@@ -121,4 +121,96 @@ jobs:
             --get --data-urlencode "ref=$GITHUB_SHA" \
             --output "$RUNNER_TEMP/render-deploy-response.json" \
             "$RENDER_DEPLOY_HOOK"
-          echo "Render accepted a deployment request for commit $GITHUB_SHA. Deployment health is not verified by this workflow." >> "$GITHUB_STEP_SUMMARY"
+          echo "Render accepted a deployment request for commit $GITHUB_SHA." >> "$GITHUB_STEP_SUMMARY"
+      - name: Verify live deployment health and frontend
+        if: steps.config.outputs.enabled == 'true' && steps.head.outputs.current == 'true'
+        env:
+          RENDER_PUBLIC_URL: ${{ vars.RENDER_PUBLIC_URL }}
+          EXPECTED_COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ -z "$RENDER_PUBLIC_URL" ]; then
+            echo "Post-deploy verification skipped: RENDER_PUBLIC_URL repository variable is not configured. Runtime health was not probed." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          BASE_URL="$RENDER_PUBLIC_URL"
+          while [[ "$BASE_URL" == */ ]]; do
+            BASE_URL="${BASE_URL%/}"
+          done
+
+          TMP_DIR="$(mktemp -d)"
+          trap 'rm -rf "$TMP_DIR"' EXIT
+
+          POLL_INTERVAL_SECONDS=15
+          MAX_WAIT_SECONDS=720
+          DEADLINE=$((SECONDS + MAX_WAIT_SECONDS))
+          ATTEMPT=0
+          COMMIT_MATCHED=false
+          LAST_STATUS="000"
+          LAST_COMMIT=""
+
+          echo "Polling ${BASE_URL}/healthz for commit ${EXPECTED_COMMIT} (timeout ${MAX_WAIT_SECONDS}s)..."
+          while [ "$SECONDS" -lt "$DEADLINE" ]; do
+            ATTEMPT=$((ATTEMPT + 1))
+            LAST_STATUS=$(curl -sS --connect-timeout 10 --max-time 20 \
+              -o "$TMP_DIR/healthz.json" -w '%{http_code}' \
+              "${BASE_URL}/healthz" || echo "000")
+            if [ "$LAST_STATUS" = "200" ]; then
+              LAST_COMMIT=$(jq -r '.commit // empty' "$TMP_DIR/healthz.json" 2>/dev/null || echo "")
+              echo "Attempt ${ATTEMPT}: /healthz HTTP 200 (commit=${LAST_COMMIT:-<null>})"
+              if [ "$LAST_COMMIT" = "$EXPECTED_COMMIT" ]; then
+                COMMIT_MATCHED=true
+                break
+              fi
+            else
+              echo "Attempt ${ATTEMPT}: /healthz HTTP ${LAST_STATUS}"
+            fi
+            sleep "$POLL_INTERVAL_SECONDS"
+          done
+
+          if [ "$COMMIT_MATCHED" != "true" ]; then
+            echo "::error::Timed out waiting for ${BASE_URL}/healthz to serve commit ${EXPECTED_COMMIT} (last status=${LAST_STATUS}, last commit=${LAST_COMMIT:-<null>})."
+            echo "Post-deploy verification failed: /healthz did not report commit \`$EXPECTED_COMMIT\` within ${MAX_WAIT_SECONDS}s (last HTTP ${LAST_STATUS}, commit \`${LAST_COMMIT:-null}\`)." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
+          API_HEALTH_OK=false
+          API_STATUS="000"
+          API_STATE=""
+          for attempt in 1 2 3; do
+            API_STATUS=$(curl -sS --connect-timeout 10 --max-time 20 \
+              -o "$TMP_DIR/api-health.json" -w '%{http_code}' \
+              "${BASE_URL}/api/health" || echo "000")
+            if [ "$API_STATUS" = "200" ]; then
+              API_STATE=$(jq -r '.status // empty' "$TMP_DIR/api-health.json" 2>/dev/null || echo "")
+              if [ "$API_STATE" = "healthy" ]; then
+                API_HEALTH_OK=true
+                break
+              fi
+            fi
+            echo "API health check attempt ${attempt}: HTTP ${API_STATUS} (status=${API_STATE:-<empty>})"
+            sleep 5
+          done
+
+          if [ "$API_HEALTH_OK" != "true" ]; then
+            echo "::error::${BASE_URL}/api/health failed readiness check (HTTP ${API_STATUS}, status=${API_STATE:-<empty>})."
+            echo "Post-deploy verification failed: /api/health returned HTTP ${API_STATUS} with status \`${API_STATE:-empty}\`." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
+          ROOT_STATUS=$(curl -sS --connect-timeout 10 --max-time 20 \
+            -H 'Accept: text/html' \
+            -D "$TMP_DIR/root.headers" \
+            -o "$TMP_DIR/root.body" \
+            -w '%{http_code}' \
+            "${BASE_URL}/" || echo "000")
+          ROOT_CONTENT_TYPE=$(grep -i '^content-type:' "$TMP_DIR/root.headers" | tail -n 1 | tr -d '\r' || echo "")
+
+          if [ "$ROOT_STATUS" != "200" ] || ! printf '%s\n' "$ROOT_CONTENT_TYPE" | grep -iqE '^content-type:[[:space:]]*text/html'; then
+            echo "::error::${BASE_URL}/ failed HTML smoke probe (HTTP ${ROOT_STATUS}, ${ROOT_CONTENT_TYPE:-missing Content-Type})."
+            echo "Post-deploy verification failed: / returned HTTP ${ROOT_STATUS} (${ROOT_CONTENT_TYPE:-missing Content-Type})." >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
+          echo "Post-deploy verification passed for commit \`$EXPECTED_COMMIT\`: /healthz (200, commit matched), /api/health (200, healthy), and / (200, text/html)." >> "$GITHUB_STEP_SUMMARY"

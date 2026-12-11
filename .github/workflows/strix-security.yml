@@ -42,10 +42,28 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
+          persist-credentials: false
 
-      - name: Install Strix
+      - name: Install Strix (version and SHA-256 pinned)
         if: steps.check-secrets.outputs.enabled == 'true'
-        run: curl -sSL https://strix.ai/install | bash
+        env:
+          STRIX_VERSION: '1.8.0'
+          STRIX_TARGET: 'linux-x86_64'
+          STRIX_SHA256: '9312cd1792da2bb897f240df5e6c4ab88ebc1e7e63112950e2236f56f0cd6e78'
+        run: |
+          set -euo pipefail
+          ARCHIVE="strix-${STRIX_VERSION}-${STRIX_TARGET}.tar.gz"
+          URL="https://github.com/usestrix/strix/releases/download/v${STRIX_VERSION}/${ARCHIVE}"
+          TMP_DIR="$(mktemp -d)"
+          trap 'rm -rf "$TMP_DIR"' EXIT
+          curl --fail --silent --show-error --location --connect-timeout 10 --max-time 120 \
+            --output "${TMP_DIR}/${ARCHIVE}" "$URL"
+          printf '%s  %s\n' "$STRIX_SHA256" "${TMP_DIR}/${ARCHIVE}" | sha256sum --check --strict -
+          tar -xzf "${TMP_DIR}/${ARCHIVE}" -C "$TMP_DIR" "strix-${STRIX_VERSION}-${STRIX_TARGET}"
+          mkdir -p "$HOME/.local/bin"
+          install -m 0755 "${TMP_DIR}/strix-${STRIX_VERSION}-${STRIX_TARGET}" "$HOME/.local/bin/strix"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/strix" --version
 
       - name: Run Strix headless scan
         if: steps.check-secrets.outputs.enabled == 'true'
