@@ -191,36 +191,6 @@ export class StoryLorebookEntry extends BaseEntity {
     this.arcScope = String(props.arcScope ?? props.arc_scope ?? '').trim();
   }
 
-  static sanitizeExpressions(raw, { strict = false } = {}) {
-    let source = raw;
-    if (typeof source === 'string') {
-      const trimmed = source.trim();
-      if (!trimmed) return {};
-      try {
-        source = JSON.parse(trimmed);
-      } catch {
-        if (strict) throw new ValidationError('Invalid cast expressions JSON', 'expressions');
-        return {};
-      }
-    }
-    if (!source || typeof source !== 'object' || Array.isArray(source)) {
-      return {};
-    }
-    const clean = {};
-    for (const [k, v] of Object.entries(source)) {
-      const key = String(k || '').trim().toLowerCase();
-      if (!ALLOWED_CAST_EXPRESSION_KEYS.has(key)) continue;
-      const val = String(v || '').trim();
-      if (!val) continue;
-      if (!isSafeImageRef(val)) {
-        if (strict) throw new ValidationError(`Invalid expression image URL for "${key}"`, 'expressions');
-        continue;
-      }
-      clean[key] = val;
-    }
-    return clean;
-  }
-
   validate() {
     if (!this.title) {
       throw new ValidationError('Lorebook entry title is required', 'title');
@@ -284,36 +254,6 @@ export class StoryMemory extends BaseEntity {
     this.sessionId = String(props.sessionId ?? props.session_id ?? '').trim();
     this.kind = String(props.kind || 'event').trim() || 'event';
     this.content = String(props.content || '').trim();
-  }
-
-  static sanitizeExpressions(raw, { strict = false } = {}) {
-    let source = raw;
-    if (typeof source === 'string') {
-      const trimmed = source.trim();
-      if (!trimmed) return {};
-      try {
-        source = JSON.parse(trimmed);
-      } catch {
-        if (strict) throw new ValidationError('Invalid cast expressions JSON', 'expressions');
-        return {};
-      }
-    }
-    if (!source || typeof source !== 'object' || Array.isArray(source)) {
-      return {};
-    }
-    const clean = {};
-    for (const [k, v] of Object.entries(source)) {
-      const key = String(k || '').trim().toLowerCase();
-      if (!ALLOWED_CAST_EXPRESSION_KEYS.has(key)) continue;
-      const val = String(v || '').trim();
-      if (!val) continue;
-      if (!isSafeImageRef(val)) {
-        if (strict) throw new ValidationError(`Invalid expression image URL for "${key}"`, 'expressions');
-        continue;
-      }
-      clean[key] = val;
-    }
-    return clean;
   }
 
   validate() {
@@ -432,36 +372,6 @@ export class Story extends BaseEntity {
       return true;
     }
     return false;
-  }
-
-  static sanitizeExpressions(raw, { strict = false } = {}) {
-    let source = raw;
-    if (typeof source === 'string') {
-      const trimmed = source.trim();
-      if (!trimmed) return {};
-      try {
-        source = JSON.parse(trimmed);
-      } catch {
-        if (strict) throw new ValidationError('Invalid cast expressions JSON', 'expressions');
-        return {};
-      }
-    }
-    if (!source || typeof source !== 'object' || Array.isArray(source)) {
-      return {};
-    }
-    const clean = {};
-    for (const [k, v] of Object.entries(source)) {
-      const key = String(k || '').trim().toLowerCase();
-      if (!ALLOWED_CAST_EXPRESSION_KEYS.has(key)) continue;
-      const val = String(v || '').trim();
-      if (!val) continue;
-      if (!isSafeImageRef(val)) {
-        if (strict) throw new ValidationError(`Invalid expression image URL for "${key}"`, 'expressions');
-        continue;
-      }
-      clean[key] = val;
-    }
-    return clean;
   }
 
   validate() {

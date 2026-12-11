@@ -19,11 +19,11 @@ assert.equal(
   'retrieve_relevant_memories phải dùng np.dot trên vector đã chuẩn hóa thay vì tính lại L2 norm'
 );
 
-// 3. Đảm bảo get_all_memories loại bỏ story_summary và cô lập session_id khi session_id là None
+// 3. Đảm bảo retrieve_relevant_memories loại bỏ story_summary và cô lập session_id khi session_id là None
 assert.equal(
-  pySource.includes("if (m.get('source') or m.get('metadata', {}).get('source')) != 'story_summary'"),
+  pySource.includes("if mem_source == 'story_summary':"),
   true,
-  'get_all_memories phải loại bỏ bản ghi nội bộ story_summary'
+  'retrieve_relevant_memories phải loại bỏ bản ghi nội bộ story_summary'
 );
 
 console.log('✅ [PASS] TASK-03: Dịch vụ Python Memory Service đã cô lập session, ghi file nguyên tử và tối ưu np.dot.');
