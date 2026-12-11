@@ -151,6 +151,7 @@ export class ApplicationServer {
       '/api/character/generate-expressions',
       '/api/character/parse-wiki'
     ], sensitiveEndpointLimiter.middleware());
+    this.app.post('/api/response-lab/trials/:id/batches', sensitiveEndpointLimiter.middleware());
 
     this.app.use(express.json({ limit: '7mb' }));
   }
