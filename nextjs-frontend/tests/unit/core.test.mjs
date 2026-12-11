@@ -212,7 +212,7 @@ test('M4: deduplicateSessionsByCharacter groups sessions by character and counts
 });
 
 test('EBAP-01: saved chats list stores rawSessions and deduplicates on render', async () => {
-  const { removeSessionById, deduplicateSessionsByCharacter } = await import('../../lib/chat-utils.ts');
+  const { removeSessionById } = await import('../../lib/chat-utils.ts');
   const { readFileSync } = await import('node:fs');
   const source = readFileSync(new URL('../../components/chat/saved-chats-list.tsx', import.meta.url), 'utf8');
 

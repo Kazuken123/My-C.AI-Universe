@@ -13,7 +13,7 @@ const cropperSource = fs.readFileSync(
 );
 
 // 1. Reuse #collectRateLimiterStats in getRateLimitStatus
-const rateLimitMethodMatch = adminSource.match(/getRateLimitStatus\(_req,\s*res\)\s*\{[\s\S]*?\n  \}/);
+const rateLimitMethodMatch = adminSource.match(/getRateLimitStatus\(_req,\s*res\)\s*\{[\s\S]*?\n {2}\}/);
 assert.notEqual(rateLimitMethodMatch, null);
 assert.equal(
   rateLimitMethodMatch[0].includes('this.#collectRateLimiterStats()'),

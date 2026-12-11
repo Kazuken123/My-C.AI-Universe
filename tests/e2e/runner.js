@@ -3,7 +3,7 @@
  * Executes Tiers 1-4 across public seams with unified telemetry and reporting.
  */
 
-import { BASE_URL, ensureServerRunning, teardownServer } from './helpers/test-client.js';
+import { ensureServerRunning, teardownServer } from './helpers/test-client.js';
 import { runTier1Tests } from './tier1-feature-coverage.test.js';
 import { runTier2Tests } from './tier2-boundary-cases.test.js';
 import { runTier3Tests } from './tier3-cross-feature.test.js';
@@ -20,9 +20,8 @@ async function main() {
   console.log(`  • Timestamp    : ${new Date().toISOString()}`);
   console.log('──────────────────────────────────────────────────────────────────\n');
 
-  let serverInfo = null;
   try {
-    serverInfo = await ensureServerRunning();
+    const serverInfo = await ensureServerRunning();
     if (serverInfo.started) {
       console.log('📡 In-process server initialized on port 3000 for E2E execution.\n');
     } else {

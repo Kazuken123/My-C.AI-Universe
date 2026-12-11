@@ -256,9 +256,9 @@ test('exact-context rejections from another trial are remembered without leaking
   const earlierCandidates = earlier.batches.at(-1).candidates;
   earlier = await rate(earlier, [earlierCandidates[0].id]);
   const acceptedId = earlierCandidates[0].id, rejectedIds = earlierCandidates.slice(1).map(c => c.id);
-  let unrelated = await start(await newTrial('Why did you dismiss my opinion?'));
+  const unrelated = await start(await newTrial('Why did you dismiss my opinion?'));
   const unrelatedIds = unrelated.batches.at(-1).candidates.map(c => c.id);
-  unrelated = await rate(unrelated, []);
+  await rate(unrelated, []);
   const foreignLab = await service.repo.create({ ...structuredClone(lab), id: 'foreign-context-collision' }, stranger.user.id);
   await service.repo.createTrial({ id: 'foreign-context-collision-trial', labId: foreignLab.id,
     context: foreignLab.snapshot, contextHash: earlier.contextHash, message, prepared: null, createdAt: new Date().toISOString(),

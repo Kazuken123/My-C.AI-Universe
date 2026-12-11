@@ -3,8 +3,6 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { SHADER_SOURCES, createParticles, mountUniverseScene, initUniverseScenes } from '../nextjs-frontend/lib/scene/universe-scene.js';
 
-const source = readFileSync(new URL('../nextjs-frontend/lib/scene/universe-scene.js', import.meta.url), 'utf8');
-
 function harness({ width = 600, height = 400, unavailable = false, contextThrows = false, shaderFails = false, framebufferFails = false, paused = false, reducedMotion = false, fallbackOnly = false } = {}) {
   const frames = new Map();
   const observers = [];

@@ -75,11 +75,13 @@ test('1. Story Mode turn rejects with real Gemini AIError instead of saving fake
       gemini: {
         providerName: 'gemini',
         async generateChat() { throw new AIError('Gemini quota exceeded', 429); },
+        // eslint-disable-next-line require-yield
         async *generateChatStream() { throw new AIError('Gemini quota exceeded', 429); }
       },
       ollama: {
         providerName: 'ollama',
         async generateChat() { throw new Error('fetch failed'); },
+        // eslint-disable-next-line require-yield
         async *generateChatStream() { throw new Error('fetch failed'); }
       }
     }

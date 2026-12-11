@@ -27,7 +27,7 @@ import { Character } from '../backend/models/Character.js';
 import { UserPersona } from '../backend/models/UserPersona.js';
 import { User } from '../backend/models/User.js';
 import { CharacterMemory } from '../backend/models/CharacterMemory.js';
-import { ChatSession, ChatMessage, MessageVariant } from '../backend/models/ChatSession.js';
+import { ChatSession } from '../backend/models/ChatSession.js';
 import { RESERVED_USERNAMES, authService, AuthService } from '../backend/services/auth.service.js';
 import { extractClientIp } from '../backend/middlewares/security.js';
 import { BaseController } from '../backend/controllers/BaseController.js';
