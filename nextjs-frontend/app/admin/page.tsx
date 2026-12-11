@@ -1,5 +1,6 @@
 import React from 'react';
 import type { Metadata } from 'next';
+import '@/app/admin.css';
 import AdminClientPage from './client-entry';
 
 export const metadata: Metadata = {
