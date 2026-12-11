@@ -7,41 +7,69 @@
 
 :root,
 [data-theme="higgsfield"] {
-  --font-display: 'General Sans', 'Cabinet Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  --font-sans: 'Onest', 'Satoshi', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  --font-mono: 'JetBrains Mono', monospace;
-  --font-serif: 'Instrument Serif', Georgia, serif;
+  color-scheme: dark;
 
+  --font-display: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-sans: var(--font-display);
+  --font-mono: 'JetBrains Mono', monospace;
+  --font-serif: 'Newsreader', Georgia, serif;
+  --font-heading: var(--font-display);
+  --font-body: var(--font-sans);
+  font-family: var(--font-sans);
+
+  --dur-xs: 150ms;
+  --dur-s: 400ms;
+  --dur-m: 800ms;
+  --dur-l: 1200ms;
+  --ease-decel: cubic-bezier(0.25, 1, 0.5, 1);
+  --ease-cinema: cubic-bezier(0.76, 0, 0.24, 1);
   --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
-  --ease-glow: cubic-bezier(0.22, 1, 0.36, 1);
-  --ease-tactile: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-glow: cubic-bezier(0.25, 0.1, 0.25, 1);
+  --ease-tactile: cubic-bezier(0.23, 1, 0.32, 1);
+  --orbit-ease: cubic-bezier(.16, 1, .3, 1);
+  --fluid-ease: cubic-bezier(.16, 1, .3, 1);
+  --fluid-ease-soft: cubic-bezier(.25, 1, .5, 1);
+  --atlas-press: 150ms;
+  --atlas-panel: 220ms;
+  --atlas-ease: cubic-bezier(.22, .75, .22, 1);
   --tw-rim: inset 0 1px 1px 0 rgba(255, 255, 255, 0.22);
 
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
 
-  /* GetLayers Cinema Defaults */
-  --bg-canvas: #060606;
-  --bg-canvas-mesh: radial-gradient(circle at 20% -10%, rgba(255, 165, 130, 0.12), transparent 52%),
-                    radial-gradient(circle at 82% 18%, rgba(162, 183, 245, 0.08), transparent 45%),
-                    #060606;
-  --bg-shell: rgba(255, 255, 255, 0.025);
-  --bg-core: #0d0d0d;
-  --bg-core-elevated: #141414;
-  --bg-input: #111113;
-  --bg-input-focus: #17171a;
-  --bg-rail: rgba(9, 9, 10, 0.92);
+  /* Higgsfield Dark Cosmos Canonical Tokens */
+  --bg-canvas: #090b18;
+  --bg-canvas-mesh: radial-gradient(ellipse at 90% 0, #34215e50, transparent 60%), #090b18;
+  --bg-shell: #17192d;
+  --bg-core: #121427;
+  --bg-core-elevated: #1c1d36;
+  --bg-secondary: #1c1d36;
+  --bg-card-hover: #25213d;
+  --bg-input: #101225;
+  --bg-input-focus: #1d1b36;
+  --bg-rail: #0e1020;
 
-  --accent: #ffa582;
-  --accent-hover: #ffbea2;
-  --accent-soft: rgba(255, 165, 130, 0.14);
-  --accent-border: rgba(255, 165, 130, 0.42);
+  --accent: #c4b5fd;
+  --accent-hover: #ddd4ff;
+  --accent-soft: #c4b5fd12;
+  --accent-border: #c4b5fd55;
   --accent-glow: none;
-  --text-on-accent: #0d0d0d;
+  --accent-secondary: #79c9ef;
+  --accent-chrome: #e8e5ff;
+  --text-on-accent: #171126;
 
-  --text-primary: #f5f5f7;
-  --text-secondary: #b4b4be;
-  --text-muted: #9494a0;
+  --success: #34d399;
+  --warning: #fbbf24;
+  --danger: #f87171;
+
+  --text-primary: #f4f2ff;
+  --text-secondary: #b7b6ce;
+  --text-muted: #9695b3;
   --text-faint: #787884;
 
   --radius-shell: 22px;
@@ -51,18 +79,19 @@
   --radius-sm: 8px;
   --radius-pill: 9999px;
 
-  --shadow-card: 0 8px 14px -4px rgba(0, 0, 0, 0.72);
-  --shadow-card-hover: 0 10px 14px -4px rgba(0, 0, 0, 0.85);
-  --inner-highlight: var(--tw-rim);
+  --shadow-ambient: 0 16px 48px #0002;
+  --shadow-card: 0 8px 24px #0001;
+  --shadow-card-hover: 0 10px 14px -3px rgba(0, 0, 0, 0.85);
+  --inner-highlight: inset 0 1px 1px 0 rgba(255, 255, 255, 0.16);
 
-  --border-hairline: rgba(255, 255, 255, 0.08);
-  --border-subtle: rgba(255, 255, 255, 0.14);
-  --border-strong: rgba(255, 255, 255, 0.28);
+  --border-hairline: #d9d5ff14;
+  --border-subtle: #d9d5ff22;
+  --border-strong: #d9d5ff40;
 
-  --user-bubble: #181617;
-  --user-bubble-border: rgba(255, 165, 130, 0.32);
-  --ai-bubble: #111113;
-  --ai-bubble-border: rgba(255, 255, 255, 0.09);
+  --user-bubble: #29213f;
+  --user-bubble-border: #c4b5fd33;
+  --ai-bubble: #111326;
+  --ai-bubble-border: #d9d5ff14;
   --sidebar-backdrop: blur(28px);
 }
 

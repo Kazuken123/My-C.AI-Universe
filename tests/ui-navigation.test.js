@@ -332,11 +332,12 @@ test('pointer return during the closing morph cancels the hide timer', () => {
   assert.equal(h.trigger.getAttribute('aria-expanded'), 'true');
 });
 
-test('shared Orbit styles use single-source shims and no Next public/js mirrors remain', () => {
+test('shared Orbit styles import directly from styles/ with no app/*.css shims or public/js mirrors', () => {
+  const layoutSrc = fs.readFileSync(new URL('../nextjs-frontend/app/layout.tsx', import.meta.url), 'utf8');
   for (const name of ['orbit', 'atlas', 'atlas-chat', 'atlas-scene']) {
-    const nextCss = fs.readFileSync(new URL(`../nextjs-frontend/app/${name}.css`, import.meta.url), 'utf8').trim();
-    assert.equal(nextCss, `@import '../styles/${name}.css';`);
+    assert.equal(fs.existsSync(new URL(`../nextjs-frontend/app/${name}.css`, import.meta.url)), false);
     assert.equal(fs.existsSync(new URL(`../nextjs-frontend/styles/${name}.css`, import.meta.url)), true);
+    assert.ok(layoutSrc.includes(`../styles/${name}.css`), `layout.tsx must import ../styles/${name}.css`);
   }
   for (const file of ['ambient-canvas.js', 'loading-bar.js', 'orbit-motion.js', 'universe-scene.js']) {
     assert.equal(fs.existsSync(new URL(`../nextjs-frontend/public/js/${file}`, import.meta.url)), false);
@@ -397,16 +398,11 @@ test('single-mode higgsfield theme removes extra theme rules and toggle buttons'
   const forbiddenThemeRe = /\[data-theme="(era-day|vanguard|editorial|telemetry)"\]/;
   for (const file of [
     'nextjs-frontend/styles/orbit.css',
-    'nextjs-frontend/app/orbit.css',
     'nextjs-frontend/styles/chat.css',
-    'nextjs-frontend/app/chat.css',
     'nextjs-frontend/styles/base.css',
-    'nextjs-frontend/app/base.css',
     'nextjs-frontend/styles/dashboard.css',
-    'nextjs-frontend/app/dashboard.css',
     'nextjs-frontend/styles/auth.css',
     'nextjs-frontend/styles/personas.css',
-    'nextjs-frontend/app/personas.css',
     'nextjs-frontend/app/globals.css',
   ]) {
     const css = fs.readFileSync(new URL('../' + file, import.meta.url), 'utf8');

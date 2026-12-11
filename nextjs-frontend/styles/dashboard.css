@@ -6,16 +6,6 @@
    MAIN WORKSPACE & TOP COMMAND BAR (design-taste-frontend Section 4.7)
    ============================================================================ */
 
-.view-panel {
-  display: none;
-  min-height: 100%;
-}
-
-.view-panel.active {
-  display: block;
-  animation: viewReveal 0.2s var(--ease-out);
-}
-
 @keyframes viewReveal {
   from {
     opacity: 0;
@@ -117,66 +107,9 @@
   color: var(--text-muted);
 }
 
-
 /* ============================================================================
    EDITORIAL SPLIT HERO (GetLayers Cinema & design-taste-frontend 4.7)
    ============================================================================ */
-.hero-shell {
-  margin-bottom: 22px;
-  box-shadow: var(--shadow-ambient);
-}
-
-.hero-split-grid {
-  display: grid;
-  grid-template-columns: 1.15fr 0.85fr;
-  gap: 22px;
-  padding: 20px 24px;
-  align-items: center;
-  position: relative;
-  overflow: hidden;
-  background:
-    radial-gradient(650px circle at 12% 15%, var(--accent-soft), transparent 65%),
-    var(--bg-core);
-}
-
-.hero-copy-col {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 16px;
-}
-
-.eyebrow-pill {
-  display: inline-flex;
-  align-items: center;
-  padding: 4px 11px;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--accent-border);
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-family: var(--font-mono);
-  font-size: 0.75rem;
-  font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-}
-
-.hero-display-title {
-  font-family: var(--font-display);
-  font-size: clamp(1.4rem, 2vw, 1.95rem);
-  font-weight: 800;
-  letter-spacing: -0.035em;
-  line-height: 1.15;
-  text-wrap: balance;
-  color: var(--text-primary);
-}
-
-.hero-subtext {
-  font-size: 0.88rem;
-  line-height: 1.48;
-  color: var(--text-secondary);
-  max-width: 52ch;
-}
 
 .hero-actions {
   display: flex;
@@ -190,308 +123,12 @@
    FEATURED CHARACTER SPOTLIGHT DOSSIER (HERO RIGHT COLUMN)
    High-End Glassmorphic Visual Card with Telemetry Capsules
    ============================================================================ */
-.hero-spotlight-dossier {
-  position: relative;
-  background: linear-gradient(145deg, rgba(22, 22, 24, 0.94) 0%, rgba(13, 13, 15, 0.98) 100%);
-  border: 0;
-  border-radius: var(--radius-shell);
-  padding: 22px 24px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  cursor: pointer;
-  box-shadow: var(--tw-rim);
-  transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1),
-              box-shadow 0.35s ease,
-              filter 0.28s ease;
-  overflow: hidden;
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-}
-
-.hero-spotlight-dossier::before {
-  content: '';
-  position: absolute;
-  top: -30%;
-  right: -25%;
-  width: 240px;
-  height: 240px;
-  background: radial-gradient(circle, var(--accent-soft) 0%, transparent 70%);
-  pointer-events: none;
-  border-radius: 50%;
-  transition: opacity 0.35s ease;
-}
-
-.hero-spotlight-dossier:hover {
-  box-shadow: inset 0 1px 1px 0 rgba(255, 255, 255, 0.28);
-  transform: translateY(-3px);
-  filter: brightness(1.03);
-}
-
-.dossier-header-strip {
-  display: flex;
-  align-items: center;
-  gap: 20px;
-  position: relative;
-  z-index: 1;
-}
-
-.dossier-avatar-wrap {
-  position: relative;
-  flex-shrink: 0;
-  width: 124px;
-  height: 124px;
-  min-width: 124px;
-  aspect-ratio: 1 / 1;
-  border-radius: 22px;
-  overflow: hidden;
-  isolation: isolate;
-  -webkit-mask-image: -webkit-radial-gradient(white, black);
-  mask-image: radial-gradient(white, black);
-  background: radial-gradient(circle at 50% 30%, rgba(255, 165, 130, 0.22) 0%, rgba(18, 18, 20, 0.98) 100%);
-  border: 1.5px solid rgba(255, 165, 130, 0.42);
-  box-shadow: 0 8px 14px -4px rgba(0, 0, 0, 0.65), var(--tw-rim);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.dossier-avatar {
-  width: 100%;
-  height: 100%;
-  border-radius: inherit;
-  object-fit: cover;
-  object-position: center top;
-  display: block;
-  transition: transform 0.3s ease, filter 0.3s ease;
-  image-rendering: auto;
-  image-rendering: smooth;
-  transform: translate3d(0, 0, 0);
-  backface-visibility: hidden;
-}
-
-.hero-spotlight-dossier:hover .dossier-avatar {
-  transform: scale(1.04);
-}
-
-.dossier-live-dot {
-  position: absolute;
-  bottom: 4px;
-  right: 4px;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: var(--success);
-  border: 2.5px solid #0d0d0d;
-  z-index: 2;
-}
-
-.dossier-header-meta {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.dossier-badge-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.dossier-creator-badge {
-  font-family: var(--font-mono);
-  font-size: 0.74rem;
-  color: var(--text-muted);
-  letter-spacing: 0.04em;
-}
-
-.dossier-name {
-  font-family: var(--font-display);
-  font-size: 1.35rem;
-  font-weight: 800;
-  letter-spacing: -0.025em;
-  color: #ffffff;
-  line-height: 1.15;
-}
-
-.dossier-tagline {
-  font-size: 0.82rem;
-  color: var(--text-secondary);
-  line-height: 1.35;
-  display: -webkit-box;
-  -webkit-line-clamp: 1;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.dossier-bio {
-  position: relative;
-  background: rgba(255, 255, 255, 0.03);
-  border: 0;
-  border-radius: 12px;
-  padding: 10px 14px;
-  font-size: 0.82rem;
-  line-height: 1.48;
-  color: #d4d4d8;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  transition: background-color 0.25s ease;
-  font-style: italic;
-}
-
-.hero-spotlight-dossier:hover .dossier-bio {
-  background: rgba(255, 255, 255, 0.05);
-}
-
-.dossier-quote-mark {
-  color: var(--accent);
-  font-size: 1.05rem;
-  font-weight: 700;
-  margin-right: 3px;
-  font-style: normal;
-}
-
-.dossier-stats-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
-}
-
-.dossier-meta-card {
-  background: rgba(255, 255, 255, 0.03);
-  border: 0;
-  border-radius: 12px;
-  padding: 8px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  transition: background-color 0.2s ease;
-}
-
-.hero-spotlight-dossier:hover .dossier-meta-card {
-  background: rgba(255, 255, 255, 0.05);
-}
-
-.dossier-meta-label {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  font-family: var(--font-mono);
-  font-size: 0.74rem;
-  font-weight: 600;
-  color: var(--text-muted);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-}
-
-.dossier-meta-label i {
-  font-size: 0.8rem;
-  color: var(--accent);
-}
-
-.dossier-meta-val {
-  font-family: var(--font-display);
-  font-size: 1.05rem;
-  font-weight: 700;
-  color: #f4f4f5;
-  letter-spacing: -0.01em;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.dossier-footer-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding-top: 10px;
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
-  margin-top: -2px;
-}
-
-.dossier-tags-wrap {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.dossier-pill-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 8px;
-  border-radius: var(--radius-pill);
-  background: rgba(255, 255, 255, 0.03);
-  border: 1px solid rgba(255, 255, 255, 0.07);
-  font-family: var(--font-mono);
-  font-size: 0.74rem;
-  color: var(--text-secondary);
-}
-
-.dossier-cta-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-family: var(--font-mono);
-  font-size: 0.75rem;
-  font-weight: 600;
-  color: var(--accent-hover);
-  letter-spacing: 0.04em;
-  transition: color 0.2s ease;
-}
-
-.dossier-cta-btn i {
-  transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.hero-spotlight-dossier:hover .dossier-cta-btn i {
-  transform: translate(2px, -2px);
-  color: #ffffff;
-}
-
-.hero-spotlight-dossier:hover .dossier-cta-btn {
-  color: #ffffff;
-}
 
 /* ============================================================================
    CATEGORY PILLS & SECTION HEADERS
    ============================================================================ */
 .section-block {
   margin-bottom: 36px;
-}
-
-.section-header {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  margin-bottom: 16px;
-}
-
-.section-title {
-  font-family: var(--font-display);
-  font-size: 1.25rem;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-}
-
-.section-meta-link {
-  font-size: 0.8rem;
-  color: var(--text-secondary);
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.section-meta-link:hover {
-  color: var(--accent);
 }
 
 .roster-filter-bar {
@@ -553,20 +190,6 @@
   grid-column: span 4;
 }
 
-.bento-cell.bento-wide {
-  grid-column: span 8;
-}
-
-.bento-cell.bento-half {
-  grid-column: span 6;
-}
-
-.continue-bento-row {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 16px;
-}
-
 /* Double-Bezel Character Card */
 .cai-card {
   display: flex;
@@ -593,10 +216,6 @@
   display: flex;
   gap: 15px;
   align-items: flex-start;
-}
-
-.bento-wide .cai-card-top {
-  gap: 22px;
 }
 
 .cai-avatar-wrap {
@@ -645,24 +264,9 @@
   transform: scale(1.04);
 }
 
-.bento-wide .cai-avatar-wrap {
-  width: 104px;
-  height: 104px;
-  min-width: 104px;
-  aspect-ratio: 1 / 1;
-  border-radius: 22px;
-}
-
 .cai-card-info {
   flex: 1;
   min-width: 0;
-}
-
-.cai-card-header-line {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
 }
 
 .cai-card-name {
@@ -674,10 +278,6 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.bento-wide .cai-card-name {
-  font-size: 1.28rem;
 }
 
 .cai-card-creator {
@@ -692,20 +292,6 @@
   color: var(--text-secondary);
   line-height: 1.5;
   margin-top: 6px;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.cai-card-dialogue-preview {
-  font-size: 0.8rem;
-  line-height: 1.5;
-  color: var(--text-secondary);
-  background: var(--bg-canvas);
-  border: 1px solid var(--border-hairline);
-  border-radius: var(--radius-sm);
-  padding: 10px 12px;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -733,12 +319,6 @@
   color: var(--text-primary);
 }
 
-.double-bezel-shell.card-shell:hover .btn-primary {
-  background: var(--accent-hover);
-  border-color: var(--accent-hover);
-  filter: brightness(1.08);
-}
-
 .cai-card-footer {
   display: flex;
   align-items: center;
@@ -749,8 +329,7 @@
   gap: 8px;
 }
 
-.cai-card-stats,
-.card-stats {
+.cai-card-stats {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -760,13 +339,6 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   flex-shrink: 0;
-}
-
-.stat-item {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  white-space: nowrap;
 }
 
 .like-btn {
@@ -807,42 +379,20 @@
   transition-duration: 0.1s;
 }
 
-.cai-card-actions,
-.card-actions {
+.cai-card-actions {
   display: flex;
   align-items: center;
   gap: 6px;
   flex-shrink: 0;
 }
 
-.cai-card-actions .btn-secondary,
-.card-actions .btn-secondary {
+.cai-card-actions .btn-secondary {
   white-space: nowrap;
 }
 
 /* ============================================================================
    RESPONSIVE MOBILE RULES (DASHBOARD & DIRECTORY)
    ============================================================================ */
-@media (max-width: 900px) {
-  .hero-split-grid {
-    grid-template-columns: 1fr;
-    padding: 24px 20px;
-    gap: 24px;
-  }
-
-  .hero-display-title {
-    font-size: 1.75rem;
-    line-height: 1.25;
-  }
-
-  .hero-subtext {
-    font-size: 0.88rem;
-  }
-
-  .hero-Featured-col {
-    width: 100%;
-  }
-}
 
 @media (max-width: 768px) {
   .discover-topbar {
@@ -874,8 +424,7 @@
     width: 100%;
   }
 
-  .search-controls .select-wrap .select-control,
-  .search-controls .select-wrap .custom-select-trigger {
+  .search-controls .select-wrap .select-control {
     width: 100%;
     min-height: 44px;
   }
@@ -902,11 +451,6 @@
     padding: 0 16px;
     font-size: 0.82rem;
   }
-
-  .continue-bento-row {
-    grid-template-columns: 1fr;
-    gap: 12px;
-  }
 }
 
 @media (max-width: 640px) {
@@ -928,37 +472,13 @@
     gap: 14px;
   }
 
-  .bento-cell,
-  .bento-cell.bento-wide,
-  .bento-cell.bento-half {
+  .bento-cell {
     grid-column: span 1 !important;
-  }
-
-  .cai-card-core {
-    padding: 18px 16px;
-  }
-
-  .cai-card-avatar {
-    width: 52px;
-    height: 52px;
-  }
-
-  .cai-card-title {
-    font-size: 1.05rem;
   }
 
   .cai-card-footer {
     flex-wrap: wrap;
     gap: 10px;
-  }
-
-  .card-actions {
-    width: 100%;
-    justify-content: flex-end;
-  }
-
-  .card-actions .btn-primary {
-    min-height: 40px;
   }
 }
 
@@ -968,9 +488,7 @@
     gap: 16px;
   }
 
-  .bento-cell,
-  .bento-cell.bento-wide,
-  .bento-cell.bento-half {
+  .bento-cell {
     grid-column: span 1 !important;
   }
 }

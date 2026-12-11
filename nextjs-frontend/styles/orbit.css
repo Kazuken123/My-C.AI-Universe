@@ -1,48 +1,5 @@
 /* Orbit Studio. Shared by the Express and Next.js interfaces. */
 @import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@1,400;1,500&family=JetBrains+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&family=Newsreader:ital,wght@0,400;0,500;1,400;1,500&display=swap');
-
-:root {
-  --font-display: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  --font-sans: var(--font-display);
-  --font-serif: 'Newsreader', Georgia, serif;
-  --orbit-ease: cubic-bezier(.16, 1, .3, 1);
-  --fluid-ease: cubic-bezier(.16, 1, .3, 1);
-  --fluid-ease-soft: cubic-bezier(.25, 1, .5, 1);
-}
-[data-theme="higgsfield"] {
-  color-scheme: dark;
-  --bg-canvas: #090b18;
-  --bg-canvas-mesh: radial-gradient(ellipse at 90% 0, #34215e50, transparent 60%), #090b18;
-  --bg-core: #121427;
-  --bg-core-elevated: #1c1d36;
-  --bg-secondary: #1c1d36;
-  --bg-shell: #17192d;
-  --bg-card-hover: #25213d;
-  --bg-rail: #0e1020;
-  --bg-input: #101225;
-  --bg-input-focus: #1d1b36;
-  --text-primary: #f4f2ff;
-  --text-secondary: #b7b6ce;
-  --text-muted: #9695b3;
-  --text-on-accent: #171126;
-  --accent: #c4b5fd;
-  --accent-hover: #ddd4ff;
-  --accent-soft: #c4b5fd12;
-  --accent-border: #c4b5fd55;
-  --accent-secondary: #79c9ef;
-  --accent-chrome: #e8e5ff;
-  --border-hairline: #d9d5ff14;
-  --border-subtle: #d9d5ff22;
-  --border-strong: #d9d5ff40;
-  --user-bubble: #29213f;
-  --user-bubble-border: #c4b5fd33;
-  --ai-bubble: #111326;
-  --ai-bubble-border: #d9d5ff14;
-  --shadow-ambient: 0 16px 48px #0002;
-  --shadow-card: 0 8px 24px #0001;
-  --font-heading: var(--font-display);
-  --font-body: var(--font-sans);
-}
 [data-theme="higgsfield"] body::before { background: radial-gradient(ellipse at 85% 12%, #8c74df0c, transparent 65%); }
 [data-theme="higgsfield"] .ambient-motion-canvas { opacity: .14; }
 [data-theme="higgsfield"] .double-bezel-core { background: var(--bg-core); }
@@ -58,7 +15,6 @@
 .sidebar .sidebar-header-sub { margin-top: 18px; }
 .sidebar .nav-item { min-height: 46px; border-radius: 10px; font-size: .85rem; }
 [data-theme="higgsfield"] .nav-item.active { color: #ffffff; background: rgba(255, 255, 255, 0.1); border-color: rgba(255, 255, 255, 0.16); }
-.sidebar .sidebar-quick-chat-btn { font-size: .78rem; }
 [data-theme="higgsfield"] .btn-island { background: #ffffff; color: #09090b; box-shadow: none; border: 1px solid #ffffff; }
 [data-theme="higgsfield"] .btn-island .btn-island-icon { background: #09090b; color: #ffffff; box-shadow: none; }
 [data-theme="higgsfield"] .auth-launch-btn { color: #fafafa; background: #141416; border-color: rgba(255, 255, 255, 0.14); }
@@ -73,21 +29,6 @@
 }
 .nav-item:hover { transform: translate3d(4px, 0, 0); }
 .orbit-discover { max-width: 1560px; padding: 0 44px 44px; }
-.orbit-topbar {
-  position: sticky; top: 0; z-index: 15; min-height: 84px; max-height: none;
-  padding: 18px 0; margin: 0; border-bottom: 1px solid var(--border-hairline);
-  background: var(--bg-canvas); transition: background-color .3s, box-shadow .3s;
-}
-.orbit-topbar::before { content: ''; position: absolute; inset: 0 -44px; background: inherit; border-bottom: inherit; z-index: -1; }
-.orbit-topbar.is-scrolled { background: #29223f; box-shadow: 0 12px 24px #0002; }
-.orbit-topbar.is-scrolled::after { content: ''; position: absolute; left: -44px; right: -44px; bottom: -1px; height: 2px; background: var(--accent); transform: scaleX(var(--scroll-progress, 0)); transform-origin: left; }
-.orbit-topbar .topbar-title-group { align-items: center; gap: 14px; }
-.orbit-topbar .topbar-heading { font-size: .92rem; font-weight: 600; letter-spacing: -.025em; }
-.orbit-topbar .topbar-index { color: var(--text-muted); font-size: .65rem; border-right: 1px solid var(--border-subtle); padding-right: 14px; }
-.orbit-topbar .search-box { width: clamp(220px, 27vw, 420px); border-radius: 30px; background: var(--bg-core); padding: 11px 16px; }
-.orbit-topbar .search-box input { font-size: .79rem; }
-.orbit-topbar .search-box input::placeholder { color: var(--text-muted); }
-.orbit-motion-toggle { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; border: 1px solid var(--border-subtle); border-radius: 50%; color: var(--text-secondary); background: transparent; cursor: pointer; font-size: 1rem; }
 .orbit-hero { display: grid; grid-template-columns: 1.12fr 1fr; align-items: center; min-height: 530px; gap: 20px; position: relative; padding: 40px 0 28px; }
 .orbit-hero[hidden], .orbit-strip[hidden] { display: none; }
 .orbit-hero-copy { position: relative; z-index: 2; }
@@ -99,15 +40,10 @@
 .orbit-hero .hero-actions { gap: 18px; margin-top: 28px; flex-wrap: wrap; }
 .orbit-hero .btn-island { min-block-size: 48px; height: auto; font-size: .82rem; }
 .orbit-hero .btn-ghost { font-size: .8rem; padding-left: 0; }
-.orbit-hero-note { display: flex; gap: 18px; margin-top: 32px; color: var(--text-muted); font-size: .66rem; }
-.orbit-hero-note span { display: flex; align-items: center; gap: 6px; }
-.orbit-hero-note i { color: var(--accent); font-size: .9rem; }
 
 /* A perspective star field, spiral galaxies and nebulae, rendered locally. */
 .orbit-art { height: 440px; min-width: 0; position: relative; isolation: isolate; transform: translateY(var(--orbit-parallax, 0px)); }
 .orbit-art::before { content: ''; position: absolute; inset: 8% 0; border-radius: 50%; background: radial-gradient(ellipse, #9570ef15, transparent 65%); }
-.orbit-coordinate { position: absolute; z-index: 2; top: 18px; right: 3%; color: var(--text-muted); font: .61rem var(--font-mono); letter-spacing: .12em; }
-.orbit-coordinate::before { content: '+'; color: var(--accent); margin-right: 12px; }
 .universe-scene { position: absolute; inset: 18px -28px 20px; overflow: hidden; pointer-events: none; mask-image: radial-gradient(ellipse at 50% 50%, #000 42%, transparent 73%); }
 .universe-canvas, .universe-fallback { position: absolute; inset: 0; width: 100%; height: 100%; }
 .universe-canvas { display: block; opacity: 0; transition: opacity .65s; }
@@ -118,13 +54,6 @@
 .universe-fallback::after { content: ''; position: absolute; width: 16%; height: 8%; right: 10%; top: 19%; border-radius: 50%; transform: rotate(32deg); background: radial-gradient(ellipse, #fff4de 0, #c4b5fd80 9%, #7973c83b 30%, transparent 70%); }
 .universe-fallback-galaxy { position: absolute; width: 78%; height: 52%; left: 11%; top: 24%; border-radius: 50%; transform: rotate(-24deg); background: repeating-conic-gradient(from 12deg, #8e81de00 0deg, #8e81de55 18deg, #99c8f08c 35deg, #6855b010 58deg, #8e81de00 90deg); mask-image: radial-gradient(ellipse, transparent 3%, #000 15%, #0008 40%, transparent 70%); filter: blur(3px); }
 .universe-fallback-core { position: absolute; width: 30%; height: 16%; top: 42%; left: 35%; border-radius: 50%; transform: rotate(-24deg); background: radial-gradient(ellipse, #fff8e6 0, #f4dfbbcc 4%, #ddbdf16b 19%, transparent 68%); }
-.orbit-floating-label { position: absolute; z-index: 2; display: flex; align-items: center; gap: 10px; padding: 11px 15px; border: 1px solid #d9d5ff26; border-radius: 12px; background: #17162cb8; backdrop-filter: blur(10px); color: #ebe6ff; box-shadow: 0 14px 34px #0002; font-size: .7rem; animation: orbit-float 7s ease-in-out infinite; pointer-events: none; }
-.orbit-floating-label i { color: #e4e4e7; font-size: 1.2rem; }
-.orbit-floating-label strong { display: block; font-weight: 500; }
-.orbit-floating-label small { display: block; color: #b7b6ce; font-size: .6rem; margin-top: 3px; }
-.orbit-floating-label.memory { left: 0; top: 21%; }
-.orbit-floating-label.story { right: 0; bottom: 17%; animation-delay: -3s; }
-.orbit-art-caption { position: absolute; bottom: 3px; left: 0; right: 0; text-align: center; font: .6rem var(--font-mono); color: var(--text-muted); letter-spacing: .14em; }
 @keyframes orbit-float { 50% { transform: translateY(-10px); } }
 .orbit-strip { display: flex; justify-content: space-between; gap: 20px; padding: 21px 0; border-top: 1px solid var(--border-hairline); border-bottom: 1px solid var(--border-hairline); color: var(--text-secondary); font-size: .72rem; }
 .orbit-strip span { display: flex; align-items: center; gap: 9px; }
@@ -175,7 +104,8 @@
 /* Anatomical Double-Bezel Skeleton Architecture */
 .skeleton-shell { pointer-events: none; user-select: none; opacity: 0.85; }
 .skeleton-shell .cai-card { background: var(--bg-core); }
-.skeleton-box, .skeleton-line, .skeleton-pill, .skeleton-btn-sm {
+.skeleton-box,
+.skeleton-line {
   background: linear-gradient(110deg, var(--bg-core) 25%, var(--bg-core-elevated) 45%, var(--bg-core) 65%);
   background-size: 200% 100%;
   animation: orbit-shimmer 1.8s ease-in-out infinite;
@@ -185,12 +115,8 @@
 .skeleton-title-line { width: 65%; height: 16px; margin-top: 4px; }
 .skeleton-meta-line { width: 45%; height: 10px; margin-top: 6px; }
 .skeleton-desc-line { width: 85%; height: 11px; margin-top: 8px; }
-.skeleton-pill { display: inline-block; height: 20px; width: 62px; border-radius: 999px; }
-.skeleton-pill.sm { width: 48px; height: 16px; }
-.skeleton-btn-sm { display: inline-block; width: 72px; height: 30px; border-radius: 10px; }
 
 .orbit-continue { padding-top: 30px; }
-.orbit-continue-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
 .orbit-continue .cai-card-top { flex-direction: row; gap: 14px; align-items: center; }
 .orbit-continue .cai-card-info { padding: 0; }
 .orbit-footer { padding: 40px 0 0; margin-top: 36px; border-top: 1px solid var(--border-hairline); display: flex; align-items: center; justify-content: space-between; color: var(--text-muted); font-size: .68rem; gap: 16px; }
@@ -198,61 +124,33 @@
 .orbit-reveal { transition: opacity .7s var(--orbit-ease), translate .7s var(--orbit-ease); }
 .orbit-reveal[data-reveal="waiting"] { opacity: 0; translate: 0 24px; }
 .orbit-reveal[data-reveal="visible"] { opacity: 1; translate: 0 0; }
-.chat-topbar { backdrop-filter: blur(18px); border-bottom-color: var(--border-subtle); }
-.msg-row { animation: orbit-enter .4s var(--orbit-ease) both; }
-.msg-bubble { font-size: 1rem; line-height: 1.85; border-radius: 16px; }
-.msg-row:not(.user) .msg-bubble { border-color: transparent; background: transparent; }
-.msg-row.user .msg-bubble { border-radius: 18px 5px 18px 18px; }
-.msg-row:focus-within .msg-action-btns { opacity: 1; }
-.drawer-pane.active { animation: orbit-enter .3s var(--orbit-ease) both; }
-.chat-composer-wrap { background: linear-gradient(transparent, var(--bg-canvas) 20%); }
-.composer-shell:focus-within { border-color: var(--accent-border); box-shadow: 0 0 0 3px var(--accent-soft); }
-:where(.studio-card, .persona-card, .auth-card) { animation: orbit-enter .5s var(--orbit-ease) both; }
 @keyframes orbit-enter { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
-[data-orbit-motion="paused"] .orbit-floating-label { animation-play-state: paused; }
 [data-orbit-motion="paused"] .orbit-reveal { transition: none; }
 [data-orbit-motion="paused"] .orbit-reveal[data-reveal="waiting"] { opacity: 1; translate: none; }
 [data-orbit-motion="paused"] .orbit-art { transform: none; }
-[data-orbit-motion="paused"] :where(.msg-row, .studio-card, .persona-card, .auth-card, .drawer-pane.active, .orbit-skeleton) { animation: none; }
 [data-orbit-motion="paused"] .orbit-discover .card-shell:hover { transform: none; }
 .orbit-art[data-in-view="false"] *, .orbit-page-hidden .orbit-art * { animation-play-state: paused; }
 @media (min-width: 1600px) { .orbit-title { font-size: 5.2rem; } .orbit-art { height: 490px; } }
 @media (max-width: 1200px) {
   .orbit-discover { padding: 0 28px 36px; }
-  .orbit-topbar::before { inset-inline: -28px; }
-  .orbit-topbar.is-scrolled::after { left: -28px; right: -28px; }
   .orbit-discover .bento-character-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
   .orbit-title { font-size: clamp(3rem, 4.7vw, 4rem); }
-  .orbit-floating-label { padding: 10px; }
   .orbit-hero { min-height: 500px; }
-  .orbit-topbar .topbar-index { display: none; }
 }
 @media (max-width: 1000px) and (min-width: 769px) {
 
   .orbit-hero { grid-template-columns: 1fr 0.75fr; }
   .orbit-art { height: 380px; }
-  .orbit-floating-label.memory { top: 15%; left: 0; }
-  .orbit-floating-label.story { bottom: 14%; }
   .orbit-discover .bento-character-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .orbit-strip { flex-wrap: wrap; }
 }
 @media (max-width: 768px) {
   .orbit-discover { padding: 0 22px calc(92px + var(--safe-bottom, 0px)); }
-  .orbit-topbar { top: calc(56px + var(--safe-top, 0px)); min-height: 72px; padding: 12px 0; gap: 10px; flex-direction: row; align-items: center; }
-  .orbit-topbar::before { inset-inline: -22px; }
-  .orbit-topbar.is-scrolled::after { left: -22px; right: -22px; }
-  .orbit-topbar .topbar-title-group { display: none; }
-  .orbit-topbar .search-controls { width: 100%; }
-  .orbit-topbar .search-box { width: auto; flex: 1; }
   .orbit-hero { grid-template-columns: 1fr; padding-top: 35px; gap: 8px; }
   .orbit-title { font-size: clamp(2.9rem, 10vw, 4.7rem); }
   .orbit-eyebrow { margin-bottom: 22px; }
   .orbit-description { font-size: .85rem; max-width: 42ch; }
-  .orbit-hero-note { margin-top: 22px; }
   .orbit-art { height: 310px; max-width: 430px; width: 100%; justify-self: center; }
-  .orbit-coordinate { top: 5px; }
-  .orbit-floating-label.memory { top: 20%; }
-  .orbit-floating-label.story { bottom: 22%; }
   .orbit-strip { font-size: .63rem; gap: 16px; flex-wrap: wrap; padding: 19px 0; }
   .orbit-roster { padding-top: 28px; scroll-margin-top: calc(148px + var(--safe-top, 0px)); }
   .orbit-section-heading { align-items: start; }
@@ -267,15 +165,13 @@
   .orbit-discover .cai-card-actions { width: 100%; justify-content: space-between; }
   .orbit-discover .cai-card-actions .btn-secondary { min-height: 40px; flex: 1; justify-content: center; }
   .orbit-discover .like-btn { min-height: 36px; }
-  .orbit-discover .category-pill, .orbit-motion-toggle { min-height: 44px; }
+  .orbit-discover .category-pill { min-height: 44px; }
   .orbit-discover .cai-card-actions .btn-secondary { min-height: 44px; }
-  .orbit-continue-grid { grid-template-columns: 1fr; }
   .orbit-footer { flex-direction: column; align-items: start; padding-top: 24px; }
 }
 @media (max-width: 380px) {
   .orbit-discover { padding-inline: 16px; }
   .orbit-hero .hero-actions { gap: 12px; }
-  .orbit-hero-note { gap: 12px; font-size: .59rem; }
   .orbit-section-heading { flex-direction: column; }
   .orbit-discover .bento-character-grid { grid-template-columns: 1fr; }
 }
@@ -297,8 +193,6 @@
 .sidebar .recent-chat-item:hover { transform: translateX(3px); }
 .sidebar .sidebar-footer { margin-top: 12px; padding-top: 14px; border-top: 1px solid var(--border-hairline); }
 .sidebar .sidebar-empty-threads { overflow-wrap: anywhere; }
-.sidebar .auth-user-meta-wrap { min-width: 0; }
-.sidebar .auth-user-text { min-width: 0; }
 .sidebar .auth-user-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sidebar .nav-item { position: relative; border-radius: 11px; padding: 10px 14px; }
 .sidebar.collapsed { width: 72px; padding: 20px 10px 16px; }
@@ -489,17 +383,10 @@
   border-color: rgba(255, 255, 255, 0.24);
   color: #ffffff;
 }
-[data-theme="higgsfield"] .sidebar .recent-chat-badge {
-  background: rgba(0, 0, 0, 0.24);
-  border-color: rgba(255, 255, 255, 0.18);
-  color: #e4e4e7;
-}
 [data-theme="higgsfield"] .sidebar .sidebar-footer {
   border-top-color: rgba(255, 255, 255, 0.1);
 }
-[data-theme="higgsfield"] .sidebar .sidebar-unified-card,
-[data-theme="higgsfield"] .sidebar .persona-pill,
-[data-theme="higgsfield"] .sidebar .auth-user-view:has(> .auth-user-meta-wrap) {
+[data-theme="higgsfield"] .sidebar .sidebar-unified-card {
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.08) 0%, rgba(0, 0, 0, 0.2) 50%, rgba(0, 0, 0, 0.28) 100%) !important;
   border: 1px solid rgba(255, 255, 255, 0.18) !important;
   border-radius: 12px !important;
@@ -507,14 +394,7 @@
   backdrop-filter: blur(18px) saturate(165%);
   -webkit-backdrop-filter: blur(18px) saturate(165%);
 }
-[data-theme="higgsfield"] .sidebar .auth-user-view:has(> .auth-user-meta-wrap) {
-  padding: 6px 8px !important;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-[data-theme="higgsfield"] .sidebar .sidebar-unified-card:hover,
-[data-theme="higgsfield"] .sidebar .persona-pill:hover {
+[data-theme="higgsfield"] .sidebar .sidebar-unified-card:hover {
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, rgba(0, 0, 0, 0.26) 100%) !important;
   border-color: rgba(255, 255, 255, 0.28) !important;
 }
@@ -522,8 +402,7 @@
   background: #ffffff;
   color: #09090b;
 }
-[data-theme="higgsfield"] .sidebar.collapsed .sidebar-unified-card,
-[data-theme="higgsfield"] .sidebar.collapsed .auth-user-view:has(> .auth-user-meta-wrap) {
+[data-theme="higgsfield"] .sidebar.collapsed .sidebar-unified-card {
   background: transparent !important;
   border-color: transparent !important;
   box-shadow: none !important;
@@ -724,9 +603,6 @@
 .rail-arrow:active svg {
   transform: scale(0.92);
 }
-.orbit-discover .orbit-continue-grid .cai-card-top { flex-direction: row; align-items: center; gap: 12px; }
-.orbit-discover .orbit-continue-grid .cai-card-info { padding: 0; }
-.orbit-discover .orbit-continue-grid .cai-avatar { border-radius: 50%; flex-shrink: 0; }
 @media (min-width: 1600px) { .orbit-art { height: 400px; } .orbit-title { font-size: 4.6rem; } }
 @media (max-width: 1024px) {
   .sidebar, .sidebar:not(.collapsed) { width: min(320px, 86vw); padding: max(18px, var(--safe-top)) 18px max(18px, var(--safe-bottom)); }
@@ -762,13 +638,10 @@
 
 /* Keep compact controls readable and usable across saved themes. */
 .sidebar .brand-title { overflow: hidden; text-overflow: ellipsis; }
-.sidebar .persona-monogram { flex-shrink: 0; overflow: hidden; }
-.persona-avatar-image { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
 .character-track .card-shell:focus-visible { outline-offset: -3px; }
 @media (max-width: 768px) {
   .orbit-discover .character-track .cai-card-actions .btn-secondary, .orbit-discover .character-track .cai-card-actions .icon-btn, .orbit-discover .character-track .like-btn { min-width: 44px; min-height: 44px; }
 }
-
 
 /* Discover is an open space, with a continuous deep field behind the workspace. */
 body:has(.orbit-discover) .main-workspace { background: #050610; }

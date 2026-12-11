@@ -405,11 +405,11 @@ describe('UniverseClient SSE parsing & Next.js Chat UI regression checks', () =>
   it('Next.js ChatView uses ChatSessionModel and composer send button CSS keeps relative positioning', () => {
     const chatViewSrc = readFileSync(new URL('../nextjs-frontend/components/chat/chat-view.tsx', import.meta.url), 'utf8');
     const chatCss = readFileSync(new URL('../nextjs-frontend/styles/chat.css', import.meta.url), 'utf8');
-    const nextChatCssWrapper = readFileSync(new URL('../nextjs-frontend/app/chat.css', import.meta.url), 'utf8');
+    const layoutSrc = readFileSync(new URL('../nextjs-frontend/app/layout.tsx', import.meta.url), 'utf8');
 
     assert.match(chatViewSrc, /ChatSessionModel/);
     assert.match(chatViewSrc, /setIsStreaming\(false\)/);
-    assert.equal(nextChatCssWrapper.trim(), "@import '../styles/chat.css';");
+    assert.ok(layoutSrc.includes('../styles/chat.css'));
 
     const sendBtnCss = chatCss.match(/\.composer-send-btn\s*\{[^}]*\}/);
     assert.ok(sendBtnCss && /position:\s*relative/.test(sendBtnCss[0]), '.composer-send-btn defines position: relative');
@@ -418,13 +418,13 @@ describe('UniverseClient SSE parsing & Next.js Chat UI regression checks', () =>
   it('/chats cards display character name as title and top-crop avatars', () => {
     const savedChatsTsx = readFileSync(new URL('../nextjs-frontend/components/chat/saved-chats-list.tsx', import.meta.url), 'utf8');
     const atlasChatStyles = readFileSync(new URL('../nextjs-frontend/styles/atlas-chat.css', import.meta.url), 'utf8');
-    const atlasChatNext = readFileSync(new URL('../nextjs-frontend/app/atlas-chat.css', import.meta.url), 'utf8');
+    const layoutSrc = readFileSync(new URL('../nextjs-frontend/app/layout.tsx', import.meta.url), 'utf8');
 
     assert.match(savedChatsTsx, /<h2><Link href=\{href\}>\{session\.characterName \|\| session\.title \|\| 'Character'\}<\/Link><\/h2>/);
     assert.doesNotMatch(savedChatsTsx, /<h2><Link href=\{href\}>\{session\.title/);
 
     const avatarRule = atlasChatStyles.match(/\.atlas-saved-avatar\s*\{[^}]*\}/);
     assert.ok(avatarRule && /object-position:\s*center\s+top\s*;/.test(avatarRule[0]), '.atlas-saved-avatar crops from center top');
-    assert.equal(atlasChatNext.trim(), "@import '../styles/atlas-chat.css';", 'Next.js atlas-chat.css imports canonical styles/atlas-chat.css');
+    assert.ok(layoutSrc.includes('../styles/atlas-chat.css'), 'Next.js layout.tsx imports canonical styles/atlas-chat.css');
   });
 });

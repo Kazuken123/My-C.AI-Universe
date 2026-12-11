@@ -1,9 +1,4 @@
 /* Space Atlas foundations shared by both clients. Theme-specific colors inherit in alternate modes. */
-:root {
-  --atlas-press: 150ms;
-  --atlas-panel: 220ms;
-  --atlas-ease: cubic-bezier(.22,.75,.22,1);
-}
 .atlas-sr-only {
   position: absolute; width: 1px; height: 1px; margin: -1px;
   padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0;
@@ -27,7 +22,6 @@
 }
 .atlas-workspace .double-bezel-core { border: 0; }
 .atlas-workspace :is(.view-subtitle,.card-hint,.hint) { max-width: 62ch; color: var(--text-secondary); }
-.atlas-workspace :is(.form-input,.form-textarea,.form-select) { border-radius: .48rem; background: var(--bg-input); }
 .atlas-workspace :is(h2.card-heading,.atlas-section) {
   font: 500 1.45rem/1.22 var(--font-serif,Georgia,serif); color: var(--text-primary);
 }
@@ -82,12 +76,6 @@
 /* ============================================================================
    DISCOVER STORIES TOGGLE, STORY CARDS & SIDEBAR BADGES (M3)
    ============================================================================ */
-.discover-mode-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
 .atlas-discover-mode-toggle {
   position: relative;
   display: inline-flex;
@@ -230,13 +218,6 @@
 .content-container[data-enter-dir="from-left"] > :not(nav.atlas-discover-mode-toggle):nth-child(4) {
   animation-delay: 90ms;
 }
-.discover-create-story-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 36px;
-}
-.story-origin-chips[hidden],
 .category-pills[hidden] {
   display: none !important;
 }
@@ -338,31 +319,6 @@
   background: var(--bg-core-elevated, #1c1d36);
   color: var(--text-secondary);
   font: 600 .62rem var(--font-mono);
-}
-.recent-chat-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: rgba(121, 201, 239, 0.14);
-  border: 1px solid rgba(121, 201, 239, 0.32);
-  color: var(--accent-secondary, #79c9ef);
-  font: 600 .6rem var(--font-mono);
-  text-transform: uppercase;
-  letter-spacing: .04em;
-  flex-shrink: 0;
-}
-.recent-chat-name-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-.recent-chat-name-row .recent-chat-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .story-card-actions {
   display: inline-flex;
@@ -829,42 +785,6 @@
   display: none !important;
 }
 
-.settings-modal-avatar-row {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-}
-
-.settings-modal-avatar-preview {
-  width: 56px;
-  height: 56px;
-  border-radius: 50%;
-  background: var(--bg-input, #121427);
-  border: 1px solid var(--border-subtle);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 1.65rem;
-  overflow: hidden;
-  flex-shrink: 0;
-  cursor: pointer;
-}
-
-.settings-modal-avatar-preview img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: center top;
-  display: block;
-}
-
-.settings-modal-avatar-controls {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  gap: 8px;
-}
-
 .settings-modal-presets {
   display: flex;
   flex-wrap: wrap;
@@ -1006,9 +926,6 @@
   }
   .settings-modal-grid {
     grid-template-columns: 1fr;
-  }
-  .settings-modal-avatar-controls {
-    flex-direction: column;
   }
   .settings-modal-footer {
     flex-direction: column;

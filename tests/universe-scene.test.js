@@ -224,10 +224,12 @@ test('duplicate script execution does not create a second renderer', () => {
   assert.equal(h.calls.draws, 3);
 });
 
-test('single-source renderer and stylesheet shims are wired cleanly', () => {
+test('single-source renderer and stylesheet imports are wired cleanly', () => {
+  const layoutSrc = readFileSync(new URL('../nextjs-frontend/app/layout.tsx', import.meta.url), 'utf8');
   assert.equal(existsSync(new URL('../nextjs-frontend/public/js/universe-scene.js', import.meta.url)), false);
-  assert.equal(readFileSync(new URL('../nextjs-frontend/app/orbit.css', import.meta.url), 'utf8').trim(), "@import '../styles/orbit.css';");
+  assert.equal(existsSync(new URL('../nextjs-frontend/app/orbit.css', import.meta.url)), false);
   assert.equal(existsSync(new URL('../nextjs-frontend/styles/orbit.css', import.meta.url)), true);
+  assert.ok(layoutSrc.includes('../styles/orbit.css'));
 });
 
 
@@ -323,8 +325,10 @@ test('fallback art and lens styles are wired in nextjs-frontend', () => {
     const poster = readFileSync(new URL('../nextjs-frontend/public/' + file, import.meta.url));
     assert.equal(poster.toString('ascii', 8, 12), 'WEBP');
   }
+  const layoutSrc = readFileSync(new URL('../nextjs-frontend/app/layout.tsx', import.meta.url), 'utf8');
   assert.equal(existsSync(new URL('../nextjs-frontend/styles/atlas-scene.css', import.meta.url)), true);
-  assert.equal(readFileSync(new URL('../nextjs-frontend/app/atlas-scene.css', import.meta.url), 'utf8').trim(), "@import '../styles/atlas-scene.css';");
+  assert.equal(existsSync(new URL('../nextjs-frontend/app/atlas-scene.css', import.meta.url)), false);
+  assert.ok(layoutSrc.includes('../styles/atlas-scene.css'));
 });
 
 test('each particle galaxy has a visible orbit with a fixed centre', () => {
