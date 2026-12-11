@@ -6,6 +6,13 @@ import Link from 'next/link';
 import { api } from '@/lib/api';
 import { ApiError } from '@/types/api';
 import {
+  type ResetStep,
+  getInitialResetStep,
+  sanitizeResetCode,
+  validateResetCodeRequest,
+  validateResetPasswordSubmission,
+} from '@/lib/reset-password-state';
+import {
   Send,
   CheckCircle2,
   ArrowRight,
@@ -15,7 +22,7 @@ import {
   Mail,
 } from 'lucide-react';
 
-export type ResetStep = 'request' | 'reset' | 'success';
+export type { ResetStep };
 
 export function ResetPasswordFlow() {
   const searchParams = useSearchParams();
@@ -24,10 +31,9 @@ export function ResetPasswordFlow() {
   const paramCode = searchParams.get('code') || '';
 
   // Determine initial step based on query parameters (deep-link support)
-  const [step, setStep] = useState<ResetStep>(() => {
-    if (paramEmail && paramCode) return 'reset';
-    return 'request';
-  });
+  const [step, setStep] = useState<ResetStep>(() =>
+    getInitialResetStep({ email: paramEmail, code: paramCode })
+  );
 
   const [email, setEmail] = useState(paramEmail);
   const [code, setCode] = useState(paramCode);
@@ -56,16 +62,13 @@ export function ResetPasswordFlow() {
     setError(null);
     setInfo(null);
 
-    const trimmedEmail = email.trim();
-    if (!trimmedEmail) {
-      setError('Please enter your email address.');
+    const requestError = validateResetCodeRequest(email);
+    if (requestError) {
+      setError(requestError);
       return;
     }
 
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
-      setError('Please enter a valid email address.');
-      return;
-    }
+    const trimmedEmail = email.trim();
 
     setLoading(true);
 
@@ -98,28 +101,19 @@ export function ResetPasswordFlow() {
     setError(null);
     setInfo(null);
 
+    const resetError = validateResetPasswordSubmission({
+      email,
+      code,
+      newPassword,
+      confirmPassword,
+    });
+    if (resetError) {
+      setError(resetError);
+      return;
+    }
+
     const trimmedEmail = email.trim();
     const trimmedCode = code.trim();
-
-    if (!trimmedEmail || !trimmedCode) {
-      setError('Please enter both your email and the 6-digit verification code.');
-      return;
-    }
-
-    if (!/^\d{6}$/.test(trimmedCode)) {
-      setError('Verification code must be exactly 6 digits.');
-      return;
-    }
-
-    if (!newPassword || newPassword.length < 6) {
-      setError('New password must contain at least 6 characters.');
-      return;
-    }
-
-    if (newPassword !== confirmPassword) {
-      setError('Passwords do not match. Please verify.');
-      return;
-    }
 
     setLoading(true);
 
@@ -296,7 +290,7 @@ export function ResetPasswordFlow() {
               id="reset-code"
               type="text"
               value={code}
-              onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              onChange={(e) => setCode(sanitizeResetCode(e.target.value))}
               placeholder="123456"
               maxLength={6}
               required

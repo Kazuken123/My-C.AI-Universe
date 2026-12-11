@@ -6,6 +6,7 @@ import { useAuth } from '@/hooks/use-auth';
 import { ApiError } from '@/types/api';
 import { ArrowRight, AlertCircle, Loader2, Check } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { validateRegisterFields } from '@/lib/auth-validation';
 
 export interface RegisterFormProps {
   returnUrl?: string;
@@ -33,53 +34,14 @@ export function RegisterForm({ returnUrl = '/', onSwitchToSignIn }: RegisterForm
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const validate = (): string | null => {
-    const trimmedUser = username.trim();
-
-    if (!trimmedUser) {
-      return 'Please choose a username.';
-    }
-
-    if (trimmedUser.length < 3) {
-      return 'Username must be at least 3 characters.';
-    }
-
-    if (trimmedUser.length > 50) {
-      return 'Username must not exceed 50 characters.';
-    }
-
-    if (!/^[a-zA-Z0-9_]+$/.test(trimmedUser)) {
-      return 'Username may only contain letters, numbers, and underscores.';
-    }
-
-    const lowerUser = trimmedUser.toLowerCase();
-    const RESERVED_NAMES = new Set(['admin', 'community', 'system', 'administrator', 'moderator', 'root', 'support', 'kazuken', 'guest', 'you', 'universe']);
-    if (RESERVED_NAMES.has(lowerUser)) {
-      return 'This username is reserved. Please choose another.';
-    }
-
-    if (displayName && displayName.trim().length > 50) {
-      return 'Display name must not exceed 50 characters.';
-    }
-
-    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
-      return 'Please enter a valid email address.';
-    }
-
-    if (!password) {
-      return 'Please enter a password.';
-    }
-
-    if (password.length < 6) {
-      return 'Password must contain at least 6 characters.';
-    }
-
-    if (password !== confirmPassword) {
-      return 'Passwords do not match.';
-    }
-
-    return null;
-  };
+  const validate = (): string | null =>
+    validateRegisterFields({
+      username,
+      password,
+      confirmPassword,
+      displayName,
+      email,
+    });
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
