@@ -168,15 +168,119 @@ export function checkArchitecture(root = defaultRoot) {
   }
 
   const cycles = findCircularSccs(graph);
-  const ok = cycles.length === 0 && missingTargets.length === 0 && layerViolations.length === 0;
+  const contractViolations = checkStaticContracts(root);
+  const ok =
+    cycles.length === 0 &&
+    missingTargets.length === 0 &&
+    layerViolations.length === 0 &&
+    contractViolations.length === 0;
   return {
     moduleCount: graph.size,
     edgeCount: [...graph.values()].reduce((acc, list) => acc + list.length, 0),
     cycles,
     missingTargets,
     layerViolations,
+    contractViolations,
     ok
   };
+}
+
+const CSS_SHIMS = [
+  'admin', 'auth', 'cropper', 'base', 'chat', 'atlas', 'atlas-chat',
+  'atlas-scene', 'dashboard', 'orbit', 'personas', 'response-lab',
+  'story-studio', 'studio', 'styles'
+];
+
+const FORBIDDEN_PUBLIC_JS_MIRRORS = [
+  'ambient-canvas.js', 'loading-bar.js', 'orbit-motion.js', 'universe-scene.js'
+];
+
+function checkStaticContracts(root) {
+  const violations = [];
+  const readIfExists = (rel) => {
+    const abs = path.join(root, rel);
+    return fs.existsSync(abs) ? fs.readFileSync(abs, 'utf8') : null;
+  };
+
+  // 1. Single-source CSS shims and zero legacy public/js mirrors
+  if (fs.existsSync(path.join(root, 'nextjs-frontend', 'app'))) {
+    for (const name of CSS_SHIMS) {
+      const appCssRel = `nextjs-frontend/app/${name}.css`;
+      const styleCssRel = `nextjs-frontend/styles/${name}.css`;
+      const appCss = readIfExists(appCssRel);
+      if (appCss === null) {
+        violations.push(`Missing CSS shim ${appCssRel}`);
+      } else if (appCss.trim() !== `@import '../styles/${name}.css';`) {
+        violations.push(`${appCssRel} must import directly from ../styles/${name}.css`);
+      }
+      if (!fs.existsSync(path.join(root, styleCssRel))) {
+        violations.push(`Missing source stylesheet ${styleCssRel}`);
+      }
+    }
+
+    for (const jsFile of FORBIDDEN_PUBLIC_JS_MIRRORS) {
+      const mirrorRel = `nextjs-frontend/public/js/${jsFile}`;
+      if (fs.existsSync(path.join(root, mirrorRel))) {
+        violations.push(`Forbidden legacy public JS mirror present: ${mirrorRel}`);
+      }
+    }
+
+    // 2. /create route alias re-exports from /characters/create without duplication
+    const createAlias = readIfExists('nextjs-frontend/app/create/page.tsx');
+    if (createAlias !== null) {
+      if (createAlias.includes('function StudioFallback')) {
+        violations.push('nextjs-frontend/app/create/page.tsx must not duplicate StudioFallback');
+      }
+      if (!createAlias.includes("from '@/app/characters/create/page'")) {
+        violations.push("nextjs-frontend/app/create/page.tsx must re-export from '@/app/characters/create/page'");
+      }
+    }
+  }
+
+  // 3. Command safety & non-blocking process execution
+  const setupMemory = readIfExists('scripts/setup-memory.js');
+  if (setupMemory !== null) {
+    if (setupMemory.includes('execSync(')) {
+      violations.push('scripts/setup-memory.js must use execFileSync instead of execSync');
+    }
+    if (!setupMemory.includes('execFileSync')) {
+      violations.push('scripts/setup-memory.js must invoke Python via execFileSync');
+    }
+  }
+
+  const prepareAudit = readIfExists('scripts/prepare-audit.js');
+  if (prepareAudit !== null && !prepareAudit.includes('$env:AUDIT_PROMPT_FILE')) {
+    violations.push('scripts/prepare-audit.js must pass file paths via $env:AUDIT_PROMPT_FILE');
+  }
+
+  const memoryClient = readIfExists('backend/ai/memory/memoryClient.js');
+  if (memoryClient !== null) {
+    if (memoryClient.includes('execSync(')) {
+      violations.push('backend/ai/memory/memoryClient.js must not call blocking execSync');
+    }
+    if (!memoryClient.includes('execFile(')) {
+      violations.push('backend/ai/memory/memoryClient.js must check Python asynchronously via execFile');
+    }
+  }
+
+  // 4. Avatar download script security & batch transaction invariants
+  const downloadAvatars = readIfExists('backend/scripts/download_avatars.js');
+  if (downloadAvatars !== null) {
+    if (!downloadAvatars.includes('ALLOWED_AVATAR_HOSTS')) {
+      violations.push('backend/scripts/download_avatars.js must enforce ALLOWED_AVATAR_HOSTS SSRF allowlist');
+    }
+    if (!downloadAvatars.includes('UPDATE characters SET avatar = ?')) {
+      violations.push('backend/scripts/download_avatars.js must use parameterized SQL queries');
+    }
+    if (!downloadAvatars.includes('Promise.allSettled(')) {
+      violations.push('backend/scripts/download_avatars.js must batch downloads with Promise.allSettled');
+    }
+    if (!downloadAvatars.includes('BEGIN TRANSACTION')) {
+      violations.push('backend/scripts/download_avatars.js must wrap batch updates in a SQL transaction');
+    }
+  }
+
+  return violations;
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -193,6 +297,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   if (report.layerViolations.length > 0) {
     console.error(`Layer boundary violations (${report.layerViolations.length}):`);
     for (const item of report.layerViolations) console.error('  - ' + item);
+  }
+  if (report.contractViolations.length > 0) {
+    console.error(`Static contract violations (${report.contractViolations.length}):`);
+    for (const item of report.contractViolations) console.error('  - ' + item);
   }
   if (!report.ok) process.exitCode = 1;
 }
