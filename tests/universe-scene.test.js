@@ -88,16 +88,25 @@ function harness({ width = 600, height = 400, unavailable = false, contextThrows
   return { preference, canvas, video, host, art, document, env, calls, observers, frames, step, visibility, detach };
 }
 
-test('the visible scene animates automatically with reduced motion enabled', () => {
+test('the visible scene halts animation under reduced motion and resumes when played', () => {
   const h = harness({ paused: true, reducedMotion: true });
   h.visibility(true);
   assert.equal(h.host.dataset.universeReady, 'true');
+  assert.equal(h.host.dataset.sceneActive, 'false');
+  assert.equal(h.frames.size, 0);
+  const staticDraws = h.calls.draws;
+  h.step(100);
+  h.step(400);
+  assert.equal(h.calls.draws, staticDraws);
+
+  // Explicit user play override resumes animation frames without reload.
+  h.env.window.__motionController.setPaused(false);
   assert.equal(h.host.dataset.sceneActive, 'true');
   assert.equal(h.frames.size, 1);
   h.step(100);
-  const draws = h.calls.draws;
+  const runningDraws = h.calls.draws;
   h.step(400);
-  assert.ok(h.calls.draws > draws);
+  assert.ok(h.calls.draws > runningDraws);
   assert.equal(h.calls.time, 0.3);
 
   h.visibility(false);
@@ -206,7 +215,7 @@ test('unavailable WebGL, context errors and shader errors keep the fallback acti
 test('the loading scene activates visible fallback layers without WebGL', () => {
   const source = readFileSync(new URL('../nextjs-frontend/app/(discover)/loading.tsx', import.meta.url), 'utf8');
   assert.match(source, /className="universe-scene" data-universe-scene/);
-  const h = harness({ fallbackOnly: true, reducedMotion: true });
+  const h = harness({ fallbackOnly: true, reducedMotion: false });
   assert.equal(h.host.dataset.sceneActive, 'true');
   assert.equal(h.calls.draws, 0);
   assert.equal(h.frames.size, 0);
@@ -214,6 +223,10 @@ test('the loading scene activates visible fallback layers without WebGL', () => 
   assert.equal(h.host.dataset.sceneActive, 'false');
   h.detach();
   assert.equal(h.host.dataset.sceneActive, undefined);
+
+  const reduced = harness({ fallbackOnly: true, reducedMotion: true });
+  assert.equal(reduced.host.dataset.sceneActive, 'false');
+  reduced.detach();
 });
 
 test('duplicate script execution does not create a second renderer', () => {
@@ -275,8 +288,12 @@ test('panoramic high-density displays stay inside the backing-pixel budget', () 
 test('the fallback movie starts only on demand, pauses offscreen, and releases playback on detach', () => {
   const live = harness({});
   assert.equal(live.video.src, undefined);
+  const reduced = harness({ unavailable: true, reducedMotion: true, width: 1200 });
+  assert.equal(reduced.video.src, undefined);
+  assert.equal(reduced.video.paused, true);
+  reduced.detach();
   for (const [width, format] of [[1200, 'wide'], [390, 'compact']]) {
-    const h = harness({ unavailable: true, reducedMotion: true, width });
+    const h = harness({ unavailable: true, reducedMotion: false, width });
     assert.equal(h.video.src, '/images/atlas-horizon-' + format + '.mp4');
     assert.equal(h.video.paused, false);
     h.visibility(false);

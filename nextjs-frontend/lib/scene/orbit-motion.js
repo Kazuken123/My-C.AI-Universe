@@ -1,3 +1,5 @@
+import { getMotionController } from './motion-preference.js';
+
 /** Scene Spark uses curated writing prompts and the already loaded catalogue. */
 export const SCENE_SPARKS = {
   cozy: [
@@ -99,8 +101,11 @@ export function bindSceneSpark(island, signal, env = globalThis) {
   return () => observer?.disconnect();
 }
 
-export function orbitMotionAllowed() {
-  return true;
+export function orbitMotionAllowed(env = globalThis) {
+  const root = env?.document?.documentElement;
+  if (root?.dataset?.orbitMotion === 'paused') return false;
+  if (root?.dataset?.orbitMotion === 'running') return true;
+  return !getMotionController(env).isPaused();
 }
 
 export function orbitScrollTimelinesSupported() {
@@ -418,16 +423,21 @@ export function initOrbitMotion(env = globalThis) {
   const root = document.documentElement;
   const scanUniverseControls = createUniverseControls(env);
   window.orbitViewTransition = orbitViewTransition;
-  // Clear any legacy non-higgsfield theme override and keep motion running smoothly.
+  // Clear any legacy non-higgsfield theme override while honoring shared motion preference.
   try {
-    if (root.dataset.theme !== 'higgsfield' || localStorage.getItem('cai_skill_theme') !== null) {
+    if (root.dataset.theme !== 'higgsfield' || localStorage?.getItem?.('cai_skill_theme') !== null) {
       root.dataset.theme = 'higgsfield';
-      localStorage.removeItem('cai_skill_theme');
+      localStorage?.removeItem?.('cai_skill_theme');
     }
-    localStorage.removeItem('ambient_motion_disabled');
   } catch {}
-  root.dataset.orbitMotion = 'running';
-  window.ambientCanvas?.forceStart?.();
+  const motionController = getMotionController(env);
+  const initialMotion = motionController.syncFromEnvironment();
+  root.dataset.orbitMotion = initialMotion.mode;
+  window.ambientCanvas?.setPaused?.(initialMotion.paused);
+  const unsubscribeMotion = motionController.subscribe((state) => {
+    root.dataset.orbitMotion = state.mode;
+    window.ambientCanvas?.setPaused?.(state.paused);
+  });
   let observed = new WeakSet();
   let scrollFrame = 0;
   function updateScroll() {
@@ -538,6 +548,7 @@ export function initOrbitMotion(env = globalThis) {
     scan,
     destroy() {
       controller?.abort();
+      unsubscribeMotion();
       scanUniverseControls.destroy?.();
       mutationObserver?.disconnect?.();
       observer?.disconnect?.();

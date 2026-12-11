@@ -209,11 +209,11 @@
 .composer-shell:focus-within { border-color: var(--accent-border); box-shadow: 0 0 0 3px var(--accent-soft); }
 :where(.studio-card, .persona-card, .auth-card) { animation: orbit-enter .5s var(--orbit-ease) both; }
 @keyframes orbit-enter { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
-[data-orbit-motion="paused"] .orbit-floating-label { animation-play-state: paused; }
+[data-orbit-motion="paused"] .orbit-floating-label { animation: none; animation-play-state: paused; }
 [data-orbit-motion="paused"] .orbit-reveal { transition: none; }
 [data-orbit-motion="paused"] .orbit-reveal[data-reveal="waiting"] { opacity: 1; translate: none; }
 [data-orbit-motion="paused"] .orbit-art { transform: none; }
-[data-orbit-motion="paused"] :where(.msg-row, .studio-card, .persona-card, .auth-card, .drawer-pane.active, .orbit-skeleton) { animation: none; }
+[data-orbit-motion="paused"] :where(.msg-row, .studio-card, .persona-card, .auth-card, .drawer-pane.active, .orbit-skeleton) { animation: none; animation-play-state: paused; }
 [data-orbit-motion="paused"] .orbit-discover .card-shell:hover { transform: none; }
 .orbit-art[data-in-view="false"] *, .orbit-page-hidden .orbit-art * { animation-play-state: paused; }
 @media (min-width: 1600px) { .orbit-title { font-size: 5.2rem; } .orbit-art { height: 490px; } }
@@ -305,8 +305,10 @@
 .sidebar.collapsed .auth-user-view { flex-wrap: wrap; gap: 6px; }
 .sidebar.collapsed .auth-user-avatar-tag { flex-shrink: 0; }
 .sidebar.collapsed .sidebar-footer-controls { flex-direction: column; }
-.sidebar.collapsed .sidebar-settings-link { display: inline-flex !important; width: 40px; height: 40px; justify-content: center; }
-.sidebar.collapsed .sidebar-settings-link span { display: none; }
+.sidebar.collapsed .sidebar-settings-link,
+.sidebar.collapsed .sidebar-motion-toggle { display: inline-flex !important; width: 40px; height: 40px; justify-content: center; }
+.sidebar.collapsed .sidebar-settings-link span,
+.sidebar.collapsed .sidebar-motion-toggle span { display: none; }
 .sidebar.collapsed .sidebar-unified-card { flex-direction: column; }
 .sidebar.collapsed .sidebar-unified-card .auth-signout-btn { display: inline-flex !important; }
 .sidebar.collapsed .nav-item:hover { transform: none; }
@@ -529,14 +531,22 @@
   box-shadow: none !important;
   padding: 0 !important;
 }
-[data-theme="higgsfield"] .sidebar .sidebar-settings-link {
+[data-theme="higgsfield"] .sidebar .sidebar-settings-link,
+[data-theme="higgsfield"] .sidebar .sidebar-motion-toggle {
   border-radius: 9px;
-  color: rgba(255, 255, 255, 0.72);
+  color: rgba(255, 255, 255, 0.78);
 }
-[data-theme="higgsfield"] .sidebar .sidebar-settings-link:hover {
+[data-theme="higgsfield"] .sidebar .sidebar-settings-link:hover,
+[data-theme="higgsfield"] .sidebar .sidebar-motion-toggle:hover {
   background: rgba(255, 255, 255, 0.1);
-  border-color: rgba(255, 255, 255, 0.2);
+  border-color: rgba(255, 255, 255, 0.22);
   color: #ffffff;
+}
+[data-theme="higgsfield"] .sidebar .sidebar-motion-toggle[aria-pressed="true"] {
+  background: linear-gradient(180deg, rgba(129, 140, 248, 0.26) 0%, rgba(99, 102, 241, 0.18) 100%);
+  border-color: rgba(165, 180, 252, 0.65);
+  color: #eef2ff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 0 16px rgba(129, 140, 248, 0.22);
 }
 [data-theme="higgsfield"] .btn-island { background-image: none; }
 [data-theme="higgsfield"] .btn-island:hover { background: #e4e4e7; border-color: #e4e4e7; transform: translate3d(0, -1px, 0); filter: none; box-shadow: none; }
@@ -1036,3 +1046,53 @@ body:has(.orbit-discover) .ambient-grain { opacity: .035; }
 .orbit-roster:focus-within { animation: none; clip-path: none; }
 .orbit-discover .card-shell:active .cai-card { transform: scale(0.98); }
 .orbit-discover .cai-avatar { transition: transform .78s var(--fluid-ease), filter .72s var(--fluid-ease-soft); }
+
+/* Reduced-motion and explicit pause-state overrides (independent of @supports animation-timeline) */
+[data-orbit-motion="paused"] .era-seal,
+[data-orbit-motion="paused"] .universe-scroll-cue > :last-child,
+[data-orbit-motion="paused"] .universe-fallback-horizon::before,
+[data-orbit-motion="paused"] .orbit-floating-label,
+[data-orbit-motion="paused"] .orbit-skeleton,
+[data-orbit-motion="paused"] .orbit-discover .discover-topbar::after,
+[data-orbit-motion="paused"] .orbit-roster,
+[data-orbit-motion="paused"] .character-track > .bento-cell {
+  animation: none;
+  animation-play-state: paused;
+}
+[data-orbit-motion="paused"] .orbit-discover .discover-topbar::after {
+  transform: scaleX(var(--scroll-progress, 0));
+}
+[data-orbit-motion="paused"] .roll-link > span,
+[data-orbit-motion="paused"] .orbit-discover .card-shell,
+[data-orbit-motion="paused"] .orbit-discover .cai-card,
+[data-orbit-motion="paused"] .orbit-discover .cai-avatar {
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-orbit-motion="running"]) .era-seal,
+  :root:not([data-orbit-motion="running"]) .universe-scroll-cue > :last-child,
+  :root:not([data-orbit-motion="running"]) .universe-fallback-horizon::before,
+  :root:not([data-orbit-motion="running"]) .orbit-floating-label,
+  :root:not([data-orbit-motion="running"]) .orbit-skeleton,
+  :root:not([data-orbit-motion="running"]) .orbit-discover .discover-topbar::after,
+  :root:not([data-orbit-motion="running"]) .orbit-roster,
+  :root:not([data-orbit-motion="running"]) .character-track > .bento-cell,
+  :root:not([data-orbit-motion="running"]) :where(.msg-row, .studio-card, .persona-card, .auth-card, .drawer-pane.active) {
+    animation: none;
+    animation-play-state: paused;
+  }
+  :root:not([data-orbit-motion="running"]) .orbit-discover .discover-topbar::after {
+    transform: scaleX(var(--scroll-progress, 0));
+  }
+  :root:not([data-orbit-motion="running"]) .orbit-reveal {
+    transition: none;
+  }
+  :root:not([data-orbit-motion="running"]) .orbit-reveal[data-reveal="waiting"] {
+    opacity: 1;
+    translate: none;
+  }
+  :root:not([data-orbit-motion="running"]) .orbit-art,
+  :root:not([data-orbit-motion="running"]) .orbit-discover .card-shell:hover {
+    transform: none;
+  }
+}
