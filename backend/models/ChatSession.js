@@ -142,6 +142,13 @@ export class ChatMessage extends BaseEntity {
   }
 
   /**
+   * Retrieve the text of the active swipe variant, falling back to content
+   */
+  getSelectedText() {
+    return (this.variants && this.variants[this.selectedVariantIndex]?.text) || this.content;
+  }
+
+  /**
    * Edit the active message content in place
    */
   updateContent(newText) {
