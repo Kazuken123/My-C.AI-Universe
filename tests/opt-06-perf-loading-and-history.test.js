@@ -36,12 +36,16 @@ test('OPT-06: Orbit Motion preloader hooks into rail-next, rail-prev, and track 
   assert.ok(orbitMotionJs.includes('pre.decode()'), 'preloader uses browser Image decode for GPU rasterization');
 });
 
-test('OPT-06: Next.js ChatMessages defines lazy turn windowing and scroll anchoring', () => {
+test('OPT-06: Next.js ChatTranscript defines lazy turn windowing and scroll anchoring for ChatMessages and StoryChatView', () => {
+  const chatTranscriptTsx = fs.readFileSync('nextjs-frontend/components/chat/chat-transcript.tsx', 'utf8');
   const chatMessagesTsx = fs.readFileSync('nextjs-frontend/components/chat/chat-messages.tsx', 'utf8');
-  assert.ok(chatMessagesTsx.includes('const pageSize = 28;'), 'ChatMessages defines pageSize of 28 turns');
-  assert.ok(chatMessagesTsx.includes('loadOlderTurns'), 'ChatMessages implements loadOlderTurns');
-  assert.ok(chatMessagesTsx.includes('historyAnchor'), 'ChatMessages preserves scroll anchoring across older-turn loads');
-  assert.ok(chatMessagesTsx.includes('row.getBoundingClientRect().top - anchor.top'));
+  const storyChatViewTsx = fs.readFileSync('nextjs-frontend/components/story/story-chat-view.tsx', 'utf8');
+  assert.ok(chatTranscriptTsx.includes('const pageSize = 28;'), 'ChatTranscript defines pageSize of 28 turns');
+  assert.ok(chatTranscriptTsx.includes('loadOlderTurns'), 'ChatTranscript implements loadOlderTurns');
+  assert.ok(chatTranscriptTsx.includes('historyAnchor'), 'ChatTranscript preserves scroll anchoring across older-turn loads');
+  assert.ok(chatTranscriptTsx.includes('row.getBoundingClientRect().top - anchor.top'));
+  assert.ok(chatMessagesTsx.includes('ChatTranscript'), 'ChatMessages delegates to ChatTranscript');
+  assert.ok(storyChatViewTsx.includes('ChatTranscript'), 'StoryChatView delegates to ChatTranscript');
 });
 
 test('OPT-06: Next.js CharacterCatalog includes loading skeletons and rail-next control', () => {

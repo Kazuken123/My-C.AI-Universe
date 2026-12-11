@@ -365,4 +365,97 @@ describe('SharedClientCore — Slice 6: ChatSessionModel & barrel index', () => 
     assert.equal(model.getState().session, null);
     model.destroy();
   });
+
+  it('toggles isStreaming consistently in regenerateVariant and continueScene (success, error, and concurrency guard)', async () => {
+    const { ChatSessionModel } = await import('../shared/client/index.js');
+
+    let resolveNext = null;
+    let shouldReject = false;
+    const calls = [];
+    const fakeClient = {
+      sendChatMessage: async (payload) => {
+        calls.push(payload);
+        return await new Promise((resolve, reject) => {
+          resolveNext = () => {
+            if (shouldReject) {
+              reject(new Error('Provider error'));
+            } else if (payload.regenerate) {
+              resolve({
+                sessionId: 'sess_1',
+                response: 'Alt take',
+                message: {
+                  id: 'm1',
+                  role: 'model',
+                  content: 'Alt take',
+                  selectedVariantIndex: 1,
+                  variants: [{ id: 'v1', text: 'Take 1' }, { id: 'v2', text: 'Alt take' }],
+                },
+              });
+            } else {
+              resolve({
+                sessionId: 'sess_1',
+                response: 'Continued scene',
+                message: {
+                  id: 'm2',
+                  role: 'model',
+                  content: 'Continued scene',
+                  selectedVariantIndex: 0,
+                  variants: [{ id: 'v3', text: 'Continued scene' }],
+                },
+              });
+            }
+          };
+        });
+      },
+    };
+
+    const model = new ChatSessionModel({
+      client: fakeClient,
+      setActiveSession: () => {},
+      clearActiveSession: () => {},
+    });
+    model.setCharacter({ id: 'char_1', name: 'Kana' });
+    model.setSession({
+      id: 'sess_1',
+      characterId: 'char_1',
+      messages: [{ id: 'm1', role: 'model', content: 'Take 1', selectedVariantIndex: 0, variants: [{ id: 'v1', text: 'Take 1' }] }],
+    });
+
+    const streamingHistory = [];
+    model.subscribe((st) => streamingHistory.push(st.isStreaming));
+
+    // regenerateVariant sets isStreaming=true and blocks concurrent calls
+    const regenPromise = model.regenerateVariant('m1');
+    assert.equal(model.getState().isStreaming, true);
+    const blocked = await model.continueScene();
+    assert.equal(blocked, null);
+    assert.equal(calls.length, 1);
+
+    resolveNext();
+    await regenPromise;
+    assert.equal(model.getState().isStreaming, false);
+    assert.equal(model.getState().session.messages[0].content, 'Alt take');
+
+    // continueScene sets isStreaming=true and resets to false on error
+    shouldReject = true;
+    const contPromise = model.continueScene();
+    assert.equal(model.getState().isStreaming, true);
+    resolveNext();
+    await assert.rejects(() => contPromise, /Provider error/);
+    assert.equal(model.getState().isStreaming, false);
+
+    // continueScene succeeds and appends message
+    shouldReject = false;
+    const contOkPromise = model.continueScene();
+    assert.equal(model.getState().isStreaming, true);
+    resolveNext();
+    const contRes = await contOkPromise;
+    assert.equal(model.getState().isStreaming, false);
+    assert.equal(contRes.message.id, 'm2');
+    assert.equal(model.getState().session.messages.length, 2);
+    assert.ok(streamingHistory.includes(true));
+    assert.equal(streamingHistory.at(-1), false);
+
+    model.destroy();
+  });
 });
