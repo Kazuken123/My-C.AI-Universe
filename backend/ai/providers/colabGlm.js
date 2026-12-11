@@ -3,6 +3,7 @@ import {
   buildNormalizedTurns,
   buildSystemInstruction,
   fetchWithTimeout,
+  readStreamChunkWithTimeout,
   defaultTimeoutFor
 } from '../ai-gateway.js';
 import { colabGlmService } from '../../services/colab-glm.service.js';
@@ -205,6 +206,13 @@ export class ColabGlmPort {
 
   #mapError(error, options = {}) {
     if (options?.signal?.aborted) {
+      const reason = options.signal.reason;
+      if (reason instanceof AIError) {
+        return reason;
+      }
+      if (reason?.name === 'TimeoutError' || reason?.status === 504) {
+        return new AIError('Colab GLM request timed out', 504, error);
+      }
       return new AIError('Colab GLM request cancelled by client', 499, error);
     }
     if (error?.name === 'AbortError' || error?.name === 'TimeoutError') {
@@ -276,9 +284,10 @@ export class ColabGlmPort {
 
   async *generateChatStream(character, userMsg, memory = null, options = {}) {
     let reader = null;
+    let streamFinished = false;
     try {
       if (options?.signal?.aborted) {
-        throw new AIError('Colab GLM request cancelled by client', 499, options.signal.reason);
+        throw this.#mapError(options.signal.reason, options);
       }
 
       const active = await this.#resolveActiveConfig();
@@ -286,6 +295,10 @@ export class ColabGlmPort {
       const messages = this.buildMessages(character, userMsg, memory, options, targetModel);
       const url = `${active.endpointUrl}/v1/chat/completions`;
       const timeout = defaultTimeoutFor('colab_glm', options);
+      const idleTimeoutMs = typeof options?.idleTimeoutMs === 'number' && options.idleTimeoutMs > 0
+        ? Math.min(options.idleTimeoutMs, timeout)
+        : timeout;
+      const totalDeadlineAt = Date.now() + timeout;
       const reasoning = buildReasoningPayload(options?.reasoningLevel, options?.max_tokens);
 
       const requestPayload = {
@@ -350,8 +363,16 @@ export class ColabGlmPort {
       };
 
       while (!streamDone) {
-        const { done, value } = await reader.read();
+        const remainingTotalMs = totalDeadlineAt - Date.now();
+        if (remainingTotalMs <= 0) {
+          const timeoutErr = new DOMException('Colab GLM stream total timeout exceeded', 'TimeoutError');
+          await Promise.resolve(reader.cancel(timeoutErr)).catch(() => {});
+          throw timeoutErr;
+        }
+        const readBudgetMs = Math.min(idleTimeoutMs, remainingTotalMs);
+        const { done, value } = await readStreamChunkWithTimeout(reader, readBudgetMs, options?.signal);
         if (done) {
+          streamFinished = true;
           buffer += decoder.decode();
           if (buffer.trim()) {
             for (const finalLine of buffer.split('\n')) {
@@ -377,6 +398,7 @@ export class ColabGlmPort {
         for (const line of lines) {
           if (processSseLine(line)) {
             streamDone = true;
+            streamFinished = true;
             break;
           }
           while (pendingTokens.length > 0) {
@@ -401,6 +423,9 @@ export class ColabGlmPort {
       throw this.#mapError(error, options);
     } finally {
       if (reader) {
+        if (!streamFinished) {
+          try { await reader.cancel(); } catch { /* ignore */ }
+        }
         try { reader.releaseLock(); } catch { /* ignore */ }
       }
     }

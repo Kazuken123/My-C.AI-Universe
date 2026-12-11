@@ -113,7 +113,7 @@ export class GeminiPort {
     );
     let lastError = null;
 
-    for (let i = 0; i < modelsToTry.length; i++) {
+    modelLoop: for (let i = 0; i < modelsToTry.length; i++) {
       const currentModel = modelsToTry[i];
       const systemPrompt = buildSystemInstruction(character, {
         ...options,
@@ -190,7 +190,11 @@ export class GeminiPort {
             error.status === 403;
           const isSafetyError = error.status === 400 && error.message?.includes('safety filter');
 
-          if (!isAuthError && !isSafetyError && i < modelsToTry.length - 1) {
+          if (isAuthError || isSafetyError) {
+            break modelLoop;
+          }
+
+          if (i < modelsToTry.length - 1) {
             console.warn(`[GEMINI PORT] Model '${currentModel}' failed (${error.status || 'ERR'}). Falling back to '${modelsToTry[i + 1]}'...`);
           }
           break;
@@ -198,10 +202,13 @@ export class GeminiPort {
       }
     }
 
+    if (lastError instanceof AIError) {
+      throw lastError;
+    }
     if (lastError?.message?.includes('quota') || lastError?.message?.includes('rate limit') || lastError?.message?.includes('RESOURCE_EXHAUSTED') || lastError?.status === 429) {
       throw new AIError('Gemini quota exceeded', 429, lastError);
     }
-    if (lastError?.message?.includes('API_KEY') || lastError?.status === 401) {
+    if (lastError?.message?.includes('API_KEY') || lastError?.message?.includes('API key not valid') || lastError?.status === 401) {
       throw new AIError('Invalid Gemini API key', 401, lastError);
     }
     if (lastError?.status === 403) {

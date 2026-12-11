@@ -294,7 +294,14 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
     } catch (streamErr) {
       console.warn('[CHAT PIPELINE] Story streaming fallback:', streamErr.message);
       if (fullReply) throw streamErr;
-      if ([400, 401, 403, 429].includes(streamErr?.status)) throw streamErr;
+      if (
+        aiOptions?.signal?.aborted ||
+        input?.signal?.aborted ||
+        streamErr?.name === 'AbortError' ||
+        [400, 401, 403, 429, 499].includes(streamErr?.status ?? streamErr?.statusCode)
+      ) {
+        throw streamErr;
+      }
       fullReply = await pipeline.ai.chat(storySubject, userInputForAi, effectiveHistory, aiOptions);
       const { cleanText: fallbackClean } = pipeline.relationshipService.extractAndStripStateTag(fullReply);
       onToken?.(fallbackClean);
