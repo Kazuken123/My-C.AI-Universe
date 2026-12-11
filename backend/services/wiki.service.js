@@ -91,6 +91,20 @@ export class WikiScraperService {
     return [];
   }
 
+  #decodePathSegment(segment, { strict = true } = {}) {
+    try {
+      return decodeURIComponent(segment);
+    } catch (err) {
+      if (err instanceof URIError) {
+        if (strict) {
+          throw new ValidationError('Malformed percent-encoded wiki URL path', 'wiki');
+        }
+        return segment;
+      }
+      throw err;
+    }
+  }
+
   /**
    * Build MediaWiki API URL for Fandom, wiki.gg, Miraheze, or Wikipedia articles to bypass Cloudflare bot challenges
    */
@@ -98,11 +112,11 @@ export class WikiScraperService {
     const hostname = urlObj.hostname.toLowerCase();
     let pageTitle;
     if (urlObj.pathname.startsWith('/wiki/')) {
-      pageTitle = decodeURIComponent(urlObj.pathname.slice(6));
+      pageTitle = this.#decodePathSegment(urlObj.pathname.slice(6), { strict: true });
     } else if (urlObj.searchParams.get('title')) {
       pageTitle = urlObj.searchParams.get('title');
     } else {
-      pageTitle = decodeURIComponent(urlObj.pathname.replace(/^\//, ''));
+      pageTitle = this.#decodePathSegment(urlObj.pathname.replace(/^\//, ''), { strict: true });
     }
     pageTitle = pageTitle.split('#')[0].trim();
     if (!pageTitle) return null;
@@ -329,7 +343,7 @@ export class WikiScraperService {
         $('h1#firstHeading').text() ||
         $('h1.page-header__title').text() ||
         $('title').text().split('|')[0].split('-')[0] ||
-        decodeURIComponent(urlObj.pathname.split('/').pop() || '').replace(/_/g, ' ') ||
+        this.#decodePathSegment(urlObj.pathname.split('/').pop() || '', { strict: false }).replace(/_/g, ' ') ||
         'Canon Character'
       ).trim();
 
