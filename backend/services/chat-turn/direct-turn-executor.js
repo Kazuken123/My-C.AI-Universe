@@ -5,6 +5,7 @@ import { ValidationError, NotFoundError } from '../../core/errors.js';
 import { backgroundTaskRegistry } from '../../core/background-tasks.js';
 import { createStreamSanitizer } from '../relationship.service.js';
 import { snapshot } from '../../models/ChatSession.js';
+import { resolveDirectorEffort } from '../story-director.service.js';
 import { tryHandleCharacterSlashCommand } from './slash-commands.js';
 import {
   buildNewCharacterSession,
@@ -12,7 +13,15 @@ import {
   resolveActivePersona
 } from './turn-context.js';
 
-function scheduleCharacterPostTurn(pipeline, { userText, aiText, character, session }) {
+function scheduleCharacterPostTurn(pipeline, {
+  userText,
+  aiText,
+  character,
+  session,
+  directorEffort = 'low',
+  storySummary = '',
+  provider = 'gemini'
+}) {
   character.incrementInteractions();
   backgroundTaskRegistry.track(
     pipeline.charsRepo.incrementInteractions(character.id, character.updatedAt).catch(err => {
@@ -20,6 +29,14 @@ function scheduleCharacterPostTurn(pipeline, { userText, aiText, character, sess
     }),
     'character.incrementInteractions'
   );
+
+  const postTurnRevision = session.revision;
+  const postTurnHistory = Array.isArray(session.messages)
+    ? session.messages.slice(-config.MAX_MEMORY_MESSAGES).map(m => ({
+        role: m.role,
+        content: (m.variants && m.variants[m.selectedVariantIndex]?.text) || m.content
+      }))
+    : [];
 
   pipeline.scheduleBackground(() => {
     if (aiText && !session.narrativeState?.version) {
@@ -37,6 +54,36 @@ function scheduleCharacterPostTurn(pipeline, { userText, aiText, character, sess
           console.warn('[CHAT PIPELINE] Background rolling summary warning:', err.message);
         }),
         'memory.updateRollingStorySummary'
+      );
+    }
+
+    if (
+      directorEffort === 'low' &&
+      typeof pipeline.storyDirector?.planNextDirectBeat === 'function'
+    ) {
+      backgroundTaskRegistry.track(
+        (async () => {
+          const preplan = await pipeline.storyDirector.planNextDirectBeat({
+            character: typeof character.toJSON === 'function' ? character.toJSON() : character,
+            session,
+            recentHistory: postTurnHistory,
+            storySummary,
+            provider
+          });
+          if (!preplan) return null;
+          if (typeof pipeline.sessionsRepo?.saveDirectorPreplan === 'function') {
+            const saved = await pipeline.sessionsRepo.saveDirectorPreplan(session.id, postTurnRevision, preplan);
+            if (saved && session.revision === postTurnRevision && session.narrativeState) {
+              session.narrativeState.directorPreplan = preplan;
+            }
+          } else if (session.narrativeState) {
+            session.narrativeState.directorPreplan = preplan;
+          }
+          return preplan;
+        })().catch(err => {
+          console.warn('[CHAT PIPELINE] Direct low-tier lookahead warning:', err?.message || err);
+        }),
+        'chat.directorLookahead'
       );
     }
   });
@@ -161,7 +208,11 @@ ${existingVariants.length > 0 ? `- Do NOT repeat previous takes:\n${existingVari
 /**
  * Execute a direct character conversation turn (standard chat, continuation, regenerate, or `/update`).
  */
-export async function executeCharacterTurn(pipeline, input, { sessionById = null, provider, reasoningLevel, onReady, onToken, onThought } = {}) {
+export async function executeCharacterTurn(
+  pipeline,
+  input,
+  { sessionById = null, provider, reasoningLevel, directorEffort: optDirectorEffort, onReady, onToken, onThought, onDirector } = {}
+) {
   const {
     user = null,
     userId = user?.id ?? null,
@@ -169,6 +220,8 @@ export async function executeCharacterTurn(pipeline, input, { sessionById = null
     sessionId,
     messageId,
     personaId,
+    directorEffort: inputDirectorEffort,
+    directorEffortExplicit = false,
     message,
     memory: clientMemory,
     regenerate = false,
@@ -251,6 +304,14 @@ export async function executeCharacterTurn(pipeline, input, { sessionById = null
   }
 
   if (personaId && activePersona) session.personaId = activePersona.id;
+  const effectiveDirectorEffort = resolveDirectorEffort(
+    directorEffortExplicit ? (inputDirectorEffort ?? optDirectorEffort) : undefined,
+    session,
+    { mode: 'character' }
+  );
+  if (directorEffortExplicit || !session.storyConfig?.directorEffort) {
+    session.storyConfig = { ...(session.storyConfig || {}), directorEffort: effectiveDirectorEffort };
+  }
   const effectiveProvider = enforceProviderAccess(
     resolveProviderForCharacter(character, provider ?? resolveStoredProviderName(session.provider)),
     user
@@ -286,21 +347,54 @@ export async function executeCharacterTurn(pipeline, input, { sessionById = null
 
   const beforeState = snapshot(session);
   const personaContext = activePersona ? activePersona.toJSON() : null;
-  const { context, appraisal, evaluatedState, aiOptions } = await pipeline.prepareTurnContext({
-    userId,
-    character,
-    session,
-    message: message || '',
-    query: queryForMemory,
-    history: effectiveHistory,
-    persona: personaContext,
-    pinnedMessages,
-    memories: relevantMemories,
-    storySummary,
-    provider: effectiveProvider,
-    reasoningLevel,
-    evaluate: !regenerate && !isContinue
-  });
+  const shouldRunDirector = !regenerate && typeof pipeline.storyDirector?.evaluateDirectBeat === 'function';
+  const characterJson = typeof character.toJSON === 'function' ? character.toJSON() : character;
+
+  const [turnContext, directBeatResult] = await Promise.all([
+    pipeline.prepareTurnContext({
+      userId,
+      character,
+      session,
+      message: message || '',
+      query: queryForMemory,
+      history: effectiveHistory,
+      persona: personaContext,
+      pinnedMessages,
+      memories: relevantMemories,
+      storySummary,
+      provider: effectiveProvider,
+      reasoningLevel,
+      evaluate: !regenerate && !isContinue
+    }),
+    shouldRunDirector
+      ? pipeline.storyDirector.evaluateDirectBeat({
+          character: characterJson,
+          session,
+          userText: isContinue ? '' : (message || ''),
+          recentHistory: effectiveHistory,
+          storySummary,
+          provider: effectiveProvider,
+          directorEffort: effectiveDirectorEffort,
+          isContinue
+        })
+      : Promise.resolve({ directorBeat: null, directorState: session.narrativeState?.director || null, directorEffort: effectiveDirectorEffort })
+  ]);
+
+  const { context, appraisal, evaluatedState, aiOptions } = turnContext;
+  const directorBeat = directBeatResult?.directorBeat || null;
+  const directorState = directBeatResult?.directorState || null;
+
+  if (directorBeat && directorBeat.beatType && directorBeat.beatType !== 'none') {
+    aiOptions.directorBeat = directorBeat;
+    if (typeof onDirector === 'function') {
+      await onDirector({
+        beatType: directorBeat.beatType,
+        label: directorBeat.label || directorBeat.beatType,
+        characterAgenda: directorBeat.characterAgenda || null,
+        effort: effectiveDirectorEffort
+      });
+    }
+  }
 
   if (regenerate) {
     return await executeRegenerateTurn(pipeline, {
@@ -350,10 +444,17 @@ Rules:
     const newAiMsg = session.addMessage({
       role: 'model',
       content: cleanText,
-      metadata: { internalThought: thought || null }
+      metadata: {
+        internalThought: thought || null,
+        ...(directorBeat ? { directorBeat } : {})
+      }
     });
     if (autoAgreeMessageId && prevModelMsg) prevModelMsg.rating = 4;
     session.touch();
+    if (session.narrativeState && typeof session.narrativeState === 'object') {
+      delete session.narrativeState.directorPreplan;
+      if (directorState) session.narrativeState.director = directorState;
+    }
 
     const contEvent = {
       kind: 'continuation',
@@ -367,12 +468,22 @@ Rules:
       autoAgreeMessageId
     });
 
-    scheduleCharacterPostTurn(pipeline, { userText: '', aiText: cleanText, character, session });
+    scheduleCharacterPostTurn(pipeline, {
+      userText: '',
+      aiText: cleanText,
+      character,
+      session,
+      directorEffort: effectiveDirectorEffort,
+      storySummary,
+      provider: effectiveProvider
+    });
 
     return {
       response: cleanText || 'AI did not respond',
       continuation: true,
       sessionId: session.id,
+      directorEffort: effectiveDirectorEffort,
+      ...(directorBeat ? { directorBeat } : {}),
       message: newAiMsg.toJSON(),
       relationship: {
         affinity: session.affinity,
@@ -421,13 +532,20 @@ Rules:
   const aiMsgObj = session.addMessage({
     role: 'model',
     content: cleanText,
-    metadata: { internalThought: thought || streamedThought || null }
+    metadata: {
+      internalThought: thought || streamedThought || null,
+      ...(directorBeat ? { directorBeat } : {})
+    }
   });
   if (autoAgreeMessageId && prevModelMsg) prevModelMsg.rating = 4;
   session.touch();
 
   Object.assign(session, evaluatedState);
   session.narrativeState = prepareNarrativeState(session, appraisal, userMsgObj);
+  delete session.narrativeState.directorPreplan;
+  if (directorState) {
+    session.narrativeState.director = directorState;
+  }
   session.narrativeState.version = 1;
   session.narrativeState.appraisalStatus = appraisal ? 'verified' : 'unavailable';
   if (appraisal) {
@@ -451,11 +569,21 @@ Rules:
   const newlyAdded = isNewSession ? session.messages : [userMsgObj, aiMsgObj];
   await pipeline.sessionsRepo.appendMessages(session, newlyAdded, { events, autoAgreeMessageId });
 
-  scheduleCharacterPostTurn(pipeline, { userText: message, aiText: cleanText, character, session });
+  scheduleCharacterPostTurn(pipeline, {
+    userText: message,
+    aiText: cleanText,
+    character,
+    session,
+    directorEffort: effectiveDirectorEffort,
+    storySummary,
+    provider: effectiveProvider
+  });
 
   return {
     response: cleanText || 'AI did not respond',
     sessionId: session.id,
+    directorEffort: effectiveDirectorEffort,
+    ...(directorBeat ? { directorBeat } : {}),
     userMessage: userMsgObj.toJSON(),
     aiMessage: aiMsgObj.toJSON(),
     memoriesUsed: relevantMemories.length + context.memories.length,

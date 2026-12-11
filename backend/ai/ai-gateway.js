@@ -101,6 +101,18 @@ function isStoryModeRequest(character, options = {}) {
   );
 }
 
+export function formatDirectDirectorNote(directorBeat) {
+  if (!directorBeat || typeof directorBeat !== 'object') return '';
+  if (!directorBeat.beatType || directorBeat.beatType === 'none') return '';
+  const directive = String(directorBeat.directorDirective || '').trim().slice(0, 180);
+  const agenda = String(directorBeat.characterAgenda || '').trim().slice(0, 120);
+  if (!directive && !agenda) return '';
+  const parts = [];
+  if (directive) parts.push(directive);
+  if (agenda) parts.push(`Agenda: ${agenda}`);
+  return `[DIRECTOR (${directorBeat.beatType})]: ${parts.join(' | ')} (Never write dialogue, actions, or decisions for the user.)`;
+}
+
 /**
  * Single canonical turn-normalization pipeline for multi-turn chat providers (Gemini & ModalGemma).
  * Strips historical <thought>/<subtext>/[[REL_STATE:...]]/[[STORY_STATE:...]], merges consecutive same-role turns,
@@ -172,6 +184,7 @@ export function buildNormalizedTurns({ character = {}, userMsg = '', memory = nu
         safeOptions.relationship && safeOptions.labPromptVersion !== 'character-v1'
           ? buildRecencyStageNote(safeOptions.relationship, character, targetName, safeOptions.appraisalManaged)
           : '',
+        formatDirectDirectorNote(safeOptions.directorBeat),
         buildVariationNote(memory, character?.name),
         buildResponseAlternativesNote(safeOptions)
       ].filter(Boolean).join('\n');
@@ -263,10 +276,11 @@ export function buildFullPrompt(character, userMsg, memory = null, options = {})
   }
 
   const conversationHistory = generateConversationHistory(memory, charName, userName);
+  const directDirectorNote = formatDirectDirectorNote(safeOptions.directorBeat);
   const variationNote = buildVariationNote(memory, charName);
   const approachNote = buildResponseAlternativesNote(safeOptions);
 
-  return `${systemPrompt}\n\n${conversationHistory}${userName}: ${userMsg}\n\n${variationNote ? variationNote + '\n\n' : ''}${approachNote ? approachNote + '\n\n' : ''}${charName}:`;
+  return `${systemPrompt}\n\n${conversationHistory}${userName}: ${userMsg}\n\n${directDirectorNote ? directDirectorNote + '\n\n' : ''}${variationNote ? variationNote + '\n\n' : ''}${approachNote ? approachNote + '\n\n' : ''}${charName}:`;
 }
 
 export const normalizeProviderName = normalizeProvider;

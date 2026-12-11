@@ -17,7 +17,11 @@ import { memoryService } from './memory.service.js';
 import { appraisalService } from './appraisal.service.js';
 import { relationshipService } from './relationship.service.js';
 import { responsePreferencesService } from './response-preferences.service.js';
-import { storyDirectorService } from './story-director.service.js';
+import {
+  storyDirectorService,
+  normalizeDirectorEffort,
+  resolveDirectorEffort
+} from './story-director.service.js';
 import { ValidationError, NotFoundError } from '../core/errors.js';
 import { config } from '../config/index.js';
 import { normalizeProviderName, resolveProviderForCharacter } from '../ai/providerSelection.js';
@@ -82,8 +86,9 @@ export class ChatTurnPipeline {
     });
   }
 
-  async createSession({ userId = null, user = null, characterId, personaId = null, provider: requestedProvider, title = '' }) {
+  async createSession({ userId = null, user = null, characterId, personaId = null, provider: requestedProvider, title = '', directorEffort: rawDirectorEffort }) {
     const provider = requestedProvider === undefined ? undefined : normalizeProviderName(requestedProvider);
+    const directorEffort = normalizeDirectorEffort(rawDirectorEffort, { defaultValue: 'low', strict: true });
     if (!characterId) {
       throw new ValidationError('characterId is required', 'characterId');
     }
@@ -105,6 +110,7 @@ export class ChatTurnPipeline {
       title,
       userId
     );
+    session.storyConfig = { ...(session.storyConfig || {}), directorEffort };
 
     await this.sessionsRepo.save(session, null, { events: [initialEvent] });
     return session;
@@ -119,11 +125,16 @@ export class ChatTurnPipeline {
       sessionId,
       provider: requestedProvider,
       reasoningLevel: rawReasoningLevel,
+      directorEffort: rawDirectorEffort,
       autoPlay = false
     } = input;
 
     const provider = requestedProvider === undefined ? undefined : normalizeProviderName(requestedProvider);
     const reasoningLevel = normalizeReasoningLevel(rawReasoningLevel);
+    const hasExplicitDirectorEffort = rawDirectorEffort !== undefined && rawDirectorEffort !== null && rawDirectorEffort !== '';
+    const validatedDirectorEffort = hasExplicitDirectorEffort
+      ? normalizeDirectorEffort(rawDirectorEffort, { strict: true })
+      : undefined;
 
     const sessionById = sessionId ? await this.sessionsRepo.findById(sessionId, userId) : null;
     if (sessionId && !sessionById) {
@@ -133,6 +144,12 @@ export class ChatTurnPipeline {
     const isStoryMode = Boolean(
       (sessionById && (sessionById.mode === 'story' || (!sessionById.characterId && sessionById.storyId))) ||
       (!charId && storyId)
+    );
+
+    const effectiveDirectorEffort = resolveDirectorEffort(
+      validatedDirectorEffort,
+      sessionById,
+      { mode: isStoryMode ? 'story' : 'character' }
     );
 
     if (isStoryMode) {
@@ -146,6 +163,8 @@ export class ChatTurnPipeline {
           sessionId,
           provider,
           reasoningLevel,
+          directorEffort: effectiveDirectorEffort,
+          directorEffortExplicit: hasExplicitDirectorEffort,
           autoPlay: Boolean(autoPlay)
         },
         sessionById,
@@ -155,8 +174,14 @@ export class ChatTurnPipeline {
 
     return await executeCharacterTurn(
       this,
-      { ...input, user, userId },
-      { sessionById, provider, reasoningLevel, onReady, onToken, onThought }
+      {
+        ...input,
+        user,
+        userId,
+        directorEffort: effectiveDirectorEffort,
+        directorEffortExplicit: hasExplicitDirectorEffort
+      },
+      { sessionById, provider, reasoningLevel, directorEffort: effectiveDirectorEffort, onReady, onToken, onThought, onDirector }
     );
   }
 
@@ -200,6 +225,12 @@ export class ChatTurnPipeline {
     if (hasContentEdit) {
       const position = session.messages.indexOf(msg);
       const restored = await this.sessionsRepo.restoreStateAt(session, msg.role === 'user' ? position - 1 : position);
+      if (session.narrativeState && typeof session.narrativeState === 'object') {
+        delete session.narrativeState.directorPreplan;
+        if (session.narrativeState.story && typeof session.narrativeState.story === 'object') {
+          delete session.narrativeState.story.preplannedBeat;
+        }
+      }
       stateOptions = { ...restored, syncVariantText: true };
     }
 
@@ -222,6 +253,12 @@ export class ChatTurnPipeline {
     }
 
     const stateOptions = await this.sessionsRepo.restoreStateAt(session, session.messages.length - 1);
+    if (session.narrativeState && typeof session.narrativeState === 'object') {
+      delete session.narrativeState.directorPreplan;
+      if (session.narrativeState.story && typeof session.narrativeState.story === 'object') {
+        delete session.narrativeState.story.preplannedBeat;
+      }
+    }
     await this.sessionsRepo.save(session, null, stateOptions);
     return session.toJSON();
   }

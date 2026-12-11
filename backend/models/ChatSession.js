@@ -301,6 +301,7 @@ export class ChatSession extends BaseEntity {
       mode: this.mode,
       storyId: this.storyId,
       storyConfig: this.storyConfig,
+      directorEffort: this.storyConfig?.directorEffort || (this.mode === 'story' ? 'medium' : 'low'),
       personaId: this.personaId,
       title: this.title,
       provider: this.provider,

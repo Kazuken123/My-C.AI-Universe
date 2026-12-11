@@ -16,6 +16,7 @@ import {
 import { wikiScraperService } from '../services/wiki.service.js';
 import { wikiUniverseService } from '../services/wiki-universe.service.js';
 import { AuthService } from '../services/auth.service.js';
+import { normalizeDirectorEffort } from '../services/story-director.service.js';
 import { normalizeProviderName, enforceProviderAccess } from '../ai/index.js';
 import { config } from '../config/index.js';
 import { ValidationError, NotFoundError } from '../core/errors.js';
@@ -484,6 +485,8 @@ export class StoryController extends BaseController {
         throw new ValidationError(`Invalid canonStrictness: ${canonStrictness}`, 'canonStrictness');
       }
 
+      const directorEffort = normalizeDirectorEffort(body.directorEffort, { defaultValue: 'medium', strict: true });
+
       const rawHookIndex = body.openingHookIndex === undefined ? 0 : Number(body.openingHookIndex);
       if (!Number.isInteger(rawHookIndex) || rawHookIndex < 0) {
         throw new ValidationError('openingHookIndex must be a non-negative integer', 'openingHookIndex');
@@ -544,7 +547,8 @@ export class StoryController extends BaseController {
         canonCastId: canonCastMember?.id || null,
         canonStrictness,
         openingHookIndex: rawHookIndex,
-        sessionOverrides
+        sessionOverrides,
+        directorEffort
       };
 
       const session = new ChatSession({
