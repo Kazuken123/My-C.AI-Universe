@@ -171,9 +171,9 @@ export function ProfileEditor({ user, onProfileUpdated }: ProfileEditorProps) {
       <form onSubmit={handleSubmit} className="space-y-6">
         {/* Avatar Uploader Section */}
         <div className="space-y-2">
-          <label className="block font-sans text-xs font-semibold text-text-primary">
+          <span className="block font-sans text-xs font-semibold text-text-primary">
             Account Avatar &amp; Portrait
-          </label>
+          </span>
           <AvatarUploader
             currentAvatar={avatar}
             onAvatarChange={(newUrl) => setAvatar(newUrl)}

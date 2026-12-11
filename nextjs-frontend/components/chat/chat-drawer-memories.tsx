@@ -16,6 +16,7 @@ import type { ChatSession } from '@/types/chat';
 import type { CharacterMemory } from '@/types/memory';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { FormField } from '@/components/ui/form-field';
 
 export interface ChatDrawerMemoriesProps {
   isOpen: boolean;
@@ -181,31 +182,33 @@ export function ChatDrawerMemories({
           {activeTab === 'memories' && (
             <div className="space-y-4">
               {/* Add Memory Form */}
-              <form onSubmit={handleAddMemory} className="space-y-2">
-                <label className="font-mono text-xs text-text-secondary">
-                  Inject Narrative Anchor:
-                </label>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={newMemoryText}
-                    onChange={(e) => setNewMemoryText(e.target.value)}
-                    placeholder="e.g. Promised to return to the clock tower at sunset"
-                    className="flex-1 rounded-lg border border-border-hairline bg-input px-3 py-1.5 text-xs text-text-primary focus:border-accent focus:outline-none"
-                  />
-                  <button
-                    type="submit"
-                    disabled={addingMemory || !newMemoryText.trim()}
-                    className="inline-flex items-center gap-1 rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50 shrink-0"
-                  >
-                    {addingMemory ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Plus className="h-3.5 w-3.5" />
-                    )}
-                    <span>Add</span>
-                  </button>
-                </div>
+              <form onSubmit={handleAddMemory}>
+                <FormField label="Inject Narrative Anchor:" className="space-y-2">
+                  {({ id }) => (
+                    <div className="flex gap-2">
+                      <input
+                        id={id}
+                        type="text"
+                        value={newMemoryText}
+                        onChange={(e) => setNewMemoryText(e.target.value)}
+                        placeholder="e.g. Promised to return to the clock tower at sunset"
+                        className="flex-1 rounded-lg border border-border-hairline bg-input px-3 py-1.5 text-xs text-text-primary focus:border-accent focus:outline-none"
+                      />
+                      <button
+                        type="submit"
+                        disabled={addingMemory || !newMemoryText.trim()}
+                        className="inline-flex items-center gap-1 rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50 shrink-0"
+                      >
+                        {addingMemory ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Plus className="h-3.5 w-3.5" />
+                        )}
+                        <span>Add</span>
+                      </button>
+                    </div>
+                  )}
+                </FormField>
               </form>
 
               {/* Memory List */}

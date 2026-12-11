@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { DoubleBezel } from '@/components/ui/double-bezel';
+import { FormField } from '@/components/ui/form-field';
 import { RELATIONSHIP_STAGE_PRESETS } from '@/lib/character-utils';
 
 export interface CharacterDeepFieldsProps {
@@ -56,86 +57,100 @@ export function CharacterDeepFields({
           Voice and backstory
         </h2>
 
-        <div className="space-y-1.5">
-          <label className="font-mono text-xs text-text-secondary">Personality &amp; Psychological Traits</label>
-          <textarea
-            rows={3}
-            value={personality}
-            onChange={(e) => onPersonalityChange(e.target.value)}
-            placeholder="Analytical, sarcastic, protective of research, defensive when embarrassed, fiercely loyal."
-            className="w-full rounded-lg border border-border-hairline bg-input p-3 text-sm text-text-primary focus:border-accent focus:outline-none"
-          />
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div className="space-y-1.5">
-            <label className="font-mono text-xs text-text-secondary">Physical Appearance</label>
+        <FormField label="Personality & Psychological Traits">
+          {({ id }) => (
             <textarea
-              rows={2}
-              value={appearance}
-              onChange={(e) => onAppearanceChange(e.target.value)}
-              placeholder="Chestnut red hair, violet eyes, loose khaki jacket over lab attire."
+              id={id}
+              rows={3}
+              value={personality}
+              onChange={(e) => onPersonalityChange(e.target.value)}
+              placeholder="Analytical, sarcastic, protective of research, defensive when embarrassed, fiercely loyal."
               className="w-full rounded-lg border border-border-hairline bg-input p-3 text-sm text-text-primary focus:border-accent focus:outline-none"
             />
-          </div>
-
-          <div className="space-y-1.5">
-            <label className="font-mono text-xs text-text-secondary">Abilities &amp; Special Skills</label>
-            <textarea
-              rows={2}
-              value={abilities}
-              onChange={(e) => onAbilitiesChange(e.target.value)}
-              placeholder="Theoretical physics, memory architecture modeling, rapid deductive reasoning."
-              className="w-full rounded-lg border border-border-hairline bg-input p-3 text-sm text-text-primary focus:border-accent focus:outline-none"
-            />
-          </div>
-        </div>
-
-        <div className="space-y-1.5">
-          <label className="font-mono text-xs text-text-secondary">Background &amp; Lore History</label>
-          <textarea
-            rows={3}
-            value={background}
-            onChange={(e) => onBackgroundChange(e.target.value)}
-            placeholder="Born in Tokyo, published neuroscience research at Victor Chondria University at age 17..."
-            className="w-full rounded-lg border border-border-hairline bg-input p-3 text-sm text-text-primary focus:border-accent focus:outline-none"
-          />
-        </div>
+          )}
+        </FormField>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div className="space-y-1.5">
-            <label className="font-mono text-xs text-text-secondary">Speaking Style &amp; Cadence</label>
-            <input
-              type="text"
-              value={speakingStyle}
-              onChange={(e) => onSpeakingStyleChange(e.target.value)}
-              placeholder="Sharp, articulate, scientific vocabulary, quick comebacks."
-              className="w-full rounded-lg border border-border-hairline bg-input px-3 py-2 text-sm text-text-primary focus:border-accent focus:outline-none"
-            />
-          </div>
+          <FormField label="Physical Appearance">
+            {({ id }) => (
+              <textarea
+                id={id}
+                rows={2}
+                value={appearance}
+                onChange={(e) => onAppearanceChange(e.target.value)}
+                placeholder="Chestnut red hair, violet eyes, loose khaki jacket over lab attire."
+                className="w-full rounded-lg border border-border-hairline bg-input p-3 text-sm text-text-primary focus:border-accent focus:outline-none"
+              />
+            )}
+          </FormField>
 
-          <div className="space-y-1.5">
-            <label className="font-mono text-xs text-text-secondary">Initial Memory Anchors</label>
-            <input
-              type="text"
-              value={initialMemory}
-              onChange={(e) => onInitialMemoryChange(e.target.value)}
-              placeholder="Core memories injected into narrative context."
-              className="w-full rounded-lg border border-border-hairline bg-input px-3 py-2 text-sm text-text-primary focus:border-accent focus:outline-none"
-            />
-          </div>
+          <FormField label="Abilities & Special Skills">
+            {({ id }) => (
+              <textarea
+                id={id}
+                rows={2}
+                value={abilities}
+                onChange={(e) => onAbilitiesChange(e.target.value)}
+                placeholder="Theoretical physics, memory architecture modeling, rapid deductive reasoning."
+                className="w-full rounded-lg border border-border-hairline bg-input p-3 text-sm text-text-primary focus:border-accent focus:outline-none"
+              />
+            )}
+          </FormField>
         </div>
 
-        <div className="space-y-1.5">
-          <label className="font-mono text-xs text-text-secondary">Example Dialogues</label>
-          <textarea
-            rows={3}
-            value={exampleDialogues}
-            onChange={(e) => onExampleDialoguesChange(e.target.value)}
-            placeholder={'User: Is time travel truly feasible?\n{{char}}: "Theoretically, closed timelike curves violate causality, but under Kerr metric singularities..."'}
-            className="w-full rounded-lg border border-border-hairline bg-input p-3 text-sm font-mono text-xs text-text-primary focus:border-accent focus:outline-none"
-          />
+        <FormField label="Background & Lore History">
+          {({ id }) => (
+            <textarea
+              id={id}
+              rows={3}
+              value={background}
+              onChange={(e) => onBackgroundChange(e.target.value)}
+              placeholder="Born in Tokyo, published neuroscience research at Victor Chondria University at age 17..."
+              className="w-full rounded-lg border border-border-hairline bg-input p-3 text-sm text-text-primary focus:border-accent focus:outline-none"
+            />
+          )}
+        </FormField>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <FormField label="Speaking Style & Cadence">
+            {({ id }) => (
+              <input
+                id={id}
+                type="text"
+                value={speakingStyle}
+                onChange={(e) => onSpeakingStyleChange(e.target.value)}
+                placeholder="Sharp, articulate, scientific vocabulary, quick comebacks."
+                className="w-full rounded-lg border border-border-hairline bg-input px-3 py-2 text-sm text-text-primary focus:border-accent focus:outline-none"
+              />
+            )}
+          </FormField>
+
+          <FormField label="Initial Memory Anchors">
+            {({ id }) => (
+              <input
+                id={id}
+                type="text"
+                value={initialMemory}
+                onChange={(e) => onInitialMemoryChange(e.target.value)}
+                placeholder="Core memories injected into narrative context."
+                className="w-full rounded-lg border border-border-hairline bg-input px-3 py-2 text-sm text-text-primary focus:border-accent focus:outline-none"
+              />
+            )}
+          </FormField>
         </div>
+
+        <FormField label="Example Dialogues">
+          {({ id }) => (
+            <textarea
+              id={id}
+              rows={3}
+              value={exampleDialogues}
+              onChange={(e) => onExampleDialoguesChange(e.target.value)}
+              placeholder={'User: Is time travel truly feasible?\n{{char}}: "Theoretically, closed timelike curves violate causality, but under Kerr metric singularities..."'}
+              className="w-full rounded-lg border border-border-hairline bg-input p-3 text-sm font-mono text-xs text-text-primary focus:border-accent focus:outline-none"
+            />
+          )}
+        </FormField>
       </DoubleBezel>
 
       <DoubleBezel coreClassName="p-6 space-y-4">
@@ -144,49 +159,57 @@ export function CharacterDeepFields({
         </h2>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div className="space-y-1.5">
-            <label className="font-mono text-xs text-text-secondary">Initial Relationship Stage</label>
-            <select
-              value={initialRelationshipStage}
-              onChange={onStageChange}
-              className="w-full rounded-lg border border-border-hairline bg-input px-3 py-2 text-sm text-text-primary focus:border-accent focus:outline-none cursor-pointer"
-            >
-              {RELATIONSHIP_STAGE_PRESETS.map((preset) => (
-                <option key={preset.stage} value={preset.stage}>
-                  {preset.label}
-                </option>
-              ))}
-            </select>
-          </div>
+          <FormField label="Initial Relationship Stage">
+            {({ id }) => (
+              <select
+                id={id}
+                value={initialRelationshipStage}
+                onChange={onStageChange}
+                className="w-full rounded-lg border border-border-hairline bg-input px-3 py-2 text-sm text-text-primary focus:border-accent focus:outline-none cursor-pointer"
+              >
+                {RELATIONSHIP_STAGE_PRESETS.map((preset) => (
+                  <option key={preset.stage} value={preset.stage}>
+                    {preset.label}
+                  </option>
+                ))}
+              </select>
+            )}
+          </FormField>
 
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
-              <label className="font-mono text-xs text-text-secondary">Initial Affinity Score</label>
+          <FormField
+            label="Initial Affinity Score"
+            labelExtra={
               <span className="font-mono text-xs font-bold text-accent">
                 {initialAffinity >= 0 ? `+${initialAffinity}` : initialAffinity}
               </span>
-            </div>
-            <input
-              type="range"
-              min="-100"
-              max="100"
-              value={initialAffinity}
-              onChange={(e) => onAffinityChange(Number(e.target.value))}
-              className="w-full accent-accent cursor-pointer"
-            />
-          </div>
+            }
+          >
+            {({ id }) => (
+              <input
+                id={id}
+                type="range"
+                min="-100"
+                max="100"
+                value={initialAffinity}
+                onChange={(e) => onAffinityChange(Number(e.target.value))}
+                className="w-full accent-accent cursor-pointer"
+              />
+            )}
+          </FormField>
         </div>
 
-        <div className="space-y-1.5">
-          <label className="font-mono text-xs text-text-secondary">Relationship Dynamic Description</label>
-          <input
-            type="text"
-            value={relationshipDynamic}
-            onChange={(e) => onRelationshipDynamicChange(e.target.value)}
-            placeholder="e.g. Reluctant partners bound by a dangerous secret"
-            className="w-full rounded-lg border border-border-hairline bg-input px-3 py-2 text-sm text-text-primary focus:border-accent focus:outline-none"
-          />
-        </div>
+        <FormField label="Relationship Dynamic Description">
+          {({ id }) => (
+            <input
+              id={id}
+              type="text"
+              value={relationshipDynamic}
+              onChange={(e) => onRelationshipDynamicChange(e.target.value)}
+              placeholder="e.g. Reluctant partners bound by a dangerous secret"
+              className="w-full rounded-lg border border-border-hairline bg-input px-3 py-2 text-sm text-text-primary focus:border-accent focus:outline-none"
+            />
+          )}
+        </FormField>
       </DoubleBezel>
     </>
   );

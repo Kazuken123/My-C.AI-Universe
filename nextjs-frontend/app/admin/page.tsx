@@ -5,6 +5,7 @@ import Link from 'next/link';
 import '@/app/admin.css';
 import { api } from '@/lib/api';
 import { useAuth } from '@/context/auth-context';
+import { FormField } from '@/components/ui/form-field';
 import type { AdminOverviewResponse, GlmEndpointStatus } from '@/types/api';
 import type { User } from '@/types/auth';
 import type { Character } from '@/types/character';
@@ -308,31 +309,46 @@ export default function AdminPage() {
                 </div>
               </div>
 
-              <form onSubmit={handleSaveGlm} style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem', alignItems: 'center' }}>
-                <input
-                  type="url"
-                  className="admin-search-input"
-                  style={{ flex: '2 1 260px' }}
-                  placeholder="https://xxxx.trycloudflare.com"
-                  value={endpointInput}
-                  onChange={(e) => setEndpointInput(e.target.value)}
-                />
-                <input
-                  type="text"
-                  className="admin-search-input"
-                  style={{ flex: '0 1 110px' }}
-                  placeholder="3.05"
-                  value={quantInput}
-                  onChange={(e) => setQuantInput(e.target.value)}
-                />
-                <input
-                  type="number"
-                  className="admin-search-input"
-                  style={{ flex: '0 1 130px' }}
-                  placeholder="131072"
-                  value={contextInput}
-                  onChange={(e) => setContextInput(e.target.value)}
-                />
+              <form onSubmit={handleSaveGlm} style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem', alignItems: 'flex-end' }}>
+                <FormField label="Endpoint URL" style={{ flex: '2 1 260px' }}>
+                  {({ id }) => (
+                    <input
+                      id={id}
+                      type="url"
+                      className="admin-search-input"
+                      style={{ width: '100%' }}
+                      placeholder="https://xxxx.trycloudflare.com"
+                      value={endpointInput}
+                      onChange={(e) => setEndpointInput(e.target.value)}
+                    />
+                  )}
+                </FormField>
+                <FormField label="Quantization" style={{ flex: '0 1 110px' }}>
+                  {({ id }) => (
+                    <input
+                      id={id}
+                      type="text"
+                      className="admin-search-input"
+                      style={{ width: '100%' }}
+                      placeholder="3.05"
+                      value={quantInput}
+                      onChange={(e) => setQuantInput(e.target.value)}
+                    />
+                  )}
+                </FormField>
+                <FormField label="Context Length" style={{ flex: '0 1 130px' }}>
+                  {({ id }) => (
+                    <input
+                      id={id}
+                      type="number"
+                      className="admin-search-input"
+                      style={{ width: '100%' }}
+                      placeholder="131072"
+                      value={contextInput}
+                      onChange={(e) => setContextInput(e.target.value)}
+                    />
+                  )}
+                </FormField>
                 <button type="submit" className="btn-admin-action btn-admin-success">
                   <i className="ph-light ph-floppy-disk" /> Save Endpoint
                 </button>
@@ -407,6 +423,7 @@ export default function AdminPage() {
                 <h3 className="admin-section-title">Registered Users Directory</h3>
                 <input
                   type="text"
+                  aria-label="Search users by username or email"
                   className="admin-search-input"
                   placeholder="Search by username or email..."
                   value={userSearch}
@@ -469,6 +486,7 @@ export default function AdminPage() {
                 <h3 className="admin-section-title">Character Moderation</h3>
                 <input
                   type="text"
+                  aria-label="Search characters"
                   className="admin-search-input"
                   placeholder="Search characters..."
                   value={charSearch}

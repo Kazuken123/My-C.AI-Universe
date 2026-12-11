@@ -334,3 +334,33 @@ test('SharedClientCore: 14-day cookie TTL, VOICE-04 sanitizeTextForSpeech, and C
   assert.match(chatViewSrc, /setActiveSessionForCharacter\(/);
   assert.match(chatViewSrc, /ChatSessionModel/);
 });
+
+test('A11Y-01: FormField primitive wires useId/htmlFor/hint and ESLint enables jsx-a11y label guardrails', async () => {
+  const { readFileSync } = await import('node:fs');
+  const path = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const baseDir = path.dirname(fileURLToPath(import.meta.url));
+
+  const formFieldSrc = readFileSync(
+    path.resolve(baseDir, '../../components/ui/form-field.tsx'),
+    'utf8'
+  );
+  assert.match(formFieldSrc, /useId\(\)/, 'FormField must use React useId() for SSR-safe unique IDs');
+  assert.match(formFieldSrc, /htmlFor=\{controlId\}/, 'FormField must associate <label> via htmlFor');
+  assert.match(formFieldSrc, /srOnlyLabel/, 'FormField must support srOnlyLabel');
+  assert.match(formFieldSrc, /labelExtra/, 'FormField must support labelExtra');
+  assert.match(formFieldSrc, /describedBy:\s*hintId/, 'FormField must wire hint via describedBy');
+
+  const eslintCfg = JSON.parse(
+    readFileSync(path.resolve(baseDir, '../../.eslintrc.json'), 'utf8')
+  );
+  assert.ok(
+    eslintCfg.rules?.['jsx-a11y/label-has-associated-control'],
+    '.eslintrc.json must enable jsx-a11y/label-has-associated-control'
+  );
+  assert.ok(
+    eslintCfg.rules?.['jsx-a11y/control-has-associated-label'],
+    '.eslintrc.json must enable jsx-a11y/control-has-associated-label'
+  );
+});
+

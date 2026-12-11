@@ -4,6 +4,7 @@ import React, { useState, useEffect } from 'react';
 import { X, Sliders, Heart, Shield, AlertTriangle, Sparkles, RefreshCw } from 'lucide-react';
 import type { RelationshipMetrics } from '@/types/chat';
 import { DoubleBezel } from '@/components/ui/double-bezel';
+import { FormField } from '@/components/ui/form-field';
 import { RELATIONSHIP_MOODS } from '@/lib/chat-utils';
 import { RELATIONSHIP_STAGE_PRESETS } from '@/lib/character-utils';
 
@@ -88,6 +89,7 @@ export function RelationshipDirectorModal({
             <button
               type="button"
               onClick={onClose}
+              aria-label="Close relationship director"
               className="icon-btn h-7 w-7 text-text-muted hover:text-text-primary"
             >
               <X className="h-4 w-4" />
@@ -153,62 +155,64 @@ export function RelationshipDirectorModal({
           {/* Controls */}
           <div className="space-y-4 pt-1">
             {/* Stage Preset */}
-            <div className="space-y-1.5">
-              <label className="font-mono text-xs text-text-secondary">
-                Relationship Stage Preset
-              </label>
-              <select
-                value={stage}
-                onChange={(e) => handleStagePresetSelect(e.target.value)}
-                className="w-full rounded-lg border border-border-hairline bg-input px-3 py-2 text-xs text-text-primary focus:border-accent focus:outline-none cursor-pointer"
-              >
-                <option value="">Infer from current scores</option>
-                {RELATIONSHIP_STAGE_PRESETS.map((preset) => (
-                  <option key={preset.stage} value={preset.stage}>
-                    {preset.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* Affinity Slider */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <label className="font-mono text-xs text-text-secondary">
-                  Manual Affinity Adjustment
-                </label>
-                <span className="font-mono text-xs font-bold text-accent">
-                  {affinity >= 0 ? `+${affinity}` : affinity}
-                </span>
-              </div>
-              <input
-                type="range"
-                min="-100"
-                max="100"
-                value={affinity}
-                onChange={(e) => { setAffinity(Number(e.target.value)); setStage(''); }}
-                className="w-full accent-accent cursor-pointer"
-              />
-            </div>
-
-            {/* Mood & Strain Row */}
-            <div className="grid grid-cols-2 gap-3 items-end">
-              <div className="space-y-1.5">
-                <label className="font-mono text-xs text-text-secondary">
-                  Current Emotional Mood
-                </label>
+            <FormField label="Relationship Stage Preset">
+              {({ id }) => (
                 <select
-                  value={mood}
-                  onChange={(e) => setMood(e.target.value)}
+                  id={id}
+                  value={stage}
+                  onChange={(e) => handleStagePresetSelect(e.target.value)}
                   className="w-full rounded-lg border border-border-hairline bg-input px-3 py-2 text-xs text-text-primary focus:border-accent focus:outline-none cursor-pointer"
                 >
-                  {RELATIONSHIP_MOODS.map((m) => (
-                    <option key={m} value={m}>
-                      {m}
+                  <option value="">Infer from current scores</option>
+                  {RELATIONSHIP_STAGE_PRESETS.map((preset) => (
+                    <option key={preset.stage} value={preset.stage}>
+                      {preset.label}
                     </option>
                   ))}
                 </select>
-              </div>
+              )}
+            </FormField>
+
+            {/* Affinity Slider */}
+            <FormField
+              label="Manual Affinity Adjustment"
+              labelExtra={
+                <span className="font-mono text-xs font-bold text-accent">
+                  {affinity >= 0 ? `+${affinity}` : affinity}
+                </span>
+              }
+            >
+              {({ id }) => (
+                <input
+                  id={id}
+                  type="range"
+                  min="-100"
+                  max="100"
+                  value={affinity}
+                  onChange={(e) => { setAffinity(Number(e.target.value)); setStage(''); }}
+                  className="w-full accent-accent cursor-pointer"
+                />
+              )}
+            </FormField>
+
+            {/* Mood & Strain Row */}
+            <div className="grid grid-cols-2 gap-3 items-end">
+              <FormField label="Current Emotional Mood">
+                {({ id }) => (
+                  <select
+                    id={id}
+                    value={mood}
+                    onChange={(e) => setMood(e.target.value)}
+                    className="w-full rounded-lg border border-border-hairline bg-input px-3 py-2 text-xs text-text-primary focus:border-accent focus:outline-none cursor-pointer"
+                  >
+                    {RELATIONSHIP_MOODS.map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </FormField>
 
               <div>
                 <button

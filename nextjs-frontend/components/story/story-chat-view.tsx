@@ -429,6 +429,7 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
                   {editingId === msg.id ? (
                     <div className="w-full space-y-2 rounded-2xl border border-accent/40 bg-user-bubble p-3">
                       <textarea
+                        aria-label="Edit your message"
                         value={editText}
                         onChange={(e) => setEditText(e.target.value)}
                         rows={3}
@@ -503,6 +504,7 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
                 {editingId === msg.id ? (
                   <div className="w-full space-y-2 rounded-2xl border border-accent/40 bg-ai-bubble p-3">
                     <textarea
+                      aria-label={`Edit ${story.title} turn`}
                       value={editText}
                       onChange={(e) => setEditText(e.target.value)}
                       rows={4}
@@ -590,6 +592,7 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
                     </button>
                     <button
                       type="button"
+                      aria-label="Copy story turn"
                       onClick={() => handleCopy(msg.id, displayText)}
                       className="hover:text-text-primary flex items-center gap-1"
                     >
