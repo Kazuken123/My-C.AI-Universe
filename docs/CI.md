@@ -34,9 +34,12 @@ Adding a required branch check in repository settings is a separate operation.
   parse the optional Python memory service, and execute every discovered test
   file under `tests/*.test.js` and `tests/*.test.mjs` (including the hermetic
   four-tier E2E suite in `tests/e2e-suite.test.mjs`).
-- Frontend: install its own lockfile, run unit tests (`tests/unit/*.test.mjs`),
-  ESLint (`next lint`), TypeScript (`tsc --noEmit`), static mobile/desktop app
-  export (`npm run build:app`), and a complete Next.js production build.
+- Frontend: install its own lockfile, restore and save `nextjs-frontend/.next/cache`
+  via pinned `actions/cache`, run unit tests (`tests/unit/*.test.mjs`), run
+  ESLint (`next lint`) and TypeScript (`tsc --noEmit`) once in dedicated steps,
+  and then run static mobile/desktop app export (`npm run build:app`) and a
+  complete Next.js production build (`npm run build`) with
+  `SKIP_NEXT_BUILD_CHECKS=1` so build-time lint and type checks are not repeated.
 - Every test file runs in a separate process with a fresh temporary SQLite
   database and directory. Dotenv does not load the developer's .env; Turso,
   SMTP, and AI credentials are cleared. Each file has a two-minute timeout.
@@ -84,6 +87,11 @@ npm run typecheck
 npm run build:app
 npm run build
 ```
+
+Local `npm run build:app` and `npm run build` runs keep Next.js ESLint and
+TypeScript checks enabled by default. Set `SKIP_NEXT_BUILD_CHECKS=1` to skip
+those build-time checks after running `npm run lint` and `npm run typecheck`
+separately (matching CI and Render's postinstall build hook).
 
 Set TEST_REPORT_PATH to an output JSON path when a local test-file report is
 needed. A failing or timed-out file returns a nonzero overall status.
