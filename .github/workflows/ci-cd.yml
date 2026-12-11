@@ -90,7 +90,11 @@ jobs:
         with:
           node-version: ${{ inputs.node_version || '24' }}
           cache: npm
-          cache-dependency-path: nextjs-frontend/package-lock.json
+          cache-dependency-path: |
+            package-lock.json
+            nextjs-frontend/package-lock.json
+      - name: Install backend dependencies
+        run: npm ci
       - name: Install frontend dependencies
         working-directory: nextjs-frontend
         run: npm ci
