@@ -52,7 +52,7 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
     pipeline.storiesRepo.findById(targetStoryId),
     existingSession
       ? Promise.resolve(existingSession)
-      : (userId ? pipeline.sessionsRepo.findAllByStory(targetStoryId, userId).then(arr => arr[0] || null) : Promise.resolve(null)),
+      : (userId ? pipeline.sessionsRepo.findLatestForStory(targetStoryId, userId) : Promise.resolve(null)),
     personaId ? pipeline.personasRepo.findById(personaId, userId) : Promise.resolve(null)
   ]);
 
