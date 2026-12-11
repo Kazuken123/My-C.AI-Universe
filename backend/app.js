@@ -10,6 +10,7 @@ import { DatabaseConnection } from './db/database.js';
 import {
   securityHeadersMiddleware,
   globalRateLimiter,
+  adminWebRateLimiter,
   authRateLimiter,
   sensitiveEndpointLimiter
 } from './middlewares/security.js';
@@ -30,6 +31,27 @@ const ROOT_DIR = path.resolve(__dirname, '..');
 const PROTECTED_ADMIN_WEB_PATH_RE =
   /^\/(?:admin(?:\.html|\/.*)?|response-lab(?:\.html|\/.*)?|js\/admin-page\.js|css\/admin\.css)$/i;
 
+function stripTrailingSlashes(value) {
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === 47) {
+    end -= 1;
+  }
+  return end === value.length ? value : value.slice(0, end);
+}
+
+function stripTrailingDotsAndWhitespace(value) {
+  let end = value.length;
+  while (end > 0) {
+    const ch = value[end - 1];
+    if (ch === '.' || ch.trim() === '') {
+      end -= 1;
+    } else {
+      break;
+    }
+  }
+  return end === value.length ? value : value.slice(0, end);
+}
+
 export function canonicalizeWebPath(rawPath) {
   let decoded;
   try {
@@ -47,10 +69,9 @@ export function canonicalizeWebPath(rawPath) {
     ? posixNormalized
     : `/${posixNormalized}`;
   if (ensuredLeadingSlash === '/') return '/';
-  const stripped = ensuredLeadingSlash
-    .replace(/\/+$/, '')
-    .replace(/[.\s]+$/, '')
-    .replace(/\/+$/, '');
+  const stripped = stripTrailingSlashes(
+    stripTrailingDotsAndWhitespace(stripTrailingSlashes(ensuredLeadingSlash))
+  );
   return stripped || '/';
 }
 
@@ -254,18 +275,18 @@ export class ApplicationServer {
       });
     };
 
-    const guardAdminWebAccess = (req, res, next) => {
+    const adminWebRateLimitMiddleware = adminWebRateLimiter.middleware();
+
+    this.app.use((req, res, next) => {
       const canonicalPath = canonicalizeWebPath(req.path);
       if (canonicalPath === null) {
         return res.status(400).json({ error: { message: 'Malformed request path', code: 400 } });
       }
       if (isProtectedAdminWebPath(canonicalPath)) {
-        return requireAdminWebAccess(req, res, next);
+        return adminWebRateLimitMiddleware(req, res, () => requireAdminWebAccess(req, res, next));
       }
       return next();
-    };
-
-    this.app.use(guardAdminWebAccess);
+    });
 
     const sendStaticOrFallbackHtml = (res, candidates, fallbackTitle, fallbackHeading) => {
       if (this.staticWebDir) {
@@ -305,8 +326,6 @@ export class ApplicationServer {
         }
         next();
       });
-
-      this.app.use(guardAdminWebAccess);
 
       // Directories such as out/stories/ coexist with out/stories.html in a Next export,
       // so directory redirects are disabled and clean URLs are resolved below.
@@ -385,7 +404,7 @@ export class ApplicationServer {
     } catch {
       return null;
     }
-    const clean = decoded.replace(/\/+$/, '');
+    const clean = stripTrailingSlashes(decoded);
     const candidates = clean ? [`${clean}.html`, `${clean}/index.html`] : ['index.html'];
     for (const rel of candidates) {
       if (!allowAdmin && isProtectedAdminWebPath(`/${rel.replace(/^\/+/, '')}`)) continue;

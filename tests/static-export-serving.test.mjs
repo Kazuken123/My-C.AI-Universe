@@ -118,6 +118,16 @@ test('Admin web guard decodes and canonicalizes paths to block unauthenticated b
   assert.equal(isProtectedAdminWebPath('/stories'), false);
   assert.equal(isProtectedAdminWebPath('/admin-public'), false);
 
+  // Verify linear-time canonicalization on adversarial repeated-character inputs (no ReDoS)
+  const start = performance.now();
+  assert.equal(canonicalizeWebPath(`/${'/'.repeat(50000)}admin///`), '/admin');
+  assert.equal(canonicalizeWebPath(`/admin${'\t'.repeat(50000)}`), '/admin');
+  assert.equal(canonicalizeWebPath(`/${'\t'.repeat(50000)}a`).length, 50002);
+  assert.ok(performance.now() - start < 500, 'canonicalizeWebPath should run in linear time');
+
+  const { adminWebRateLimiter } = await import('../backend/middlewares/security.js');
+  adminWebRateLimiter.resetAll();
+
   const staticDir = makeNextExportLayout();
   const appServer = createApp({ staticWebDir: staticDir });
   const srv = appServer.start(0);
@@ -193,6 +203,7 @@ test('Admin web guard decodes and canonicalizes paths to block unauthenticated b
 
     const adminPage = await fetch(`${base}/admin`, { redirect: 'manual', headers: adminHeaders });
     assert.equal(adminPage.status, 200);
+    assert.ok(Number(adminPage.headers.get('x-ratelimit-limit')) > 0, 'Expected rate-limit header on /admin');
     assert.match(await adminPage.text(), /Protected Admin Page/);
 
     const adminIndex = await fetch(`${base}/admin/index.html`, { redirect: 'manual', headers: adminHeaders });
@@ -211,6 +222,7 @@ test('Admin web guard decodes and canonicalizes paths to block unauthenticated b
     assert.equal(adminCss.status, 200);
     assert.match(await adminCss.text(), /color: red/);
   } finally {
+    adminWebRateLimiter.resetAll();
     srv.closeAllConnections?.();
     await appServer.stop();
     fs.rmSync(staticDir, { recursive: true, force: true });
