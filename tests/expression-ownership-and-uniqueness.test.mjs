@@ -321,5 +321,25 @@ test('draft generation without characterId, invalid/missing characterId edge cas
     })
   });
   assert.equal(adminSetRes.status, 200);
+  assert.ok(adminImgRes.headers.get('ratelimit'), 'Expected express-rate-limit header on /api/character/generate-image');
+  assert.ok(adminSetRes.headers.get('ratelimit'), 'Expected express-rate-limit header on /api/character/generate-expressions');
   assert.deepEqual(await fetchAssetBytes(ownerSeedData.url), PNG_OWNER_A);
+});
+
+test('stripEdgeSlashes removes leading and trailing slashes in linear time without regex backtracking', async () => {
+  const { stripEdgeSlashes } = await import('../backend/services/media-asset.store.js');
+
+  assert.equal(stripEdgeSlashes('///folder/file///'), 'folder/file');
+  assert.equal(stripEdgeSlashes('/prefix/'), 'prefix');
+  assert.equal(stripEdgeSlashes('prefix'), 'prefix');
+  assert.equal(stripEdgeSlashes('////'), '');
+  assert.equal(stripEdgeSlashes(''), '');
+
+  const pathological = `a${'/'.repeat(60000)}a`;
+  const start = performance.now();
+  const result = stripEdgeSlashes(pathological);
+  const elapsedMs = performance.now() - start;
+
+  assert.equal(result, pathological);
+  assert.ok(elapsedMs < 50, `Expected linear-time execution (<50ms), took ${elapsedMs.toFixed(2)}ms`);
 });
