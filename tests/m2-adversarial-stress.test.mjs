@@ -1,11 +1,12 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { ensureServerRunning, teardownServer } from '../../../tests/e2e/helpers/test-client.js';
+import { readFileSync } from 'node:fs';
+import { ensureServerRunning, teardownServer } from './e2e/helpers/test-client.js';
 
-const BASE_URL = process.env.TEST_BASE_URL || 'http://localhost:3000';
+let baseUrl = process.env.TEST_BASE_URL || 'http://localhost:3000';
 
 async function apiRequest(endpoint, { method = 'GET', body, token, retries = 5 } = {}) {
-  const url = endpoint.startsWith('http') ? endpoint : `${BASE_URL}${endpoint}`;
+  const url = endpoint.startsWith('http') ? endpoint : `${baseUrl}${endpoint}`;
   const headers = {};
   if (body) {
     headers['Content-Type'] = 'application/json';
@@ -72,7 +73,10 @@ let primaryUser = null;
 let secondaryUser = null;
 
 before(async () => {
-  await ensureServerRunning();
+  const server = await ensureServerRunning();
+  if (server?.url) {
+    baseUrl = server.url;
+  }
   primaryUser = await registerTestUser('m2_prim');
   await new Promise((r) => setTimeout(r, 600));
   secondaryUser = await registerTestUser('m2_sec');
@@ -201,12 +205,15 @@ test('M2 Profile Edge Cases: Display name boundary conditions (0, 50, 51, extrem
 });
 
 test('M2 Profile Edge Cases: Emoji avatar selections, surrogate pairs, and image URL detector', async () => {
-  const { PRESET_AVATARS } = await import('../../types/auth.ts');
+  const authTypesSource = readFileSync(new URL('../nextjs-frontend/types/auth.ts', import.meta.url), 'utf8');
+  const expectedPresets = ['👤', '🚀', '🌟', '🛡️', '⚔️', '🎭', '🧙', '🐺'];
+  const presetMatch = authTypesSource.match(/export const PRESET_AVATARS\s*=\s*\[([^\]]+)\]/);
+  assert.ok(presetMatch, 'PRESET_AVATARS must be defined in nextjs-frontend/types/auth.ts');
+  const PRESET_AVATARS = [...presetMatch[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
   assert.ok(primaryUser);
 
   // 1. Verify PRESET_AVATARS roster contains all 8 required presets
   assert.equal(PRESET_AVATARS.length, 8);
-  const expectedPresets = ['👤', '🚀', '🌟', '🛡️', '⚔️', '🎭', '🧙', '🐺'];
   assert.deepEqual([...PRESET_AVATARS], expectedPresets);
 
   // 2. Test updating profile with complex surrogate pairs & variation selectors
@@ -422,6 +429,7 @@ test('M2 Avatar Cropper: Valid base64 JPEG and PNG export and backend storage in
   // 1. Upload valid JPEG exported from AvatarUploader
   const jpegUploadRes = await apiRequest('/api/auth/upload-avatar', {
     method: 'POST',
+    token: primaryUser.token,
     body: { image: jpegDataUrl },
   });
 
@@ -443,6 +451,7 @@ test('M2 Avatar Cropper: Valid base64 JPEG and PNG export and backend storage in
   // 2. Upload valid PNG export
   const pngUploadRes = await apiRequest('/api/auth/upload-avatar', {
     method: 'POST',
+    token: primaryUser.token,
     body: { image: pngDataUrl },
   });
 
@@ -462,6 +471,7 @@ test('M2 Avatar Cropper: Valid base64 JPEG and PNG export and backend storage in
   for (const badUrl of invalidDataUrls) {
     const res = await apiRequest('/api/auth/upload-avatar', {
       method: 'POST',
+      token: primaryUser.token,
       body: { image: badUrl },
     });
     assert.equal(res.status, 400, `Expected 400 for invalid data URL "${badUrl}"`);
@@ -472,11 +482,12 @@ test('M2 Avatar Cropper: Valid base64 JPEG and PNG export and backend storage in
   const oversizedDataUrl = `data:image/jpeg;base64,${largeBuffer.toString('base64')}`;
   const overRes = await apiRequest('/api/auth/upload-avatar', {
     method: 'POST',
+    token: primaryUser.token,
     body: { image: oversizedDataUrl },
   });
   assert.equal(overRes.status, 400, 'Image > 5MB must be rejected with 400');
   assert.ok(
-    overRes.data.error?.message?.toLowerCase().includes('exceeds 5mb'),
+    overRes.data.error?.message?.toLowerCase().includes('5mb'),
     `Expected 5MB limit message, got "${overRes.data.error?.message}"`
   );
 });

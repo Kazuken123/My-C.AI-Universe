@@ -231,15 +231,13 @@ test('EBAP-01: saved chats list stores rawSessions and deduplicates on render', 
   assert.match(source, /clearActiveSessionForCharacter/);
 });
 
-test('EBAP-02: every Next.js AI_PROVIDERS option is accepted by backend normalizeProviderName and legacy providers normalize safely', async () => {
-  process.env.NODE_ENV ||= 'test';
-  process.env.DOTENV_CONFIG_PATH ||= '__unused__.env';
+test('EBAP-02: every Next.js AI_PROVIDERS option is accepted by shared normalizeProvider and legacy providers normalize safely', async () => {
   const { AI_PROVIDERS, resolveSupportedProvider } = await import('../../lib/chat-utils.ts');
-  const { normalizeProviderName } = await import('../../../backend/ai/providerSelection.js');
+  const { normalizeProvider } = await import('../../../shared/domain/provider-policy.js');
 
   assert.ok(AI_PROVIDERS.length >= 2);
   for (const option of AI_PROVIDERS) {
-    assert.equal(normalizeProviderName(option.id), option.id);
+    assert.equal(normalizeProvider(option.id), option.id);
   }
 
   assert.equal(typeof resolveSupportedProvider, 'function');

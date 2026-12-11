@@ -1,7 +1,11 @@
 import { config } from '../config/index.js';
 import { ValidationError } from './errors.js';
+import {
+  ALLOWED_PROVIDERS,
+  normalizeProvider as normalizeSharedProvider
+} from '../../shared/domain/provider-policy.js';
 
-export const ALLOWED_PROVIDERS = ['gemini', 'ollama', 'modal_gemma', 'colab_glm'];
+export { ALLOWED_PROVIDERS };
 
 export function enforceProviderAccess(provider, user = null) {
   if (provider === 'colab_glm' && user?.role !== 'admin') {
@@ -11,10 +15,11 @@ export function enforceProviderAccess(provider, user = null) {
 }
 
 export function normalizeProvider(provider = config.AI_PROVIDER || 'gemini', allowed = ALLOWED_PROVIDERS) {
-  if (typeof provider !== 'string' || !allowed.includes(provider.trim().toLowerCase())) {
-    throw new ValidationError(`Provider must be one of: ${allowed.join(', ')}`, 'provider');
+  try {
+    return normalizeSharedProvider(provider, allowed);
+  } catch (error) {
+    throw new ValidationError(error.message, 'provider');
   }
-  return provider.trim().toLowerCase();
 }
 
 export function resolveStoredProvider(storedProvider, fallback = config.AI_PROVIDER || 'gemini', allowed = ALLOWED_PROVIDERS) {
