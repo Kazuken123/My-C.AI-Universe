@@ -323,6 +323,23 @@ export class CharacterRepository extends BaseRepository {
       }
     });
   }
+
+  /**
+   * Anonymize creator handle and detach ownership for characters owned by a deleted user
+   * @param {string} ownerUserId
+   * @param {string} [creator='@deleted']
+   * @param {Object} [targetDb]
+   * @returns {Promise<number>}
+   */
+  async anonymizeCreatorByOwnerUserId(ownerUserId, creator = '@deleted', targetDb = null) {
+    if (!ownerUserId) return 0;
+    const conn = targetDb || this.db;
+    const updatedAt = new Date().toISOString();
+    const res = await conn
+      .prepare('UPDATE characters SET creator = ?, owner_user_id = NULL, updated_at = ? WHERE owner_user_id = ?')
+      .run(creator, updatedAt, ownerUserId);
+    return res.changes || 0;
+  }
 }
 
 export const characterRepository = new CharacterRepository();
