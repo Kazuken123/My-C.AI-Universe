@@ -37,9 +37,19 @@ Adding a required branch check in repository settings is a separate operation.
 - API tests own their server on an OS-assigned port. HTTP routing, authentication,
   SQLite persistence, and SSE formatting remain real; only the external AI
   provider is replaced by a deterministic fixture in the test process.
-- Backend JSON reports list test-file results and are retained as CI artifacts
-  for seven days, including when a test fails. These are file-level results,
-  not a code-coverage percentage.
+- Backend test and coverage artifacts (`backend-results.json`, `backend-junit.xml`,
+  `backend-summary.md`, `lcov.info`, and `coverage-summary.json`) are retained for
+  seven days, including when a test fails. Passing entries in `backend-results.json`
+  stay compact (no raw `stdout`/`stderr`), while failed or timed-out files include a
+  bounded `failureExcerpt` (combined tail capped at 16 KiB) and emit GitHub Actions
+  `::error file=<path>::` annotations. Backend coverage merges per-process
+  `NODE_V8_COVERAGE` output via `c8` across both `node:test` and ad-hoc test scripts.
+- Frontend CI tests (`npm run test:ci` in `nextjs-frontend`) run
+  `node --experimental-strip-types --test --experimental-test-coverage` with paired
+  `spec`, `junit`, and `lcov` reporters and retain `junit.xml` and `lcov.info` for
+  seven days.
+- The `ci` job appends combined backend and frontend test counts, bounded failure
+  excerpts, and line/branch/function coverage tables to `GITHUB_STEP_SUMMARY`.
 - The memory-service check validates Python syntax and existing source
   regressions; it does not install or execute the optional embedding model.
 - Live-provider scripts such as `live-character-validation.js`, `proxy-empirical.mjs`,
@@ -56,30 +66,42 @@ From the repository root:
 npm ci
 npm run check
 npm test
-# Smaller selections:
+# Suite tiers:
 npm run test:unit
 npm run test:api
+npm run test:e2e
+# Coverage (writes coverage/lcov.info and coverage/coverage-summary.json):
+npm run test:coverage
+npm run test:coverage:unit
+# List discovered files (optionally filtered by tier):
 node scripts/run-tests.js --list
+node scripts/run-tests.js --unit --list
 ```
 
-test:unit includes existing source/structure regressions and direct SQLite
-tests, in addition to unit tests; test:api runs only the HTTP integration suite.
-Run the API suite through npm so its temporary environment is provisioned.
-It cannot reuse an existing developer or production HTTP server.
+`test:unit` runs pure unit, source/structure regression, and direct SQLite tests
+while excluding the HTTP server (`--api`) and E2E (`--e2e`) suites for faster local
+feedback. `test:api` runs the HTTP integration suites, `test:e2e` runs the hermetic
+E2E suites (`tests/e2e-suite.test.mjs` and `tests/story-e2e.test.mjs`), and `npm test`
+runs all 79 discovered test files. Run the API and E2E suites through npm so their
+temporary environments are provisioned. They cannot reuse an existing developer or
+production HTTP server.
 
 From repository root you can also run `npm run lint`. From `nextjs-frontend`:
 
 ```powershell
 npm ci
 npm test
+npm run test:coverage
+npm run test:ci
 npm run lint
 npm run typecheck
 npm run build:app
 npm run build
 ```
 
-Set TEST_REPORT_PATH to an output JSON path when a local test-file report is
-needed. A failing or timed-out file returns a nonzero overall status.
+Set `TEST_REPORT_PATH`, `TEST_JUNIT_PATH`, or `TEST_SUMMARY_PATH` when local JSON,
+JUnit XML, or Markdown reports are needed. A failing or timed-out file returns a
+nonzero overall status.
 
 ## Deployment gate
 
