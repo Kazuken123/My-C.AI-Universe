@@ -4,7 +4,9 @@ import React, { useState, useEffect } from 'react';
 import { UserCheck, AlertCircle, CheckCircle2, RotateCcw, Sparkles } from 'lucide-react';
 import { useAuth } from '@/context/auth-context';
 import { DoubleBezel } from '@/components/ui/double-bezel';
+import { StatusBanner } from '@/components/ui/status-banner';
 import { AvatarUploader } from '@/components/profile/avatar-uploader';
+import { getFieldA11yProps, getFormErrorId } from '@/lib/form-a11y';
 import { ApiError } from '@/types/api';
 import { cn } from '@/lib/utils';
 import type { User } from '@/types/auth';
@@ -27,6 +29,8 @@ const RESERVED_HANDLES = new Set([
   'guest',
   'you'
 ]);
+
+const PROFILE_ERROR_ID = getFormErrorId('profile-editor');
 
 export function ProfileEditor({ user, onProfileUpdated }: ProfileEditorProps) {
   const { updateProfile, refreshUser } = useAuth();
@@ -154,18 +158,25 @@ export function ProfileEditor({ user, onProfileUpdated }: ProfileEditorProps) {
 
       {/* Success Notification */}
       {successMessage && (
-        <div className="flex items-center gap-2.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3.5 text-xs text-emerald-200 animate-in fade-in">
+        <StatusBanner
+          variant="success"
+          className="rounded-xl border-emerald-500/40 p-3.5 text-emerald-200 animate-in fade-in"
+        >
           <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
           <span>{successMessage}</span>
-        </div>
+        </StatusBanner>
       )}
 
       {/* Error Notification */}
       {errorMessage && (
-        <div className="flex items-center gap-2.5 rounded-xl border border-rose-500/40 bg-rose-500/10 p-3.5 text-xs text-rose-200 animate-in fade-in">
+        <StatusBanner
+          id={PROFILE_ERROR_ID}
+          variant="error"
+          className="rounded-xl border-rose-500/40 bg-rose-500/10 p-3.5 text-rose-200 animate-in fade-in"
+        >
           <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
           <span>{errorMessage}</span>
-        </div>
+        </StatusBanner>
       )}
 
       <form onSubmit={handleSubmit} className="space-y-6">
@@ -195,9 +206,16 @@ export function ProfileEditor({ user, onProfileUpdated }: ProfileEditorProps) {
             required
             maxLength={50}
             value={displayName}
-            onChange={(e) => setDisplayName(e.target.value)}
+            onChange={(e) => {
+              setDisplayName(e.target.value);
+              if (errorField === 'displayName') setErrorField(null);
+            }}
             disabled={isSubmitting}
             placeholder="e.g. Commander Shepard"
+            {...getFieldA11yProps({
+              invalid: Boolean(errorMessage && errorField === 'displayName'),
+              errorId: PROFILE_ERROR_ID,
+            })}
             className={cn(
               'w-full rounded-xl border bg-input px-3.5 py-2.5 font-sans text-sm text-text-primary placeholder:text-text-muted/60 transition-colors focus:outline-none focus:ring-1',
               errorField === 'displayName'
@@ -228,9 +246,16 @@ export function ProfileEditor({ user, onProfileUpdated }: ProfileEditorProps) {
               required
               maxLength={25}
               value={username}
-              onChange={(e) => setUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))}
+              onChange={(e) => {
+                setUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''));
+                if (errorField === 'username') setErrorField(null);
+              }}
               disabled={isSubmitting}
               placeholder="e.g. vanguard_pilot"
+              {...getFieldA11yProps({
+                invalid: Boolean(errorMessage && errorField === 'username'),
+                errorId: PROFILE_ERROR_ID,
+              })}
               className={cn(
                 'w-full rounded-xl border bg-input pl-8 pr-3.5 py-2.5 font-mono text-sm text-text-primary placeholder:text-text-muted/60 transition-colors focus:outline-none focus:ring-1',
                 errorField === 'username'

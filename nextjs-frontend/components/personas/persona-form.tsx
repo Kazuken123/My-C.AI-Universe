@@ -4,6 +4,8 @@ import React, { useState } from 'react';
 import { api } from '@/lib/api';
 import { UserPersona } from '@/types/persona';
 import { DoubleBezel } from '@/components/ui/double-bezel';
+import { StatusBanner } from '@/components/ui/status-banner';
+import { getFieldA11yProps, getFormErrorId } from '@/lib/form-a11y';
 import { Check, Loader2, Sparkles, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -14,6 +16,7 @@ export interface PersonaFormProps {
 }
 
 const PRESET_GLYPHS = ['AK', 'TR', '⚔️', '✨', '👑', '🕵️', '🔮', '🛡️', '🌌', '🦾'];
+const PERSONA_ERROR_ID = getFormErrorId('persona-form');
 
 export function PersonaForm({
   onCreated,
@@ -26,6 +29,7 @@ export function PersonaForm({
   const [isDefault, setIsDefault] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorField, setErrorField] = useState<'name' | 'description' | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
   const isFirstPersona = existingPersonasCount === 0;
@@ -35,19 +39,23 @@ export function PersonaForm({
     const trimmedName = name.trim();
     if (!trimmedName) {
       setError('Persona name is required.');
+      setErrorField('name');
       return;
     }
     if (trimmedName.length > 100) {
       setError('Persona name cannot exceed 100 characters.');
+      setErrorField('name');
       return;
     }
     if (description.length > 2000) {
       setError('Persona backstory cannot exceed 2000 characters.');
+      setErrorField('description');
       return;
     }
 
     setSubmitting(true);
     setError(null);
+    setErrorField(null);
     setSuccess(null);
 
     try {
@@ -95,16 +103,16 @@ export function PersonaForm({
 
       {/* Status Feedback */}
       {error && (
-        <div className="flex items-center gap-2.5 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-300">
+        <StatusBanner id={PERSONA_ERROR_ID} variant="error">
           <AlertCircle className="h-4 w-4 shrink-0 text-red-400" />
           <span>{error}</span>
-        </div>
+        </StatusBanner>
       )}
       {success && (
-        <div className="flex items-center gap-2.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-300">
+        <StatusBanner variant="success">
           <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
           <span>{success}</span>
-        </div>
+        </StatusBanner>
       )}
 
       <form onSubmit={handleSubmit} className="space-y-4">
@@ -124,8 +132,15 @@ export function PersonaForm({
             required
             maxLength={100}
             value={name}
-            onChange={(e) => setName(e.target.value)}
+            onChange={(e) => {
+              setName(e.target.value);
+              if (errorField === 'name') setErrorField(null);
+            }}
             placeholder="e.g. Akira / Sorcerer"
+            {...getFieldA11yProps({
+              invalid: Boolean(error && errorField === 'name'),
+              errorId: PERSONA_ERROR_ID,
+            })}
             className="w-full rounded-lg border border-border-hairline bg-input px-3.5 py-2.5 text-sm text-text-primary placeholder:text-text-muted/60 focus:border-accent focus:bg-input-focus focus:outline-none transition-colors"
           />
         </div>
@@ -197,8 +212,15 @@ export function PersonaForm({
             rows={4}
             maxLength={2000}
             value={description}
-            onChange={(e) => setDescription(e.target.value)}
+            onChange={(e) => {
+              setDescription(e.target.value);
+              if (errorField === 'description') setErrorField(null);
+            }}
             placeholder="Describe your background, relationship to the world, and traits so characters address you with contextual awareness..."
+            {...getFieldA11yProps({
+              invalid: Boolean(error && errorField === 'description'),
+              errorId: PERSONA_ERROR_ID,
+            })}
             className="w-full rounded-lg border border-border-hairline bg-input p-3 text-sm text-text-primary placeholder:text-text-muted/60 focus:border-accent focus:bg-input-focus focus:outline-none transition-colors resize-y leading-relaxed"
           />
         </div>
