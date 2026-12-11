@@ -161,12 +161,17 @@ export class ChatTurnPipeline {
   }
 
   async updateMessage({ userId = null, sessionId, messageId, content, selectedVariantIndex, isPinned, rating }) {
-    const session = await this.sessionsRepo.findById(sessionId, userId);
+    const session = typeof this.sessionsRepo.findMetaById === 'function'
+      ? await this.sessionsRepo.findMetaById(sessionId, userId)
+      : await this.sessionsRepo.findById(sessionId, userId);
     if (!session) {
       throw new NotFoundError('Chat session not found');
     }
 
-    const msg = session.messages.find(m => m.id === messageId);
+    const usedTargetedLookup = typeof this.sessionsRepo.findMessageById === 'function';
+    const msg = usedTargetedLookup
+      ? await this.sessionsRepo.findMessageById(sessionId, messageId)
+      : session.messages.find(m => m.id === messageId);
     if (!msg) {
       throw new NotFoundError('Message not found');
     }
@@ -198,17 +203,30 @@ export class ChatTurnPipeline {
     session.touch();
     let stateOptions = { syncVariantText: hasContentEdit };
     if (hasContentEdit) {
-      const position = session.messages.indexOf(msg);
+      const position = usedTargetedLookup ? msg.position : session.messages.indexOf(msg);
       const restored = await this.sessionsRepo.restoreStateAt(session, msg.role === 'user' ? position - 1 : position);
       stateOptions = { ...restored, syncVariantText: true };
     }
 
     await this.sessionsRepo.updateMessageFields(sessionId, messageId, updateFields, session, stateOptions);
 
-    return {
+    const response = {
+      sessionId: session.id,
       message: msg.toJSON(),
-      session: session.toJSON()
+      revision: session.revision,
+      updatedAt: session.updatedAt
     };
+    if (hasContentEdit) {
+      response.relationship = {
+        affinity: session.affinity,
+        trust: session.trust,
+        strain: session.strain,
+        relationshipStage: session.relationshipStage,
+        relationshipMood: session.relationshipMood
+      };
+      response.narrativeState = session.narrativeState;
+    }
+    return response;
   }
 
   async rewindSession({ userId = null, sessionId, messageId }) {
@@ -227,7 +245,9 @@ export class ChatTurnPipeline {
   }
 
   async updateRelationship({ userId = null, sessionId, affinity, trust, strain, relationshipStage, relationshipMood }) {
-    const session = await this.sessionsRepo.findById(sessionId, userId);
+    const session = typeof this.sessionsRepo.findMetaById === 'function'
+      ? await this.sessionsRepo.findMetaById(sessionId, userId)
+      : await this.sessionsRepo.findById(sessionId, userId);
     if (!session) {
       throw new NotFoundError('Chat session not found');
     }
@@ -284,18 +304,28 @@ export class ChatTurnPipeline {
       emotion: { mood: targetMood, intensity: 0.5, cause: 'Director override' }
     };
 
+    session.touch();
+    const lastMsg = typeof this.sessionsRepo.findLastMessagePosition === 'function'
+      ? await this.sessionsRepo.findLastMessagePosition(sessionId)
+      : {
+          position: session.messages.length - 1,
+          messageId: session.messages.at(-1)?.id || null
+        };
     const event = {
       kind: 'director',
-      position: Math.max(0, session.messages.length - 1),
-      messageId: session.messages.at(-1)?.id || null,
+      position: Math.max(0, lastMsg.position),
+      messageId: lastMsg.messageId || null,
       before
     };
     await this.sessionsRepo.updateRelationshipState(sessionId, updatedState, session, { events: [event] });
 
     return {
       success: true,
+      sessionId: session.id,
       relationship: updatedState,
-      session: session.toJSON()
+      narrativeState: session.narrativeState,
+      revision: session.revision,
+      updatedAt: session.updatedAt
     };
   }
 
@@ -312,17 +342,25 @@ export class ChatTurnPipeline {
   }
 
   async forgetStateMemory({ userId = null, sessionId, memoryKey: key }) {
-    const session = await this.sessionsRepo.findById(sessionId, userId);
+    const session = typeof this.sessionsRepo.findMetaById === 'function'
+      ? await this.sessionsRepo.findMetaById(sessionId, userId)
+      : await this.sessionsRepo.findById(sessionId, userId);
     if (!session || !activeMemories(session.narrativeState).some(m => memoryKey(m) === key)) {
       throw new NotFoundError('Memory not found');
     }
     const before = snapshot(session);
     session.narrativeState.forgottenMemoryKeys = [...new Set([...(session.narrativeState.forgottenMemoryKeys || []), key])];
     session.narrativeState.memories = activeMemories(session.narrativeState);
+    const lastMsg = typeof this.sessionsRepo.findLastMessagePosition === 'function'
+      ? await this.sessionsRepo.findLastMessagePosition(sessionId)
+      : {
+          position: session.messages.length - 1,
+          messageId: session.messages.at(-1)?.id || null
+        };
     const event = {
       kind: 'forget',
-      position: session.messages.length - 1,
-      messageId: session.messages.at(-1)?.id || null,
+      position: lastMsg.position,
+      messageId: lastMsg.messageId || null,
       before
     };
     await this.sessionsRepo.updateRelationshipState(sessionId, {}, session, {

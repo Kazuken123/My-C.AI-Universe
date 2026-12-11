@@ -188,7 +188,10 @@ export class ChatController extends BaseController {
 
   async deleteChatSession(req, res) {
     try {
-      const session = await this.sessionsRepo.findById(req.params.sessionId, req.user ? req.user.id : null);
+      const userId = req.user ? req.user.id : null;
+      const session = typeof this.sessionsRepo.findMetaById === 'function'
+        ? await this.sessionsRepo.findMetaById(req.params.sessionId, userId)
+        : await this.sessionsRepo.findById(req.params.sessionId, userId);
       if (!session) throw new NotFoundError('Chat session not found');
       const deleted = await this.sessionsRepo.deleteById(req.params.sessionId);
       if (!deleted) throw new NotFoundError('Chat session not found');
@@ -294,7 +297,9 @@ export class ChatController extends BaseController {
       const userId = req.user ? req.user.id : null;
       const { voiceIdOverride, voiceNameOverride } = req.body || {};
 
-      const session = await this.sessionsRepo.findById(sessionId, userId);
+      const session = typeof this.sessionsRepo.findMetaById === 'function'
+        ? await this.sessionsRepo.findMetaById(sessionId, userId)
+        : await this.sessionsRepo.findById(sessionId, userId);
       if (!session) throw new NotFoundError('Chat session not found');
 
       const voiceId = typeof voiceIdOverride === 'string' ? voiceIdOverride.trim() : '';
@@ -314,12 +319,16 @@ export class ChatController extends BaseController {
 
       session.voiceIdOverride = voiceId;
       session.voiceNameOverride = voiceName;
+      session.touch();
 
       return this.sendJson(res, {
         success: true,
+        sessionId: session.id,
         voiceIdOverride: voiceId,
         voiceNameOverride: voiceName,
-        session: session.toJSON()
+        voice_id_override: voiceId,
+        voice_name_override: voiceName,
+        updatedAt: session.updatedAt
       });
     } catch (error) {
       return this.handleError(res, error, 'Failed to update session voice');
