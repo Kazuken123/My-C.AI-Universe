@@ -46,8 +46,11 @@ jobs:
         run: npm run check
       - name: Lint backend, shared, and scripts
         run: npm run lint
-      - name: Check optional Python memory-service syntax
-        run: python3 -c "import ast, pathlib; ast.parse(pathlib.Path('memory-service/memory_service.py').read_text(encoding='utf-8'))"
+      - name: Run Python memory-service unit and HTTP tests
+        run: |
+          python3 -m venv "${{ runner.temp }}/memory-service-venv"
+          "${{ runner.temp }}/memory-service-venv/bin/pip" install --disable-pip-version-check --no-cache-dir flask numpy scikit-learn
+          "${{ runner.temp }}/memory-service-venv/bin/python" -m unittest discover -s memory-service/tests -v
       - name: Run all discovered regressions and isolated HTTP/SQLite tests
         run: npm test
         env:

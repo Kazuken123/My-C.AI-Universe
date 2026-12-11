@@ -138,6 +138,186 @@ function isAllowedDependency(fromFile, toFile) {
   return null;
 }
 
+export const CSS_SHIMS = [
+  'admin',
+  'auth',
+  'cropper',
+  'base',
+  'chat',
+  'atlas',
+  'atlas-chat',
+  'atlas-scene',
+  'dashboard',
+  'orbit',
+  'personas',
+  'response-lab',
+  'story-studio',
+  'studio',
+  'styles'
+];
+
+export const FORBIDDEN_PUBLIC_JS_MIRRORS = [
+  'ambient-canvas.js',
+  'loading-bar.js',
+  'orbit-motion.js',
+  'universe-scene.js'
+];
+
+// Quarantined legacy UI layout and mixed test files that still read application source files with readFileSync.
+// Do NOT add new entries here; write behavioral runtime tests or architecture rules in scripts/check-architecture.mjs instead.
+export const LEGACY_STATIC_GREP_ALLOWLIST = new Set([
+  'chat-feedback-and-access.test.js',
+  'chats-dedup-and-stream-resilience.test.mjs',
+  'colab-glm.test.mjs',
+  'dashboard-story-and-taskbar-ui.test.mjs',
+  'delta-01-controller-and-cropper.test.js',
+  'delta-05-nextjs-ux-perf.test.js',
+  'gemma4-cloud-pipeline.test.js',
+  'google-auth.test.mjs',
+  'media-and-expressions.test.mjs',
+  'opt-01-admin-performance.test.js',
+  'opt-04-cropper-perf.test.js',
+  'opt-06-perf-loading-and-history.test.js',
+  'scene-playback.test.js',
+  'sec-01-entity-id.test.js',
+  'sec-03-ssrf-and-upstream.test.js',
+  'settings-popup-and-sidebar.test.mjs',
+  'story-e2e.test.mjs',
+  'story-migration.test.mjs',
+  'structure-admin-controller.test.js',
+  'structure-create-route.test.js',
+  'structure-cropper.test.js',
+  'structure-models-and-scripts.test.js',
+  'ui-navigation.test.js',
+  'universe-scene.test.js',
+  'voice-roleplay.test.mjs'
+]);
+
+const TEST_FILE_RE = /\.test\.(?:js|mjs)$/;
+const APP_SOURCE_PATH_RE = /['"`](?:\.\.\/)*(?:backend|nextjs-frontend|scripts|memory-service|shared|cloud_training)(?:\/|['"`])|['"`](?:\.\.\/)*server\.js['"`]/;
+
+function stripImportsAndComments(source) {
+  return source
+    // Strip block comments and line comments
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/(^|[^:\\])\/\/.*$/gm, '$1')
+    // Strip single-line and multi-line static import/export-from statements
+    .replace(/^\s*(?:import|export)\s+[\s\S]*?\bfrom\s+['"][^'"]+['"]\s*;?/gm, '')
+    .replace(/^\s*import\s+['"][^'"]+['"]\s*;?/gm, '')
+    // Strip dynamic import('...')
+    .replace(/\bimport\s*\(\s*['"][^'"]+['"]\s*\)/g, '');
+}
+
+function hasSourceGrepReadFileSync(source) {
+  const code = stripImportsAndComments(source);
+  // Match actual readFileSync(...) calls (not preceded by a quote character)
+  const callRe = /(?:^|[^\w'"`])(?:fs\.)?readFileSync\s*\(([^;\n]+)/gm;
+  let match;
+  while ((match = callRe.exec(code)) !== null) {
+    const argSnippet = match[1];
+    // Case 1: direct application source path inside readFileSync(...)
+    if (APP_SOURCE_PATH_RE.test(argSnippet)) {
+      return true;
+    }
+    // Case 2: variable or helper passed to readFileSync (e.g. readFileSync(pyPath, ...) or read(rel))
+    // Check if the first argument is a temp/fixture/gitignore path (known safe)
+    if (/\b(?:tempDir|tmpDir|tmpdir|reportPath|HOOKS_JSON|gitignore|destPath)\b/i.test(argSnippet)) {
+      continue;
+    }
+    // Extract identifier references from the first argument and check if any binding or helper call targets app source
+    const firstArg = argSnippet.split(',')[0];
+    const idents = [...firstArg.matchAll(/\b([A-Za-z_$][\w$]*)\b/g)]
+      .map((m) => m[1])
+      .filter((id) => !['path', 'resolve', 'join', 'process', 'cwd', 'new', 'URL', 'import', 'meta', 'url', 'fs', 'utf8', 'ROOT', 'root', 'rootDir', 'REPO_ROOT'].includes(id));
+
+    for (const ident of idents) {
+      // Variable declaration initialized with an app source path (e.g. const pyPath = path.resolve(..., 'memory-service/...'))
+      const declRe = new RegExp(`\\b(?:const|let|var)\\s+${ident}\\s*=\\s*[^;]+`, 'g');
+      for (const decl of code.matchAll(declRe)) {
+        if (APP_SOURCE_PATH_RE.test(decl[0])) return true;
+      }
+      // Loop variable iterating over app source paths (e.g. for (const file of ['../nextjs-frontend/...']))
+      const loopRe = new RegExp(`\\bfor\\s*\\(\\s*(?:const|let|var)\\s+${ident}\\s+of\\s+\\[[\\s\\S]*?\\]`, 'g');
+      for (const loop of code.matchAll(loopRe)) {
+        if (APP_SOURCE_PATH_RE.test(loop[0])) return true;
+      }
+    }
+
+    // Case 3: wrapper helper function like `const read = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8')`
+    const lineStart = code.lastIndexOf('\n', match.index) + 1;
+    const lineText = code.slice(lineStart, match.index + match[0].length);
+    const helperMatch = lineText.match(/(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*\(/);
+    if (helperMatch) {
+      const helperName = helperMatch[1];
+      const helperCallRe = new RegExp(`\\b${helperName}\\s*\\(([^\\n)]+)\\)`, 'g');
+      for (const hCall of code.matchAll(helperCallRe)) {
+        if (APP_SOURCE_PATH_RE.test(hCall[1])) return true;
+      }
+    }
+  }
+  return false;
+}
+
+export function checkCssDeduplication(root = defaultRoot) {
+  const violations = [];
+  const nextRoot = path.join(root, 'nextjs-frontend');
+  if (!fs.existsSync(nextRoot)) {
+    return violations;
+  }
+
+  for (const name of CSS_SHIMS) {
+    const shimPath = path.join(nextRoot, 'app', `${name}.css`);
+    const targetCssPath = path.join(nextRoot, 'styles', `${name}.css`);
+    if (!fs.existsSync(targetCssPath)) {
+      violations.push(`Missing stylesheet nextjs-frontend/styles/${name}.css`);
+    }
+    if (!fs.existsSync(shimPath)) {
+      violations.push(`Missing CSS shim nextjs-frontend/app/${name}.css`);
+      continue;
+    }
+    const content = fs.readFileSync(shimPath, 'utf8').trim();
+    const expected = `@import '../styles/${name}.css';`;
+    if (content !== expected) {
+      violations.push(`nextjs-frontend/app/${name}.css must contain only "${expected}"`);
+    }
+  }
+
+  for (const jsFile of FORBIDDEN_PUBLIC_JS_MIRRORS) {
+    const mirrorPath = path.join(nextRoot, 'public', 'js', jsFile);
+    if (fs.existsSync(mirrorPath)) {
+      violations.push(`nextjs-frontend/public/js/${jsFile} mirror must be deleted`);
+    }
+  }
+
+  return violations;
+}
+
+export function checkStaticGrepTests(root = defaultRoot, allowlist = LEGACY_STATIC_GREP_ALLOWLIST) {
+  const violations = [];
+  const testsDir = path.join(root, 'tests');
+  if (!fs.existsSync(testsDir)) {
+    return violations;
+  }
+
+  const testFiles = fs.readdirSync(testsDir)
+    .filter((name) => TEST_FILE_RE.test(name))
+    .sort();
+
+  for (const fileName of testFiles) {
+    const source = fs.readFileSync(path.join(testsDir, fileName), 'utf8');
+    if (!hasSourceGrepReadFileSync(source)) continue;
+
+    if (!allowlist.has(fileName)) {
+      violations.push(
+        `tests/${fileName} reads application source files via readFileSync. ` +
+        'Write a behavioral runtime test or add an architecture rule in scripts/check-architecture.mjs instead.'
+      );
+    }
+  }
+
+  return violations;
+}
+
 export function checkArchitecture(root = defaultRoot) {
   const candidates = [
     ...['server.js'].map((f) => path.join(root, f)).filter((p) => fs.existsSync(p)),
@@ -168,13 +348,23 @@ export function checkArchitecture(root = defaultRoot) {
   }
 
   const cycles = findCircularSccs(graph);
-  const ok = cycles.length === 0 && missingTargets.length === 0 && layerViolations.length === 0;
+  const cssDeduplicationViolations = checkCssDeduplication(root);
+  const staticGrepViolations = checkStaticGrepTests(root);
+  const ok = (
+    cycles.length === 0 &&
+    missingTargets.length === 0 &&
+    layerViolations.length === 0 &&
+    cssDeduplicationViolations.length === 0 &&
+    staticGrepViolations.length === 0
+  );
   return {
     moduleCount: graph.size,
     edgeCount: [...graph.values()].reduce((acc, list) => acc + list.length, 0),
     cycles,
     missingTargets,
     layerViolations,
+    cssDeduplicationViolations,
+    staticGrepViolations,
     ok
   };
 }
@@ -193,6 +383,14 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   if (report.layerViolations.length > 0) {
     console.error(`Layer boundary violations (${report.layerViolations.length}):`);
     for (const item of report.layerViolations) console.error('  - ' + item);
+  }
+  if (report.cssDeduplicationViolations.length > 0) {
+    console.error(`CSS deduplication violations (${report.cssDeduplicationViolations.length}):`);
+    for (const item of report.cssDeduplicationViolations) console.error('  - ' + item);
+  }
+  if (report.staticGrepViolations.length > 0) {
+    console.error(`Unlisted static source-grep test files (${report.staticGrepViolations.length}):`);
+    for (const item of report.staticGrepViolations) console.error('  - ' + item);
   }
   if (!report.ok) process.exitCode = 1;
 }

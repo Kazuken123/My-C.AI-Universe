@@ -11,38 +11,52 @@ import { fileURLToPath } from 'url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PROJECT_ROOT = path.resolve(__dirname, '..');
-const MEMORY_SERVICE_DIR = path.join(PROJECT_ROOT, 'memory-service');
+export const DEFAULT_MEMORY_SERVICE_DIR = path.join(PROJECT_ROOT, 'memory-service');
 
-console.log('Setting up Python memory service...');
-
-let pythonCmd = 'python';
-try {
-  const v = execFileSync('python', ['--version'], { encoding: 'utf-8' });
-  console.log('✅ Python found:', v.trim());
-} catch {
+export function detectPythonCommand({ execFileSyncImpl = execFileSync, logger = console } = {}) {
   try {
-    const v3 = execFileSync('python3', ['--version'], { encoding: 'utf-8' });
-    pythonCmd = 'python3';
-    console.log('✅ Python3 found:', v3.trim());
+    const v = execFileSyncImpl('python', ['--version'], { encoding: 'utf-8' });
+    logger.log('✅ Python found:', String(v).trim());
+    return 'python';
   } catch {
-    console.error('❌ Python not found. Note: Built-in Node.js semantic memory still works out-of-the-box!');
-    process.exit(1);
+    try {
+      const v3 = execFileSyncImpl('python3', ['--version'], { encoding: 'utf-8' });
+      logger.log('✅ Python3 found:', String(v3).trim());
+      return 'python3';
+    } catch {
+      throw new Error('Python not found. Note: Built-in Node.js semantic memory still works out-of-the-box!');
+    }
   }
 }
 
-if (!fs.existsSync(MEMORY_SERVICE_DIR)) {
-  console.error('❌ memory-service directory not found');
-  process.exit(1);
-}
+export function setupMemoryService({
+  memoryServiceDir = DEFAULT_MEMORY_SERVICE_DIR,
+  execFileSyncImpl = execFileSync,
+  fsImpl = fs,
+  logger = console
+} = {}) {
+  logger.log('Setting up Python memory service...');
 
-console.log('Installing Python dependencies from memory-service/requirements.txt...');
-try {
-  execFileSync(pythonCmd, ['-m', 'pip', 'install', '-r', 'requirements.txt'], {
-    cwd: MEMORY_SERVICE_DIR,
+  const pythonCmd = detectPythonCommand({ execFileSyncImpl, logger });
+
+  if (!fsImpl.existsSync(memoryServiceDir)) {
+    throw new Error('memory-service directory not found');
+  }
+
+  logger.log('Installing Python dependencies from memory-service/requirements.txt...');
+  execFileSyncImpl(pythonCmd, ['-m', 'pip', 'install', '-r', 'requirements.txt'], {
+    cwd: memoryServiceDir,
     stdio: 'inherit'
   });
-  console.log('✅ Python memory service dependencies installed!');
-} catch (error) {
-  console.error('❌ Failed to install Python dependencies:', error.message);
-  process.exit(1);
+  logger.log('✅ Python memory service dependencies installed!');
+  return { pythonCmd, memoryServiceDir };
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try {
+    setupMemoryService();
+  } catch (error) {
+    console.error('❌ Failed to setup Python memory service:', error.message);
+    process.exit(1);
+  }
 }
