@@ -4,7 +4,7 @@ import { normalizeReasoningLevel } from '../../ai/providers/colabGlm.js';
 import { normalizeProviderName, resolveStoredProviderName } from '../../ai/providerSelection.js';
 import { ValidationError, NotFoundError } from '../../core/errors.js';
 import { backgroundTaskRegistry } from '../../core/background-tasks.js';
-import { createStreamSanitizer } from '../relationship.service.js';
+import { createStreamSanitizer, extractAndStripStateTag } from '../../core/llm-state-tags.js';
 import { ChatSession, ChatMessage, snapshot } from '../../models/ChatSession.js';
 import { resolveActivePersona } from './turn-context.js';
 
@@ -186,7 +186,7 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
     };
 
     const rawReply = await pipeline.ai.chat(storySubject, promptInput, historyBeforeTarget, regenAiOptions);
-    const { cleanText } = pipeline.relationshipService.extractAndStripStateTag(rawReply);
+    const { cleanText } = extractAndStripStateTag(rawReply);
     if (!cleanText.trim()) throw new Error('Empty story response');
 
     const newVar = targetModelMsg.addVariant(cleanText);
@@ -296,7 +296,7 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
       if (fullReply) throw streamErr;
       if ([400, 401, 403, 429].includes(streamErr?.status)) throw streamErr;
       fullReply = await pipeline.ai.chat(storySubject, userInputForAi, effectiveHistory, aiOptions);
-      const { cleanText: fallbackClean } = pipeline.relationshipService.extractAndStripStateTag(fullReply);
+      const { cleanText: fallbackClean } = extractAndStripStateTag(fullReply);
       onToken?.(fallbackClean);
     }
   } else {

@@ -14,13 +14,13 @@ import {
 } from '../backend/ai/prompt/lorebook.js';
 
 import {
-  relationshipService,
   createStreamTailFilter,
   createStreamSanitizer,
   findBalancedJsonEnd,
   findCompleteStateTag,
-  stripStateTags
-} from '../backend/services/relationship.service.js';
+  stripStateTags,
+  extractAndStripStateTag
+} from '../backend/core/llm-state-tags.js';
 
 import {
   mergeCanonOverrides,
@@ -197,7 +197,7 @@ describe('Slice B: Balanced-Brace Stream Sanitizer & [[STORY_STATE:...]] Extract
 
   it('extractAndStripStateTag parses nested [[STORY_STATE:...]] and preserves backward-compatible [[REL_STATE:...]]', () => {
     const storyRaw = '<thought>Plan</thought>\n\n**Ruby Hoshino**: "Let us go!"\n\n[[STORY_STATE:{"location":"B-Komachi Studio","time":"Night","presentCast":["Ruby Hoshino","Kana Arima"],"npcDeltas":{"Ruby Hoshino":{"trust":2,"affinity":1,"disposition":"Excited","note":"[[Rehearsal]]"}},"eventUpdate":"Prep","divergenceDelta":3,"tensionDelta":2}]]';
-    const storyRes = relationshipService.extractAndStripStateTag(storyRaw);
+    const storyRes = extractAndStripStateTag(storyRaw);
     assert.equal(storyRes.thought, 'Plan');
     assert.equal(storyRes.cleanText, '**Ruby Hoshino**: "Let us go!"');
     assert.equal(storyRes.llmState, null);
@@ -205,7 +205,7 @@ describe('Slice B: Balanced-Brace Stream Sanitizer & [[STORY_STATE:...]] Extract
     assert.equal(storyRes.storyState.npcDeltas['Ruby Hoshino'].note, '[[Rehearsal]]');
 
     const relRaw = 'Kana Arima: "Fine."\n\n[[REL_STATE:{"intent":"affection_or_support","userEffort":"low","contextStakes":"mundane","affinityDelta":1,"mood":"Warm"}]]';
-    const relRes = relationshipService.extractAndStripStateTag(relRaw);
+    const relRes = extractAndStripStateTag(relRaw);
     assert.equal(relRes.cleanText, 'Kana Arima: "Fine."');
     assert.equal(relRes.llmState.intent, 'affection_or_support');
     assert.equal(relRes.storyState, null);
