@@ -822,6 +822,7 @@
       document = globalThis.document,
       MutationObserver = globalThis.MutationObserver,
       requestAnimationFrame = globalThis.requestAnimationFrame,
+      cancelAnimationFrame = globalThis.cancelAnimationFrame,
     } = env;
     if (!window || !document || window.__universeScenes) return null;
     window.__universeScenes = true;
@@ -840,20 +841,19 @@
     const observer = new MutationObserver(records => {
       if (!scanFrame && records.some(record => record.addedNodes.length || record.removedNodes.length)) scanFrame = requestAnimationFrame(scan);
     });
-    observer.observe(document.body, { childList: true, subtree: true });
+    if (document.body) observer.observe(document.body, { childList: true, subtree: true });
     scan();
     return {
       scan,
       destroy() {
         observer.disconnect();
+        if (scanFrame && typeof cancelAnimationFrame === 'function') {
+          cancelAnimationFrame(scanFrame);
+          scanFrame = 0;
+        }
         for (const handle of scenes.values()) handle.destroy();
         scenes.clear();
         delete window.__universeScenes;
       },
     };
-  }
-
-  if (typeof window !== 'undefined' && typeof document !== 'undefined') {
-    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => initUniverseScenes(), { once: true });
-    else initUniverseScenes();
   }

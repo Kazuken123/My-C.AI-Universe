@@ -18,7 +18,7 @@ export function OrbitHero() {
     <>
       <section className="orbit-hero universe-hero" aria-labelledby="orbit-title">
         <div className="orbit-art universe-art" aria-hidden="true">
-          <div ref={sceneRef} className="universe-scene" data-universe-scene>
+          <div ref={sceneRef} className="universe-scene">
             <div className="universe-fallback">
               <span className="universe-fallback-nebula" />
               <span className="universe-fallback-galaxy" />
