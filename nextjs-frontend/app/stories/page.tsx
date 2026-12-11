@@ -4,7 +4,7 @@ import { StoryCatalog } from '@/components/story/story-catalog';
 import { StoriesRouterEntry } from '@/components/story/stories-router-entry';
 
 export const metadata: Metadata = {
-  title: 'Story Worlds · My C.AI Universe',
+  title: 'Story Worlds',
   description:
     'Explore Wiki Universes with custom canon overrides and Original Story worlds powered by an autonomous ensemble Story Director.',
 };

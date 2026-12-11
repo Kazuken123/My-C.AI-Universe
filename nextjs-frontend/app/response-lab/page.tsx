@@ -3,7 +3,7 @@ import type { Metadata } from 'next';
 import { ResponseLabView } from '@/components/response-lab/response-lab-view';
 
 export const metadata: Metadata = {
-  title: 'Response Lab · My C.AI Universe',
+  title: 'Response Lab',
   description:
     'Explore character responses, choose what feels right, and build your private preference collection.',
 };

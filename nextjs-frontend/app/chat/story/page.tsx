@@ -1,48 +1,13 @@
-'use client';
+import React from 'react';
+import type { Metadata } from 'next';
+import StaticStoryChatClientPage from './client-entry';
 
-import React, { Suspense, useEffect } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
-import { StoryChatView } from '@/components/story/story-chat-view';
-
-function StaticStoryChatEntry() {
-  const router = useRouter();
-  const searchParams = useSearchParams();
-  const storyId = (searchParams.get('id') || '').trim();
-  const sessionId = searchParams.get('session') || null;
-
-  useEffect(() => {
-    if (!storyId) {
-      router.replace('/stories');
-    }
-  }, [storyId, router]);
-
-  if (!storyId) {
-    return (
-      <div className="content-container atlas-workspace" style={{ padding: '2rem' }}>
-        <p className="hint" role="status">Entering story scene...</p>
-      </div>
-    );
-  }
-
-  return (
-    <StoryChatView
-      key={JSON.stringify([storyId, sessionId])}
-      storyId={decodeURIComponent(storyId)}
-      initialSessionId={sessionId}
-    />
-  );
-}
+export const metadata: Metadata = {
+  title: 'Ensemble Story Scene',
+  description:
+    'Real-time multi-character interactive story powered by the Hybrid Two-Tier Story Director and live World State HUD.',
+};
 
 export default function StaticStoryChatPage() {
-  return (
-    <Suspense
-      fallback={
-        <div className="content-container atlas-workspace" style={{ padding: '2rem' }}>
-          <p className="hint" role="status">Entering story scene...</p>
-        </div>
-      }
-    >
-      <StaticStoryChatEntry />
-    </Suspense>
-  );
+  return <StaticStoryChatClientPage />;
 }

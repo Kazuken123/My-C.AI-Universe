@@ -13,7 +13,7 @@ export function generateStaticParams() {
 }
 
 export const metadata: Metadata = {
-  title: 'Pre-Play Story Lobby · My C.AI Universe',
+  title: 'Story Lobby',
   description:
     'Configure starting canon arc, identity, canon strictness, opening scenario hook, and playthrough overrides before entering the ensemble story.',
 };

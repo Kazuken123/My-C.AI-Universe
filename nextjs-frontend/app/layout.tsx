@@ -16,9 +16,13 @@ import { AuthProvider } from '@/context/auth-context';
 import { AmbientCanvas } from '@/components/layout/ambient-canvas';
 import { ShellLayout } from '@/components/layout/shell-layout';
 import { UniverseRuntime } from '@/components/layout/universe-runtime';
+import { APP_TITLE_NAME, APP_TITLE_TEMPLATE } from '@/lib/page-title';
 
 export const metadata: Metadata = {
-  title: 'My C.AI Universe — Relational Character Studio',
+  title: {
+    default: APP_TITLE_NAME,
+    template: APP_TITLE_TEMPLATE,
+  },
   description:
     'Interactive character roleplay directory backed by relational SQL persistence, semantic recall, and multi-variant scene branching.',
   icons: {

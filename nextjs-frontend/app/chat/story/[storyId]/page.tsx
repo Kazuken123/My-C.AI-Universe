@@ -13,7 +13,7 @@ export function generateStaticParams() {
 }
 
 export const metadata: Metadata = {
-  title: 'Ensemble Story Scene · My C.AI Universe',
+  title: 'Ensemble Story Scene',
   description:
     'Real-time multi-character interactive story powered by the Hybrid Two-Tier Story Director and live World State HUD.',
 };
