@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import {
   AlertCircle,
@@ -45,6 +45,283 @@ export interface StoryChatViewProps {
   initialSessionId?: string | null;
 }
 
+export interface StoryMessageRowProps {
+  msg: ChatMessage;
+  isLatest: boolean;
+  isStreaming: boolean;
+  story: StoryWithLike;
+  storyState: StoryNarrativeState | null;
+  userPersonaName: string;
+  userInitials: string;
+  isEditing: boolean;
+  editText: string;
+  isCopied: boolean;
+  onEditTextChange: (nextText: string) => void;
+  onStartEdit: (msgId: string, initialText: string) => void;
+  onCancelEdit: () => void;
+  onSaveEdit: (msgId: string) => void;
+  onCopy: (id: string, text: string) => void;
+  onSwipeVariant: (msgId: string, delta: number) => void;
+  onRegenerateVariant: (msgId: string) => void;
+  onTogglePin: (msgId: string) => void;
+  onRewind: (msgId: string) => void;
+}
+
+export const StoryMessageRow = React.memo(function StoryMessageRow({
+  msg,
+  isLatest,
+  isStreaming,
+  story,
+  storyState,
+  userPersonaName,
+  userInitials,
+  isEditing,
+  editText,
+  isCopied,
+  onEditTextChange,
+  onStartEdit,
+  onCancelEdit,
+  onSaveEdit,
+  onCopy,
+  onSwipeVariant,
+  onRegenerateVariant,
+  onTogglePin,
+  onRewind,
+}: StoryMessageRowProps) {
+  const isUser = msg.role === 'user';
+  const variants = msg.variants || [];
+  const variantIndex = msg.selectedVariantIndex ?? 0;
+  const displayText =
+    variants.length > 0 && variants[variantIndex]?.text ? variants[variantIndex].text : msg.content;
+
+  if (isUser) {
+    return (
+      <div className="flex justify-end gap-3 group">
+        <div className="flex flex-col items-end max-w-xl space-y-1">
+          <span className="font-mono text-[11px] text-text-muted px-1">{userPersonaName}</span>
+          {isEditing ? (
+            <div className="w-full space-y-2 rounded-2xl border border-accent/40 bg-user-bubble p-3">
+              <textarea
+                value={editText}
+                onChange={(e) => onEditTextChange(e.target.value)}
+                rows={3}
+                className="w-full rounded-lg border border-border-hairline bg-input p-2 text-xs text-text-primary focus:outline-none"
+              />
+              <div className="flex justify-end gap-2">
+                <button type="button" className="btn-ghost btn-sm" onClick={onCancelEdit}>
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="btn-island btn-sm"
+                  onClick={() => onSaveEdit(msg.id)}
+                >
+                  Save
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="relative rounded-2xl border border-user-bubble-border bg-user-bubble px-4 py-3 text-text-primary shadow-sm">
+              <p style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{displayText}</p>
+            </div>
+          )}
+
+          {!isEditing && (
+            <div className="atlas-turn-actions opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-2 pt-0.5 text-text-muted text-[11px]">
+              <button
+                type="button"
+                onClick={() => onStartEdit(msg.id, displayText)}
+                className="hover:text-text-primary flex items-center gap-1"
+              >
+                <Edit3 className="h-3 w-3" /> Edit
+              </button>
+              <button
+                type="button"
+                onClick={() => onRewind(msg.id)}
+                className="hover:text-danger flex items-center gap-1"
+              >
+                <RotateCcw className="h-3 w-3" /> Rewind here
+              </button>
+            </div>
+          )}
+        </div>
+        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border-subtle bg-core-elevated text-[11px] font-bold text-accent">
+          {userInitials}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex justify-start gap-3 group">
+      <div className="h-8 w-8 shrink-0 overflow-hidden rounded-full border border-border-subtle bg-core-elevated">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={safeStoryImgSrc(story.coverImage)} alt={story.title} className="h-full w-full object-cover" />
+      </div>
+
+      <div className="flex flex-col items-start max-w-3xl space-y-1">
+        <div className="flex items-center gap-2 px-1">
+          <span className="font-mono text-[11px] font-semibold text-accent">{story.title}</span>
+          {msg.isPinned && <Pin className="h-3 w-3 text-warning" />}
+        </div>
+
+        {isEditing ? (
+          <div className="w-full space-y-2 rounded-2xl border border-accent/40 bg-ai-bubble p-3">
+            <textarea
+              value={editText}
+              onChange={(e) => onEditTextChange(e.target.value)}
+              rows={4}
+              className="w-full rounded-lg border border-border-hairline bg-input p-2 text-xs text-text-primary focus:outline-none"
+            />
+            <div className="flex justify-end gap-2">
+              <button type="button" className="btn-ghost btn-sm" onClick={onCancelEdit}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn-island btn-sm"
+                onClick={() => onSaveEdit(msg.id)}
+              >
+                Save
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="relative rounded-2xl border border-ai-bubble-border bg-ai-bubble px-4 py-3 text-text-primary shadow-sm w-full">
+            <MultiSpeakerContent
+              text={displayText}
+              story={story}
+              directorBeat={msg.metadata?.directorBeat || null}
+              storyState={storyState}
+            />
+          </div>
+        )}
+
+        {!isEditing && (
+          <div className="atlas-turn-actions opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-2 pt-0.5 text-text-muted text-[11px]">
+            {variants.length > 1 && (
+              <div className="flex items-center gap-1 rounded-md border border-border-hairline bg-input px-1.5 py-0.5 text-[10px]">
+                <button
+                  type="button"
+                  disabled={variantIndex === 0 || isStreaming}
+                  onClick={() => onSwipeVariant(msg.id, -1)}
+                  aria-label="Previous take"
+                >
+                  <ChevronLeft className="h-3 w-3" />
+                </button>
+                <span className="font-mono">
+                  {variantIndex + 1}/{variants.length}
+                </span>
+                <button
+                  type="button"
+                  disabled={variantIndex >= variants.length - 1 || isStreaming}
+                  onClick={() => onSwipeVariant(msg.id, 1)}
+                  aria-label="Next take"
+                >
+                  <ChevronRight className="h-3 w-3" />
+                </button>
+              </div>
+            )}
+            {isLatest && !isStreaming && (
+              <button
+                type="button"
+                onClick={() => onRegenerateVariant(msg.id)}
+                className="hover:text-text-primary flex items-center gap-1"
+              >
+                <Compass className="h-3 w-3" /> Alternative Take
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => onStartEdit(msg.id, displayText)}
+              className="hover:text-text-primary flex items-center gap-1"
+            >
+              <Edit3 className="h-3 w-3" /> Edit
+            </button>
+            <button
+              type="button"
+              onClick={() => onTogglePin(msg.id)}
+              className="hover:text-warning flex items-center gap-1"
+            >
+              <Pin className="h-3 w-3" /> {msg.isPinned ? 'Unpin' : 'Pin'}
+            </button>
+            <button
+              type="button"
+              onClick={() => onCopy(msg.id, displayText)}
+              className="hover:text-text-primary flex items-center gap-1"
+            >
+              {isCopied ? <Check className="h-3 w-3 text-success" /> : <Copy className="h-3 w-3" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => onRewind(msg.id)}
+              className="hover:text-danger flex items-center gap-1"
+            >
+              <RotateCcw className="h-3 w-3" /> Rewind
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+});
+
+export const StoryStreamingBubble = React.memo(function StoryStreamingBubble({
+  model,
+  story,
+  storyState,
+  onStreamUpdate,
+}: {
+  model: ChatSessionModel<ChatSession, unknown, StoryWithLike>;
+  story: StoryWithLike;
+  storyState: StoryNarrativeState | null;
+  onStreamUpdate: () => void;
+}) {
+  const subscribe = useCallback((listener: () => void) => model.subscribe(listener), [model]);
+  const getBufferSnapshot = useCallback(() => model.getState().streamingBuffer || '', [model]);
+  const getDirectorBeatSnapshot = useCallback(
+    () => (model.getState().activeDirectorBeat as StoryTurnDirectorEvent | null) || null,
+    [model]
+  );
+
+  const streamingBuffer = useSyncExternalStore(subscribe, getBufferSnapshot, () => '');
+  const activeDirectorBeat = useSyncExternalStore(subscribe, getDirectorBeatSnapshot, () => null);
+
+  useLayoutEffect(() => {
+    onStreamUpdate();
+  }, [streamingBuffer, activeDirectorBeat, onStreamUpdate]);
+
+  return (
+    <div className="flex justify-start gap-3">
+      <div className="h-8 w-8 shrink-0 overflow-hidden rounded-full border border-border-subtle bg-core-elevated">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={safeStoryImgSrc(story.coverImage)} alt={story.title} className="h-full w-full object-cover" />
+      </div>
+      <div className="flex flex-col items-start max-w-3xl space-y-1">
+        <div className="relative rounded-2xl border border-ai-bubble-border bg-ai-bubble px-4 py-3 text-text-primary shadow-sm w-full">
+          {streamingBuffer ? (
+            <MultiSpeakerContent
+              text={streamingBuffer}
+              story={story}
+              directorBeat={activeDirectorBeat}
+              storyState={storyState}
+            />
+          ) : (
+            <div>
+              {activeDirectorBeat && activeDirectorBeat.beatType !== 'none' && (
+                <div className="story-director-banner" data-beat-type={activeDirectorBeat.beatType}>
+                  <span>{activeDirectorBeat.label || activeDirectorBeat.beatType}</span>
+                </div>
+              )}
+              <span className="hint">Directing ensemble scene...</span>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+});
+
 export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps) {
   const { user, loading: authLoading } = useAuth();
   const isAdmin = user?.role === 'admin';
@@ -52,7 +329,6 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
   const [story, setStory] = useState<StoryWithLike | null>(null);
   const [session, setSession] = useState<ChatSession | null>(null);
   const [storyState, setStoryState] = useState<StoryNarrativeState | null>(null);
-  const [activeDirectorBeat, setActiveDirectorBeat] = useState<StoryTurnDirectorEvent | null>(null);
   const [personas, setPersonas] = useState<UserPersona[]>([]);
   const [activePersonaId, setActivePersonaId] = useState<string>('persona_default');
   const [aiProvider, setAiProvider] = useState<string>('gemini');
@@ -63,13 +339,14 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState('');
   const [isStreaming, setIsStreaming] = useState(false);
-  const [streamingBuffer, setStreamingBuffer] = useState('');
   const [composerValue, setComposerValue] = useState('');
 
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [drawerTab, setDrawerTab] = useState<'cast' | 'events' | 'memories'>('cast');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editText, setEditText] = useState('');
+  const editTextRef = useRef(editText);
+  editTextRef.current = editText;
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const sessionRequestRef = useRef(0);
@@ -94,15 +371,44 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
   useEffect(() => {
     const model = modelRef.current;
     if (!model) return;
+    let lastSession = model.getState().session;
+    let lastStoryState = model.getState().storyState || lastSession?.narrativeState?.story || null;
+    let lastIsStreaming = Boolean(model.getState().isStreaming);
+    let lastProvider = model.getState().provider ? resolveSupportedProvider(model.getState().provider, isAdmin) : '';
+    let lastReasoningLevel = model.getState().reasoningLevel ? normalizeReasoningLevel(model.getState().reasoningLevel) : '';
+    let lastPersonaId = model.getState().activePersonaId || '';
+
     const unsub = model.subscribe((st) => {
-      setSession(st.session);
-      setStoryState(st.storyState || st.session?.narrativeState?.story || null);
-      setActiveDirectorBeat(st.activeDirectorBeat || null);
-      setIsStreaming(Boolean(st.isStreaming));
-      setStreamingBuffer(st.streamingBuffer || '');
-      if (st.provider) setAiProvider(resolveSupportedProvider(st.provider, isAdmin));
-      if (st.reasoningLevel) setReasoningLevel(normalizeReasoningLevel(st.reasoningLevel));
-      if (st.activePersonaId) setActivePersonaId(st.activePersonaId);
+      const nextStoryState = st.storyState || st.session?.narrativeState?.story || null;
+      const nextIsStreaming = Boolean(st.isStreaming);
+      const nextProvider = st.provider ? resolveSupportedProvider(st.provider, isAdmin) : '';
+      const nextReasoningLevel = st.reasoningLevel ? normalizeReasoningLevel(st.reasoningLevel) : '';
+      const nextPersonaId = st.activePersonaId || '';
+
+      if (st.session !== lastSession) {
+        lastSession = st.session;
+        setSession(st.session);
+      }
+      if (nextStoryState !== lastStoryState) {
+        lastStoryState = nextStoryState;
+        setStoryState(nextStoryState);
+      }
+      if (nextIsStreaming !== lastIsStreaming) {
+        lastIsStreaming = nextIsStreaming;
+        setIsStreaming(nextIsStreaming);
+      }
+      if (nextProvider && nextProvider !== lastProvider) {
+        lastProvider = nextProvider;
+        setAiProvider(nextProvider);
+      }
+      if (nextReasoningLevel && nextReasoningLevel !== lastReasoningLevel) {
+        lastReasoningLevel = nextReasoningLevel;
+        setReasoningLevel(nextReasoningLevel);
+      }
+      if (nextPersonaId && nextPersonaId !== lastPersonaId) {
+        lastPersonaId = nextPersonaId;
+        setActivePersonaId(nextPersonaId);
+      }
     });
     return () => {
       unsub();
@@ -131,7 +437,14 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
     if (el && keepAtBottomRef.current) {
       el.scrollTop = el.scrollHeight;
     }
-  }, [session?.messages, streamingBuffer, isStreaming, activeDirectorBeat]);
+  }, [session?.messages, isStreaming]);
+
+  const scrollToBottomIfPinned = useCallback(() => {
+    const el = transcriptRef.current;
+    if (el && keepAtBottomRef.current) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, []);
 
   const initWorkspace = useCallback(async () => {
     const req = ++sessionRequestRef.current;
@@ -229,11 +542,44 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
     }
   };
 
-  const handleCopy = (id: string, text: string) => {
+  const handleCopy = useCallback((id: string, text: string) => {
     navigator.clipboard?.writeText(text);
     setCopiedId(id);
     window.setTimeout(() => setCopiedId(null), 1500);
-  };
+  }, []);
+
+  const handleStartEdit = useCallback((msgId: string, initialText: string) => {
+    setEditingId(msgId);
+    setEditText(initialText);
+  }, []);
+
+  const handleCancelEdit = useCallback(() => {
+    setEditingId(null);
+  }, []);
+
+  const handleSaveEdit = useCallback(async (msgId: string) => {
+    const trimmed = editTextRef.current.trim();
+    if (trimmed) {
+      await modelRef.current?.editMessage(msgId, trimmed);
+    }
+    setEditingId(null);
+  }, []);
+
+  const handleSwipeVariant = useCallback((msgId: string, delta: number) => {
+    modelRef.current?.swipeVariant(msgId, delta);
+  }, []);
+
+  const handleRegenerateVariant = useCallback((msgId: string) => {
+    modelRef.current?.regenerateVariant(msgId);
+  }, []);
+
+  const handleTogglePin = useCallback((msgId: string) => {
+    modelRef.current?.togglePinMessage(msgId);
+  }, []);
+
+  const handleRewind = useCallback((msgId: string) => {
+    modelRef.current?.rewindToMessage(msgId);
+  }, []);
 
   if (authLoading || loading) {
     return (
@@ -414,230 +760,44 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
         className="atlas-chat-transcript flex-1 overflow-y-auto p-4 md:p-6 space-y-6"
       >
         {messages.map((msg, idx) => {
-          const isUser = msg.role === 'user';
           const isLatest = idx === messages.length - 1;
-          const variants = msg.variants || [];
-          const variantIndex = msg.selectedVariantIndex ?? 0;
-          const displayText =
-            variants.length > 0 && variants[variantIndex]?.text ? variants[variantIndex].text : msg.content;
-
-          if (isUser) {
-            return (
-              <div key={msg.id} className="flex justify-end gap-3 group">
-                <div className="flex flex-col items-end max-w-xl space-y-1">
-                  <span className="font-mono text-[11px] text-text-muted px-1">{userPersonaName}</span>
-                  {editingId === msg.id ? (
-                    <div className="w-full space-y-2 rounded-2xl border border-accent/40 bg-user-bubble p-3">
-                      <textarea
-                        value={editText}
-                        onChange={(e) => setEditText(e.target.value)}
-                        rows={3}
-                        className="w-full rounded-lg border border-border-hairline bg-input p-2 text-xs text-text-primary focus:outline-none"
-                      />
-                      <div className="flex justify-end gap-2">
-                        <button type="button" className="btn-ghost btn-sm" onClick={() => setEditingId(null)}>
-                          Cancel
-                        </button>
-                        <button
-                          type="button"
-                          className="btn-island btn-sm"
-                          onClick={async () => {
-                            if (editText.trim()) {
-                              await modelRef.current?.editMessage(msg.id, editText.trim());
-                            }
-                            setEditingId(null);
-                          }}
-                        >
-                          Save
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="relative rounded-2xl border border-user-bubble-border bg-user-bubble px-4 py-3 text-text-primary shadow-sm">
-                      <p style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{displayText}</p>
-                    </div>
-                  )}
-
-                  {editingId !== msg.id && (
-                    <div className="atlas-turn-actions opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-2 pt-0.5 text-text-muted text-[11px]">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingId(msg.id);
-                          setEditText(displayText);
-                        }}
-                        className="hover:text-text-primary flex items-center gap-1"
-                      >
-                        <Edit3 className="h-3 w-3" /> Edit
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => modelRef.current?.rewindToMessage(msg.id)}
-                        className="hover:text-danger flex items-center gap-1"
-                      >
-                        <RotateCcw className="h-3 w-3" /> Rewind here
-                      </button>
-                    </div>
-                  )}
-                </div>
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border-subtle bg-core-elevated text-[11px] font-bold text-accent">
-                  {userInitials}
-                </div>
-              </div>
-            );
-          }
+          const isEditing = editingId === msg.id;
+          const hasVariants = (msg.variants?.length ?? 0) > 1;
 
           return (
-            <div key={msg.id} className="flex justify-start gap-3 group">
-              <div className="h-8 w-8 shrink-0 overflow-hidden rounded-full border border-border-subtle bg-core-elevated">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={safeStoryImgSrc(story.coverImage)} alt={story.title} className="h-full w-full object-cover" />
-              </div>
-
-              <div className="flex flex-col items-start max-w-3xl space-y-1">
-                <div className="flex items-center gap-2 px-1">
-                  <span className="font-mono text-[11px] font-semibold text-accent">{story.title}</span>
-                  {msg.isPinned && <Pin className="h-3 w-3 text-warning" />}
-                </div>
-
-                {editingId === msg.id ? (
-                  <div className="w-full space-y-2 rounded-2xl border border-accent/40 bg-ai-bubble p-3">
-                    <textarea
-                      value={editText}
-                      onChange={(e) => setEditText(e.target.value)}
-                      rows={4}
-                      className="w-full rounded-lg border border-border-hairline bg-input p-2 text-xs text-text-primary focus:outline-none"
-                    />
-                    <div className="flex justify-end gap-2">
-                      <button type="button" className="btn-ghost btn-sm" onClick={() => setEditingId(null)}>
-                        Cancel
-                      </button>
-                      <button
-                        type="button"
-                        className="btn-island btn-sm"
-                        onClick={async () => {
-                          if (editText.trim()) {
-                            await modelRef.current?.editMessage(msg.id, editText.trim());
-                          }
-                          setEditingId(null);
-                        }}
-                      >
-                        Save
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="relative rounded-2xl border border-ai-bubble-border bg-ai-bubble px-4 py-3 text-text-primary shadow-sm w-full">
-                    <MultiSpeakerContent
-                      text={displayText}
-                      story={story}
-                      directorBeat={msg.metadata?.directorBeat || null}
-                      storyState={storyState}
-                    />
-                  </div>
-                )}
-
-                {editingId !== msg.id && (
-                  <div className="atlas-turn-actions opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-2 pt-0.5 text-text-muted text-[11px]">
-                    {variants.length > 1 && (
-                      <div className="flex items-center gap-1 rounded-md border border-border-hairline bg-input px-1.5 py-0.5 text-[10px]">
-                        <button
-                          type="button"
-                          disabled={variantIndex === 0 || isStreaming}
-                          onClick={() => modelRef.current?.swipeVariant(msg.id, -1)}
-                          aria-label="Previous take"
-                        >
-                          <ChevronLeft className="h-3 w-3" />
-                        </button>
-                        <span className="font-mono">
-                          {variantIndex + 1}/{variants.length}
-                        </span>
-                        <button
-                          type="button"
-                          disabled={variantIndex >= variants.length - 1 || isStreaming}
-                          onClick={() => modelRef.current?.swipeVariant(msg.id, 1)}
-                          aria-label="Next take"
-                        >
-                          <ChevronRight className="h-3 w-3" />
-                        </button>
-                      </div>
-                    )}
-                    {isLatest && !isStreaming && (
-                      <button
-                        type="button"
-                        onClick={() => modelRef.current?.regenerateVariant(msg.id)}
-                        className="hover:text-text-primary flex items-center gap-1"
-                      >
-                        <Compass className="h-3 w-3" /> Alternative Take
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditingId(msg.id);
-                        setEditText(displayText);
-                      }}
-                      className="hover:text-text-primary flex items-center gap-1"
-                    >
-                      <Edit3 className="h-3 w-3" /> Edit
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => modelRef.current?.togglePinMessage(msg.id)}
-                      className="hover:text-warning flex items-center gap-1"
-                    >
-                      <Pin className="h-3 w-3" /> {msg.isPinned ? 'Unpin' : 'Pin'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleCopy(msg.id, displayText)}
-                      className="hover:text-text-primary flex items-center gap-1"
-                    >
-                      {copiedId === msg.id ? <Check className="h-3 w-3 text-success" /> : <Copy className="h-3 w-3" />}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => modelRef.current?.rewindToMessage(msg.id)}
-                      className="hover:text-danger flex items-center gap-1"
-                    >
-                      <RotateCcw className="h-3 w-3" /> Rewind
-                    </button>
-                  </div>
-                )}
-              </div>
-            </div>
+            <StoryMessageRow
+              key={msg.id}
+              msg={msg}
+              isLatest={isLatest}
+              isStreaming={isStreaming && (isLatest || hasVariants)}
+              story={story}
+              storyState={storyState}
+              userPersonaName={userPersonaName}
+              userInitials={userInitials}
+              isEditing={isEditing}
+              editText={isEditing ? editText : ''}
+              isCopied={copiedId === msg.id}
+              onEditTextChange={setEditText}
+              onStartEdit={handleStartEdit}
+              onCancelEdit={handleCancelEdit}
+              onSaveEdit={handleSaveEdit}
+              onCopy={handleCopy}
+              onSwipeVariant={handleSwipeVariant}
+              onRegenerateVariant={handleRegenerateVariant}
+              onTogglePin={handleTogglePin}
+              onRewind={handleRewind}
+            />
           );
         })}
 
         {/* Streaming Preview Turn */}
-        {isStreaming && (
-          <div className="flex justify-start gap-3">
-            <div className="h-8 w-8 shrink-0 overflow-hidden rounded-full border border-border-subtle bg-core-elevated">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={safeStoryImgSrc(story.coverImage)} alt={story.title} className="h-full w-full object-cover" />
-            </div>
-            <div className="flex flex-col items-start max-w-3xl space-y-1">
-              <div className="relative rounded-2xl border border-ai-bubble-border bg-ai-bubble px-4 py-3 text-text-primary shadow-sm w-full">
-                {streamingBuffer ? (
-                  <MultiSpeakerContent
-                    text={streamingBuffer}
-                    story={story}
-                    directorBeat={activeDirectorBeat}
-                    storyState={storyState}
-                  />
-                ) : (
-                  <div>
-                    {activeDirectorBeat && activeDirectorBeat.beatType !== 'none' && (
-                      <div className="story-director-banner" data-beat-type={activeDirectorBeat.beatType}>
-                        <span>{activeDirectorBeat.label || activeDirectorBeat.beatType}</span>
-                      </div>
-                    )}
-                    <span className="hint">Directing ensemble scene...</span>
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
+        {isStreaming && modelRef.current && (
+          <StoryStreamingBubble
+            model={modelRef.current}
+            story={story}
+            storyState={storyState}
+            onStreamUpdate={scrollToBottomIfPinned}
+          />
         )}
       </div>
 

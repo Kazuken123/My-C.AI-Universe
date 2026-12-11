@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useRef, useLayoutEffect, useState } from 'react';
+import React, { useRef, useLayoutEffect, useState, useCallback, useSyncExternalStore } from 'react';
 import {
   Pin,
   Edit3,
@@ -9,15 +9,13 @@ import {
   Volume2,
   ChevronLeft,
   ChevronRight,
-  Radio,
   Check,
-  CheckCircle2,
-  RadioReceiver,
 } from 'lucide-react';
 import type { Character } from '@/types/character';
 import type { ChatMessage } from '@/types/chat';
 import { resolveAvatarUrl } from '@/lib/character-utils';
 import { getInitials, stripStreamingRelState } from '@/lib/chat-utils';
+import type { StreamingBufferStore } from '@/lib/streaming-buffer-store';
 import { resolveCharacterExpressionAvatar } from '../../../shared/domain/character-expressions.js';
 import { cn } from '@/lib/utils';
 
@@ -27,7 +25,8 @@ export interface ChatMessagesProps {
   messages: ChatMessage[];
   userPersonaName?: string;
   isStreaming: boolean;
-  streamingBuffer: string;
+  streamingStore?: StreamingBufferStore;
+  streamingBuffer?: string;
   onSelectVariant: (messageId: string, index: number) => void;
   onRegenerate: (messageId: string) => void;
   onPinMessage: (messageId: string) => void;
@@ -36,10 +35,12 @@ export interface ChatMessagesProps {
   onSpeakText: (text: string, messageId?: string, variantIndex?: number) => void;
 }
 
+const noopSubscribe = () => () => {};
+
 /**
  * Format markdown roleplay markers (*action*, **bold**) into safe React elements
  */
-function FormattedRoleplayText({ text }: { text: string }) {
+export const FormattedRoleplayText = React.memo(function FormattedRoleplayText({ text }: { text: string }) {
   const clean = stripStreamingRelState(text);
   if (!clean) return null;
 
@@ -89,7 +90,340 @@ function FormattedRoleplayText({ text }: { text: string }) {
       })}
     </div>
   );
+});
+
+export interface ChatMessageRowProps {
+  msg: ChatMessage;
+  isLatest: boolean;
+  characterName: string;
+  avatarUrl: string;
+  userPersonaName: string;
+  userInitials: string;
+  isEditing: boolean;
+  editText: string;
+  isCopied: boolean;
+  onEditTextChange: (nextText: string) => void;
+  onStartEdit: (msg: ChatMessage) => void;
+  onCancelEdit: () => void;
+  onSaveEdit: (msgId: string) => void;
+  onCopy: (id: string, text: string) => void;
+  onSelectVariant: (messageId: string, index: number) => void;
+  onRegenerate: (messageId: string) => void;
+  onPinMessage: (messageId: string) => void;
+  onRewindMessage: (messageId: string) => void;
+  onSpeakText: (text: string, messageId?: string, variantIndex?: number) => void;
 }
+
+export const ChatMessageRow = React.memo(function ChatMessageRow({
+  msg,
+  isLatest,
+  characterName,
+  avatarUrl,
+  userPersonaName,
+  userInitials,
+  isEditing,
+  editText,
+  isCopied,
+  onEditTextChange,
+  onStartEdit,
+  onCancelEdit,
+  onSaveEdit,
+  onCopy,
+  onSelectVariant,
+  onRegenerate,
+  onPinMessage,
+  onRewindMessage,
+  onSpeakText,
+}: ChatMessageRowProps) {
+  const isUser = msg.role === 'user';
+  const variants = msg.variants || [];
+  const variantIndex = msg.selectedVariantIndex ?? 0;
+  const displayContent =
+    variants.length > 0 && variants[variantIndex]?.text
+      ? variants[variantIndex].text
+      : msg.content;
+
+  if (isUser) {
+    return (
+      <div data-turn-id={msg.id} tabIndex={-1} className="flex justify-end gap-3 group">
+        <div className="flex flex-col items-end max-w-xl space-y-1">
+          <span className="font-mono text-[11px] text-text-muted px-1">
+            {userPersonaName}
+          </span>
+
+          {isEditing ? (
+            <div className="w-full space-y-2 rounded-2xl border border-accent/40 bg-user-bubble p-3">
+              <textarea
+                value={editText}
+                onChange={(e) => onEditTextChange(e.target.value)}
+                rows={3}
+                className="w-full rounded-lg border border-border-hairline bg-input p-2 text-xs text-text-primary focus:border-accent focus:outline-none"
+              />
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={onCancelEdit}
+                  className="rounded px-2 py-1 text-[11px] text-text-muted hover:text-text-primary"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onSaveEdit(msg.id)}
+                  className="rounded bg-accent px-3 py-1 text-[11px] font-semibold text-white"
+                >
+                  Save
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="relative rounded-2xl border border-user-bubble-border bg-user-bubble px-4 py-3 text-text-primary shadow-sm">
+              <FormattedRoleplayText text={displayContent} />
+            </div>
+          )}
+
+          {/* Turn Actions on Hover */}
+          {!isEditing && (
+            <div className="atlas-turn-actions opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1.5 pt-0.5 px-1 text-text-muted text-[11px]">
+              <button
+                type="button"
+                onClick={() => onStartEdit(msg)}
+                className="hover:text-text-primary flex items-center gap-1"
+                title="Edit message"
+              >
+                <Edit3 className="h-3 w-3" />
+                <span>Edit</span>
+              </button>
+              <span>&bull;</span>
+              <button
+                type="button"
+                onClick={() => onCopy(msg.id, displayContent)}
+                className="hover:text-text-primary flex items-center gap-1"
+                title="Copy text"
+              >
+                {isCopied ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
+                <span>Copy</span>
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* User Monogram Avatar */}
+        <div className="h-8 w-8 shrink-0 rounded-full border border-accent/30 bg-accent/20 flex items-center justify-center font-mono text-xs font-bold text-accent shadow-sm">
+          {userInitials}
+        </div>
+      </div>
+    );
+  }
+
+  // Model / Character Message
+  return (
+    <div data-turn-id={msg.id} tabIndex={-1} className="flex justify-start gap-3 group">
+      {/* Character Avatar */}
+      <div className="h-8 w-8 shrink-0 rounded-full overflow-hidden border border-border-subtle bg-core-elevated shadow-sm">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={avatarUrl} alt={characterName} className="h-full w-full object-cover" />
+      </div>
+
+      <div className="flex flex-col items-start max-w-xl space-y-1">
+        <div className="flex items-center gap-2 px-1">
+          <span className="font-display font-bold text-xs text-text-primary">
+            {characterName}
+          </span>
+
+          {msg.isPinned && (
+            <span className="inline-flex items-center gap-0.5 rounded-full bg-accent/15 px-1.5 py-0.2 font-mono text-[9px] text-accent">
+              <Pin className="h-2.5 w-2.5" />
+              Pinned
+            </span>
+          )}
+        </div>
+
+        {isEditing ? (
+          <div className="w-full space-y-2 rounded-2xl border border-accent/40 bg-ai-bubble p-3">
+            <textarea
+              value={editText}
+              onChange={(e) => onEditTextChange(e.target.value)}
+              rows={4}
+              className="w-full rounded-lg border border-border-hairline bg-input p-2 text-xs text-text-primary focus:border-accent focus:outline-none"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={onCancelEdit}
+                className="rounded px-2 py-1 text-[11px] text-text-muted hover:text-text-primary"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => onSaveEdit(msg.id)}
+                className="rounded bg-accent px-3 py-1 text-[11px] font-semibold text-white"
+              >
+                Save Turn
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="relative rounded-2xl border border-ai-bubble-border bg-ai-bubble px-4 py-3 text-text-primary shadow-sm">
+            <FormattedRoleplayText text={displayContent} />
+          </div>
+        )}
+
+        {/* Multi-take / Variant Switcher Bar (if variants exist) */}
+        {variants.length > 1 && (
+          <div className="flex items-center gap-2 px-1 text-xs text-text-muted">
+            <button
+              type="button"
+              disabled={variantIndex <= 0}
+              onClick={() => onSelectVariant(msg.id, variantIndex - 1)}
+              className="icon-btn h-5 w-5 disabled:opacity-30"
+              title="Previous Take"
+            >
+              <ChevronLeft className="h-3 w-3" />
+            </button>
+            <span className="font-mono text-[10px]">
+              Take {variantIndex + 1} of {variants.length}
+            </span>
+            <button
+              type="button"
+              disabled={variantIndex >= variants.length - 1}
+              onClick={() => onSelectVariant(msg.id, variantIndex + 1)}
+              className="icon-btn h-5 w-5 disabled:opacity-30"
+              title="Next Take"
+            >
+              <ChevronRight className="h-3 w-3" />
+            </button>
+          </div>
+        )}
+
+        {/* Turn Actions on Hover */}
+        {!isEditing && (
+          <div className="atlas-turn-actions opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-2 pt-0.5 px-1 text-text-muted text-[11px]">
+            <button
+              type="button"
+              onClick={() => onPinMessage(msg.id)}
+              className={cn(
+                'hover:text-text-primary flex items-center gap-1',
+                msg.isPinned && 'text-accent'
+              )}
+              title={msg.isPinned ? 'Unpin from memory' : 'Pin to memory'}
+            >
+              <Pin className="h-3 w-3" />
+              <span>{msg.isPinned ? 'Pinned' : 'Pin'}</span>
+            </button>
+            <span>&bull;</span>
+            {isLatest && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => onRegenerate(msg.id)}
+                  className="hover:text-text-primary flex items-center gap-1"
+                  title="Regenerate alternative take"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  <span>Swipe</span>
+                </button>
+                <span>&bull;</span>
+              </>
+            )}
+            <button
+              type="button"
+              onClick={() => onSpeakText(displayContent, msg.id, msg.selectedVariantIndex)}
+              className="hover:text-text-primary flex items-center gap-1"
+              title="Speak text aloud"
+            >
+              <Volume2 className="h-3 w-3" />
+              <span>Speak</span>
+            </button>
+            <span>&bull;</span>
+            <button
+              type="button"
+              onClick={() => onCopy(msg.id, displayContent)}
+              className="hover:text-text-primary flex items-center gap-1"
+              title="Copy text"
+            >
+              {isCopied ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
+              <span>Copy</span>
+            </button>
+            {!isLatest && (
+              <>
+                <span>&bull;</span>
+                <button
+                  type="button"
+                  onClick={() => onRewindMessage(msg.id)}
+                  className="hover:text-rose-400 flex items-center gap-1"
+                  title="Rewind storyline back to this point"
+                >
+                  <RotateCcw className="h-3 w-3 text-rose-400" />
+                  <span>Rewind</span>
+                </button>
+              </>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+});
+
+const ChatStreamingBubble = React.memo(function ChatStreamingBubble({
+  avatarUrl,
+  characterName,
+  streamingStore,
+  fallbackBuffer = '',
+  onBufferUpdate,
+}: {
+  avatarUrl: string;
+  characterName: string;
+  streamingStore?: StreamingBufferStore;
+  fallbackBuffer?: string;
+  onBufferUpdate: () => void;
+}) {
+  const subscribe = streamingStore ? streamingStore.subscribe : noopSubscribe;
+  const getSnapshot = useCallback(
+    () => (streamingStore ? streamingStore.getSnapshot() : fallbackBuffer),
+    [streamingStore, fallbackBuffer]
+  );
+  const streamingBuffer = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+
+  useLayoutEffect(() => {
+    onBufferUpdate();
+  }, [streamingBuffer, onBufferUpdate]);
+
+  return (
+    <div className="flex justify-start gap-3">
+      <div className="h-8 w-8 shrink-0 rounded-full overflow-hidden border border-accent/60 bg-core-elevated shadow-md shadow-accent/20 animate-pulse">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={avatarUrl} alt={characterName} className="h-full w-full object-cover" />
+      </div>
+
+      <div className="flex flex-col items-start max-w-xl space-y-1">
+        <div className="flex items-center gap-2 px-1">
+          <span className="font-display font-bold text-xs text-text-primary">
+            {characterName}
+          </span>
+          <span className="inline-flex items-center gap-1 rounded border border-accent/40 bg-accent/15 px-1 py-0.2 font-mono text-[9px] uppercase tracking-wider text-accent animate-pulse">
+            STREAMING
+          </span>
+        </div>
+
+        <div className="relative rounded-2xl border border-accent/40 bg-ai-bubble px-4 py-3 text-text-primary shadow-md min-h-[44px]">
+          {streamingBuffer.trim() ? (
+            <FormattedRoleplayText text={streamingBuffer} />
+          ) : (
+            <span className="text-text-muted italic text-xs animate-pulse">
+              Contemplating response...
+            </span>
+          )}
+          <span className="inline-block animate-pulse font-mono text-accent ml-0.5">
+            ▌
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+});
 
 export function ChatMessages({
   character,
@@ -97,7 +431,8 @@ export function ChatMessages({
   messages,
   userPersonaName = 'Traveler',
   isStreaming,
-  streamingBuffer,
+  streamingStore,
+  streamingBuffer = '',
   onSelectVariant,
   onRegenerate,
   onPinMessage,
@@ -114,6 +449,8 @@ export function ChatMessages({
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editText, setEditText] = useState('');
+  const editTextRef = useRef(editText);
+  editTextRef.current = editText;
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   useLayoutEffect(() => {
@@ -128,7 +465,14 @@ export function ChatMessages({
     } else if (keepAtBottom.current) {
       container.scrollTop = container.scrollHeight;
     }
-  }, [messages, visibleCount, streamingBuffer, isStreaming]);
+  }, [messages, visibleCount, isStreaming]);
+
+  const scrollToBottomIfPinned = useCallback(() => {
+    const container = containerRef.current;
+    if (container && keepAtBottom.current) {
+      container.scrollTop = container.scrollHeight;
+    }
+  }, []);
 
   const loadOlderTurns = () => {
     const container = containerRef.current;
@@ -144,22 +488,27 @@ export function ChatMessages({
     if (shouldMoveFocus) firstTurn.focus({ preventScroll: true });
   };
 
-  const handleCopy = (id: string, text: string) => {
+  const handleCopy = useCallback((id: string, text: string) => {
     navigator.clipboard?.writeText(text);
     setCopiedId(id);
     setTimeout(() => setCopiedId(null), 1500);
-  };
+  }, []);
 
-  const handleStartEdit = (msg: ChatMessage) => {
+  const handleStartEdit = useCallback((msg: ChatMessage) => {
     setEditingId(msg.id);
     setEditText(msg.content);
-  };
+  }, []);
 
-  const handleSaveEdit = (msgId: string) => {
-    if (!editText.trim()) return;
-    onEditMessage(msgId, editText.trim());
+  const handleCancelEdit = useCallback(() => {
     setEditingId(null);
-  };
+  }, []);
+
+  const handleSaveEdit = useCallback((msgId: string) => {
+    const trimmed = editTextRef.current.trim();
+    if (!trimmed) return;
+    onEditMessage(msgId, trimmed);
+    setEditingId(null);
+  }, [onEditMessage]);
 
   const avatarUrl = resolveAvatarUrl(
     resolveCharacterExpressionAvatar(character, relationshipMood) || character.avatar,
@@ -198,271 +547,44 @@ export function ChatMessages({
       )}
 
       {messages.slice(visibleStart).map((msg, index) => {
-        const isUser = msg.role === 'user';
         const isLatest = index + visibleStart === messages.length - 1;
-        const variants = msg.variants || [];
-        const variantIndex = msg.selectedVariantIndex ?? 0;
-        const displayContent =
-          variants.length > 0 && variants[variantIndex]?.text
-            ? variants[variantIndex].text
-            : msg.content;
+        const isEditing = editingId === msg.id;
 
-        if (isUser) {
-          return (
-            <div key={msg.id} data-turn-id={msg.id} tabIndex={-1} className="flex justify-end gap-3 group">
-              <div className="flex flex-col items-end max-w-xl space-y-1">
-                <span className="font-mono text-[11px] text-text-muted px-1">
-                  {userPersonaName}
-                </span>
-
-                {editingId === msg.id ? (
-                  <div className="w-full space-y-2 rounded-2xl border border-accent/40 bg-user-bubble p-3">
-                    <textarea
-                      value={editText}
-                      onChange={(e) => setEditText(e.target.value)}
-                      rows={3}
-                      className="w-full rounded-lg border border-border-hairline bg-input p-2 text-xs text-text-primary focus:border-accent focus:outline-none"
-                    />
-                    <div className="flex justify-end gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setEditingId(null)}
-                        className="rounded px-2 py-1 text-[11px] text-text-muted hover:text-text-primary"
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleSaveEdit(msg.id)}
-                        className="rounded bg-accent px-3 py-1 text-[11px] font-semibold text-white"
-                      >
-                        Save
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="relative rounded-2xl border border-user-bubble-border bg-user-bubble px-4 py-3 text-text-primary shadow-sm">
-                    <FormattedRoleplayText text={displayContent} />
-                  </div>
-                )}
-
-                {/* Turn Actions on Hover */}
-                {editingId !== msg.id && (
-                  <div className="atlas-turn-actions opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1.5 pt-0.5 px-1 text-text-muted text-[11px]">
-                    <button
-                      type="button"
-                      onClick={() => handleStartEdit(msg)}
-                      className="hover:text-text-primary flex items-center gap-1"
-                      title="Edit message"
-                    >
-                      <Edit3 className="h-3 w-3" />
-                      <span>Edit</span>
-                    </button>
-                    <span>&bull;</span>
-                    <button
-                      type="button"
-                      onClick={() => handleCopy(msg.id, displayContent)}
-                      className="hover:text-text-primary flex items-center gap-1"
-                      title="Copy text"
-                    >
-                      {copiedId === msg.id ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
-                      <span>Copy</span>
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              {/* User Monogram Avatar */}
-              <div className="h-8 w-8 shrink-0 rounded-full border border-accent/30 bg-accent/20 flex items-center justify-center font-mono text-xs font-bold text-accent shadow-sm">
-                {userInitials}
-              </div>
-            </div>
-          );
-        }
-
-        // Model / Character Message
         return (
-          <div key={msg.id} data-turn-id={msg.id} tabIndex={-1} className="flex justify-start gap-3 group">
-            {/* Character Avatar */}
-            <div className="h-8 w-8 shrink-0 rounded-full overflow-hidden border border-border-subtle bg-core-elevated shadow-sm">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={avatarUrl} alt={character.name} className="h-full w-full object-cover" />
-            </div>
-
-            <div className="flex flex-col items-start max-w-xl space-y-1">
-              <div className="flex items-center gap-2 px-1">
-                <span className="font-display font-bold text-xs text-text-primary">
-                  {character.name}
-                </span>
-
-                {msg.isPinned && (
-                  <span className="inline-flex items-center gap-0.5 rounded-full bg-accent/15 px-1.5 py-0.2 font-mono text-[9px] text-accent">
-                    <Pin className="h-2.5 w-2.5" />
-                    Pinned
-                  </span>
-                )}
-              </div>
-
-              {editingId === msg.id ? (
-                <div className="w-full space-y-2 rounded-2xl border border-accent/40 bg-ai-bubble p-3">
-                  <textarea
-                    value={editText}
-                    onChange={(e) => setEditText(e.target.value)}
-                    rows={4}
-                    className="w-full rounded-lg border border-border-hairline bg-input p-2 text-xs text-text-primary focus:border-accent focus:outline-none"
-                  />
-                  <div className="flex justify-end gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setEditingId(null)}
-                      className="rounded px-2 py-1 text-[11px] text-text-muted hover:text-text-primary"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleSaveEdit(msg.id)}
-                      className="rounded bg-accent px-3 py-1 text-[11px] font-semibold text-white"
-                    >
-                      Save Turn
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div className="relative rounded-2xl border border-ai-bubble-border bg-ai-bubble px-4 py-3 text-text-primary shadow-sm">
-                  <FormattedRoleplayText text={displayContent} />
-                </div>
-              )}
-
-              {/* Multi-take / Variant Switcher Bar (if variants exist) */}
-              {variants.length > 1 && (
-                <div className="flex items-center gap-2 px-1 text-xs text-text-muted">
-                  <button
-                    type="button"
-                    disabled={variantIndex <= 0}
-                    onClick={() => onSelectVariant(msg.id, variantIndex - 1)}
-                    className="icon-btn h-5 w-5 disabled:opacity-30"
-                    title="Previous Take"
-                  >
-                    <ChevronLeft className="h-3 w-3" />
-                  </button>
-                  <span className="font-mono text-[10px]">
-                    Take {variantIndex + 1} of {variants.length}
-                  </span>
-                  <button
-                    type="button"
-                    disabled={variantIndex >= variants.length - 1}
-                    onClick={() => onSelectVariant(msg.id, variantIndex + 1)}
-                    className="icon-btn h-5 w-5 disabled:opacity-30"
-                    title="Next Take"
-                  >
-                    <ChevronRight className="h-3 w-3" />
-                  </button>
-                </div>
-              )}
-
-              {/* Turn Actions on Hover */}
-              {editingId !== msg.id && (
-                <div className="atlas-turn-actions opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-2 pt-0.5 px-1 text-text-muted text-[11px]">
-                  <button
-                    type="button"
-                    onClick={() => onPinMessage(msg.id)}
-                    className={cn(
-                      'hover:text-text-primary flex items-center gap-1',
-                      msg.isPinned && 'text-accent'
-                    )}
-                    title={msg.isPinned ? 'Unpin from memory' : 'Pin to memory'}
-                  >
-                    <Pin className="h-3 w-3" />
-                    <span>{msg.isPinned ? 'Pinned' : 'Pin'}</span>
-                  </button>
-                  <span>&bull;</span>
-                  {isLatest && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => onRegenerate(msg.id)}
-                        className="hover:text-text-primary flex items-center gap-1"
-                        title="Regenerate alternative take"
-                      >
-                        <RotateCcw className="h-3 w-3" />
-                        <span>Swipe</span>
-                      </button>
-                      <span>&bull;</span>
-                    </>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => onSpeakText(displayContent, msg.id, msg.selectedVariantIndex)}
-                    className="hover:text-text-primary flex items-center gap-1"
-                    title="Speak text aloud"
-                  >
-                    <Volume2 className="h-3 w-3" />
-                    <span>Speak</span>
-                  </button>
-                  <span>&bull;</span>
-                  <button
-                    type="button"
-                    onClick={() => handleCopy(msg.id, displayContent)}
-                    className="hover:text-text-primary flex items-center gap-1"
-                    title="Copy text"
-                  >
-                    {copiedId === msg.id ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
-                    <span>Copy</span>
-                  </button>
-                  {!isLatest && (
-                    <>
-                      <span>&bull;</span>
-                      <button
-                        type="button"
-                        onClick={() => onRewindMessage(msg.id)}
-                        className="hover:text-rose-400 flex items-center gap-1"
-                        title="Rewind storyline back to this point"
-                      >
-                        <RotateCcw className="h-3 w-3 text-rose-400" />
-                        <span>Rewind</span>
-                      </button>
-                    </>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
+          <ChatMessageRow
+            key={msg.id}
+            msg={msg}
+            isLatest={isLatest}
+            characterName={character.name}
+            avatarUrl={avatarUrl}
+            userPersonaName={userPersonaName}
+            userInitials={userInitials}
+            isEditing={isEditing}
+            editText={isEditing ? editText : ''}
+            isCopied={copiedId === msg.id}
+            onEditTextChange={setEditText}
+            onStartEdit={handleStartEdit}
+            onCancelEdit={handleCancelEdit}
+            onSaveEdit={handleSaveEdit}
+            onCopy={handleCopy}
+            onSelectVariant={onSelectVariant}
+            onRegenerate={onRegenerate}
+            onPinMessage={onPinMessage}
+            onRewindMessage={onRewindMessage}
+            onSpeakText={onSpeakText}
+          />
         );
       })}
 
       {/* Streaming Live Token Bubble */}
       {isStreaming && (
-        <div className="flex justify-start gap-3">
-          <div className="h-8 w-8 shrink-0 rounded-full overflow-hidden border border-accent/60 bg-core-elevated shadow-md shadow-accent/20 animate-pulse">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={avatarUrl} alt={character.name} className="h-full w-full object-cover" />
-          </div>
-
-          <div className="flex flex-col items-start max-w-xl space-y-1">
-            <div className="flex items-center gap-2 px-1">
-              <span className="font-display font-bold text-xs text-text-primary">
-                {character.name}
-              </span>
-              <span className="inline-flex items-center gap-1 rounded border border-accent/40 bg-accent/15 px-1 py-0.2 font-mono text-[9px] uppercase tracking-wider text-accent animate-pulse">
-                STREAMING
-              </span>
-            </div>
-
-            <div className="relative rounded-2xl border border-accent/40 bg-ai-bubble px-4 py-3 text-text-primary shadow-md min-h-[44px]">
-              {streamingBuffer.trim() ? (
-                <FormattedRoleplayText text={streamingBuffer} />
-              ) : (
-                <span className="text-text-muted italic text-xs animate-pulse">
-                  Contemplating response...
-                </span>
-              )}
-              <span className="inline-block animate-pulse font-mono text-accent ml-0.5">
-                ▌
-              </span>
-            </div>
-          </div>
-        </div>
+        <ChatStreamingBubble
+          avatarUrl={avatarUrl}
+          characterName={character.name}
+          streamingStore={streamingStore}
+          fallbackBuffer={streamingBuffer}
+          onBufferUpdate={scrollToBottomIfPinned}
+        />
       )}
 
       {/* Bottom Anchor */}
