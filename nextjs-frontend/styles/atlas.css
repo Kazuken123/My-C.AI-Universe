@@ -968,8 +968,8 @@
 }
 
 .settings-modal-shortcut-btn.active {
-  border-color: var(--accent, #c4b5fd);
-  background: var(--accent-soft, rgba(196, 181, 253, 0.12));
+  border-color: var(--accent, #ffa582);
+  background: var(--accent-soft, rgba(255, 165, 130, 0.14));
   color: var(--text-primary);
 }
 
