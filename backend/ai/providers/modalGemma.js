@@ -187,28 +187,45 @@ export class ModalGemmaPort {
       const decoder = new TextDecoder();
       let buffer = '';
 
+      const parseSseLine = (line) => {
+        const trimmed = line.trim();
+        if (!trimmed || !trimmed.startsWith('data:')) return { done: false, token: null };
+        const dataStr = trimmed.replace(/^data:\s*/, '');
+        if (dataStr === '[DONE]') return { done: true, token: null };
+
+        try {
+          const parsed = JSON.parse(dataStr);
+          const token = parsed?.choices?.[0]?.delta?.content || null;
+          return { done: false, token };
+        } catch {
+          // Partial JSON chunk, ignore and continue
+          return { done: false, token: null };
+        }
+      };
+
       while (true) {
         const { done, value } = await reader.read();
-        if (done) break;
+        if (done) {
+          buffer += decoder.decode();
+          for (const line of buffer.split('\n')) {
+            const { done: isDone, token } = parseSseLine(line);
+            if (isDone) return;
+            if (token) {
+              yield token;
+            }
+          }
+          break;
+        }
 
         buffer += decoder.decode(value, { stream: true });
         const lines = buffer.split('\n');
         buffer = lines.pop() || '';
 
         for (const line of lines) {
-          const trimmed = line.trim();
-          if (!trimmed || !trimmed.startsWith('data:')) continue;
-          const dataStr = trimmed.replace(/^data:\s*/, '');
-          if (dataStr === '[DONE]') return;
-
-          try {
-            const parsed = JSON.parse(dataStr);
-            const token = parsed?.choices?.[0]?.delta?.content;
-            if (token) {
-              yield token;
-            }
-          } catch {
-            // Partial JSON chunk, ignore and continue
+          const { done: isDone, token } = parseSseLine(line);
+          if (isDone) return;
+          if (token) {
+            yield token;
           }
         }
       }

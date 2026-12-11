@@ -196,7 +196,7 @@ export class R2StorageService {
     if (!this.#client) {
       return { success: false, error: 'R2 storage client is not configured' };
     }
-    if (!/^voice_[0-9]+_[a-f0-9]{16}.(wav|mp3|ogg|webm)$/.test(filename) || !Buffer.isBuffer(buffer)) {
+    if (typeof filename !== 'string' || !/^voice_[0-9]+_[a-f0-9]{16}\.(wav|mp3|ogg|webm)$/.test(filename) || !Buffer.isBuffer(buffer)) {
       return { success: false, error: 'Invalid custom voice sample filename or buffer' };
     }
 
