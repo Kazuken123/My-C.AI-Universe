@@ -8,6 +8,7 @@ const { responseLabService: service } = await import('../backend/services/respon
 const { prepareResponseContext } = await import('../backend/services/chat-turn.pipeline.js');
 const { AppraisalService } = await import('../backend/services/appraisal.service.js');
 const { getDatabase } = await import('../backend/db/database.js');
+const { sensitiveEndpointLimiter } = await import('../backend/middlewares/security.js');
 const { serverInstance } = await import('../server.js');
 if (!serverInstance.httpServer.listening) await once(serverInstance.httpServer, 'listening');
 after(async () => { await Promise.all([...service.jobs.values()]); serverInstance.httpServer.closeAllConnections(); await serverInstance.stop(); });
@@ -55,12 +56,16 @@ async function ok(url, method = 'GET', body, token) {
 }
 const first = await ok('/api/auth/register', 'POST', { username: 'lab_owner', password: 'FixturePassword123', displayName: 'Lab Owner' });
 const second = await ok('/api/auth/register', 'POST', { username: 'lab_other', password: 'FixturePassword123', displayName: 'Other' });
+const standard = await ok('/api/auth/register', 'POST', { username: 'lab_standard', password: 'FixturePassword123', displayName: 'Standard User' });
+await getDatabase().prepare("UPDATE users SET role = 'admin' WHERE id IN (?, ?)").run(first.user.id, second.user.id);
 const token = first.token;
 const prefix = '/api/response-lab';
 let lab, trial;
 
-test('lab API requires authentication and snapshots an owned chat without writing normal history', async () => {
+test('lab API requires admin role (401 unauthenticated, 403 non-admin) and snapshots an owned chat without writing normal history', async () => {
   assert.equal((await api(prefix)).status, 401);
+  assert.equal((await api(prefix, 'GET', null, standard.token)).status, 403);
+  assert.equal((await api(prefix, 'POST', { characterId: '1766394139616', title: 'non-admin-lab-check' }, standard.token)).status, 403);
   const persona = await ok('/api/personas', 'POST', { name: 'Ren', description: 'A longtime friend.' }, token);
   const source = await ok('/api/chats', 'POST', { characterId: '1766394139616', personaId: persona.id }, token);
   const denied = await api(prefix, 'POST', { sourceSessionId: source.id }, second.token);
@@ -70,6 +75,20 @@ test('lab API requires authentication and snapshots an owned chat without writin
   assert.equal(lab.snapshot.sourceSessionId, source.id);
   assert.equal(lab.snapshot.history.length, source.messages.length);
   assert.equal((await api(`${prefix}/labs/${lab.id}`, 'GET', null, second.token)).status, 404);
+  for (const [method, url, body] of [
+    ['GET', prefix],
+    ['POST', prefix, { characterId: '1766394139616', title: 'blocked' }],
+    ['GET', `${prefix}/labs/${lab.id}`],
+    ['DELETE', `${prefix}/labs/${lab.id}`],
+    ['GET', `${prefix}/labs/${lab.id}/export`],
+    ['POST', `${prefix}/labs/${lab.id}/trials`, { message: 'Blocked', requestId: 'non-admin-trial' }],
+    ['GET', `${prefix}/trials/non-admin-trial`],
+    ['POST', `${prefix}/trials/non-admin-trial/batches`, { revision: 1, requestId: 'non-admin-batch' }],
+    ['PUT', `${prefix}/trials/non-admin-trial/batches/non-admin-batch/feedback`, { revision: 1, accepted: [] }],
+    ['POST', `${prefix}/trials/non-admin-trial/branch`, { candidateId: 'non-admin-candidate' }]
+  ]) {
+    assert.equal((await api(url, method, body, standard.token)).status, 403, `non-admin ${method} ${url} must return 403`);
+  }
   assert.deepEqual(await ok('/api/chats/' + source.id, 'GET', null, token), source);
 });
 
@@ -312,4 +331,36 @@ test('lab Gemini model override does not silently switch models after an upstrea
   }));
   assert.equal(urls.length, 1);
   assert.match(urls[0], /fixture-pinned-model/);
+});
+
+test('sensitiveEndpointLimiter caps Response Lab batch generation without throttling trial status polling', async t => {
+  t.after(() => { sensitiveEndpointLimiter.resetAll(); });
+  sensitiveEndpointLimiter.resetAll();
+  const limitLab = await ok(prefix, 'POST', { characterId: '1766394139616', title: 'Rate limit lab' }, token);
+  const limitTrial = await ok(`${prefix}/labs/${limitLab.id}/trials`, 'POST', { message: 'Checking limiter', requestId: 'rate-limit-trial' }, token);
+  const pollBefore = sensitiveEndpointLimiter.hits.get(`user:${first.user.id}`)?.count || 0;
+  for (let i = 0; i < 5; i++) {
+    const pollRes = await api(`${prefix}/trials/${limitTrial.id}`, 'GET', null, token);
+    assert.equal(pollRes.status, 200);
+  }
+  const pollAfter = sensitiveEndpointLimiter.hits.get(`user:${first.user.id}`)?.count || 0;
+  assert.equal(pollAfter, pollBefore, 'trial polling must not consume sensitiveEndpointLimiter quota');
+
+  let hit429 = false;
+  for (let i = 0; i < sensitiveEndpointLimiter.maxRequests + 2; i++) {
+    const res = await fetch(`${base}${prefix}/trials/${limitTrial.id}/batches`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ revision: limitTrial.revision, requestId: 'rate-limit-replay', mode: 'invalid-mode' })
+    });
+    if (res.status === 429) {
+      hit429 = true;
+      assert.equal(Number(res.headers.get('x-ratelimit-limit')), sensitiveEndpointLimiter.maxRequests);
+      assert.ok(Number(res.headers.get('retry-after')) >= 1);
+      break;
+    }
+    assert.equal(res.status, 400);
+    assert.equal(Number(res.headers.get('x-ratelimit-limit')), sensitiveEndpointLimiter.maxRequests);
+  }
+  assert.equal(hit429, true, 'POST /api/response-lab/trials/:id/batches must enforce sensitiveEndpointLimiter');
 });

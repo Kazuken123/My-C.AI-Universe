@@ -1,5 +1,5 @@
 import express from 'express';
-import { requireAuth } from '../middlewares/auth.js';
+import { requireAdmin } from '../middlewares/auth.js';
 import { BaseController } from '../controllers/BaseController.js';
 import { responseLabService as service } from '../services/response-lab.service.js';
 
@@ -17,7 +17,7 @@ const route = fn => async (req, res) => {
   try { return controller.sendJson(res, await fn(req), req.method === 'POST' ? 201 : 200); }
   catch (error) { return controller.handleError(res, error, 'Response Lab request failed'); }
 };
-router.use('/response-lab', requireAuth);
+router.use('/response-lab', requireAdmin);
 router.get('/response-lab', route(req => service.repo.list(req.user.id)));
 router.post('/response-lab', route(req => service.create(req.user.id, req.body, req.user)));
 router.get('/response-lab/labs/:id', route(async req => ({ lab: await service.repo.get(req.params.id, req.user.id), trials: (await service.repo.trials(req.params.id, req.user.id)).map(reviewTrial) })));
