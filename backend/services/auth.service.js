@@ -4,7 +4,7 @@ import { UserPersona } from '../models/UserPersona.js';
 import { userRepository, personaRepository, passwordResetRepository, mediaAssetRepository } from '../repositories/index.js';
 import { emailService } from './email.service.js';
 import { MediaAssetStore, mediaAssetStore } from './media-asset.store.js';
-import { AuthenticationError, ConflictError, ValidationError, NotFoundError } from '../core/errors.js';
+import { AuthenticationError, ConflictError, ValidationError, NotFoundError, ServiceUnavailableError } from '../core/errors.js';
 import { config, RESERVED_USERNAMES } from '../config/index.js';
 
 export { RESERVED_USERNAMES };
@@ -326,6 +326,11 @@ export class AuthService {
       verifiedAvatar = String(avatar || '').trim();
       verifiedProviderId = String(providerId || '').trim();
     } else if (cleanProvider === 'google') {
+      const googleClientId = String(config.GOOGLE_CLIENT_ID || '').trim();
+      if (!googleClientId) {
+        throw new ServiceUnavailableError('Google OAuth is not configured on this server');
+      }
+
       const cleanToken = token.trim();
       const isJwtIdToken = cleanToken.split('.').length === 3 && /^eyJ/i.test(cleanToken);
 
@@ -340,20 +345,16 @@ export class AuthService {
           const userinfoPromise = fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
             headers: { Authorization: `Bearer ${cleanToken}` }
           });
-          if (config.GOOGLE_CLIENT_ID) {
-            const tokenInfoPromise = fetch(
-              `https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(cleanToken)}`
-            );
-            [tokenRes, tokenInfoRes] = await Promise.all([userinfoPromise, tokenInfoPromise]);
-          } else {
-            tokenRes = await userinfoPromise;
-          }
+          const tokenInfoPromise = fetch(
+            `https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(cleanToken)}`
+          );
+          [tokenRes, tokenInfoRes] = await Promise.all([userinfoPromise, tokenInfoPromise]);
         }
       } catch {
         throw new AuthenticationError('Failed to contact Google OAuth verification service');
       }
 
-      if (!tokenRes.ok || (tokenInfoRes && !tokenInfoRes.ok)) {
+      if (!tokenRes.ok || (!isJwtIdToken && (!tokenInfoRes || !tokenInfoRes.ok))) {
         throw new AuthenticationError('Invalid or expired Google OAuth token');
       }
 
@@ -367,20 +368,18 @@ export class AuthService {
         throw new AuthenticationError('Google account email is not verified');
       }
 
-      if (config.GOOGLE_CLIENT_ID) {
-        if (isJwtIdToken) {
-          if (payload.aud !== config.GOOGLE_CLIENT_ID) {
-            throw new AuthenticationError('Google OAuth token audience mismatch');
-          }
-        } else {
-          const tokenInfo = await tokenInfoRes.json().catch(() => null);
-          const tokenClientId = tokenInfo?.aud || tokenInfo?.azp;
-          if (!tokenClientId || (tokenInfo?.aud !== config.GOOGLE_CLIENT_ID && tokenInfo?.azp !== config.GOOGLE_CLIENT_ID)) {
-            throw new AuthenticationError('Google OAuth token audience mismatch');
-          }
-          if (tokenInfo?.sub && payload.sub && String(tokenInfo.sub) !== String(payload.sub)) {
-            throw new AuthenticationError('Google OAuth token subject mismatch');
-          }
+      if (isJwtIdToken) {
+        if (payload.aud !== googleClientId) {
+          throw new AuthenticationError('Google OAuth token audience mismatch');
+        }
+      } else {
+        const tokenInfo = await tokenInfoRes.json().catch(() => null);
+        const tokenClientId = tokenInfo?.aud || tokenInfo?.azp;
+        if (!tokenClientId || (tokenInfo?.aud !== googleClientId && tokenInfo?.azp !== googleClientId)) {
+          throw new AuthenticationError('Google OAuth token audience mismatch');
+        }
+        if (tokenInfo?.sub && payload.sub && String(tokenInfo.sub) !== String(payload.sub)) {
+          throw new AuthenticationError('Google OAuth token subject mismatch');
         }
       }
 
@@ -389,10 +388,46 @@ export class AuthService {
       verifiedAvatar = String(payload.picture || '').trim();
       verifiedProviderId = String(payload.sub || '').trim();
     } else if (cleanProvider === 'facebook') {
+      const facebookAppId = String(config.FACEBOOK_APP_ID || '').trim();
+      const facebookAppSecret = String(config.FACEBOOK_APP_SECRET || '').trim();
+      if (!facebookAppId || !facebookAppSecret) {
+        throw new ServiceUnavailableError('Facebook OAuth is not configured on this server');
+      }
+
+      const cleanToken = token.trim();
+      const appAccessToken = `${facebookAppId}|${facebookAppSecret}`;
+
+      let debugRes;
+      try {
+        debugRes = await fetch(
+          `https://graph.facebook.com/debug_token?input_token=${encodeURIComponent(cleanToken)}&access_token=${encodeURIComponent(appAccessToken)}`
+        );
+      } catch {
+        throw new AuthenticationError('Failed to contact Facebook OAuth verification service');
+      }
+
+      if (!debugRes.ok) {
+        throw new AuthenticationError('Invalid or expired Facebook OAuth token');
+      }
+
+      const debugPayload = await debugRes.json().catch(() => null);
+      const debugData = debugPayload?.data;
+      if (!debugData || debugData.is_valid !== true) {
+        throw new AuthenticationError('Invalid or expired Facebook OAuth token');
+      }
+
+      if (!debugData.app_id || String(debugData.app_id) !== String(facebookAppId)) {
+        throw new AuthenticationError('Facebook OAuth token app mismatch');
+      }
+
+      if (!debugData.user_id) {
+        throw new AuthenticationError('Facebook OAuth token did not return a valid user id');
+      }
+
       let fbRes;
       try {
         fbRes = await fetch(
-          `https://graph.facebook.com/me?fields=id,name,email,picture.type(large)&access_token=${encodeURIComponent(token)}`
+          `https://graph.facebook.com/me?fields=id,name,email,picture.type(large)&access_token=${encodeURIComponent(cleanToken)}`
         );
       } catch {
         throw new AuthenticationError('Failed to contact Facebook OAuth verification service');
@@ -405,6 +440,10 @@ export class AuthService {
       const payload = await fbRes.json().catch(() => null);
       if (!payload || !payload.email || !payload.id) {
         throw new AuthenticationError('Facebook OAuth token did not return a verified email and id');
+      }
+
+      if (String(debugData.user_id) !== String(payload.id)) {
+        throw new AuthenticationError('Facebook OAuth token user mismatch');
       }
 
       verifiedEmail = String(payload.email).trim().toLowerCase();
