@@ -25,7 +25,7 @@ export function collectSyntaxFiles(root = defaultRoot) {
   }
 
   return [
-    ...['server.js', 'eslint.config.mjs', 'nextjs-frontend/next.config.mjs'].filter(f => existsSync(path.join(root, f))),
+    ...['server.js', 'eslint.config.mjs', 'nextjs-frontend/next.config.mjs', 'nextjs-frontend/eslint.config.mjs'].filter(f => existsSync(path.join(root, f))),
     ...['backend', 'shared', 'nextjs-frontend/lib/scene', 'nextjs-frontend/scripts', 'scripts', 'tests'].flatMap(collect)
   ];
 }

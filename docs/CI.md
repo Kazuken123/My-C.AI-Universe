@@ -16,19 +16,21 @@ This is a strictly enforced layered codebase checked statically on every run of
 The workflow in ../.github/workflows/ci-cd.yml runs on pushes to main, pull
 requests targeting main, and manual dispatch. Feature-branch pushes do not run
 it separately, avoiding duplicate push/PR checks. Backend and frontend checks
-share one **CI status** job on Node 24, suitable for a required branch check.
-Node 22 can be selected for a manual compatibility run. Superseded CI jobs on
+share one **CI status** job using `.node-version` (Node 22), suitable for a
+required branch check. Node 24 can be selected via manual `workflow_dispatch`
+for forward-compatibility runs. Superseded CI jobs on
 the same ref are cancelled; deployment requests remain serialized separately.
 
 Adding a required branch check in repository settings is a separate operation.
 
-- Backend: install from the lockfile, check all project JavaScript syntax and
-  architectural layer boundaries (`npm run check`), run ESLint (`npm run lint`),
+- Backend: install from the lockfile, check all project JavaScript syntax,
+  architectural layer boundaries, and configuration drift (`npm run check`), run
+  ESLint (`npm run lint`),
   parse the optional Python memory service, and execute every discovered test
   file under `tests/*.test.js` and `tests/*.test.mjs` (including the hermetic
   four-tier E2E suite in `tests/e2e-suite.test.mjs`).
 - Frontend: install its own lockfile, run unit tests (`tests/unit/*.test.mjs`),
-  ESLint (`next lint`), TypeScript (`tsc --noEmit`), static mobile/desktop app
+  ESLint flat config (`npm run lint`), TypeScript (`tsc --noEmit`), static mobile/desktop app
   export (`npm run build:app`), and a complete Next.js production build.
 - Every test file runs in a separate process with a fresh temporary SQLite
   database and directory. Dotenv does not load the developer's .env; Turso,

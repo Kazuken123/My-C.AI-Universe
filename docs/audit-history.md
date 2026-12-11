@@ -72,9 +72,9 @@ Do **not** report the following items as bugs or vulnerabilities unless code cha
 2. **Single-Row `ChatSessionRepository.updateMessageFields()` for Take Swiping & Pinning**
    - *Classification*: Intentional Performance Invariant (not an incomplete save bug).
    - *Rationale*: Swiping between existing generated variants (`<-` / `->`) must execute in ~1ms via single-row SQL update paired with 250ms debounced client sync (`queueVariantSync`), rather than invoking full-session `.save(session)`. Active variant text edits are handled atomically (see **A04**).
-3. **`memory-service` Default Localhost Binding (`127.0.0.1:8000`)**
+3. **`memory-service` Default Localhost Binding (`localhost:5001`)**
    - *Classification*: Scoped Internal Sidecar (not an unauthenticated public exposure by itself).
-   - *Rationale*: As documented in the 2026-10-27 audit (**A16**), the optional Python FastAPI embedding service binds to loopback by default and is not exposed directly to public traffic. Furthermore, authoritative privacy filtering occurs in SQL (`MemoryRepository`) before any Python-returned IDs are surfaced (**A01**).
+   - *Rationale*: As documented in the 2026-10-27 audit (**A16**), the optional Python Flask 2.3.3 embedding sidecar binds to `localhost:5001` by default (`memory-service/memory_service.py`) and is not exposed directly to public traffic. Furthermore, authoritative privacy filtering occurs in SQL (`MemoryRepository`) before any Python-returned IDs are surfaced (**A01**).
 4. **Parameterized SQL Queries Across Repositories (`@libsql/client`)**
    - *Classification*: Verified Control.
    - *Rationale*: Repository queries use positional `?` bindings via `@libsql/client`. Dynamic column updates in `updateMessageFields` use an explicit hardcoded property allowlist (`selectedVariantIndex`, `selected_variant_id`, `content`, `isPinned`, `is_pinned`). Do not flag speculative SQL injection without demonstrating untrusted input reaching raw SQL string interpolation.
