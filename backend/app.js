@@ -28,6 +28,39 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..');
 
+const PROTECTED_ADMIN_WEB_PATH_RE =
+  /^\/(?:admin(?:\.html|\/.*)?|response-lab(?:\.html|\/.*)?|js\/admin-page\.js|css\/admin\.css)$/i;
+
+export function canonicalizeWebPath(rawPath) {
+  let decoded;
+  try {
+    decoded = decodeURIComponent(String(rawPath || '/'));
+  } catch {
+    return null;
+  }
+  if (decoded.includes('\0')) {
+    return null;
+  }
+  const posixNormalized = path.posix
+    .normalize(decoded.replace(/\\/g, '/'))
+    .replace(/\/+/g, '/');
+  const ensuredLeadingSlash = posixNormalized.startsWith('/')
+    ? posixNormalized
+    : `/${posixNormalized}`;
+  if (ensuredLeadingSlash === '/') return '/';
+  const stripped = ensuredLeadingSlash
+    .replace(/\/+$/, '')
+    .replace(/[.\s]+$/, '')
+    .replace(/\/+$/, '');
+  return stripped || '/';
+}
+
+export function isProtectedAdminWebPath(rawPath) {
+  const canonicalPath = canonicalizeWebPath(rawPath);
+  if (!canonicalPath) return false;
+  return PROTECTED_ADMIN_WEB_PATH_RE.test(canonicalPath);
+}
+
 function resolveDefaultStaticWebDir() {
   if (process.env.STATIC_WEB_DIR) {
     return path.resolve(process.env.STATIC_WEB_DIR);
@@ -211,7 +244,9 @@ export class ApplicationServer {
     const requireAdminWebAccess = (req, res, next) => {
       optionalAuth(req, res, () => {
         if (!req.user || req.user.role !== 'admin') {
-          if (req.accepts('html') && !req.path.endsWith('.js') && !req.path.endsWith('.css')) {
+          const canonicalPath = canonicalizeWebPath(req.path) || String(req.path || '');
+          const lowerPath = canonicalPath.toLowerCase();
+          if (req.accepts('html') && !lowerPath.endsWith('.js') && !lowerPath.endsWith('.css')) {
             return res.redirect('/');
           }
           return res.status(403).json({ error: { message: 'Forbidden: Admin access required', code: 403 } });
@@ -220,17 +255,18 @@ export class ApplicationServer {
       });
     };
 
-    this.app.use((req, res, next) => {
-      const normalizedPath = path.posix
-        .normalize(String(req.path || '/').replace(/\\/g, '/'))
-        .replace(/\/+/g, '/')
-        .replace(/[.\s]+$/, '');
-
-      if (/^\/(admin(\.html)?|js\/admin-page\.js|css\/admin\.css|response-lab(\.html)?)$/i.test(normalizedPath)) {
+    const guardAdminWebAccess = (req, res, next) => {
+      const canonicalPath = canonicalizeWebPath(req.path);
+      if (canonicalPath === null) {
+        return res.status(400).json({ error: { message: 'Malformed request path', code: 400 } });
+      }
+      if (isProtectedAdminWebPath(canonicalPath)) {
         return requireAdminWebAccess(req, res, next);
       }
       return next();
-    });
+    };
+
+    this.app.use(guardAdminWebAccess);
 
     const sendStaticOrFallbackHtml = (res, candidates, fallbackTitle, fallbackHeading) => {
       if (this.staticWebDir) {
@@ -273,6 +309,8 @@ export class ApplicationServer {
         next();
       });
 
+      this.app.use(guardAdminWebAccess);
+
       // Directories such as out/stories/ coexist with out/stories.html in a Next export,
       // so directory redirects are disabled and clean URLs are resolved below.
       this.app.use(express.static(this.staticWebDir, { redirect: false, index: 'index.html' }));
@@ -288,7 +326,8 @@ export class ApplicationServer {
 
       this.app.get(/.*/, (req, res, next) => {
         if (req.path.startsWith('/api/')) return next();
-        const page = this.#resolveStaticPage(pageAliases[req.path] || req.path);
+        const isAdmin = req.user?.role === 'admin';
+        const page = this.#resolveStaticPage(pageAliases[req.path] || req.path, { allowAdmin: isAdmin });
         if (page) return res.sendFile(page);
         const redirectTarget = this.#resolveDynamicExportRedirect(req);
         if (redirectTarget) return res.redirect(302, redirectTarget);
@@ -338,7 +377,11 @@ export class ApplicationServer {
     }
   }
 
-  #resolveStaticPage(urlPath) {
+  #resolveStaticPage(urlPath, { allowAdmin = false } = {}) {
+    const canonical = canonicalizeWebPath(urlPath);
+    if (!canonical) return null;
+    if (!allowAdmin && isProtectedAdminWebPath(canonical)) return null;
+
     let decoded;
     try {
       decoded = decodeURIComponent(urlPath);
@@ -348,6 +391,7 @@ export class ApplicationServer {
     const clean = decoded.replace(/\/+$/, '');
     const candidates = clean ? [`${clean}.html`, `${clean}/index.html`] : ['index.html'];
     for (const rel of candidates) {
+      if (!allowAdmin && isProtectedAdminWebPath(`/${rel.replace(/^\/+/, '')}`)) continue;
       const fullPath = path.resolve(this.staticWebDir, `.${path.posix.sep}${rel.replace(/^\/+/, '')}`);
       if (!fullPath.startsWith(this.staticWebDir + path.sep)) continue;
       if (fs.existsSync(fullPath) && fs.statSync(fullPath).isFile()) return fullPath;
