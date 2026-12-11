@@ -34,6 +34,9 @@
   --border-hairline: #d9d5ff14;
   --border-subtle: #d9d5ff22;
   --border-strong: #d9d5ff40;
+  --border-control: #737294;
+  --border-control-hover: #8f8db5;
+  --border-control-focus: #c4b5fd;
   --user-bubble: #29213f;
   --user-bubble-border: #c4b5fd33;
   --ai-bubble: #111326;
@@ -610,7 +613,7 @@
 .universe-searchbar .topbar-index { font: .62rem var(--font-mono); letter-spacing: .12em; color: var(--text-muted); }
 .universe-searchbar .topbar-heading { font-size: .92rem; }
 .universe-searchbar .search-controls { flex: 0 1 380px; min-width: 0; }
-.universe-searchbar .search-box { width: 100%; padding: 12px 16px; border: 1px solid var(--border-subtle); border-radius: 24px; background: var(--bg-core); }
+.universe-searchbar .search-box { width: 100%; padding: 12px 16px; border: 1px solid var(--border-control); border-radius: 24px; background: var(--bg-core); }
 .universe-searchbar .search-box input { font-size: .8rem; }
 .orbit-hero { min-height: 380px; padding-top: 16px; }
 .orbit-title { font-size: clamp(2.8rem, 4.2vw, 4.5rem); }
@@ -777,6 +780,7 @@ body:has(.orbit-discover) .ambient-grain { opacity: .035; }
   --bg-canvas: #050610; --bg-core: #0c1020; --bg-core-elevated: #13182c;
   --text-primary: #f4f1ff; --text-secondary: #bbc1d4; --text-muted: #939db7;
   --border-hairline: #acbbf313; --border-subtle: #acbbf326;
+  --border-control: #737294; --border-control-hover: #8f8db5; --border-control-focus: #c4b5fd;
   position: relative; isolation: isolate; max-width: none; overflow: clip; color: var(--text-primary);
   padding-inline: clamp(28px, 4vw, 72px); padding-bottom: 52px;
   background: #050610;
@@ -816,20 +820,24 @@ body:has(.orbit-discover) .ambient-grain { opacity: .035; }
 .orbit-discover .universe-searchbar { z-index: 5; margin-bottom: 0; }
 .orbit-discover .universe-searchbar .search-box {
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.09) 0%, rgba(0, 0, 0, 0.3) 46%, rgba(0, 0, 0, 0.42) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.24);
+  border: 1px solid var(--border-control);
   box-shadow: 0 8px 30px rgba(0, 0, 0, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.3), inset 0 -1px 0 rgba(255, 255, 255, 0.08);
   backdrop-filter: blur(18px) saturate(165%);
   -webkit-backdrop-filter: blur(18px) saturate(165%);
 }
 .orbit-discover .universe-searchbar .search-box:hover {
-  border-color: rgba(255, 255, 255, 0.36);
+  border-color: var(--border-control-hover);
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.13) 0%, rgba(0, 0, 0, 0.34) 48%, rgba(0, 0, 0, 0.46) 100%);
   box-shadow: 0 10px 34px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.34), inset 0 -1px 0 rgba(255, 255, 255, 0.1);
 }
 .orbit-discover .universe-searchbar .search-box:focus-within {
-  border-color: rgba(255, 255, 255, 0.48);
+  border-color: var(--border-control-focus);
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, rgba(0, 0, 0, 0.42) 48%, rgba(0, 0, 0, 0.54) 100%);
-  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.1), 0 12px 36px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.34);
+  box-shadow: 0 0 0 3px rgba(196, 181, 253, 0.18), 0 12px 36px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.34);
+}
+.orbit-discover .universe-searchbar .search-box:has(input:focus-visible) {
+  outline: 2px solid var(--border-control-focus);
+  outline-offset: 2px;
 }
 .orbit-discover .universe-searchbar .search-box .search-icon {
   color: rgba(255, 255, 255, 0.86);

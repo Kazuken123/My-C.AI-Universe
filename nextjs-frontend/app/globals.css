@@ -58,6 +58,9 @@
   --border-hairline: rgba(255, 255, 255, 0.08);
   --border-subtle: rgba(255, 255, 255, 0.14);
   --border-strong: rgba(255, 255, 255, 0.28);
+  --border-control: #737294;
+  --border-control-hover: #8f8db5;
+  --border-control-focus: #c4b5fd;
 
   --user-bubble: #181617;
   --user-bubble-border: rgba(255, 165, 130, 0.32);

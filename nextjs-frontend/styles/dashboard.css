@@ -77,15 +77,24 @@
   align-items: center;
   gap: 9px;
   background: var(--bg-core);
-  border: 1px solid var(--border-hairline);
+  border: 1px solid var(--border-control);
   border-radius: var(--radius-md);
   padding: 8px 12px;
   width: 310px;
   transition: border-color 0.2s ease;
 }
 
+.search-box:hover {
+  border-color: var(--border-control-hover);
+}
+
 .search-box:focus-within {
-  border-color: var(--accent);
+  border-color: var(--border-control-focus);
+}
+
+.search-box:has(input:focus-visible) {
+  outline: 2px solid var(--border-control-focus);
+  outline-offset: 2px;
 }
 
 .search-icon {

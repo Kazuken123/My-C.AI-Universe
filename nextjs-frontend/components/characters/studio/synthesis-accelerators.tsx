@@ -41,7 +41,7 @@ export function SynthesisAccelerators({
             value={aiConcept}
             onChange={(e) => onAiConceptChange(e.target.value)}
             placeholder="e.g. Rogue alchemist seeking redemption in neon Tokyo"
-            className="flex-1 rounded-lg border border-border-hairline bg-input px-3 py-1.5 text-xs text-text-primary placeholder:text-text-muted focus:border-accent focus:outline-none"
+            className="flex-1 rounded-lg border border-border-control hover:border-border-control-hover bg-input px-3 py-1.5 text-xs text-text-primary placeholder:text-text-muted focus:border-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
                 e.preventDefault();
@@ -75,7 +75,7 @@ export function SynthesisAccelerators({
             value={wikiInput}
             onChange={(e) => onWikiInputChange(e.target.value)}
             placeholder="https://fandom.com/wiki/..."
-            className="flex-1 rounded-lg border border-border-hairline bg-input px-3 py-1.5 text-xs text-text-primary placeholder:text-text-muted focus:border-accent focus:outline-none"
+            className="flex-1 rounded-lg border border-border-control hover:border-border-control-hover bg-input px-3 py-1.5 text-xs text-text-primary placeholder:text-text-muted focus:border-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
                 e.preventDefault();
