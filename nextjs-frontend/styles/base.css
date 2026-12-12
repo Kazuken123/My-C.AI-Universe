@@ -89,6 +89,11 @@
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
   --safe-right: env(safe-area-inset-right, 0px);
+
+  /* Mobile Chrome & Focus Clearance Tokens (WCAG 2.2 SC 2.4.11 / Technique C43) */
+  --mobile-header-height: 0px;
+  --mobile-bottom-nav-height: 0px;
+  --mobile-focus-buffer: 16px;
 }
 
 /* ============================================================================
@@ -139,6 +144,11 @@
   box-sizing: border-box;
   margin: 0;
   padding: 0;
+}
+
+html {
+  scroll-padding-top: 0;
+  scroll-padding-bottom: 0;
 }
 
 html, body {
@@ -2104,7 +2114,7 @@ body.show-nav-kbd .nav-kbd {
   left: 0;
   right: 0;
   z-index: 100;
-  height: calc(56px + var(--safe-top));
+  height: var(--mobile-header-height);
   padding: var(--safe-top) 16px 0;
   background: rgba(11, 11, 15, 0.88);
   backdrop-filter: blur(24px);
@@ -2226,7 +2236,7 @@ body.mobile-drawer-locked {
   left: 0;
   right: 0;
   z-index: 99;
-  height: calc(58px + var(--safe-bottom));
+  height: var(--mobile-bottom-nav-height);
   padding: 6px 8px var(--safe-bottom);
   background: rgba(11, 11, 15, 0.94);
   backdrop-filter: blur(28px);
@@ -2283,6 +2293,16 @@ body.mobile-drawer-locked {
    RESPONSIVE BREAKPOINTS (Tablets & Phones)
    ============================================================================ */
 @media (max-width: 1024px) {
+  :root {
+    --mobile-header-height: calc(56px + var(--safe-top));
+    --mobile-bottom-nav-height: calc(58px + var(--safe-bottom));
+  }
+
+  html {
+    scroll-padding-top: calc(var(--mobile-header-height) + var(--mobile-focus-buffer));
+    scroll-padding-bottom: calc(var(--mobile-bottom-nav-height) + var(--mobile-focus-buffer));
+  }
+
   .mobile-header {
     display: flex;
   }
@@ -2344,7 +2364,7 @@ body.mobile-drawer-locked {
   }
 
   .content-container {
-    padding: 20px 16px calc(76px + var(--safe-bottom));
+    padding: 20px 16px calc(var(--mobile-bottom-nav-height) + 18px);
     max-width: 100%;
   }
 
@@ -2361,6 +2381,12 @@ body.mobile-drawer-locked {
     display: none !important;
   }
 
+  html:has(body.is-chat-page),
+  html:not(:has(.mobile-header)) {
+    scroll-padding-top: 0;
+    scroll-padding-bottom: 0;
+  }
+
   body.is-chat-page .chat-page-main {
     height: 100dvh;
     max-height: 100dvh;
@@ -2368,7 +2394,7 @@ body.mobile-drawer-locked {
 
   /* Toasts float comfortably above mobile dock */
   .toast-container {
-    bottom: calc(72px + var(--safe-bottom));
+    bottom: calc(var(--mobile-bottom-nav-height) + 14px);
     right: 16px;
     left: 16px;
     align-items: center;
