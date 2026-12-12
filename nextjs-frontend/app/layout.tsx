@@ -20,6 +20,7 @@ import { UniverseRuntime } from '@/components/layout/universe-runtime';
 import { resolveSiteOrigin } from '../../shared/site-origin.js';
 
 export const metadata: Metadata = {
+  verification: { google: 'S1pYsR8abbu0k_LLGCiy3OBaROyg3qHZ2jylM-LTqJw' },
   metadataBase: new URL(resolveSiteOrigin(
     process.env.PUBLIC_BASE_URL,
     process.env.NEXT_PUBLIC_SITE_URL,

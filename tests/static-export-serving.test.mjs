@@ -6,8 +6,6 @@ import path from 'node:path';
 import { once } from 'node:events';
 import { DEFAULT_SITE_ORIGIN, resolveSiteOrigin } from '../shared/site-origin.js';
 
-const GOOGLE_VERIFICATION_FILE = 'google103e4078c93395ae.html';
-
 function writeFile(root, rel, body) {
   const full = path.join(root, rel);
   fs.mkdirSync(path.dirname(full), { recursive: true });
@@ -30,8 +28,6 @@ function makeNextExportLayout() {
   writeFile(dir, 'profile.html', '<html>Profile Page</html>');
   writeFile(dir, 'profile-setup.html', '<html>Profile Setup Page</html>');
   writeFile(dir, 'reset-password.html', '<html>Reset Password Page</html>');
-  const verificationFile = path.join('nextjs-frontend', 'public', GOOGLE_VERIFICATION_FILE);
-  fs.copyFileSync(verificationFile, path.join(dir, GOOGLE_VERIFICATION_FILE));
   writeFile(dir, '_next/static/chunk.js', 'console.log(1)');
   return dir;
 }
@@ -75,10 +71,6 @@ test('Express serves a Next.js static export with clean URLs, aliases, 404 page,
       assert.equal(res.body, expectedBody);
       assert.equal(res.robotsTag, null, `Expected no X-Robots-Tag on public route ${route}`);
     }
-
-    const verification = await page(`/${GOOGLE_VERIFICATION_FILE}`);
-    assert.equal(verification.status, 200);
-    assert.equal(verification.body.trim(), `google-site-verification: ${GOOGLE_VERIFICATION_FILE}`);
 
     const staticAsset = await page('/_next/static/chunk.js');
     assert.equal(staticAsset.status, 200);
@@ -324,12 +316,8 @@ test('Next.js routes configure metadataBase and canonical tags in source and sta
   const outDir = path.join(frontendDir, 'out');
   if (!fs.existsSync(outDir)) return;
 
-  assert.deepEqual(
-    fs.readFileSync(path.join(outDir, GOOGLE_VERIFICATION_FILE)),
-    fs.readFileSync(path.join(frontendDir, 'public', GOOGLE_VERIFICATION_FILE))
-  );
   const htmlFiles = walkFiles(outDir, (full, name) => {
-    if (!name.endsWith('.html') || name === GOOGLE_VERIFICATION_FILE) return false;
+    if (!name.endsWith('.html')) return false;
     const rel = path.relative(outDir, full).replaceAll(path.sep, '/');
     return rel !== '404.html' && rel !== '404/index.html' && rel !== '_not-found.html';
   });
@@ -345,6 +333,14 @@ test('Next.js routes configure metadataBase and canonical tags in source and sta
     const html = fs.readFileSync(htmlFile, 'utf8');
     const matches = [...html.matchAll(/<link\s+rel="canonical"\s+href="([^"]+)"\s*\/?>/g)];
     assert.equal(matches.length, 1, `Expected exactly one canonical link in ${rel}, found ${matches.length}`);
+    if (rel === 'index.html') {
+      const expected = rootLayout.match(/verification:\s*\{\s*google:\s*'([A-Za-z0-9_-]+)'/);
+      assert.ok(expected, 'Expected a Google Search Console value in the root metadata');
+      const head = html.slice(0, html.indexOf('</head>'));
+      const verificationTags = [...head.matchAll(/<meta name="google-site-verification" content="([^"]+)"\s*\/?>/g)];
+      assert.equal(verificationTags.length, 1, 'Expected exactly one Search Console tag in the homepage head');
+      assert.ok(verificationTags[0][1] === expected[1], 'Search Console tag must match the configured value');
+    }
     if (noindexFiles.has(rel)) {
       assert.match(html, /<meta name="robots" content="noindex, nofollow"\s*\/?>/, `Expected noindex in ${rel}`);
     }
