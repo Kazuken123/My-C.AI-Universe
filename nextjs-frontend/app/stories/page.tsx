@@ -12,6 +12,9 @@ export const metadata: Metadata = {
   title: 'Story Worlds · My C.AI Universe',
   description:
     'Explore Wiki Universes with custom canon overrides and Original Story worlds powered by an autonomous ensemble Story Director.',
+  alternates: {
+    canonical: '/stories',
+  },
 };
 
 interface StoriesPageProps {

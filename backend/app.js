@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { config, validateEnvironment } from './config/index.js';
 import apiRoutes from './routes/index.js';
+import discoveryRoutes from './routes/discovery.routes.js';
 import { mediaAssetStore } from './services/media-asset.store.js';
 import { DatabaseConnection } from './db/database.js';
 import {
@@ -17,6 +18,7 @@ import {
 import { optionalAuth } from './middlewares/auth.js';
 import { logger, requestContextMiddleware } from './core/logger.js';
 import { backgroundTaskRegistry } from './core/background-tasks.js';
+import { initTracing, shutdownTracing } from './core/tracing.js';
 import {
   characterRepository,
   chatSessionRepository,
@@ -134,6 +136,7 @@ export class ApplicationServer {
 
   #initializeDatabase() {
     validateEnvironment();
+    initTracing();
     this.dbConnection.connect();
   }
 
@@ -345,22 +348,46 @@ export class ApplicationServer {
       );
     });
 
-    const pageAliases = {
-      '/dashboard': '/',
-      '/login': '/auth',
-      '/setup': '/profile-setup',
-      '/forgot-password': '/reset-password',
-      '/create-story': '/stories/create',
-      '/story': '/stories'
+    this.app.use(discoveryRoutes);
+
+    const pageAliases = new Map([
+      ['/dashboard', '/'],
+      ['/login', '/auth'],
+      ['/setup', '/profile-setup'],
+      ['/forgot-password', '/reset-password'],
+      ['/create-story', '/stories/create'],
+      ['/story', '/stories']
+    ]);
+
+    const applyNoindexHeader = (req, res, next) => {
+      let rawPath = String(req.path || '/');
+      try {
+        rawPath = decodeURIComponent(rawPath);
+      } catch {
+        // Keep rawPath when percent-encoding is malformed.
+      }
+      const normalizedPath = path.posix
+        .normalize(rawPath.replace(/\\/g, '/'))
+        .replace(/\/+/g, '/')
+        .replace(/\/+$/, '')
+        .replace(/[.\s]+$/, '');
+
+      if (/^\/(auth|chats|personas|profile|profile-setup|reset-password|login|setup|forgot-password)(\.html|\/index\.html)?$/i.test(normalizedPath)) {
+        res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+      }
+      next();
     };
 
     if (this.#hasNextBuild()) {
+      this.app.use(applyNoindexHeader);
       this.app.all(/.*/, async (req, res, next) => {
         if (req.path === '/api' || req.path.startsWith('/api/')) return next();
-        if (Object.prototype.hasOwnProperty.call(pageAliases, req.path)) {
-          const qIdx = req.originalUrl.indexOf('?');
-          const qs = qIdx >= 0 ? req.originalUrl.slice(qIdx) : '';
-          return res.redirect(302, `${pageAliases[req.path]}${qs}`);
+        const normalizedPath = req.path.length > 1 ? req.path.replace(/\/+$/, '') : req.path;
+        const aliasTarget = pageAliases.get(normalizedPath);
+        if (aliasTarget) {
+          const queryIndex = req.originalUrl.indexOf('?');
+          const search = queryIndex >= 0 ? req.originalUrl.slice(queryIndex) : '';
+          return res.redirect(301, `${aliasTarget}${search}`);
         }
         try {
           const handle = await this.#prepareNextApp();
@@ -377,13 +404,22 @@ export class ApplicationServer {
         next();
       });
 
+      this.app.use(applyNoindexHeader);
+
       // Directories such as out/stories/ coexist with out/stories.html in a Next export,
       // so directory redirects are disabled and clean URLs are resolved below.
       this.app.use(express.static(this.staticWebDir, { redirect: false, index: 'index.html' }));
 
       this.app.get(/.*/, (req, res, next) => {
         if (req.path.startsWith('/api/')) return next();
-        const page = this.#resolveStaticPage(pageAliases[req.path] || req.path);
+        const normalizedPath = req.path.length > 1 ? req.path.replace(/\/+$/, '') : req.path;
+        const aliasTarget = pageAliases.get(normalizedPath);
+        if (aliasTarget) {
+          const queryIndex = req.originalUrl.indexOf('?');
+          const search = queryIndex >= 0 ? req.originalUrl.slice(queryIndex) : '';
+          return res.redirect(301, `${aliasTarget}${search}`);
+        }
+        const page = this.#resolveStaticPage(req.path);
         if (page) return res.sendFile(page);
         const redirectTarget = this.#resolveDynamicExportRedirect(req);
         if (redirectTarget) return res.redirect(302, redirectTarget);
@@ -527,6 +563,7 @@ export class ApplicationServer {
     this.nextRequestHandler = null;
     this.nextReadyPromise = null;
     await backgroundTaskRegistry.drain(5000);
+    await shutdownTracing();
     this.dbConnection.close();
   }
 }
