@@ -5,9 +5,17 @@ import { normalizeProviderName, resolveStoredProviderName } from '../../ai/provi
 import { ValidationError, NotFoundError, ForbiddenError } from '../../core/errors.js';
 import { backgroundTaskRegistry } from '../../core/background-tasks.js';
 import { withSpan, OpenInferenceSpanKind, SemanticConventions } from '../../core/tracing.js';
-import { createStreamSanitizer } from '../relationship.service.js';
 import { ChatSession, ChatMessage, snapshot } from '../../models/ChatSession.js';
 import { resolveActivePersona } from './turn-context.js';
+import {
+  applyAutoAgreeRating,
+  buildHistoryWindow,
+  collectExcludedVariants,
+  persistRegeneratedVariant,
+  resolveAutoAgreeTarget,
+  resolveRegenerationTarget,
+  streamOrChatReply
+} from './turn-helpers.js';
 
 /**
  * Execute an interactive multi-cast Story Mode turn (including regenerate, slash commands, and auto-play).
@@ -181,36 +189,28 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
   const storySubject = { ...story, name: story.title, mode: 'story' };
 
   if (regenerate) {
-    const sessionMsgs = session.messages;
-    const targetModelIdx = messageId
-      ? sessionMsgs.findIndex(m => m.id === messageId)
-      : sessionMsgs.map(m => m.role).lastIndexOf('model');
-    const targetModelMsg = targetModelIdx !== -1 ? sessionMsgs[targetModelIdx] : null;
-    if (!targetModelMsg || targetModelMsg.role !== 'model') {
-      throw new ValidationError('No story message found to regenerate', 'regenerate');
-    }
-    if (targetModelIdx !== sessionMsgs.length - 1) {
-      throw new ValidationError('Rewind to this message before regenerating it', 'messageId');
-    }
+    const { sessionMsgs, targetModelIdx, targetModelMsg } = resolveRegenerationTarget(
+      session,
+      messageId,
+      { notFoundMessage: 'No story message found to regenerate' }
+    );
 
     const precedingMsg = targetModelIdx > 0 ? sessionMsgs[targetModelIdx - 1] : null;
     const isAutoOrigin = !precedingMsg || precedingMsg.role !== 'user';
     const promptInput = !isAutoOrigin
-      ? ((precedingMsg.variants && precedingMsg.variants[precedingMsg.selectedVariantIndex]?.text) || precedingMsg.content)
+      ? precedingMsg.getSelectedText()
       : (trimmedMessage || '');
 
-    const historyBeforeTarget = sessionMsgs
-      .slice(0, isAutoOrigin ? targetModelIdx : targetModelIdx - 1)
-      .slice(-config.MAX_MEMORY_MESSAGES)
-      .map(m => ({
-        role: m.role,
-        content: (m.variants && m.variants[m.selectedVariantIndex]?.text) || m.content
-      }));
+    const historyBeforeTarget = buildHistoryWindow(
+      sessionMsgs.slice(0, isAutoOrigin ? targetModelIdx : targetModelIdx - 1),
+      config.MAX_MEMORY_MESSAGES
+    );
 
-    const rawVariants = Array.isArray(excludeVariants) && excludeVariants.length > 0
-      ? excludeVariants
-      : (targetModelMsg.variants ? targetModelMsg.variants.map(v => v.text) : (previousResponse ? [previousResponse] : []));
-    const existingVariants = rawVariants.filter(t => t && typeof t === 'string').slice(-3);
+    const existingVariants = collectExcludedVariants({
+      targetModelMsg,
+      excludeVariants,
+      previousResponse
+    });
 
     const currentStoryState = session.narrativeState?.story || pipeline.storyDirector.initStoryState(story, session.storyConfig);
     const regenAiOptions = {
@@ -233,12 +233,14 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
     };
 
     const rawReply = await pipeline.ai.chat(storySubject, promptInput, historyBeforeTarget, regenAiOptions);
-    const { cleanText } = pipeline.relationshipService.extractAndStripStateTag(rawReply);
-    if (!cleanText.trim()) throw new Error('Empty story response');
-
-    const newVar = targetModelMsg.addVariant(cleanText);
-    session.touch();
-    await pipeline.sessionsRepo.appendVariant(session, targetModelMsg, newVar);
+    const { cleanText } = await persistRegeneratedVariant({
+      relationshipService: pipeline.relationshipService,
+      sessionsRepo: pipeline.sessionsRepo,
+      session,
+      targetModelMsg,
+      rawReply,
+      emptyErrorMessage: 'Empty story response'
+    });
 
     turnSpan.setAttributes({
       'turn.latency_ms': Date.now() - turnStartedAt,
@@ -259,12 +261,7 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
     await onReady();
   }
 
-  const effectiveHistory = session.messages
-    .slice(-config.MAX_MEMORY_MESSAGES)
-    .map(m => ({
-      role: m.role,
-      content: (m.variants && m.variants[m.selectedVariantIndex]?.text) || m.content
-    }));
+  const effectiveHistory = buildHistoryWindow(session.messages, config.MAX_MEMORY_MESSAGES);
 
   const beforeState = snapshot(session);
   const preTurnStory = session.narrativeState?.story
@@ -331,42 +328,21 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
   };
 
   const userInputForAi = isAutoAdvance ? '' : trimmedMessage;
-  let fullReply = '';
-  let streamedThought = '';
+  const { fullReply, streamedThought } = await streamOrChatReply({
+    ai: pipeline.ai,
+    relationshipService: pipeline.relationshipService,
+    subject: storySubject,
+    userInput: userInputForAi,
+    history: effectiveHistory,
+    aiOptions,
+    stream,
+    onToken,
+    onThought,
+    logLabel: '[CHAT PIPELINE] Story streaming fallback:'
+  });
 
-  if (stream) {
-    const sanitizer = createStreamSanitizer(
-      (safeChunk) => { onToken?.(safeChunk); },
-      (thought) => {
-        streamedThought = thought;
-        onThought?.(thought);
-      }
-    );
-
-    try {
-      for await (const chunk of pipeline.ai.chatStream(storySubject, userInputForAi, effectiveHistory, aiOptions)) {
-        fullReply += chunk;
-        sanitizer.push(chunk);
-      }
-      sanitizer.flush();
-    } catch (streamErr) {
-      console.warn('[CHAT PIPELINE] Story streaming fallback:', streamErr.message);
-      if (fullReply) throw streamErr;
-      if ([400, 401, 403, 429].includes(streamErr?.status)) throw streamErr;
-      fullReply = await pipeline.ai.chat(storySubject, userInputForAi, effectiveHistory, aiOptions);
-      const { cleanText: fallbackClean } = pipeline.relationshipService.extractAndStripStateTag(fullReply);
-      onToken?.(fallbackClean);
-    }
-  } else {
-    fullReply = await pipeline.ai.chat(storySubject, userInputForAi, effectiveHistory, aiOptions);
-  }
-
-  const prevModelMsg = Array.isArray(session.messages)
-    ? session.messages.slice().reverse().find(m => m.role === 'model')
-    : null;
-  const autoAgreeMessageId = (prevModelMsg && Array.isArray(prevModelMsg.variants) && prevModelMsg.variants.length > 1 && !prevModelMsg.rating)
-    ? prevModelMsg.id
-    : null;
+  const autoAgreeTarget = resolveAutoAgreeTarget(session);
+  const { autoAgreeMessageId } = autoAgreeTarget;
 
   const reduced = await pipeline.storyDirector.applyStoryTurnState({
     story,
@@ -405,7 +381,7 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
     content: reduced.cleanText,
     metadata: reduced.messageMetadata
   });
-  if (autoAgreeMessageId && prevModelMsg) prevModelMsg.rating = 4;
+  applyAutoAgreeRating(autoAgreeTarget);
   session.touch();
 
   session.narrativeState = {
