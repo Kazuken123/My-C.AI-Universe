@@ -165,26 +165,13 @@ export class ChatSessionRepository extends BaseRepository {
   }
 
   /**
-   * Hydrate messages and variants for a given session row.
-   * Uses a single batch query for all variants instead of N+1 per-message queries.
+   * Assemble a ChatSession model from pre-fetched session, message, and variant rows.
    */
-  async _hydrateSession(sessionRow, targetDb = null) {
+  _assembleSession(sessionRow, msgRows = [], allVariants = []) {
     if (!sessionRow) return null;
-    const conn = targetDb || this.db;
-    const msgRows = await conn
-      .prepare('SELECT * FROM chat_messages WHERE session_id = ? ORDER BY position ASC, created_at ASC')
-      .all(sessionRow.id);
-
-    if (msgRows.length === 0) {
+    if (!msgRows || msgRows.length === 0) {
       return ChatSession.fromDatabaseRow(sessionRow, []);
     }
-
-    // Batch-load ALL variants for every message in this session in 1 query
-    const msgIds = msgRows.map(m => m.id);
-    const placeholders = msgIds.map(() => '?').join(',');
-    const allVariants = await conn
-      .prepare(`SELECT * FROM message_variants WHERE message_id IN (${placeholders}) ORDER BY variant_index ASC`)
-      .all(...msgIds);
 
     // Group variants by message_id
     const variantsByMsg = new Map();
@@ -199,6 +186,25 @@ export class ChatSessionRepository extends BaseRepository {
     );
 
     return ChatSession.fromDatabaseRow(sessionRow, messages);
+  }
+
+  /**
+   * Hydrate messages and variants for a given session row.
+   * Uses a single batch query for all variants instead of N+1 per-message queries.
+   */
+  async _hydrateSession(sessionRow, targetDb = null) {
+    if (!sessionRow) return null;
+    const conn = targetDb || this.db;
+    const [msgRows, allVariants] = await Promise.all([
+      conn
+        .prepare('SELECT * FROM chat_messages WHERE session_id = ? ORDER BY position ASC, created_at ASC')
+        .all(sessionRow.id),
+      conn
+        .prepare('SELECT * FROM message_variants WHERE message_id IN (SELECT id FROM chat_messages WHERE session_id = ?) ORDER BY variant_index ASC')
+        .all(sessionRow.id)
+    ]);
+
+    return this._assembleSession(sessionRow, msgRows, allVariants);
   }
 
   /**
@@ -397,8 +403,13 @@ export class ChatSessionRepository extends BaseRepository {
   async findById(sessionId, userId = null, targetDb = null) {
     if (!sessionId || !userId) return null;
     const conn = targetDb || this.db;
-    const row = await conn.prepare('SELECT * FROM chat_sessions WHERE id = ? AND user_id = ?').get(sessionId, userId);
-    return await this._hydrateSession(row, conn);
+    const [row, msgRows, allVariants] = await Promise.all([
+      conn.prepare('SELECT * FROM chat_sessions WHERE id = ? AND user_id = ?').get(sessionId, userId),
+      conn.prepare('SELECT * FROM chat_messages WHERE session_id = ? ORDER BY position ASC, created_at ASC').all(sessionId),
+      conn.prepare('SELECT * FROM message_variants WHERE message_id IN (SELECT id FROM chat_messages WHERE session_id = ?) ORDER BY variant_index ASC').all(sessionId)
+    ]);
+    if (!row) return null;
+    return this._assembleSession(row, msgRows, allVariants);
   }
 
   /**

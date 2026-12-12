@@ -95,13 +95,12 @@ export class StoryRepository extends BaseRepository {
   async findById(id, targetDb = null) {
     if (!id) return null;
     const conn = targetDb || this.db;
-    const row = await conn.prepare('SELECT * FROM stories WHERE id = ?').get(id);
-    if (!row) return null;
-
-    const [castRows, loreRows] = await Promise.all([
+    const [row, castRows, loreRows] = await Promise.all([
+      conn.prepare('SELECT * FROM stories WHERE id = ?').get(id),
       conn.prepare('SELECT * FROM story_cast WHERE story_id = ? ORDER BY sort_order ASC').all(id),
       conn.prepare('SELECT * FROM story_lorebooks WHERE story_id = ? ORDER BY priority DESC, title ASC').all(id)
     ]);
+    if (!row) return null;
 
     return Story.fromDatabaseRow(row, castRows, loreRows);
   }

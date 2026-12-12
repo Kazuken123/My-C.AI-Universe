@@ -74,13 +74,32 @@ export async function prepareResponseContext({
   reasoningLevel = 'off',
   evaluate = true,
   userId = null,
+  preloadedPreferenceRows = undefined,
+  preloadedPreferencePersonaId = undefined,
   appraiser = appraisalService,
   relationships = relationshipService,
   preferences = responsePreferencesService
 }) {
   const context = narrativeContext(session, query);
-  const appraisal = evaluate
-    ? await withSpan(
+  const resolvedPersonaId = persona?.id || null;
+  const canSplitPreferences = Boolean(
+    userId &&
+    typeof preferences?.loadRows === 'function' &&
+    typeof preferences?.selectFromRows === 'function'
+  );
+  const canUsePreloadedPreferences = Boolean(
+    canSplitPreferences &&
+    preloadedPreferenceRows !== undefined &&
+    (preloadedPreferencePersonaId ?? null) === resolvedPersonaId
+  );
+
+  // If a speculative preload promise was passed for a different personaId, prevent unhandled rejection.
+  if (preloadedPreferenceRows && !canUsePreloadedPreferences && typeof preloadedPreferenceRows.catch === 'function') {
+    preloadedPreferenceRows.catch(() => {});
+  }
+
+  const appraisalPromise = evaluate
+    ? withSpan(
         'turn.appraisal',
         {
           kind: OpenInferenceSpanKind.EVALUATOR,
@@ -111,20 +130,45 @@ export async function prepareResponseContext({
           return result;
         }
       )
-    : null;
+    : Promise.resolve(null);
+
+  const preferenceRowsPromise = canSplitPreferences
+    ? (canUsePreloadedPreferences
+        ? Promise.resolve(preloadedPreferenceRows)
+        : preferences.loadRows({
+            userId,
+            characterId: character.id,
+            personaId: resolvedPersonaId
+          }))
+    : Promise.resolve(null);
+
+  const [appraisal, preferenceRows] = await Promise.all([
+    appraisalPromise,
+    preferenceRowsPromise
+  ]);
   const evaluatedState = relationships.evaluateAppraisal({ userText: message || '', session, character, appraisal });
   // Review examples steer writing only; they never enter appraisal or story state.
-  const writingPreferences = userId
-    ? await preferences.forContext({
-        userId,
-        characterId: character.id,
-        personaId: persona?.id || null,
+  let writingPreferences = null;
+  if (userId) {
+    if (canSplitPreferences) {
+      writingPreferences = preferences.selectFromRows(preferenceRows, {
         stage: evaluatedState.relationshipStage,
         mood: evaluatedState.relationshipMood,
         message,
         setup: storySummary || ''
-      })
-    : null;
+      });
+    } else {
+      writingPreferences = await preferences.forContext({
+        userId,
+        characterId: character.id,
+        personaId: resolvedPersonaId,
+        stage: evaluatedState.relationshipStage,
+        mood: evaluatedState.relationshipMood,
+        message,
+        setup: storySummary || ''
+      });
+    }
+  }
   return {
     context,
     appraisal,
@@ -188,6 +232,9 @@ export function buildNewCharacterSession(character, personaId = null, provider =
 
 export async function resolveActivePersona({ personasRepo, preloadedPersona = null, sessionPersonaId = null, userId = null }) {
   let activePersona = preloadedPersona;
+  if (!activePersona && sessionPersonaId && typeof personasRepo.findByIdOrDefault === 'function') {
+    return await personasRepo.findByIdOrDefault(sessionPersonaId, userId);
+  }
   if (!activePersona && sessionPersonaId) {
     activePersona = await personasRepo.findById(sessionPersonaId, userId);
   }

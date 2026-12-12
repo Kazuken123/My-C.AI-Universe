@@ -58,9 +58,13 @@ function combineReviews(reviews) {
 export class ResponsePreferencesService {
   constructor(repo = responseLabRepository) { this.repo = repo; }
 
-  async forContext({ userId, characterId, personaId, stage, mood, message, setup } = {}) {
-    if (!userId || !characterId || !stage) return null;
-    const rows = await this.repo.reviewedForPreferences({ userId, characterId, personaId });
+  async loadRows({ userId, characterId, personaId } = {}) {
+    if (!userId || !characterId) return [];
+    return await this.repo.reviewedForPreferences({ userId, characterId, personaId });
+  }
+
+  selectFromRows(rows, { stage, mood, message, setup } = {}) {
+    if (!stage || !Array.isArray(rows) || rows.length === 0) return null;
     const query = tokens(message), scene = tokens(setup);
     const contexts = new Map();
     const groups = [];
@@ -88,6 +92,12 @@ export class ResponsePreferencesService {
     }
     if (!selected.length) return null;
     return { version: 'reviewed-examples-v1', fingerprint: createHash('sha256').update(JSON.stringify(selected)).digest('hex'), groups: selected };
+  }
+
+  async forContext({ userId, characterId, personaId, stage, mood, message, setup } = {}) {
+    if (!userId || !characterId || !stage) return null;
+    const rows = await this.loadRows({ userId, characterId, personaId });
+    return this.selectFromRows(rows, { stage, mood, message, setup });
   }
 }
 
