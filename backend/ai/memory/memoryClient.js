@@ -15,6 +15,8 @@ class MemoryClient {
     const isProdWithoutExplicitUrl = process.env.NODE_ENV === 'production' && !process.env.MEMORY_SERVICE_URL;
     this.healthCheckCooldownMs = isProdWithoutExplicitUrl ? 300000 : 30000;
     this.requestTimeoutMs = 3000;
+    this.healthCheckTimeoutMs = 200;
+    this.retrieveTimeoutMs = 450;
   }
 
   /**
@@ -30,32 +32,56 @@ class MemoryClient {
     }
   }
 
-  async #fetchWithTimeout(endpoint, options = {}, timeoutMs = this.requestTimeoutMs) {
+  async #fetchWithTimeout(endpoint, options = {}, timeoutMs = this.requestTimeoutMs, externalSignal = null) {
     if (!this.isAllowedServiceUrl(this.serviceUrl)) {
       throw new Error('Blocked untrusted memory service URL');
     }
+    if (externalSignal?.aborted) {
+      throw externalSignal.reason || new DOMException('Request aborted', 'AbortError');
+    }
+    const safeTimeout = Math.max(1, Math.floor(Number(timeoutMs) || this.requestTimeoutMs));
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), timeoutMs);
+    const timeout = setTimeout(() => controller.abort(new DOMException('Request timed out', 'TimeoutError')), safeTimeout);
+    timeout.unref?.();
+
+    let combinedSignal = controller.signal;
+    let removeExternalListener = null;
+    if (externalSignal) {
+      if (typeof AbortSignal.any === 'function') {
+        combinedSignal = AbortSignal.any([controller.signal, externalSignal]);
+      } else {
+        const onExternalAbort = () => controller.abort(externalSignal.reason);
+        externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+        removeExternalListener = () => externalSignal.removeEventListener('abort', onExternalAbort);
+      }
+    }
+
     try {
       return await fetch(`${this.serviceUrl}${endpoint}`, {
         ...options,
-        signal: controller.signal
+        signal: combinedSignal
       });
     } finally {
       clearTimeout(timeout);
+      if (removeExternalListener) removeExternalListener();
     }
   }
 
   /**
    * Check whether the Python memory microservice is reachable (with cooldown backoff)
    */
-  async checkHealth(force = false) {
+  async checkHealth(force = false, options = {}) {
     if (!force && !this.isRunning && Date.now() - this.lastHealthCheckFailedAt < this.healthCheckCooldownMs) {
       return false;
     }
+    if (options?.signal?.aborted) return false;
+
+    const timeoutMs = Number.isFinite(Number(options?.timeoutMs)) && Number(options.timeoutMs) > 0
+      ? Math.min(this.healthCheckTimeoutMs, Math.floor(Number(options.timeoutMs)))
+      : this.healthCheckTimeoutMs;
 
     try {
-      const response = await this.#fetchWithTimeout('/health', {}, 1200);
+      const response = await this.#fetchWithTimeout('/health', {}, timeoutMs, options?.signal || null);
       this.isRunning = response.ok;
       if (this.isRunning) {
         this.lastHealthCheckFailedAt = 0;
@@ -184,9 +210,24 @@ class MemoryClient {
     }
   }
 
-  async retrieveMemories(query, characterId, topK = 3, threshold = 0.25, sessionId = null) {
+  async retrieveMemories(query, characterId, topK = 3, threshold = 0.25, sessionId = null, options = {}) {
     if (!query || !characterId) return null;
-    if (!this.isRunning && !(await this.checkHealth())) return null;
+    const signal = options?.signal || null;
+    if (signal?.aborted) return null;
+
+    const totalBudgetMs = Number.isFinite(Number(options?.timeoutMs)) && Number(options.timeoutMs) > 0
+      ? Math.floor(Number(options.timeoutMs))
+      : this.retrieveTimeoutMs;
+    const deadlineAt = Date.now() + totalBudgetMs;
+
+    if (!this.isRunning) {
+      const healthBudget = Math.min(this.healthCheckTimeoutMs, Math.max(1, deadlineAt - Date.now()));
+      if (!(await this.checkHealth(false, { timeoutMs: healthBudget, signal }))) return null;
+    }
+
+    const remainingMs = deadlineAt - Date.now();
+    if (remainingMs <= 0 || signal?.aborted) return null;
+
     try {
       const safeTopK = Math.max(1, Math.min(20, Number(topK) || 3));
       const safeThreshold = Math.max(0, Math.min(1, Number(threshold) || 0.25));
@@ -200,7 +241,7 @@ class MemoryClient {
           top_k: safeTopK,
           threshold: safeThreshold
         })
-      });
+      }, remainingMs, signal);
       if (!response.ok) return null;
       const result = await response.json();
       return result.memories || null;

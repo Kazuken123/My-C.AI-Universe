@@ -211,6 +211,7 @@ describe('Arize AX OpenTelemetry / OpenInference Tracing', () => {
         }
       });
 
+      const bgTasks = [];
       const pipeline = new ChatTurnPipeline({
         charsRepo: {
           async findById() { return character; },
@@ -252,7 +253,7 @@ describe('Arize AX OpenTelemetry / OpenInference Tracing', () => {
           async forContext() { return null; }
         },
         ai: gateway,
-        scheduleBackground: () => {}
+        scheduleBackground: (fn) => { bgTasks.push(Promise.resolve().then(fn)); }
       });
 
       const result = await pipeline.executeTurn({
@@ -264,6 +265,7 @@ describe('Arize AX OpenTelemetry / OpenInference Tracing', () => {
       });
 
       assert.ok(result.response.includes('I remember that.'));
+      await Promise.all(bgTasks);
 
       const spans = exporter.getFinishedSpans();
       const byName = new Map(spans.map(s => [s.name, s]));
@@ -271,11 +273,13 @@ describe('Arize AX OpenTelemetry / OpenInference Tracing', () => {
       const turnSpan = byName.get('turn.chat');
       const memSpan = byName.get('turn.memory_retrieval');
       const appraisalSpan = byName.get('turn.appraisal');
+      const lookaheadAppraisalSpan = byName.get('turn.appraisal.lookahead');
       const llmSpan = byName.get('llm.chat');
 
       assert.ok(turnSpan, 'expected turn.chat parent span');
       assert.ok(memSpan, 'expected turn.memory_retrieval child span');
       assert.ok(appraisalSpan, 'expected turn.appraisal child span');
+      assert.ok(lookaheadAppraisalSpan, 'expected turn.appraisal.lookahead post-turn span');
       assert.ok(llmSpan, 'expected llm.chat child span');
 
       const traceId = turnSpan.spanContext().traceId;
@@ -301,8 +305,12 @@ describe('Arize AX OpenTelemetry / OpenInference Tracing', () => {
       assert.equal(appraisalSpan.spanContext().traceId, traceId);
       assert.equal(getParentSpanId(appraisalSpan), turnSpanId);
       assert.equal(appraisalSpan.attributes[SemanticConventions.OPENINFERENCE_SPAN_KIND], OpenInferenceSpanKind.EVALUATOR);
-      assert.equal(appraisalSpan.attributes['appraisal.status'], 'verified');
-      assert.equal(appraisalSpan.attributes['appraisal.intent'], 'affection_or_support');
+      assert.equal(appraisalSpan.attributes['appraisal.mode'], 'lookahead');
+      assert.equal(appraisalSpan.attributes['appraisal.status'], 'pending');
+
+      assert.equal(lookaheadAppraisalSpan.attributes[SemanticConventions.OPENINFERENCE_SPAN_KIND], OpenInferenceSpanKind.EVALUATOR);
+      assert.equal(lookaheadAppraisalSpan.attributes['appraisal.status'], 'verified');
+      assert.equal(lookaheadAppraisalSpan.attributes['appraisal.intent'], 'affection_or_support');
 
       assert.equal(llmSpan.spanContext().traceId, traceId);
       assert.equal(getParentSpanId(llmSpan), turnSpanId);
@@ -454,6 +462,7 @@ describe('Arize AX OpenTelemetry / OpenInference Tracing', () => {
         narrativeState: { story: initialStoryState }
       });
 
+      const bgTasks = [];
       const pipeline = new ChatTurnPipeline({
         storiesRepo: {
           async findById() { return story; },
@@ -471,7 +480,7 @@ describe('Arize AX OpenTelemetry / OpenInference Tracing', () => {
         },
         storyDirector,
         ai: directorGateway,
-        scheduleBackground: () => {}
+        scheduleBackground: (fn) => { bgTasks.push(Promise.resolve().then(fn)); }
       });
 
       const res = await pipeline.executeTurn({
@@ -483,11 +492,13 @@ describe('Arize AX OpenTelemetry / OpenInference Tracing', () => {
       });
 
       assert.ok(res.response.includes('Aether Crystal'));
+      await Promise.all(bgTasks);
 
       const spans = exporter.getFinishedSpans();
       const turnSpan = spans.find(s => s.name === 'turn.story');
       const memSpan = spans.find(s => s.name === 'turn.memory_retrieval');
       const directorSpan = spans.find(s => s.name === 'turn.plot_director');
+      const directorLookaheadSpan = spans.find(s => s.name === 'turn.plot_director.lookahead');
       const directorLlmSpan = spans.find(s => s.name === 'llm.generate_structured');
       const loreSpan = spans.find(s => s.name === 'turn.lorebook_retrieval');
       const chatLlmSpan = spans.find(s => s.name === 'llm.chat');
@@ -495,7 +506,8 @@ describe('Arize AX OpenTelemetry / OpenInference Tracing', () => {
       assert.ok(turnSpan, 'expected turn.story parent span');
       assert.ok(memSpan, 'expected turn.memory_retrieval child span');
       assert.ok(directorSpan, 'expected turn.plot_director child span');
-      assert.ok(directorLlmSpan, 'expected llm.generate_structured child span under Plot Director');
+      assert.ok(directorLookaheadSpan, 'expected turn.plot_director.lookahead post-turn span');
+      assert.ok(directorLlmSpan, 'expected llm.generate_structured child span under Plot Director lookahead');
       assert.ok(loreSpan, 'expected turn.lorebook_retrieval child span');
       assert.ok(chatLlmSpan, 'expected llm.chat child span');
 
@@ -507,7 +519,7 @@ describe('Arize AX OpenTelemetry / OpenInference Tracing', () => {
       assert.equal(turnSpan.attributes['turn.kind'], 'standard');
       assert.equal(turnSpan.attributes['story.id'], 'story_trace_1');
       assert.equal(turnSpan.attributes[SemanticConventions.SESSION_ID], 'sess_story_1');
-      assert.equal(turnSpan.attributes['story.director_beat_type'], 'npc_entrance');
+      assert.equal(typeof turnSpan.attributes['story.director_beat_type'], 'string');
       assert.equal(typeof turnSpan.attributes['turn.latency_ms'], 'number');
 
       assert.equal(memSpan.spanContext().traceId, traceId);
@@ -520,12 +532,15 @@ describe('Arize AX OpenTelemetry / OpenInference Tracing', () => {
       assert.equal(getParentSpanId(directorSpan), turnSpanId);
       assert.equal(directorSpan.attributes[SemanticConventions.OPENINFERENCE_SPAN_KIND], OpenInferenceSpanKind.CHAIN);
       assert.equal(directorSpan.attributes['director.needs_director'], true);
-      assert.equal(directorSpan.attributes['director.used_llm'], true);
-      assert.equal(directorSpan.attributes['director.beat_type'], 'npc_entrance');
-      assert.equal(directorSpan.attributes['director.activated_cast_count'], 1);
+      assert.equal(directorSpan.attributes['director.used_llm'], false);
 
-      assert.equal(directorLlmSpan.spanContext().traceId, traceId);
-      assert.equal(getParentSpanId(directorLlmSpan), directorSpan.spanContext().spanId);
+      assert.equal(directorLookaheadSpan.attributes[SemanticConventions.OPENINFERENCE_SPAN_KIND], OpenInferenceSpanKind.CHAIN);
+      assert.equal(directorLookaheadSpan.attributes['director.used_llm'], true);
+      assert.equal(directorLookaheadSpan.attributes['director.beat_type'], 'npc_entrance');
+      assert.equal(directorLookaheadSpan.attributes['director.activated_cast_count'], 1);
+
+      assert.equal(directorLlmSpan.spanContext().traceId, directorLookaheadSpan.spanContext().traceId);
+      assert.equal(getParentSpanId(directorLlmSpan), directorLookaheadSpan.spanContext().spanId);
       assert.equal(directorLlmSpan.attributes[SemanticConventions.OPENINFERENCE_SPAN_KIND], OpenInferenceSpanKind.LLM);
       assert.equal(directorLlmSpan.attributes[SemanticConventions.LLM_MODEL_NAME], 'gemini-3.1-flash-lite');
       assert.equal(directorLlmSpan.attributes[SemanticConventions.LLM_TOKEN_COUNT_TOTAL], 110);

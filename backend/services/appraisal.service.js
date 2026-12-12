@@ -40,6 +40,20 @@ export function validateAppraisal(value, userText, existingMemories = []) {
     if (result.scene && !['location', 'goal', 'unresolved'].every(k => !result.scene[k] || result.scene.evidence.includes(result.scene[k]))) result.scene = null;
     return result;
 }
+export const APPRAISAL_LIMITS = Object.freeze({
+    characterBackground: 1500,
+    characterCoreMemory: 1000,
+    personaName: 100,
+    personaDescription: 800,
+    historyCount: 10,
+    historyItemContent: 600,
+    memoriesCount: 8,
+    pinnedMessagesCount: 5,
+    pinnedMessageContent: 1000,
+    storySummary: 1500,
+    retrievedMemoriesCount: 4,
+    retrievedMemoryContent: 600
+});
 export class AppraisalService {
     constructor(generate = null) { this.generate = generate; }
     async appraiseLocal(prompt) {
@@ -52,28 +66,36 @@ export class AppraisalService {
             timeout: 12000
         });
     }
-    async appraise({ character, session, userText, history = [], memories = [], persona = null, pinnedMessages = [], storySummary = '', retrievedMemories = [] }) {
+    async appraise({ character, session, userText, history = [], memories = [], persona = null, pinnedMessages = [], storySummary = '', retrievedMemories = [], signal = null }) {
         if (!this.generate && session.provider !== 'ollama' && !process.env.GEMINI_API_KEY)
             return null;
         const data = {
             character: {
                 source: 'character_profile', name: character.name, personality: character.personality,
                 dynamic: character.relationshipDynamic,
-                background: boundedText(character.background, 5000),
-                coreMemory: boundedText(character.initial_memory || character.initialMemory, 3000)
+                background: boundedText(character.background, APPRAISAL_LIMITS.characterBackground),
+                coreMemory: boundedText(character.initial_memory || character.initialMemory, APPRAISAL_LIMITS.characterCoreMemory)
             },
-            persona: persona ? { source: 'active_user_persona', name: boundedText(persona.name, 100), description: boundedText(persona.description, 2000) } : null,
+            persona: persona ? {
+                source: 'active_user_persona',
+                name: boundedText(persona.name, APPRAISAL_LIMITS.personaName),
+                description: boundedText(persona.description, APPRAISAL_LIMITS.personaDescription)
+            } : null,
             relationship: { affinity: session.affinity, trust: session.trust, strain: session.strain, stage: session.relationshipStage, mood: session.relationshipMood },
             scene: session.narrativeState?.scene,
-            history: history.slice(-10),
-            memories: memories.slice(0, 8).map(memory => ({ ...memory, source: 'quoted_session_memory' })),
-            pinnedMessages: pinnedMessages.slice(-8).map(message => ({
-                ...sourcedText(message.role === 'user' ? 'pinned_user_message' : 'pinned_character_message', message.content, 4000),
+            history: history.slice(-APPRAISAL_LIMITS.historyCount).map(item => (
+                item && typeof item === 'object'
+                    ? { ...item, content: boundedText(item.content, APPRAISAL_LIMITS.historyItemContent) }
+                    : item
+            )),
+            memories: memories.slice(0, APPRAISAL_LIMITS.memoriesCount).map(memory => ({ ...memory, source: 'quoted_session_memory' })),
+            pinnedMessages: pinnedMessages.slice(-APPRAISAL_LIMITS.pinnedMessagesCount).map(message => ({
+                ...sourcedText(message.role === 'user' ? 'pinned_user_message' : 'pinned_character_message', message.content, APPRAISAL_LIMITS.pinnedMessageContent),
                 role: message.role
             })),
-            storySummary: sourcedText('fallible_story_summary', storySummary, 6000),
-            retrievedMemories: retrievedMemories.slice(0, 4).map(memory => ({
-                ...sourcedText('retrieved_memory', typeof memory === 'string' ? memory : memory.content, 2000),
+            storySummary: sourcedText('fallible_story_summary', storySummary, APPRAISAL_LIMITS.storySummary),
+            retrievedMemories: retrievedMemories.slice(0, APPRAISAL_LIMITS.retrievedMemoriesCount).map(memory => ({
+                ...sourcedText('retrieved_memory', typeof memory === 'string' ? memory : memory.content, APPRAISAL_LIMITS.retrievedMemoryContent),
                 origin: typeof memory === 'object' && memory ? memory.source : undefined
             })),
             latestUserText: userText
@@ -102,7 +124,8 @@ DATA: ${JSON.stringify(data)}`;
                     prompt,
                     schema: APPRAISAL_SCHEMA,
                     temperature: 0.1,
-                    timeout: provider === 'ollama' ? 12000 : 6000
+                    timeout: provider === 'ollama' ? 12000 : 6000,
+                    ...(signal ? { signal } : {})
                 });
             }
             return validateAppraisal(parsed, userText, memories);
