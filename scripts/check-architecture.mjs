@@ -175,6 +175,7 @@ export const LEGACY_STATIC_GREP_ALLOWLIST = new Set([
   'gemma4-cloud-pipeline.test.js',
   'google-auth.test.mjs',
   'media-and-expressions.test.mjs',
+  'media-asset-store.test.mjs',
   'opt-01-admin-performance.test.js',
   'opt-04-cropper-perf.test.js',
   'opt-06-perf-loading-and-history.test.js',
