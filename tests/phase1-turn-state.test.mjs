@@ -380,3 +380,148 @@ test('Slice 2: ChatTurnPipeline fixes pre-LLM rating leak, lost initial event, a
   const listed = pOk.listSessionStateMemories(afterSuccess);
   assert.equal(listed.length, 0);
 });
+
+async function countTxExecutes(fn) {
+  const client = db.client;
+  const origTransaction = client.transaction.bind(client);
+  const executedSql = [];
+  client.transaction = async (...args) => {
+    const tx = await origTransaction(...args);
+    const origExecute = tx.execute.bind(tx);
+    tx.execute = async (stmt) => {
+      executedSql.push(typeof stmt === 'string' ? stmt : stmt?.sql || '');
+      return await origExecute(stmt);
+    };
+    return tx;
+  };
+  try {
+    await fn();
+  } finally {
+    client.transaction = origTransaction;
+  }
+  return executedSql;
+}
+
+test('ChatSessionRepository.save batches message and variant upserts with exact semantics and rollback', async () => {
+  const f = await fixture();
+  const s = await repo.findById(f.session.id, f.user);
+
+  // Build 65 messages (>1 message chunk of 50) and 130 variants (>1 variant chunk of 100),
+  // including fallback variant IDs, pinned flags, and metadata.
+  s.messages = [];
+  for (let i = 0; i < 65; i++) {
+    const msg = s.addMessage({
+      role: i % 2 === 0 ? 'user' : 'model',
+      content: `msg-${i}`,
+      isPinned: i % 10 === 0,
+      rating: i % 5,
+      metadata: { turn: i, tag: `t${i}` }
+    });
+    // First variant omits id to exercise `${msg.id}_v${varIdx + 1}` fallback
+    msg.variants = [
+      { id: '', text: `v1-${i}`, createdAt: msg.createdAt },
+      { id: `${msg.id}_custom_v2`, text: `v2-${i}`, createdAt: msg.createdAt }
+    ];
+    msg.selectedVariantIndex = 1;
+  }
+
+  await repo.save(s);
+
+  const loaded = await repo.findById(s.id, f.user);
+  assert.equal(loaded.messages.length, 65);
+  assert.equal(loaded.messages[0].isPinned, true);
+  assert.equal(loaded.messages[1].isPinned, false);
+  assert.deepEqual(loaded.messages[64].metadata, { turn: 64, tag: 't64' });
+  assert.equal(loaded.messages[64].variants.length, 2);
+  assert.equal(loaded.messages[64].variants[0].id, `${loaded.messages[64].id}_v1`);
+  assert.equal(loaded.messages[64].variants[1].id, `${loaded.messages[64].id}_custom_v2`);
+  assert.equal(loaded.messages[64].selectedVariantIndex, 1);
+
+  // Verify ON CONFLICT updates mutable columns while preserving created_at
+  const originalCreatedAt = loaded.messages[0].createdAt;
+  const originalVarCreatedAt = loaded.messages[0].variants[0].createdAt;
+  loaded.messages[0].content = 'updated-msg-0';
+  loaded.messages[0].isPinned = false;
+  loaded.messages[0].rating = 5;
+  loaded.messages[0].metadata = { updated: true };
+  loaded.messages[0].createdAt = '1999-01-01T00:00:00.000Z';
+  loaded.messages[0].variants[0].text = 'updated-v1-0';
+  loaded.messages[0].variants[0].createdAt = '1999-01-01T00:00:00.000Z';
+  await repo.save(loaded);
+
+  const updated = await repo.findById(s.id, f.user);
+  assert.equal(updated.messages[0].content, 'updated-msg-0');
+  assert.equal(updated.messages[0].isPinned, false);
+  assert.equal(updated.messages[0].rating, 5);
+  assert.deepEqual(updated.messages[0].metadata, { updated: true });
+  assert.equal(updated.messages[0].createdAt, originalCreatedAt);
+  assert.equal(updated.messages[0].variants[0].text, 'updated-v1-0');
+  assert.equal(updated.messages[0].variants[0].createdAt, originalVarCreatedAt);
+
+  // Verify multi-chunk constraint failure rolls back earlier chunks, scores, and revision
+  const beforeRollbackRevision = updated.revision;
+  updated.affinity = 95;
+  updated.messages[0].content = 'must-rollback';
+  updated.addMessage({ role: 'invalid', content: 'fails in second chunk' });
+  await assert.rejects(repo.save(updated));
+
+  const afterRollback = await repo.findById(s.id, f.user);
+  assert.equal(afterRollback.affinity, 73);
+  assert.equal(afterRollback.revision, beforeRollbackRevision);
+  assert.equal(afterRollback.messages.length, 65);
+  assert.equal(afterRollback.messages[0].content, 'updated-msg-0');
+
+  // Verify empty variants and empty messages skip their respective upserts cleanly
+  const noVarSession = await repo.findById(s.id, f.user);
+  noVarSession.messages = [noVarSession.messages[0]];
+  noVarSession.messages[0].variants = [];
+  const noVarSql = await countTxExecutes(() => repo.save(noVarSession));
+  assert.equal(noVarSql.filter(q => q.includes('INSERT INTO chat_messages')).length, 1);
+  assert.equal(noVarSql.filter(q => q.includes('INSERT INTO message_variants')).length, 0);
+
+  const emptySession = await repo.findById(s.id, f.user);
+  emptySession.messages = [];
+  const emptySql = await countTxExecutes(() => repo.save(emptySession));
+  assert.equal(emptySql.filter(q => q.includes('INSERT INTO chat_messages')).length, 0);
+  assert.equal(emptySql.filter(q => q.includes('INSERT INTO message_variants')).length, 0);
+  assert.equal((await repo.findById(s.id, f.user)).messages.length, 0);
+});
+
+test('ChatSessionRepository.save scales upsert SQL calls by chunk count across 10, 50, and 100 surviving messages', async () => {
+  const cases = [
+    { survivingMessages: 10, expectedMsgUpserts: 1, expectedVarUpserts: 1 },
+    { survivingMessages: 50, expectedMsgUpserts: 1, expectedVarUpserts: 1 },
+    { survivingMessages: 100, expectedMsgUpserts: 2, expectedVarUpserts: 2 }
+  ];
+
+  for (const { survivingMessages, expectedMsgUpserts, expectedVarUpserts } of cases) {
+    const f = await fixture();
+    const s = await repo.findById(f.session.id, f.user);
+    s.messages = [];
+    // Create survivingMessages + 2 messages (1.5 variants/message: user=1, model=2), then rewind by 2
+    for (let i = 0; i < survivingMessages + 2; i++) {
+      const isModel = i % 2 === 1;
+      const msg = s.addMessage({ role: isModel ? 'model' : 'user', content: `turn-${i}` });
+      if (isModel) msg.addVariant(`alt-${i}`);
+    }
+    await repo.save(s);
+
+    const loaded = await repo.findById(s.id, f.user);
+    const rewindTargetId = loaded.messages[survivingMessages - 1].id;
+    assert.equal(loaded.rewindToMessage(rewindTargetId), true);
+    const stateOptions = await repo.restoreStateAt(loaded, loaded.messages.length - 1);
+
+    const sqlCalls = await countTxExecutes(() => repo.save(loaded, null, stateOptions));
+    const msgUpserts = sqlCalls.filter(q => q.includes('INSERT INTO chat_messages')).length;
+    const varUpserts = sqlCalls.filter(q => q.includes('INSERT INTO message_variants')).length;
+
+    assert.equal(msgUpserts, expectedMsgUpserts, `expected ${expectedMsgUpserts} message upserts for ${survivingMessages} messages`);
+    assert.equal(varUpserts, expectedVarUpserts, `expected ${expectedVarUpserts} variant upserts for ${survivingMessages} messages`);
+    assert.ok(sqlCalls.length <= 20, `expected bounded total SQL calls, got ${sqlCalls.length} for ${survivingMessages} messages`);
+
+    const persisted = await repo.findById(s.id, f.user);
+    assert.equal(persisted.messages.length, survivingMessages);
+    const totalVariants = persisted.messages.reduce((sum, m) => sum + m.variants.length, 0);
+    assert.equal(totalVariants, Math.floor(survivingMessages * 1.5));
+  }
+});

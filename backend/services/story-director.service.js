@@ -1,6 +1,7 @@
 import { aiGateway } from '../ai/index.js';
 import { relationshipService } from './relationship.service.js';
 import { mergeCanonOverrides, formatCanonOverrideLine } from '../ai/prompt/ensemble-prompt.js';
+import { withSpan, OpenInferenceSpanKind, SemanticConventions } from '../core/tracing.js';
 
 export const STORY_DIRECTOR_SCHEMA = {
   type: 'object',
@@ -716,6 +717,19 @@ export class StoryDirectorService {
     provider = 'gemini',
     storySummary = ''
   } = {}) {
+    return await withSpan(
+      'turn.plot_director',
+      {
+        kind: OpenInferenceSpanKind.CHAIN,
+        attributes: {
+          'story.id': story?.id,
+          'story.origin_type': story?.originType || 'original',
+          [SemanticConventions.SESSION_ID]: session?.id,
+          'director.auto_play': Boolean(autoPlay),
+          'director.slash_command': slashCommand?.command || undefined
+        }
+      },
+      async (dirSpan) => {
     const storyConfig = session?.storyConfig || {};
     const tier1 = this.runTier1Pacing(story, storyState ?? session?.narrativeState?.story ?? null, {
       storyConfig,
@@ -726,8 +740,18 @@ export class StoryDirectorService {
     });
 
     const nextState = tier1.storyState;
+    dirSpan.setAttributes({
+      'director.needs_director': Boolean(tier1.needsDirector),
+      'director.is_recap': Boolean(tier1.isRecap)
+    });
 
     if (tier1.isRecap) {
+      dirSpan.setAttributes({
+        'director.beat_type': 'recap',
+        'director.used_llm': false,
+        'director.fallback_used': false,
+        'director.activated_cast_count': 0
+      });
       const directive = slashCommand?.args
         ? `Answer the user's recap question using only established story facts without advancing the plot: ${slashCommand.args}\n${tier1.deterministicRecap}`
         : tier1.deterministicRecap;
@@ -746,6 +770,12 @@ export class StoryDirectorService {
     }
 
     if (!tier1.needsDirector) {
+      dirSpan.setAttributes({
+        'director.beat_type': 'none',
+        'director.used_llm': false,
+        'director.fallback_used': false,
+        'director.activated_cast_count': 0
+      });
       return { storyState: nextState, directorBeat: null };
     }
 
@@ -760,6 +790,8 @@ export class StoryDirectorService {
 
     const directorProvider = provider === 'ollama' ? 'ollama' : 'gemini';
     let rawBeat = null;
+    let usedLlm = false;
+    let fallbackUsed = false;
 
     if (typeof this.ai?.generateStructured === 'function') {
       const prompt = this.#buildDirectorPrompt({
@@ -777,6 +809,7 @@ export class StoryDirectorService {
       });
 
       try {
+        usedLlm = true;
         rawBeat = await this.ai.generateStructured({
           provider: directorProvider,
           task: 'appraisal',
@@ -793,6 +826,7 @@ export class StoryDirectorService {
     }
 
     if (!rawBeat) {
+      fallbackUsed = true;
       rawBeat = this.#buildDeterministicFallbackBeat({
         story,
         nextState,
@@ -815,10 +849,20 @@ export class StoryDirectorService {
       slashCommand
     });
 
+    dirSpan.setAttributes({
+      'director.provider': directorProvider,
+      'director.used_llm': usedLlm,
+      'director.fallback_used': fallbackUsed,
+      'director.beat_type': validatedBeat?.beatType || 'none',
+      'director.activated_cast_count': Array.isArray(validatedBeat?.activatedCastIds) ? validatedBeat.activatedCastIds.length : 0
+    });
+
     return {
       storyState: nextState,
       directorBeat: validatedBeat
     };
+      }
+    );
   }
 
   /**

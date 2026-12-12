@@ -101,6 +101,21 @@ My C.AI Universe/
 
 ---
 
+## 🔭 Observability & Arize AX Tracing (Optional)
+
+The backend supports **OpenTelemetry + OpenInference** tracing targeting **Arize AX** to measure end-to-end turn latency (`p95-turn-generation-latency`) and stage breakdowns (memory retrieval, appraisal, Plot Director, dynamic lorebook resolution, and LLM generation calls) across both **Chat** and **Story** modes.
+
+Configure via environment variables (see `.env.example`):
+
+- `ARIZE_SPACE_ID`: Your Arize AX Space ID (required to enable tracing).
+- `ARIZE_API_KEY`: Your Arize AX API key (required to enable tracing).
+- `ARIZE_PROJECT_NAME`: Arize AX project name (default: `my-cai-universe`).
+- `ARIZE_OTLP_ENDPOINT`: Optional OTLP/protobuf traces endpoint override (default: `https://otlp.arize.com/v1/traces`).
+
+When `ARIZE_SPACE_ID` or `ARIZE_API_KEY` is omitted, tracing safely no-ops with zero network overhead, and any tracing error is isolated so it never degrades user turn generation.
+
+---
+
 ## 📄 License
 
 This project is licensed under the **Apache License 2.0** — see the [LICENSE](LICENSE) file for full details.
