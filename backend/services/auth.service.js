@@ -196,7 +196,7 @@ export class AuthService {
       }
     }
 
-    const passwordHash = User.hashPassword(password);
+    const passwordHash = await User.hashPassword(password);
     const user = new User({
       username: cleanUsername,
       email: cleanEmail || null,
@@ -237,7 +237,7 @@ export class AuthService {
 
     const cleanUsername = String(username).trim().toLowerCase();
     const user = await this.userRepo.findByUsername(cleanUsername);
-    if (!user || !user.verifyPassword(password)) {
+    if (!user || !(await user.verifyPassword(password))) {
       throw new AuthenticationError('Invalid username or password');
     }
 
@@ -476,7 +476,7 @@ export class AuthService {
     const baseHandle = rawHandle.length >= 3 ? rawHandle : `${cleanProvider}_user`;
     const uniqueUsername = await this.#generateUniqueSocialUsername(baseHandle);
 
-    const dummyPasswordHash = User.hashPassword(crypto.randomBytes(32).toString('hex'));
+    const dummyPasswordHash = await User.hashPassword(crypto.randomBytes(32).toString('hex'));
     const newUser = new User({
       username: uniqueUsername,
       email: verifiedEmail,
@@ -642,7 +642,7 @@ export class AuthService {
       throw new NotFoundError('User account not found');
     }
 
-    const newHash = User.hashPassword(newPassword);
+    const newHash = await User.hashPassword(newPassword);
     await this.userRepo.updatePassword(user.id, newHash);
 
     await this.passwordResetRepo.markUsedByEmailAndCode(cleanEmail, String(code).trim());

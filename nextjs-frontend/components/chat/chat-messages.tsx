@@ -18,6 +18,7 @@ import { getInitials, stripStreamingRelState } from '@/lib/chat-utils';
 import type { StreamingBufferStore } from '@/lib/streaming-buffer-store';
 import { resolveCharacterExpressionAvatar } from '../../../shared/domain/character-expressions.js';
 import { cn } from '@/lib/utils';
+import { AccentButton } from '@/components/ui/accent-button';
 
 export interface ChatMessagesProps {
   character: Character;
@@ -167,13 +168,13 @@ export const ChatMessageRow = React.memo(function ChatMessageRow({
                 >
                   Cancel
                 </button>
-                <button
+                <AccentButton
                   type="button"
                   onClick={() => onSaveEdit(msg.id)}
-                  className="rounded bg-accent px-3 py-1 text-[11px] font-semibold text-white"
+                  className="rounded px-3 py-1 text-[11px] font-semibold"
                 >
                   Save
-                </button>
+                </AccentButton>
               </div>
             </div>
           ) : (
@@ -255,13 +256,13 @@ export const ChatMessageRow = React.memo(function ChatMessageRow({
               >
                 Cancel
               </button>
-              <button
+              <AccentButton
                 type="button"
                 onClick={() => onSaveEdit(msg.id)}
-                className="rounded bg-accent px-3 py-1 text-[11px] font-semibold text-white"
+                className="rounded px-3 py-1 text-[11px] font-semibold"
               >
                 Save Turn
-              </button>
+              </AccentButton>
             </div>
           </div>
         ) : (

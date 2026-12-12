@@ -207,6 +207,9 @@ function loadTsxModule(relPath, customMocks = {}) {
     if (specifier === '@/lib/utils') {
       return { cn: (...args) => args.filter(Boolean).join(' ') };
     }
+    if (specifier === '@/components/ui/accent-button') {
+      return loadTsxModule('components/ui/accent-button.tsx');
+    }
     if (specifier === '@/lib/character-utils') {
       return { resolveAvatarUrl: (url) => url || '/avatar.png' };
     }
