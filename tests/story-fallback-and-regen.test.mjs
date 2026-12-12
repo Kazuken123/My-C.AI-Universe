@@ -91,6 +91,7 @@ test('1. Story Mode turn rejects with real Gemini AIError instead of saving fake
     sessionsRepo: {
       findById: async () => session,
       findAllByStory: async () => [session],
+      findLatestForStory: async () => session,
       appendMessages: async () => { appended = true; }
     },
     storiesRepo: {

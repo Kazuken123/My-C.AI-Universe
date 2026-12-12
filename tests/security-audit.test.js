@@ -226,7 +226,7 @@ console.log('Testing [VULN-10] Token Revocation on Missing or Mismatched pwd cla
 const mockUser = new User({
   id: 'user_test_pwd_revocation',
   username: 'revocation_user',
-  passwordHash: User.hashPassword('SecretPass123')
+  passwordHash: await User.hashPassword('SecretPass123')
 });
 const mockUserRepo = {
   findById: async (id) => (id === mockUser.id ? mockUser : null)
