@@ -7,7 +7,6 @@ import {
   Globe,
   Plus,
   ListFilter,
-  Heart,
   Pencil,
   Trash2,
   BookOpen,
@@ -25,6 +24,7 @@ import { formatCount } from '@/lib/character-utils';
 import { storyLobbyHref } from '@/lib/routes';
 import { useAuth } from '@/context/auth-context';
 import { cn } from '@/lib/utils';
+import { LikeButton } from '@/components/ui/like-button';
 
 type OriginFilter = 'all' | 'wiki' | 'original' | 'mine';
 
@@ -413,16 +413,12 @@ export function StoryCatalog() {
 
                       <div className="cai-card-footer">
                         <div className="cai-card-stats">
-                          <button
-                            className={cn('like-btn', story.isLiked && 'liked')}
-                            type="button"
+                          <LikeButton
+                            itemName={story.title}
+                            count={story.likes || 0}
+                            isLiked={Boolean(story.isLiked)}
                             onClick={() => handleToggleLike(story.id)}
-                            aria-label={`${story.isLiked ? 'Unlike' : 'Like'} ${story.title}`}
-                            aria-pressed={Boolean(story.isLiked)}
-                          >
-                            <Heart size="1em" strokeWidth={1.6} fill={story.isLiked ? 'currentColor' : 'none'} aria-hidden="true" />
-                            <span>{formatCount(story.likes || 0)}</span>
-                          </button>
+                          />
                           <span className="mono-tag">{formatCount(story.interactions || 0)} plays</span>
                         </div>
 

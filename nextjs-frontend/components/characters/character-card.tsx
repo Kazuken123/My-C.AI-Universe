@@ -3,12 +3,12 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Heart, Pencil, MessageCircle } from 'lucide-react';
+import { Pencil, MessageCircle } from 'lucide-react';
 import type { Character } from '@/types/character';
 import { formatCount, resolveAvatarUrl } from '@/lib/character-utils';
 import { api } from '@/lib/api';
 import { characterChatHref } from '@/lib/routes';
-import { cn } from '@/lib/utils';
+import { LikeButton } from '@/components/ui/like-button';
 
 export interface CharacterCardProps {
   character: Character;
@@ -118,18 +118,14 @@ export function CharacterCard({
 
           <div className="cai-card-footer">
             <div className="cai-card-stats">
-              <button
-                className={cn('like-btn', isLiked && 'liked')}
-                onClick={handleLike}
-                type="button"
-                title="Like character"
-                aria-label={`${isLiked ? 'Unlike' : 'Like'} ${character.name}`}
-                aria-pressed={isLiked}
+              <LikeButton
+                itemName={character.name}
+                count={likes}
+                isLiked={isLiked}
                 disabled={isLiking}
-              >
-                <Heart size="1em" strokeWidth={1.6} fill={isLiked ? 'currentColor' : 'none'} aria-hidden="true" />
-                <span>{formatCount(likes)}</span>
-              </button>
+                title="Like character"
+                onClick={handleLike}
+              />
               <span className="mono-tag">
                 {formatCount(character.interactions || 0)} chats
               </span>
