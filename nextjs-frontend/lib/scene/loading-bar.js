@@ -14,24 +14,36 @@ export class TopLoadingBar {
     this.resetTimeout = null;
     this.container = null;
     this.progressEl = null;
+    this.controller = null;
+    this.destroyed = false;
+  }
 
-    if (typeof window !== 'undefined' && typeof document !== 'undefined') {
-      // Enforce fixed Cosmos theme and drop any stale theme preference
-      try {
-        if (document.documentElement.getAttribute('data-theme') !== 'higgsfield') {
-          document.documentElement.setAttribute('data-theme', 'higgsfield');
-        }
-        localStorage.removeItem('cai_skill_theme');
-      } catch {}
-
-      this.#initDom();
-      this.#initListeners();
-
-      // If document is still loading, start bar immediately for initial page boot
-      if (document.readyState === 'loading') {
-        this.start();
-      }
+  mount() {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return this;
+    if (this.controller) {
+      this.controller.abort();
+      this.controller = null;
     }
+    this.destroyed = false;
+    this.controller = typeof AbortController === 'function' ? new AbortController() : null;
+
+    // Enforce fixed Cosmos theme and drop any stale theme preference
+    try {
+      if (document.documentElement.getAttribute('data-theme') !== 'higgsfield') {
+        document.documentElement.setAttribute('data-theme', 'higgsfield');
+      }
+      localStorage.removeItem('cai_skill_theme');
+    } catch {}
+
+    this.#initDom();
+    this.#initListeners();
+    window.LoadingBar = this;
+
+    // If document is still loading, start bar immediately for initial page boot
+    if (document.readyState === 'loading') {
+      this.start();
+    }
+    return this;
   }
 
   #initDom() {
@@ -50,11 +62,13 @@ export class TopLoadingBar {
       if (document.body) {
         document.body.prepend(el);
       } else {
+        const signal = this.controller?.signal;
         document.addEventListener('DOMContentLoaded', () => {
+          if (this.destroyed) return;
           if (!document.getElementById('top-loading-bar')) {
             document.body.prepend(el);
           }
-        }, { once: true });
+        }, signal ? { once: true, signal } : { once: true });
       }
     }
     this.container = el;
@@ -223,6 +237,9 @@ export class TopLoadingBar {
   }
 
   #initListeners() {
+    const signal = this.controller?.signal;
+    const opts = signal ? { signal } : undefined;
+
     // 1. Intercept internal navigational link clicks
     document.addEventListener('click', (e) => {
       // Ignore right clicks, middle clicks, and modifier-key clicks (new tab/window)
@@ -258,7 +275,7 @@ export class TopLoadingBar {
       } catch {
         // ignore invalid URL strings
       }
-    });
+    }, opts);
 
     // 2. Intercept normal form submissions
     document.addEventListener('submit', (e) => {
@@ -267,27 +284,27 @@ export class TopLoadingBar {
       if (form && (!form.target || form.target === '_self')) {
         this.start();
       }
-    });
+    }, opts);
 
     // 3. Browser pageshow (handles back/forward cache navigation restore)
     window.addEventListener('pageshow', (e) => {
       if (e.persisted) {
         this.done(true);
       }
-    });
+    }, opts);
 
     // 4. Dismiss any orphaned or lingering bar when returning to tab
     window.addEventListener('focus', () => {
       if (this.activeRequests <= 0) {
         this.done(true);
       }
-    });
+    }, opts);
 
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden && this.activeRequests <= 0) {
         this.done(true);
       }
-    });
+    }, opts);
 
     // 5. Complete initial document boot bar once window finishes loading
     if (document.readyState === 'complete') {
@@ -295,11 +312,16 @@ export class TopLoadingBar {
     } else {
       window.addEventListener('load', () => {
         this.done(true);
-      }, { once: true });
+      }, signal ? { once: true, signal } : { once: true });
     }
   }
 
   destroy() {
+    this.destroyed = true;
+    if (this.controller) {
+      this.controller.abort();
+      this.controller = null;
+    }
     clearInterval(this.trickleTimer);
     clearTimeout(this.safetyTimeout);
     clearTimeout(this.finishTimeout);
@@ -308,17 +330,20 @@ export class TopLoadingBar {
     this.safetyTimeout = null;
     this.finishTimeout = null;
     this.resetTimeout = null;
+    this.activeRequests = 0;
+    this.status = null;
+    if (typeof window !== 'undefined' && window.LoadingBar === this) {
+      delete window.LoadingBar;
+    }
   }
 }
 
-// Singleton instance
 export const loadingBar = new TopLoadingBar();
-export function mountLoadingBar() {
-  return { instance: loadingBar, destroy: () => loadingBar.destroy() };
-}
 
-if (typeof window !== 'undefined') {
-  window.LoadingBar = loadingBar;
+export function mountLoadingBar() {
+  const instance = new TopLoadingBar();
+  instance.mount();
+  return { instance, destroy: () => instance.destroy() };
 }
 
 export default loadingBar;

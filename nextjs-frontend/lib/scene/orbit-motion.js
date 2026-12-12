@@ -485,11 +485,12 @@ export function initOrbitMotion(env = globalThis) {
   }
 
   let scanPending = false;
+  let scanFrame = 0;
   const mutationObserver = document.body && typeof MutationObserver === 'function'
     ? new MutationObserver(records => {
       if (scanPending || !records.some(record => record.addedNodes.length || record.removedNodes.length)) return;
       scanPending = true;
-      requestAnimationFrame(() => { scanPending = false; scan(); });
+      scanFrame = requestAnimationFrame(() => { scanPending = false; scanFrame = 0; scan(); });
     })
     : null;
   mutationObserver?.observe?.(document.body, { childList: true, subtree: true });
@@ -542,14 +543,11 @@ export function initOrbitMotion(env = globalThis) {
       mutationObserver?.disconnect?.();
       observer?.disconnect?.();
       if (scrollFrame && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(scrollFrame);
+      if (scanFrame && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(scanFrame);
       if (sheenFrame && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(sheenFrame);
       if (window.__orbitMotion === handle) delete window.__orbitMotion;
     },
   };
   window.__orbitMotion = handle;
   return handle;
-}
-if (typeof window !== 'undefined' && typeof document !== 'undefined') {
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => initOrbitMotion(), { once: true });
-  else initOrbitMotion();
 }
