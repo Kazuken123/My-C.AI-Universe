@@ -19,6 +19,19 @@ const SAFE_3D_FILENAME = /^[a-zA-Z0-9_.-]+\.(vrm|glb)$/i;
 const ALLOWED_AVATAR_MIMES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
 const GLTF_BINARY_MAGIC = 0x46546c67; // 'glTF' little-endian
 
+export function stripEdgeSlashes(value) {
+  const str = String(value ?? '');
+  let start = 0;
+  let end = str.length;
+  while (start < end && str.charCodeAt(start) === 47) {
+    start += 1;
+  }
+  while (end > start && str.charCodeAt(end - 1) === 47) {
+    end -= 1;
+  }
+  return start === 0 && end === str.length ? str : str.slice(start, end);
+}
+
 /**
  * MediaAssetStore
  * Unified binary asset store for avatars, expressions, story media, voice audio, and Phase 2 3D models.
@@ -137,7 +150,7 @@ export class MediaAssetStore {
     if (requestedFilename) {
       safeRelPath = this.#normalizeRelPath(requestedFilename);
     } else if (filenamePrefix && typeof filenamePrefix === 'string') {
-      const cleanPrefix = filenamePrefix.trim().replace(/[^a-zA-Z0-9_/-]/g, '_').replace(/^\/+|\/+$/g, '');
+      const cleanPrefix = stripEdgeSlashes(filenamePrefix.trim().replace(/[^a-zA-Z0-9_/-]/g, '_'));
       safeRelPath = this.#normalizeRelPath(`${cleanPrefix}.${ext}`);
     } else {
       safeRelPath = `${prefix}_${Date.now()}_${crypto.randomBytes(8).toString('hex')}.${ext}`;
