@@ -200,11 +200,15 @@ export class ChatController extends BaseController {
 
   async updateChatMessage(req, res) {
     try {
+      const { content, selectedVariantIndex, isPinned, rating } = req.body || {};
       const result = await this.pipeline.updateMessage({
+        content,
+        selectedVariantIndex,
+        isPinned,
+        rating,
         userId: req.user ? req.user.id : null,
         sessionId: req.params.sessionId,
-        messageId: req.params.messageId,
-        ...req.body
+        messageId: req.params.messageId
       });
       return this.sendJson(res, result);
     } catch (error) {
@@ -230,11 +234,45 @@ export class ChatController extends BaseController {
     const sse = isStreaming ? createSseStreamWriter(res) : null;
 
     try {
+      const {
+        charId,
+        storyId,
+        sessionId,
+        messageId,
+        personaId,
+        provider,
+        reasoningLevel,
+        message,
+        memory,
+        regenerate,
+        previousResponse,
+        continue: isContinue,
+        autoPlay,
+        lastMessage,
+        excludeVariants,
+        isContinuation
+      } = req.body || {};
+
       const result = await this.pipeline.executeTurn(
         {
+          charId,
+          storyId,
+          sessionId,
+          messageId,
+          personaId,
+          provider,
+          reasoningLevel,
+          message,
+          memory,
+          regenerate,
+          previousResponse,
+          continue: isContinue,
+          autoPlay,
+          lastMessage,
+          excludeVariants,
+          isContinuation,
           user: req.user || null,
           userId: req.user ? req.user.id : null,
-          ...req.body,
           stream: isStreaming
         },
         {
@@ -277,10 +315,15 @@ export class ChatController extends BaseController {
 
   async updateSessionRelationship(req, res) {
     try {
+      const { affinity, trust, strain, relationshipStage, relationshipMood } = req.body || {};
       const result = await this.pipeline.updateRelationship({
+        affinity,
+        trust,
+        strain,
+        relationshipStage,
+        relationshipMood,
         userId: req.user ? req.user.id : null,
-        sessionId: req.params.sessionId,
-        ...req.body
+        sessionId: req.params.sessionId
       });
       return this.sendJson(res, result);
     } catch (error) {

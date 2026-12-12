@@ -149,7 +149,7 @@ export function Sidebar({
 
       {/* 2. Primary CTA: New Character */}
       <div className="sidebar-cta-wrap">
-        <Link href="/create" onClick={onMobileClose} className="btn-island btn-island-full" aria-label="Create a character">
+        <Link href="/create" onClick={onMobileClose} className="btn-island btn-island-full" aria-label="New Character">
           <span>New Character</span>
           <span className="btn-island-icon" aria-hidden="true">
             <i className="ph-light ph-arrow-up-right" />
@@ -175,7 +175,7 @@ export function Sidebar({
         >
           <i className="ph-light ph-compass" />
           <span>Discover</span>
-          <kbd className="nav-kbd">1</kbd>
+          <kbd className="nav-kbd" aria-hidden="true">1</kbd>
         </Link>
         <Link
           href="/stories"
@@ -204,7 +204,7 @@ export function Sidebar({
         >
           <i className="ph-light ph-sparkle" />
           <span>Studio</span>
-          <kbd className="nav-kbd">2</kbd>
+          <kbd className="nav-kbd" aria-hidden="true">2</kbd>
         </Link>
         <Link
           href="/chats"
@@ -216,7 +216,7 @@ export function Sidebar({
         >
           <i className="ph-light ph-chats-circle" />
           <span>Chats</span>
-          <kbd className="nav-kbd">3</kbd>
+          <kbd className="nav-kbd" aria-hidden="true">3</kbd>
         </Link>
         <Link
           href="/personas"
@@ -228,7 +228,7 @@ export function Sidebar({
         >
           <i className="ph-light ph-identification-card" />
           <span>Personas</span>
-          <kbd className="nav-kbd">4</kbd>
+          <kbd className="nav-kbd" aria-hidden="true">4</kbd>
         </Link>
         {user?.role === 'admin' && (
           <Link
@@ -455,7 +455,7 @@ export function Sidebar({
                 href="/auth"
                 onClick={onMobileClose}
                 className="btn-island btn-island-full auth-launch-btn"
-                aria-label="Sign in or register"
+                aria-label="Sign In / Register"
               >
                 <span>Sign In / Register</span>
                 <span className="btn-island-icon" aria-hidden="true">

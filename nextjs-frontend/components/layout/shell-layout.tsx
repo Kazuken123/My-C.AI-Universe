@@ -197,7 +197,7 @@ export function ShellLayout({ children }: { children: React.ReactNode }) {
           type="button"
           className="mobile-nav-tab"
           id="mobileNavMenuBtn"
-          aria-label="Open Workspace Menu"
+          aria-label="Menu, open workspace"
           aria-expanded={isMobileOpen}
           aria-controls="primary-navigation"
           onClick={() => setIsMobileOpen((prev) => !prev)}
