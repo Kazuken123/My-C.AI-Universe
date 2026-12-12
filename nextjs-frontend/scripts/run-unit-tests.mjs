@@ -21,7 +21,8 @@ const args = [
   ...(envMinLines > 0 ? [`--test-coverage-lines=${envMinLines}`] : []),
   '--test',
   'tests/unit/core.test.mjs',
-  'tests/unit/routes-and-lab.test.mjs'
+  'tests/unit/routes-and-lab.test.mjs',
+  'tests/unit/accent-contrast.test.mjs'
 ];
 
 const result = spawnSync(process.execPath, args, {
