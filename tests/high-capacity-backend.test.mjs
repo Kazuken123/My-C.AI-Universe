@@ -179,10 +179,75 @@ test('MemoryRateLimiter supports custom RateLimitStore and UpstashRedisRateLimit
 
   await limiter.middleware()({ ip: '1.2.3.4', headers: {} }, res, () => { nextCalled = true; });
   assert.equal(calls.length, 1);
+  assert.ok(calls[0].init.signal instanceof AbortSignal);
   assert.equal(nextCalled, false);
   assert.equal(statusCode, 429);
   assert.equal(headers['X-RateLimit-Remaining'], 0);
   assert.ok(body.retryAfter >= 1);
+});
+
+test('UpstashRedisRateLimitStore aborts stalled requests and falls back to MemoryRateLimitStore', async () => {
+  const { MemoryRateLimiter, UpstashRedisRateLimitStore } = await import('../backend/middlewares/security.js');
+
+  const signals = [];
+  const upstash = new UpstashRedisRateLimitStore({
+    url: 'https://upstash.example.com',
+    token: 'secret-token',
+    timeoutMs: 40,
+    fetchImpl: (_url, init) => {
+      signals.push(init?.signal);
+      return new Promise((_resolve, reject) => {
+        if (init?.signal?.aborted) {
+          reject(init.signal.reason || new DOMException('Aborted', 'AbortError'));
+          return;
+        }
+        const pendingSocket = setTimeout(() => {}, 10000);
+        init?.signal?.addEventListener('abort', () => {
+          clearTimeout(pendingSocket);
+          reject(init.signal.reason || new DOMException('Timed out', 'TimeoutError'));
+        }, { once: true });
+      });
+    }
+  });
+
+  const limiter = new MemoryRateLimiter({
+    name: 'test-stalled-upstash',
+    windowMs: 60000,
+    maxRequests: 1,
+    store: upstash
+  });
+
+  const runRequest = async () => {
+    let nextCalled = false;
+    let statusCode = 200;
+    let body = null;
+    const headers = {};
+    const res = {
+      setHeader(k, v) { headers[k] = v; },
+      status(c) { statusCode = c; return this; },
+      json(p) { body = p; return this; }
+    };
+    await limiter.middleware()({ ip: '9.8.7.6', headers: {} }, res, () => { nextCalled = true; });
+    return { nextCalled, statusCode, body, headers };
+  };
+
+  const startedAt = Date.now();
+  const first = await runRequest();
+  const elapsedMs = Date.now() - startedAt;
+
+  assert.equal(signals.length, 1);
+  assert.ok(signals[0] instanceof AbortSignal);
+  assert.equal(signals[0].aborted, true);
+  assert.equal(first.nextCalled, true);
+  assert.equal(first.statusCode, 200);
+  assert.equal(first.headers['X-RateLimit-Remaining'], 0);
+  assert.ok(elapsedMs < 1000, `Expected quick timeout fallback, took ${elapsedMs}ms`);
+
+  // Second request within the same window hits local MemoryRateLimitStore fallback limit
+  const second = await runRequest();
+  assert.equal(second.nextCalled, false);
+  assert.equal(second.statusCode, 429);
+  assert.ok(second.body.retryAfter >= 1);
 });
 
 test('BackgroundTaskRegistry drains active tasks and createApp serves /healthz with 0 DB queries', async () => {
