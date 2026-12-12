@@ -1,4 +1,5 @@
 import { dynamicLorebookResolver } from './dynamic-lorebook.js';
+import { withSyncSpan, OpenInferenceSpanKind } from '../../core/tracing.js';
 
 const MAX_DEPTH0_CHARS = 720;
 
@@ -236,15 +237,34 @@ export function compileStorySystemPrompt(story = {}, session = {}, context = {})
   // 6. DYNAMIC LOREBOOK & MEMORY CONTEXT
   let lorebookBlock = context.lorebookBlock;
   if (lorebookBlock === undefined) {
-    const loreResult = dynamicLorebookResolver.resolve({
-      entries: story.lorebooks || [],
-      cast,
-      storyConfig,
-      storyState,
-      userMsg: context.userMsg || '',
-      recentHistory: context.memory || context.recentHistory || [],
-      pinnedMessages: context.pinnedMessages || []
-    });
+    const loreResult = withSyncSpan(
+      'turn.lorebook_retrieval',
+      {
+        kind: OpenInferenceSpanKind.RETRIEVER,
+        attributes: {
+          'retrieval.mode': 'story_lorebook',
+          'story.id': story?.id,
+          'lorebook.total_entries': Array.isArray(story.lorebooks) ? story.lorebooks.length : 0
+        }
+      },
+      (loreSpan) => {
+        const resolved = dynamicLorebookResolver.resolve({
+          entries: story.lorebooks || [],
+          cast,
+          storyConfig,
+          storyState,
+          userMsg: context.userMsg || '',
+          recentHistory: context.memory || context.recentHistory || [],
+          pinnedMessages: context.pinnedMessages || []
+        });
+        loreSpan.setAttributes({
+          'retrieval.documents_count': Array.isArray(resolved?.entries) ? resolved.entries.length : 0,
+          'retrieval.triggered_lore_ids_count': Array.isArray(resolved?.lorebookIds) ? resolved.lorebookIds.length : 0,
+          'retrieval.dormant_cast_count': Array.isArray(resolved?.dormantCastIds) ? resolved.dormantCastIds.length : 0
+        });
+        return resolved;
+      }
+    );
     if (typeof context.onLorebookResolved === 'function') {
       context.onLorebookResolved(loreResult);
     }

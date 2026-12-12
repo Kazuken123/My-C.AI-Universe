@@ -2,6 +2,7 @@ import { aiGateway } from '../ai/index.js';
 import { ValidationError } from '../core/errors.js';
 import { relationshipService } from './relationship.service.js';
 import { mergeCanonOverrides, formatCanonOverrideLine } from '../ai/prompt/ensemble-prompt.js';
+import { withSpan, OpenInferenceSpanKind, SemanticConventions } from '../core/tracing.js';
 
 export const DIRECTOR_EFFORT_TIERS = ['off', 'low', 'medium', 'high'];
 export const ALLOWED_DIRECTOR_EFFORTS = new Set(DIRECTOR_EFFORT_TIERS);
@@ -942,6 +943,19 @@ export class StoryDirectorService {
     directorEffort = undefined,
     timeoutMs = undefined
   } = {}) {
+    return await withSpan(
+      'turn.plot_director',
+      {
+        kind: OpenInferenceSpanKind.CHAIN,
+        attributes: {
+          'story.id': story?.id,
+          'story.origin_type': story?.originType || 'original',
+          [SemanticConventions.SESSION_ID]: session?.id,
+          'director.auto_play': Boolean(autoPlay),
+          'director.slash_command': slashCommand?.command || undefined
+        }
+      },
+      async (dirSpan) => {
     const storyConfig = session?.storyConfig || {};
     const effort = resolveDirectorEffort(directorEffort, session, { mode: 'story' });
     const tier1 = this.runTier1Pacing(story, storyState ?? session?.narrativeState?.story ?? null, {
@@ -953,8 +967,19 @@ export class StoryDirectorService {
     });
 
     const nextState = tier1.storyState;
+    dirSpan.setAttributes({
+      'director.effort': effort,
+      'director.needs_director': Boolean(tier1.needsDirector),
+      'director.is_recap': Boolean(tier1.isRecap)
+    });
 
     if (tier1.isRecap) {
+      dirSpan.setAttributes({
+        'director.beat_type': 'recap',
+        'director.used_llm': false,
+        'director.fallback_used': false,
+        'director.activated_cast_count': 0
+      });
       const directive = slashCommand?.args
         ? `Answer the user's recap question using only established story facts without advancing the plot: ${slashCommand.args}\n${tier1.deterministicRecap}`
         : tier1.deterministicRecap;
@@ -1000,6 +1025,12 @@ export class StoryDirectorService {
         npcRoster,
         slashCommand
       });
+      dirSpan.setAttributes({
+        'director.beat_type': validated?.beatType || 'none',
+        'director.used_llm': false,
+        'director.fallback_used': false,
+        'director.activated_cast_count': Array.isArray(validated?.activatedCastIds) ? validated.activatedCastIds.length : 0
+      });
       return { storyState: nextState, directorBeat: validated, directorEffort: 'off' };
     }
 
@@ -1041,6 +1072,12 @@ export class StoryDirectorService {
         npcRoster,
         slashCommand
       });
+      dirSpan.setAttributes({
+        'director.beat_type': validated?.beatType || 'none',
+        'director.used_llm': false,
+        'director.fallback_used': false,
+        'director.activated_cast_count': Array.isArray(validated?.activatedCastIds) ? validated.activatedCastIds.length : 0
+      });
       return {
         storyState: nextState,
         directorBeat: validated,
@@ -1051,6 +1088,12 @@ export class StoryDirectorService {
 
     // `medium` tier respects Tier-1 pacing gate; `high` tier runs agenda-aware director every turn
     if (effort === 'medium' && !tier1.needsDirector) {
+      dirSpan.setAttributes({
+        'director.beat_type': 'none',
+        'director.used_llm': false,
+        'director.fallback_used': false,
+        'director.activated_cast_count': 0
+      });
       return { storyState: nextState, directorBeat: null, directorEffort: 'medium' };
     }
 
@@ -1062,6 +1105,7 @@ export class StoryDirectorService {
 
     const directorProvider = provider === 'ollama' ? 'ollama' : 'gemini';
     const effectiveTimeout = timeoutMs !== undefined ? Number(timeoutMs) : DIRECTOR_TIMEOUT_MS[effort];
+    const usedLlm = typeof this.ai?.generateStructured === 'function';
     const prompt = this.#buildDirectorPrompt({
       story,
       storyConfig,
@@ -1114,12 +1158,22 @@ export class StoryDirectorService {
       slashCommand
     });
 
+    dirSpan.setAttributes({
+      'director.provider': directorProvider,
+      'director.used_llm': usedLlm,
+      'director.fallback_used': fellBack,
+      'director.beat_type': validatedBeat?.beatType || 'none',
+      'director.activated_cast_count': Array.isArray(validatedBeat?.activatedCastIds) ? validatedBeat.activatedCastIds.length : 0
+    });
+
     return {
       storyState: nextState,
       directorBeat: validatedBeat,
       directorEffort: effort,
       fellBack
     };
+      }
+    );
   }
 
   /**
