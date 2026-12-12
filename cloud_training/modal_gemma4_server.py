@@ -12,6 +12,7 @@ Features:
 - Streaming and non-streaming responses
 """
 
+import hmac
 import os
 import time
 from typing import List, Optional, Dict, Any
@@ -52,7 +53,16 @@ class SamplingParams:
 
 BASE_MODEL = os.getenv("BASE_MODEL", "unsloth/gemma-4-31B-it-unsloth-bnb-4bit")
 MODEL_ID = os.getenv("HF_MODEL_ID", "Kazuken123/kana-arima-gemma4-thinking")
-API_KEY_SECRET = modal.Secret.from_name("gemma4-api-secret") if "gemma4-api-secret" in os.environ else modal.Secret.from_dict({"MODAL_API_KEY": os.getenv("MODAL_API_KEY", "universe-secret-key-2026")})
+def _resolve_api_key_secret():
+    if "MODAL_API_KEY" in os.environ:
+        modal_api_key = os.environ["MODAL_API_KEY"].strip()
+        if not modal_api_key:
+            raise RuntimeError("MODAL_API_KEY environment variable must not be empty")
+        return modal.Secret.from_dict({"MODAL_API_KEY": modal_api_key})
+    return modal.Secret.from_name("gemma4-api-secret")
+
+
+API_KEY_SECRET = _resolve_api_key_secret()
 
 # ---------------------------------------------------------------------------
 # 2. Serverless Inference Class with Co-located FastAPI Web Server
@@ -255,11 +265,13 @@ class Gemma4Inference:
         web_app = FastAPI(title="Gemma 4 Thinking OpenAI-Compatible API")
 
         def verify_auth(authorization: Optional[str] = Header(None)):
-            expected_key = os.environ.get("MODAL_API_KEY", "universe-secret-key-2026")
+            expected_key = os.environ.get("MODAL_API_KEY", "").strip()
+            if not expected_key:
+                raise HTTPException(status_code=503, detail="MODAL_API_KEY is not configured")
             if not authorization or not authorization.startswith("Bearer "):
                 raise HTTPException(status_code=401, detail="Missing or malformed Authorization header")
-            token = authorization.split("Bearer ")[1].strip()
-            if token != expected_key:
+            token = authorization[len("Bearer "):].strip()
+            if not token or not hmac.compare_digest(token, expected_key):
                 raise HTTPException(status_code=403, detail="Invalid API key")
             return token
 
