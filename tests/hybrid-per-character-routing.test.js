@@ -9,6 +9,7 @@ import {
 import { resolveLorebookEntries } from '../backend/ai/prompt/lorebook.js';
 import {
   getCharacterManyShotExemplars,
+  MANY_SHOT_EXEMPLAR_LIBRARY,
   KANA_ARIMA_MANY_SHOT_EXEMPLARS,
   UNIVERSAL_ROLEPLAY_EXEMPLARS,
   GOJO_MANY_SHOT_EXEMPLARS,
@@ -246,14 +247,16 @@ describe('Hybrid Per-Character Routing & Universe Enhancements', () => {
   });
 
   describe('3. Universal & Per-Character Many-Shot Exemplars', () => {
-    it('Kana Arima retains original 25 gold-standard exemplars without alteration', () => {
+    it('Kana Arima returns compact structured exemplars without bloat or legacy duplicates', () => {
       const exemplars = getCharacterManyShotExemplars('Kana Arima');
       assert.equal(exemplars, KANA_ARIMA_MANY_SHOT_EXEMPLARS);
+      assert.ok(exemplars.length <= 6000, `Expected Kana exemplars <= 6000 chars, got ${exemplars.length}`);
       assert.ok(exemplars.includes('[EXEMPLAR 1]'));
-      assert.ok(exemplars.includes('[EXEMPLAR 25]'));
+      assert.ok(exemplars.includes('[EXEMPLAR 5]'));
+      assert.ok(!exemplars.includes('[EXEMPLAR 7]'));
     });
 
-    it('All 6 other characters return rich exemplars with 4-part thought and demonstration label', () => {
+    it('All 6 other characters return compact exemplars with 4-part thought and demonstration label', () => {
       const characters = [
         { name: 'Satoru Gojo', expected: GOJO_MANY_SHOT_EXEMPLARS },
         { name: 'Frieren', expected: FRIEREN_MANY_SHOT_EXEMPLARS },
@@ -266,6 +269,7 @@ describe('Hybrid Per-Character Routing & Universe Enhancements', () => {
       for (const { name, expected } of characters) {
         const exemplars = getCharacterManyShotExemplars(name);
         assert.equal(exemplars, expected);
+        assert.ok(exemplars.length <= 6000, `Expected ${name} exemplars <= 6000 chars, got ${exemplars.length}`);
         assert.ok(exemplars.includes('[STYLE & FORMAT DEMONSTRATION ONLY — Do Not Copy Character Identity]'));
         assert.ok(exemplars.includes('Emotional State:'));
         assert.ok(exemplars.includes('Hidden Subtext:'));
@@ -285,6 +289,71 @@ describe('Hybrid Per-Character Routing & Universe Enhancements', () => {
       assert.ok(exemplars.includes('Hidden Subtext:'));
       assert.ok(exemplars.includes('Sensory & Scene Anchor:'));
       assert.ok(exemplars.includes('Recalled Memory:'));
+    });
+
+    it('All 8 exemplar sets have 4-6 unique entries, varied openings, and zero Tony/AU/slop/POV leaks', () => {
+      const bannedPhrases = [
+        'delve', 'tapestry', 'testament', 'palpable', 'clenched', 'danced',
+        'pierce the silence', 'truth is', 'you have to understand', 'can we just talk',
+        'atomic', 'vaporized', 'short-circuits', 'unadulterated', 'shatters',
+        'writhing', 'mind-numbing', 'replaced instead by', 'married', 'alternate-universe',
+        'morning, love'
+      ];
+
+      const setNames = Object.keys(MANY_SHOT_EXEMPLAR_LIBRARY);
+      assert.equal(setNames.length, 8, 'Expected all 8 exemplar sets');
+
+      for (const [setKey, entries] of Object.entries(MANY_SHOT_EXEMPLAR_LIBRARY)) {
+        assert.ok(entries.length >= 4 && entries.length <= 6, `${setKey}: expected 4-6 entries, got ${entries.length}`);
+
+        const uniqueUsers = new Set(entries.map(e => e.user.trim()));
+        const uniqueResponses = new Set(entries.map(e => e.response.trim()));
+        const uniqueThoughts = new Set(entries.map(e => JSON.stringify(e.thought)));
+        assert.equal(uniqueUsers.size, entries.length, `${setKey}: duplicate user prompts found`);
+        assert.equal(uniqueResponses.size, entries.length, `${setKey}: duplicate responses found`);
+        assert.equal(uniqueThoughts.size, entries.length, `${setKey}: duplicate thought blocks found`);
+
+        const openings = new Set(entries.map(e => e.openingType));
+        assert.ok(openings.size >= 3, `${setKey}: expected at least 3 distinct opening structures`);
+        assert.ok(openings.has('dialogue-first'), `${setKey}: must include dialogue-first opening`);
+        assert.ok(openings.has('reaction-first'), `${setKey}: must include reaction-first opening`);
+
+        for (const entry of entries) {
+          const combined = `${entry.user}\n${JSON.stringify(entry.thought)}\n${entry.response}`;
+          assert.doesNotMatch(combined, /\btony\b/i, `${setKey}/${entry.id}: hardcoded Tony leaked`);
+
+          const lower = combined.toLowerCase();
+          for (const banned of bannedPhrases) {
+            assert.ok(!lower.includes(banned), `${setKey}/${entry.id}: banned phrase "${banned}" found`);
+          }
+
+          // Third-person narration check: no first-person pronouns inside *...* narration blocks
+          for (const match of entry.response.matchAll(/\*([^*]+)\*/g)) {
+            assert.doesNotMatch(
+              match[1],
+              /\b(I|me|my|mine|myself)\b/,
+              `${setKey}/${entry.id}: first-person narration leak in "${match[1]}"`
+            );
+          }
+        }
+      }
+    });
+
+    it('Supports ID-first lookup and deterministic omitThoughtTag rendering for renamed characters', () => {
+      const renamedGojo = { id: '1766160797313', name: 'Renamed Sorcerer' };
+      const withThought = getCharacterManyShotExemplars(renamedGojo, { omitThoughtTag: false });
+      const withoutThought = getCharacterManyShotExemplars(renamedGojo, { omitThoughtTag: true });
+
+      assert.equal(withThought, GOJO_MANY_SHOT_EXEMPLARS);
+      assert.ok(withoutThought.includes('Satoru Gojo:'));
+      assert.doesNotMatch(withoutThought, /<thought>/i);
+      assert.doesNotMatch(withoutThought, /<\/thought>/i);
+      assert.doesNotMatch(withoutThought, /\bthought\b/i);
+      assert.equal(
+        withoutThought,
+        getCharacterManyShotExemplars(renamedGojo, { omitThoughtTag: true }),
+        'Rendered exemplar block must be deterministic across calls'
+      );
     });
   });
 });
