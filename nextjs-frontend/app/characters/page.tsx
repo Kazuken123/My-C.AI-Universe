@@ -5,6 +5,9 @@ import { CharacterCatalog } from '@/components/characters/character-catalog';
 export const metadata: Metadata = {
   title: 'Character Catalog',
   description: 'Explore autonomous canon characters and personas in My C.AI Universe.',
+  alternates: {
+    canonical: '/',
+  },
 };
 
 export default function CharactersPage() {

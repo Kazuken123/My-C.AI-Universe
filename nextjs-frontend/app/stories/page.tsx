@@ -7,6 +7,9 @@ export const metadata: Metadata = {
   title: 'Story Worlds',
   description:
     'Explore Wiki Universes with custom canon overrides and Original Story worlds powered by an autonomous ensemble Story Director.',
+  alternates: {
+    canonical: '/stories',
+  },
 };
 
 export default function StoriesPage() {

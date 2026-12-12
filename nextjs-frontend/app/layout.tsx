@@ -18,7 +18,15 @@ import { ShellLayout } from '@/components/layout/shell-layout';
 import { UniverseRuntime } from '@/components/layout/universe-runtime';
 import { APP_TITLE_NAME, APP_TITLE_TEMPLATE } from '@/lib/page-title';
 
+import { resolveSiteOrigin } from '../../shared/site-origin.js';
+
 export const metadata: Metadata = {
+  verification: { google: 'S1pYsR8abbu0k_LLGCiy3OBaROyg3qHZ2jylM-LTqJw' },
+  metadataBase: new URL(resolveSiteOrigin(
+    process.env.PUBLIC_BASE_URL,
+    process.env.NEXT_PUBLIC_SITE_URL,
+    process.env.RENDER_EXTERNAL_URL,
+  )),
   title: {
     default: APP_TITLE_NAME,
     template: APP_TITLE_TEMPLATE,

@@ -5,6 +5,11 @@ import { ProfileSetupView } from '@/components/profile/profile-setup-view';
 export const metadata: Metadata = {
   title: 'Profile & Persona Setup',
   description: 'Set up your display name, username handle, and active roleplay persona.',
+  alternates: { canonical: '/profile-setup' },
+  robots: {
+    index: false,
+    follow: false,
+  },
 };
 
 export default function ProfileSetupPage() {

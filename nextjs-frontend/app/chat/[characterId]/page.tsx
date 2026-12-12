@@ -13,10 +13,19 @@ export function generateStaticParams() {
   return [{ characterId: '_shell' }];
 }
 
-export const metadata: Metadata = {
-  title: 'Roleplay Scene',
-  description: 'Real-time streaming roleplay chat with autonomous AI persona.',
-};
+export function generateMetadata({ params }: ChatPageProps): Metadata {
+  const characterId = decodeURIComponent(params.characterId);
+  const canonical =
+    characterId === '_shell' ? '/chat' : `/chat/${encodeURIComponent(characterId)}`;
+
+  return {
+    title: 'Roleplay Scene',
+    description: 'Real-time streaming roleplay chat with autonomous AI persona.',
+    alternates: {
+      canonical,
+    },
+  };
+}
 
 export default function ChatPage({ params }: ChatPageProps) {
   return (

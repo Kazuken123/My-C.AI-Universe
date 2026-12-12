@@ -7,6 +7,11 @@ import { SavedChatsFrame } from '@/components/chat/saved-chats-frame';
 export const metadata: Metadata = {
   title: 'Narrative Chats',
   description: 'Manage and resume your saved chats across characters.',
+  alternates: { canonical: '/chats' },
+  robots: {
+    index: false,
+    follow: false,
+  },
 };
 
 export default function ChatsPage() {

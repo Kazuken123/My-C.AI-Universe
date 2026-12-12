@@ -6,6 +6,9 @@ export const metadata: Metadata = {
   title: 'Response Lab',
   description:
     'Explore character responses, choose what feels right, and build your private preference collection.',
+  alternates: {
+    canonical: '/response-lab',
+  },
 };
 
 export default function ResponseLabPage() {
