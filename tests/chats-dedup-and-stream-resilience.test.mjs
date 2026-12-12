@@ -220,6 +220,7 @@ describe('ChatController SSE early flush & keepalive cleanup', () => {
       {
         findById: async () => session,
         findAll: async () => [session],
+        findLatestForCharacter: async () => session,
         appendMessages: async () => {}
       },
       {

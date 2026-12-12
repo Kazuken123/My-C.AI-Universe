@@ -16,6 +16,7 @@ import {
 import { optionalAuth } from './middlewares/auth.js';
 import { logger, requestContextMiddleware } from './core/logger.js';
 import { backgroundTaskRegistry } from './core/background-tasks.js';
+import { initTracing, shutdownTracing } from './core/tracing.js';
 import {
   characterRepository,
   chatSessionRepository,
@@ -61,6 +62,7 @@ export class ApplicationServer {
 
   #initializeDatabase() {
     validateEnvironment();
+    initTracing();
     this.dbConnection.connect();
   }
 
@@ -414,6 +416,7 @@ export class ApplicationServer {
       this.httpServer = null;
     }
     await backgroundTaskRegistry.drain(5000);
+    await shutdownTracing();
     this.dbConnection.close();
   }
 }
