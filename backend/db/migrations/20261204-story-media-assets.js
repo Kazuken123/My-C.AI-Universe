@@ -26,31 +26,53 @@ export async function applyStoryMediaAssetsMigration(
       args: [R2_VERSION]
     });
     if (!r2Marker.rows.length) {
-      let allUploaded = true;
+      const filesToUpload = [];
+      let allFilesReady = true;
       for (const file of OSHI_FILES) {
         const fullPath = path.join(assetsDir, file);
-        if (!fs.existsSync(fullPath)) continue;
-        const buffer = fs.readFileSync(fullPath);
-        if (!buffer.length) continue;
-        const res = await r2.putObject({
-          key: `story/oshi-no-ko/${file}`,
-          buffer,
-          mimeType: 'image/webp'
-        });
-        if (!res?.success) {
-          allUploaded = false;
+        if (!fs.existsSync(fullPath) || !fs.statSync(fullPath).isFile()) {
+          allFilesReady = false;
           break;
         }
+        const buffer = fs.readFileSync(fullPath);
+        if (!buffer.length) {
+          allFilesReady = false;
+          break;
+        }
+        filesToUpload.push({ file, buffer });
       }
-      if (allUploaded) {
-        await raw.execute({
-          sql: "DELETE FROM media_assets WHERE filename LIKE 'story/oshi-no-ko/%'",
-          args: []
-        });
-        await raw.execute({
-          sql: 'INSERT INTO schema_migrations (name, applied_at) VALUES (?, ?) ON CONFLICT(name) DO NOTHING',
-          args: [R2_VERSION, new Date().toISOString()]
-        });
+
+      if (allFilesReady && filesToUpload.length === OSHI_FILES.length) {
+        let allUploaded = true;
+        for (const { file, buffer } of filesToUpload) {
+          const res = await r2.putObject({
+            key: `story/oshi-no-ko/${file}`,
+            buffer,
+            mimeType: 'image/webp'
+          });
+          if (res?.success !== true) {
+            allUploaded = false;
+            break;
+          }
+        }
+
+        if (allUploaded) {
+          const tx = await raw.transaction('write');
+          try {
+            await tx.execute({
+              sql: "DELETE FROM media_assets WHERE filename LIKE 'story/oshi-no-ko/%'",
+              args: []
+            });
+            await tx.execute({
+              sql: 'INSERT INTO schema_migrations (name, applied_at) VALUES (?, ?) ON CONFLICT(name) DO NOTHING',
+              args: [R2_VERSION, new Date().toISOString()]
+            });
+            await tx.commit();
+          } catch (error) {
+            await tx.rollback().catch(() => {});
+            throw error;
+          }
+        }
       }
     }
     return;

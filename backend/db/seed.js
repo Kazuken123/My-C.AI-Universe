@@ -14,24 +14,32 @@ export async function seedInitialCharactersIfEmpty(raw, { seedSqlPath = DEFAULT_
     return { seeded: 0 };
   }
 
-  const countRes = await raw.execute('SELECT COUNT(*) AS count FROM characters');
-  const count = Number(countRes.rows[0]?.count || 0);
-  if (count > 0) {
-    return { seeded: 0 };
+  const tx = await raw.transaction('write');
+  try {
+    const countRes = await tx.execute('SELECT COUNT(*) AS count FROM characters');
+    const count = Number(countRes.rows[0]?.count || 0);
+    if (count > 0) {
+      await tx.rollback().catch(() => {});
+      return { seeded: 0 };
+    }
+
+    const seedSql = fs.readFileSync(seedSqlPath, 'utf8');
+    await tx.executeMultiple(seedSql);
+
+    const rowsRes = await tx.execute('SELECT * FROM characters');
+    for (const row of rowsRes.rows) {
+      const compiled = compileCharacterSystemPrompt(row);
+      await tx.execute({
+        sql: 'UPDATE characters SET system_prompt = ? WHERE id = ?',
+        args: [compiled, row.id]
+      });
+    }
+
+    await tx.commit();
+    console.log(`[SQL DB] Initialized schema and seeded ${rowsRes.rows.length} characters into database`);
+    return { seeded: rowsRes.rows.length };
+  } catch (error) {
+    await tx.rollback().catch(() => {});
+    throw error;
   }
-
-  const seedSql = fs.readFileSync(seedSqlPath, 'utf8');
-  await raw.executeMultiple(seedSql);
-
-  const rowsRes = await raw.execute('SELECT * FROM characters');
-  for (const row of rowsRes.rows) {
-    const compiled = compileCharacterSystemPrompt(row);
-    await raw.execute({
-      sql: 'UPDATE characters SET system_prompt = ? WHERE id = ?',
-      args: [compiled, row.id]
-    });
-  }
-
-  console.log(`[SQL DB] Initialized schema and seeded ${rowsRes.rows.length} characters into database`);
-  return { seeded: rowsRes.rows.length };
 }
