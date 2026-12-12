@@ -12,12 +12,21 @@ export function generateStaticParams() {
   return [{ storyId: '_shell' }];
 }
 
-export const metadata: Metadata = {
-  title: 'Ensemble Story Scene · My C.AI Universe',
-  description:
-    'Real-time multi-character interactive story powered by the Hybrid Two-Tier Story Director and live World State HUD.',
-  robots: { index: false, follow: false },
-};
+export function generateMetadata({ params }: StoryChatPageProps): Metadata {
+  const storyId = decodeURIComponent(params.storyId);
+  const canonical =
+    storyId === '_shell' ? '/chat/story' : `/chat/story/${encodeURIComponent(storyId)}`;
+
+  return {
+    title: 'Ensemble Story Scene · My C.AI Universe',
+    description:
+      'Real-time multi-character interactive story powered by the Hybrid Two-Tier Story Director and live World State HUD.',
+    robots: { index: false, follow: false },
+    alternates: {
+      canonical,
+    },
+  };
+}
 
 export default function StoryChatPage({ params }: StoryChatPageProps) {
   return (

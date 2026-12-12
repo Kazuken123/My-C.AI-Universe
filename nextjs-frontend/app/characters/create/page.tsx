@@ -6,6 +6,9 @@ import StudioLoading from './loading';
 export const metadata: Metadata = {
   title: 'Character Studio · My C.AI Universe',
   description: 'Design and synthesize autonomous roleplay characters with relational SQL persistence.',
+  alternates: {
+    canonical: '/create',
+  },
 };
 
 
