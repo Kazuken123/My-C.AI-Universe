@@ -424,10 +424,6 @@ Return STRICT JSON with the following keys:
 export const GeminiProvider = GeminiPort;
 export const geminiProvider = new GeminiPort();
 
-export async function chatWithGemini(character, userMsg, memory = null, options = {}) {
-  return geminiProvider.generateChat(character, userMsg, memory, options);
-}
-
 export async function generateCharacterFromConcept(concept) {
   return geminiProvider.generateCharacterProfile(concept);
 }

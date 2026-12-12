@@ -38,7 +38,3 @@ export const aiGateway = new AIGateway({
 });
 
 export const aiOrchestrator = aiGateway;
-
-export async function chatWithAI(character, userMsg, memory = null, options = {}) {
-  return aiGateway.chat(character, userMsg, memory, options);
-}

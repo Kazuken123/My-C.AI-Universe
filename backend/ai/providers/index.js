@@ -1,11 +1,10 @@
-export { OllamaPort, OllamaProvider, ollamaProvider, chatWithOllama } from './ollama.js';
-export { GeminiPort, GeminiProvider, geminiProvider, chatWithGemini, generateCharacterFromConcept } from './gemini.js';
-export { ModalGemmaPort, ModalGemmaProvider, modalGemmaProvider, chatWithModalGemma } from './modalGemma.js';
+export { OllamaPort, OllamaProvider, ollamaProvider } from './ollama.js';
+export { GeminiPort, GeminiProvider, geminiProvider, generateCharacterFromConcept } from './gemini.js';
+export { ModalGemmaPort, ModalGemmaProvider, modalGemmaProvider } from './modalGemma.js';
 export {
   ColabGlmPort,
   ColabGlmProvider,
   colabGlmProvider,
-  chatWithColabGlm,
   GLM_REASONING_LEVELS,
   normalizeReasoningLevel,
   stripThinkingTags,

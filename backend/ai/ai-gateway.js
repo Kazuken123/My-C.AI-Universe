@@ -545,6 +545,62 @@ export class AIGateway {
     );
   }
 
+  async #generateRaw({
+    provider = 'gemini',
+    task = 'chat',
+    model,
+    modelOverride,
+    prompt,
+    contents,
+    systemInstruction,
+    schema,
+    temperature,
+    maxOutputTokens,
+    timeout,
+    signal,
+    requireComplete,
+    capabilityLabel = 'raw generation',
+    spanName = 'llm.generate_raw',
+    invocationParameters,
+    parseResponse
+  } = {}) {
+    const targetProvider = normalizeProvider(provider, this.providers.size > 0 ? [...this.providers.keys()] : ALLOWED_PROVIDERS);
+    const port = this.providers.get(targetProvider);
+    if (!port || typeof port.generateRaw !== 'function') {
+      throw new AIError(`Provider '${targetProvider}' does not support ${capabilityLabel}`, 500);
+    }
+    const targetModel = model || resolveModel({ provider: targetProvider, task, modelOverride });
+    const timeoutMs = timeout || defaultTimeoutFor(targetProvider);
+    return await withSpan(
+      spanName,
+      {
+        kind: OpenInferenceSpanKind.LLM,
+        attributes: {
+          [SemanticConventions.LLM_PROVIDER]: targetProvider,
+          [SemanticConventions.LLM_MODEL_NAME]: targetModel,
+          'llm.task': task,
+          [SemanticConventions.LLM_INVOCATION_PARAMETERS]: JSON.stringify(invocationParameters)
+        }
+      },
+      async (llmSpan) => {
+        const raw = await port.generateRaw({
+          model: targetModel,
+          prompt,
+          contents,
+          systemInstruction,
+          schema,
+          temperature,
+          maxOutputTokens,
+          timeout: timeoutMs,
+          signal,
+          ...(requireComplete !== undefined ? { requireComplete } : {}),
+          safetySettings: PERMISSIVE_SAFETY_SETTINGS
+        });
+        return parseResponse(raw, llmSpan);
+      }
+    );
+  }
+
   async generateText({
     provider = 'gemini',
     task = 'chat',
@@ -560,43 +616,29 @@ export class AIGateway {
     signal,
     requireComplete = false
   } = {}) {
-    const targetProvider = normalizeProvider(provider, this.providers.size > 0 ? [...this.providers.keys()] : ALLOWED_PROVIDERS);
-    const port = this.providers.get(targetProvider);
-    if (!port || typeof port.generateRaw !== 'function') {
-      throw new AIError(`Provider '${targetProvider}' does not support raw generation`, 500);
-    }
-    const targetModel = model || resolveModel({ provider: targetProvider, task, modelOverride });
-    const timeoutMs = timeout || defaultTimeoutFor(targetProvider);
-    return await withSpan(
-      'llm.generate_text',
-      {
-        kind: OpenInferenceSpanKind.LLM,
-        attributes: {
-          [SemanticConventions.LLM_PROVIDER]: targetProvider,
-          [SemanticConventions.LLM_MODEL_NAME]: targetModel,
-          'llm.task': task,
-          [SemanticConventions.LLM_INVOCATION_PARAMETERS]: JSON.stringify({ temperature, maxOutputTokens })
-        }
-      },
-      async (llmSpan) => {
-        const raw = await port.generateRaw({
-          model: targetModel,
-          prompt,
-          contents,
-          systemInstruction,
-          schema,
-          temperature,
-          maxOutputTokens,
-          timeout: timeoutMs,
-          signal,
-          requireComplete,
-          safetySettings: PERMISSIVE_SAFETY_SETTINGS
-        });
+    return this.#generateRaw({
+      provider,
+      task,
+      model,
+      modelOverride,
+      prompt,
+      contents,
+      systemInstruction,
+      schema,
+      temperature,
+      maxOutputTokens,
+      timeout,
+      signal,
+      requireComplete,
+      capabilityLabel: 'raw generation',
+      spanName: 'llm.generate_text',
+      invocationParameters: { temperature, maxOutputTokens },
+      parseResponse: (raw, llmSpan) => {
         const trimmed = typeof raw === 'string' ? raw.trim() : '';
         llmSpan.setAttribute('llm.output_chars', trimmed.length);
         return trimmed;
       }
-    );
+    });
   }
 
   async generateStructured({
@@ -613,37 +655,23 @@ export class AIGateway {
     timeout,
     signal
   } = {}) {
-    const targetProvider = normalizeProvider(provider, this.providers.size > 0 ? [...this.providers.keys()] : ALLOWED_PROVIDERS);
-    const port = this.providers.get(targetProvider);
-    if (!port || typeof port.generateRaw !== 'function') {
-      throw new AIError(`Provider '${targetProvider}' does not support structured generation`, 500);
-    }
-    const targetModel = model || resolveModel({ provider: targetProvider, task, modelOverride });
-    const timeoutMs = timeout || defaultTimeoutFor(targetProvider);
-    return await withSpan(
-      'llm.generate_structured',
-      {
-        kind: OpenInferenceSpanKind.LLM,
-        attributes: {
-          [SemanticConventions.LLM_PROVIDER]: targetProvider,
-          [SemanticConventions.LLM_MODEL_NAME]: targetModel,
-          'llm.task': task,
-          [SemanticConventions.LLM_INVOCATION_PARAMETERS]: JSON.stringify({ temperature, maxOutputTokens, structured: true })
-        }
-      },
-      async (llmSpan) => {
-        const raw = await port.generateRaw({
-          model: targetModel,
-          prompt,
-          contents,
-          systemInstruction,
-          schema,
-          temperature,
-          maxOutputTokens,
-          timeout: timeoutMs,
-          signal,
-          safetySettings: PERMISSIVE_SAFETY_SETTINGS
-        });
+    return this.#generateRaw({
+      provider,
+      task,
+      model,
+      modelOverride,
+      prompt,
+      contents,
+      systemInstruction,
+      schema,
+      temperature,
+      maxOutputTokens,
+      timeout,
+      signal,
+      capabilityLabel: 'structured generation',
+      spanName: 'llm.generate_structured',
+      invocationParameters: { temperature, maxOutputTokens, structured: true },
+      parseResponse: (raw, llmSpan) => {
         const rawStr = String(raw || '').trim();
         llmSpan.setAttribute('llm.output_chars', rawStr.length);
         const fenced = rawStr.match(/```(?:json)?\s*([\s\S]*?)```/i);
@@ -664,7 +692,7 @@ export class AIGateway {
           throw parseErr;
         }
       }
-    );
+    });
   }
 
   #pumpQueue() {
@@ -774,5 +802,3 @@ export class AIGateway {
     return pool[Math.floor(Math.random() * pool.length)];
   }
 }
-
-export const aiGateway = new AIGateway();
