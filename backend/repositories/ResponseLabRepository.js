@@ -32,10 +32,17 @@ export class ResponseLabRepository {
     if (!row) throw new NotFoundError('Trial not found');
     return trialFromRow(row);
   }
-  async reviewedForPreferences({ userId, characterId, personaId }) {
-    if (!userId || !characterId) return [];
+  async reviewedForPreferences({ userId, characterId = null, personaId = null } = {}) {
+    if (!userId) return [];
     // Project only reviewed writing examples. Full trial payloads contain large prompts,
     // private story inputs and unused candidates that must not become preference evidence.
+    const characterFilter = characterId
+      ? `AND json_extract(t.payload_json, '$.context.character.id') = ?
+        AND COALESCE(json_extract(t.payload_json, '$.context.persona.id'), '') = ?`
+      : '';
+    const params = characterId
+      ? [userId, userId, characterId, personaId || '']
+      : [userId, userId];
     const rows = await this.db.prepare(`
       SELECT t.id AS trialId, json_extract(b.value, '$.id') AS batchId,
         json_extract(t.payload_json, '$.contextHash') AS contextHash,
@@ -55,12 +62,11 @@ export class ResponseLabRepository {
       JOIN response_labs l ON l.id = t.lab_id AND l.user_id = t.user_id
       JOIN json_each(t.payload_json, '$.batches') b
       WHERE t.user_id = ? AND l.user_id = ?
-        AND json_extract(t.payload_json, '$.context.character.id') = ?
-        AND COALESCE(json_extract(t.payload_json, '$.context.persona.id'), '') = ?
+        ${characterFilter}
         AND json_type(b.value, '$.feedback') = 'object'
       ORDER BY json_extract(b.value, '$.feedback.reviewedAt') DESC, t.created_at DESC, CAST(b.key AS INTEGER) DESC
       LIMIT 60
-    `).all(userId, userId, characterId, personaId || '');
+    `).all(...params);
     return rows.flatMap(({ feedback_json, candidates_json, ...row }) => {
       try { return [{ ...row, feedback: JSON.parse(feedback_json), candidates: JSON.parse(candidates_json) }]; }
       catch { return []; }

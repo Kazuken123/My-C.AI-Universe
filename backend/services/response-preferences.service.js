@@ -27,6 +27,12 @@ function validatedReview(row) {
   return { row, complete, feedback };
 }
 
+const MAX_PREFERENCES_CHARS = 2400;
+const MAX_ACCEPTED_TEXT = 320;
+const MAX_REJECTED_TEXT = 240;
+const MAX_PROMPT_TEXT = 160;
+const MAX_SETUP_TEXT = 160;
+
 function combineReviews(reviews) {
   const latest = reviews[0].row;
   const seen = new Set(), accepted = [], rejected = [];
@@ -38,7 +44,7 @@ function combineReviews(reviews) {
       const key = originalLength <= candidate.text.length ? `text:${candidate.text}` : `id:${id}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      const positive = feedback.accepted.includes(id), max = positive ? 1200 : 800;
+      const positive = feedback.accepted.includes(id), max = positive ? MAX_ACCEPTED_TEXT : MAX_REJECTED_TEXT;
       const example = { id, text: clip(candidate.text, max), truncated: originalLength > max,
         trialId: row.trialId, batchId: row.batchId, reviewedAt: feedback.reviewedAt,
         ...(positive ? { favorite: id === feedback.favorite } : {}) };
@@ -48,26 +54,41 @@ function combineReviews(reviews) {
   accepted.sort((a, b) => Number(b.favorite) - Number(a.favorite) || Date.parse(b.reviewedAt) - Date.parse(a.reviewedAt));
   return {
     trialId: latest.trialId, batchId: latest.batchId, contextHash: latest.contextHash, reviewedAt: latest.feedback.reviewedAt,
-    prompt: clip(latest.prompt, 600), setup: clip(latest.setup, 700), stage: normalizeRelationshipStage(latest.stage), mood: latest.mood || 'Calm',
+    prompt: clip(latest.prompt, MAX_PROMPT_TEXT), setup: clip(latest.setup, MAX_SETUP_TEXT), stage: normalizeRelationshipStage(latest.stage), mood: latest.mood || 'Calm',
     accepted: accepted.slice(0, 2), rejected: rejected.slice(0, 1), noneFit: accepted.length === 0,
     acceptedIds: accepted.map(c => c.id), rejectedIds: rejected.map(c => c.id), favoriteId: accepted.find(c => c.favorite)?.id || null,
     reviewedBatchCount: reviews.length
   };
 }
 
+function fitWithinBudget(group, maxChars = MAX_PREFERENCES_CHARS) {
+  if (JSON.stringify([group]).length <= maxChars) return group;
+  const compact = {
+    ...group,
+    prompt: clip(group.prompt, 100),
+    setup: clip(group.setup, 100),
+    accepted: group.accepted.slice(0, 1).map(ex => ({
+      ...ex,
+      text: clip(ex.text, 220),
+      truncated: ex.truncated || ex.text.length > 220
+    })),
+    rejected: group.rejected.slice(0, 1).map(ex => ({
+      ...ex,
+      text: clip(ex.text, 160),
+      truncated: ex.truncated || ex.text.length > 160
+    }))
+  };
+  return JSON.stringify([compact]).length <= maxChars ? compact : null;
+}
+
 export class ResponsePreferencesService {
   constructor(repo = responseLabRepository) { this.repo = repo; }
 
-  async forContext({ userId, characterId, personaId, stage, mood, message, setup } = {}) {
-    if (!userId || !characterId || !stage) return null;
-    const rows = await this.repo.reviewedForPreferences({ userId, characterId, personaId });
+  #selectBudgetedGroups(rows, { message = '', setup = '' } = {}) {
     const query = tokens(message), scene = tokens(setup);
     const contexts = new Map();
     const groups = [];
-    const matches = rows.filter(row => normalizeRelationshipStage(row.stage) === normalizeRelationshipStage(stage) &&
-      CONFLICT_MOODS.has(row.mood) === CONFLICT_MOODS.has(mood))
-      .sort((a, b) => Date.parse(b.feedback?.reviewedAt || '') - Date.parse(a.feedback?.reviewedAt || ''));
-    for (const row of matches) {
+    for (const row of rows) {
       const review = validatedReview(row);
       if (!review) continue;
       const recent = contexts.get(row.contextHash) || [];
@@ -82,12 +103,29 @@ export class ResponsePreferencesService {
     groups.sort((a, b) => b.score - a.score || Date.parse(b.group.reviewedAt) - Date.parse(a.group.reviewedAt));
     const selected = [];
     for (const { group } of groups) {
-      if (JSON.stringify([...selected, group]).length > 9500) continue;
-      selected.push(group);
-      if (selected.length === 2) break;
+      const fitted = fitWithinBudget(group, MAX_PREFERENCES_CHARS);
+      if (!fitted) continue;
+      selected.push(fitted);
+      if (selected.length === 1) break;
     }
     if (!selected.length) return null;
     return { version: 'reviewed-examples-v1', fingerprint: createHash('sha256').update(JSON.stringify(selected)).digest('hex'), groups: selected };
+  }
+
+  async forContext({ userId, characterId, personaId, stage, mood, message, setup } = {}) {
+    if (!userId || !characterId || !stage) return null;
+    const rows = await this.repo.reviewedForPreferences({ userId, characterId, personaId });
+    const matches = rows.filter(row => normalizeRelationshipStage(row.stage) === normalizeRelationshipStage(stage) &&
+      CONFLICT_MOODS.has(row.mood) === CONFLICT_MOODS.has(mood))
+      .sort((a, b) => Date.parse(b.feedback?.reviewedAt || '') - Date.parse(a.feedback?.reviewedAt || ''));
+    return this.#selectBudgetedGroups(matches, { message, setup });
+  }
+
+  async forUser({ userId, message = '', setup = '' } = {}) {
+    if (!userId) return null;
+    const rows = await this.repo.reviewedForPreferences({ userId });
+    const sorted = [...rows].sort((a, b) => Date.parse(b.feedback?.reviewedAt || '') - Date.parse(a.feedback?.reviewedAt || ''));
+    return this.#selectBudgetedGroups(sorted, { message, setup });
   }
 }
 
