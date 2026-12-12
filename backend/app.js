@@ -1,5 +1,6 @@
 import express from 'express';
 import cors from 'cors';
+import { rateLimit } from 'express-rate-limit';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -110,6 +111,19 @@ export class ApplicationServer {
     ], authRateLimiter.middleware());
 
     // Apply global rate limiting and sensitive AI limiter
+    const testRateScale = process.env.NODE_ENV === 'test'
+      ? Math.max(1, Math.min(100, Number(process.env.TEST_RATE_LIMIT_MULTIPLIER) || 1))
+      : 1;
+    const apiRateLimiter = rateLimit({
+      windowMs: 60 * 1000,
+      limit: (process.env.NODE_ENV === 'test' ? 10000 : 120) * testRateScale,
+      standardHeaders: 'draft-7',
+      legacyHeaders: false,
+      message: {
+        error: 'API rate limit exceeded. Please wait a moment before sending more requests.'
+      }
+    });
+    this.app.use('/api', apiRateLimiter);
     this.app.use('/api', globalRateLimiter.middleware());
     this.app.use([
       '/api/chat',
@@ -221,6 +235,21 @@ export class ApplicationServer {
         return next();
       }).catch(next);
     };
+
+    const webRateLimiter = rateLimit({
+      windowMs: 60 * 1000,
+      limit: process.env.NODE_ENV === 'test' ? 10000 : 300,
+      standardHeaders: 'draft-7',
+      legacyHeaders: false,
+      message: {
+        error: {
+          message: 'Too many requests. Please wait a moment before trying again.',
+          code: 429
+        }
+      }
+    });
+
+    this.app.use(webRateLimiter);
 
     this.app.use((req, res, next) => {
       const normalizedPath = path.posix
