@@ -6,6 +6,9 @@ export const metadata: Metadata = {
   title: 'Story Studio · My C.AI Universe',
   description:
     'Import a fandom/Wikipedia universe and alter canon events freely, or architect an original ensemble story world step by step.',
+  alternates: {
+    canonical: '/stories/create',
+  },
 };
 
 export default function CreateStoryPage() {

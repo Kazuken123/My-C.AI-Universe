@@ -71,10 +71,25 @@ jobs:
         env:
           STRIX_LLM: ${{ secrets.STRIX_LLM || 'gemini/gemini-2.5-flash' }}
           LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          SCAN_MODE: ${{ inputs.scan_mode || 'quick' }}
+          MAX_BUDGET: ${{ inputs.max_budget || '5' }}
         run: |
+          case "$SCAN_MODE" in
+            quick|standard|deep) ;;
+            *)
+              echo "Error: Invalid scan_mode '$SCAN_MODE'. Must be one of: quick, standard, deep." >&2
+              exit 1
+              ;;
+          esac
+
+          if [[ ! "$MAX_BUDGET" =~ ^[0-9]+([.][0-9]+)?$ ]] || [[ "$MAX_BUDGET" =~ ^0+([.]0+)?$ ]]; then
+            echo "Error: Invalid max_budget '$MAX_BUDGET'. Must be a positive number (e.g., 5 or 2.50)." >&2
+            exit 1
+          fi
+
           export PATH="$HOME/.local/bin:$PATH"
           set +e
-          strix -n -t ./ --scan-mode "${{ inputs.scan_mode || 'quick' }}" --max-budget "${{ inputs.max_budget || '5' }}"
+          strix -n -t ./ --scan-mode "$SCAN_MODE" --max-budget "$MAX_BUDGET"
           exit_code=$?
           echo "exit_code=$exit_code" >> "$GITHUB_OUTPUT"
           exit "$exit_code"
