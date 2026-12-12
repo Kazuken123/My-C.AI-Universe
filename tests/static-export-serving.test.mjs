@@ -58,13 +58,23 @@ test('Express serves a Next.js static export with clean URLs, aliases, 404 page,
     assert.match(home.csp, /https:\/\/api\.fontshare\.com/);
     assert.match(home.csp, /https:\/\/cdn\.fontshare\.com/);
 
+    const seoDirectoryPages = [
+      ['/stories', /Stories Page/],
+      ['/stories?id=oshi-no-ko', /Stories Page/],
+      ['/characters', /Characters Page/]
+    ];
+    for (const [route, expectedPattern] of seoDirectoryPages) {
+      const res = await page(route);
+      assert.equal(res.status, 200, `Expected 200 on ${route}`);
+      assert.match(res.body, expectedPattern);
+      assert.match(res.body, /rel="canonical"/);
+      assert.equal(res.robotsTag, null, `Expected no X-Robots-Tag on public route ${route}`);
+    }
+
     const publicPages = [
-      ['/stories', '<html>Stories Page</html>'],
-      ['/stories?id=oshi-no-ko', '<html>Stories Page</html>'],
       ['/stories/create', '<html>Story Create Page</html>'],
       ['/chat?id=kana', '<html>Chat Page</html>'],
-      ['/chat/story?id=oshi', '<html>Story Chat Page</html>'],
-      ['/characters', '<html>Characters Page</html>'],
+      ['/chat/story?id=oshi', '<html>Story Chat Page</html>']
     ];
     for (const [route, expectedBody] of publicPages) {
       const res = await page(route);
@@ -132,9 +142,9 @@ test('Express serves a Next.js static export with clean URLs, aliases, 404 page,
     assert.equal(deepStoryChat.status, 302);
     assert.equal(deepStoryChat.location, '/chat/story?id=oshi-no-ko&session=s1');
 
-    const deepStoryLobby = await page('/stories/oshi-no-ko');
-    assert.equal(deepStoryLobby.status, 302);
-    assert.equal(deepStoryLobby.location, '/stories?id=oshi-no-ko');
+    const missingStoryLobby = await page('/stories/nonexistent-story-id');
+    assert.equal(missingStoryLobby.status, 404);
+    assert.equal(missingStoryLobby.body, '<html>Not Found Page</html>');
 
     const missing = await page('/does-not-exist');
     assert.equal(missing.status, 404);

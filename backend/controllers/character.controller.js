@@ -5,6 +5,7 @@ import { wikiScraperService } from '../services/wiki.service.js';
 import { memoryService } from '../services/memory.service.js';
 import { geminiProvider } from '../ai/providers/index.js';
 import { imageGenerationService } from '../services/image-generation.service.js';
+import { seoHtmlService } from '../services/seo-html.service.js';
 import { ValidationError, NotFoundError } from '../core/errors.js';
 import { AuthService } from '../services/auth.service.js';
 
@@ -119,6 +120,7 @@ export class CharacterController extends BaseController {
         await this.memoryService.addMemory(character.initial_memory, character.id, 'wiki');
       }
 
+      seoHtmlService.invalidateCharacter(character.id);
       return this.sendJson(res, character.toJSON(), 201);
     } catch (error) {
       return this.handleError(res, error, 'Failed to create character');
@@ -196,6 +198,7 @@ export class CharacterController extends BaseController {
       character.validate();
       character.recompilePrompt();
       await this.repository.save(character);
+      seoHtmlService.invalidateCharacter(character.id);
 
       return this.sendJson(res, character.toJSON());
     } catch (error) {
@@ -216,6 +219,7 @@ export class CharacterController extends BaseController {
       }
 
       await this.repository.deleteById(req.params.id);
+      seoHtmlService.invalidateCharacter(req.params.id);
       return this.sendJson(res, { success: true, deletedId: req.params.id });
     } catch (error) {
       return this.handleError(res, error, 'Failed to delete character');
@@ -228,6 +232,7 @@ export class CharacterController extends BaseController {
       if (!result) {
         throw new NotFoundError('Character not found');
       }
+      seoHtmlService.invalidateCharacter(req.params.id);
       return this.sendJson(res, result);
     } catch (error) {
       return this.handleError(res, error, 'Failed to like character');

@@ -8,6 +8,7 @@ import { initUniverseScenes } from '@/lib/scene/universe-scene';
 
 export function UniverseRuntime() {
   useEffect(() => {
+    document.querySelectorAll('[data-ssr-seo-preview]').forEach((node) => node.remove());
     const motion = initOrbitMotion();
     const ambient = mountAmbientCanvas();
     const bar = mountLoadingBar();
