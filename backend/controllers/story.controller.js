@@ -320,11 +320,18 @@ export class StoryController extends BaseController {
       if (!req.user?.id) {
         return this.sendError(res, 'Authentication required to like a story', 401);
       }
+      const story = await this.repository.findById(req.params.id);
+      if (!story || (story.visibility === 'draft' && !story.canModify(req.user))) {
+        throw new NotFoundError('Story not found');
+      }
       const hasExplicit = req.body && typeof req.body.liked === 'boolean';
+      const allowDraft = story.canModify(req.user);
       const result = await this.repository.toggleUserLikeAtomic(
         req.params.id,
         req.user.id,
-        hasExplicit ? req.body.liked : null
+        hasExplicit ? req.body.liked : null,
+        null,
+        { allowDraft }
       );
       if (!result) {
         throw new NotFoundError('Story not found');
