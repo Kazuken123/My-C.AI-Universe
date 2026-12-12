@@ -17,7 +17,14 @@ import { AmbientCanvas } from '@/components/layout/ambient-canvas';
 import { ShellLayout } from '@/components/layout/shell-layout';
 import { UniverseRuntime } from '@/components/layout/universe-runtime';
 
+import { resolveSiteOrigin } from '../../shared/site-origin.js';
+
 export const metadata: Metadata = {
+  metadataBase: new URL(resolveSiteOrigin(
+    process.env.PUBLIC_BASE_URL,
+    process.env.NEXT_PUBLIC_SITE_URL,
+    process.env.RENDER_EXTERNAL_URL,
+  )),
   title: 'My C.AI Universe — Relational Character Studio',
   description:
     'Interactive character roleplay directory backed by relational SQL persistence, semantic recall, and multi-variant scene branching.',

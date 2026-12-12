@@ -298,18 +298,25 @@ export class ApplicationServer {
       // so directory redirects are disabled and clean URLs are resolved below.
       this.app.use(express.static(this.staticWebDir, { redirect: false, index: 'index.html' }));
 
-      const pageAliases = {
-        '/dashboard': '/',
-        '/login': '/auth',
-        '/setup': '/profile-setup',
-        '/forgot-password': '/reset-password',
-        '/create-story': '/stories/create',
-        '/story': '/stories'
-      };
+      const pageAliases = new Map([
+        ['/dashboard', '/'],
+        ['/login', '/auth'],
+        ['/setup', '/profile-setup'],
+        ['/forgot-password', '/reset-password'],
+        ['/create-story', '/stories/create'],
+        ['/story', '/stories']
+      ]);
 
       this.app.get(/.*/, (req, res, next) => {
         if (req.path.startsWith('/api/')) return next();
-        const page = this.#resolveStaticPage(pageAliases[req.path] || req.path);
+        const normalizedPath = req.path.length > 1 ? req.path.replace(/\/+$/, '') : req.path;
+        const aliasTarget = pageAliases.get(normalizedPath);
+        if (aliasTarget) {
+          const queryIndex = req.originalUrl.indexOf('?');
+          const search = queryIndex >= 0 ? req.originalUrl.slice(queryIndex) : '';
+          return res.redirect(301, `${aliasTarget}${search}`);
+        }
+        const page = this.#resolveStaticPage(req.path);
         if (page) return res.sendFile(page);
         const redirectTarget = this.#resolveDynamicExportRedirect(req);
         if (redirectTarget) return res.redirect(302, redirectTarget);

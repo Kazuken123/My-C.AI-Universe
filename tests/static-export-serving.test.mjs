@@ -4,6 +4,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { once } from 'node:events';
+import { DEFAULT_SITE_ORIGIN, resolveSiteOrigin } from '../shared/site-origin.js';
+
+const GOOGLE_VERIFICATION_FILE = 'google103e4078c93395ae.html';
 
 function writeFile(root, rel, body) {
   const full = path.join(root, rel);
@@ -27,6 +30,8 @@ function makeNextExportLayout() {
   writeFile(dir, 'profile.html', '<html>Profile Page</html>');
   writeFile(dir, 'profile-setup.html', '<html>Profile Setup Page</html>');
   writeFile(dir, 'reset-password.html', '<html>Reset Password Page</html>');
+  const verificationFile = path.join('nextjs-frontend', 'public', GOOGLE_VERIFICATION_FILE);
+  fs.copyFileSync(verificationFile, path.join(dir, GOOGLE_VERIFICATION_FILE));
   writeFile(dir, '_next/static/chunk.js', 'console.log(1)');
   return dir;
 }
@@ -64,13 +69,16 @@ test('Express serves a Next.js static export with clean URLs, aliases, 404 page,
       ['/chat?id=kana', '<html>Chat Page</html>'],
       ['/chat/story?id=oshi', '<html>Story Chat Page</html>'],
       ['/characters', '<html>Characters Page</html>'],
-      ['/dashboard', '<html>Discover Page</html>']
     ];
     for (const [route, expectedBody] of publicPages) {
       const res = await page(route);
       assert.equal(res.body, expectedBody);
       assert.equal(res.robotsTag, null, `Expected no X-Robots-Tag on public route ${route}`);
     }
+
+    const verification = await page(`/${GOOGLE_VERIFICATION_FILE}`);
+    assert.equal(verification.status, 200);
+    assert.equal(verification.body.trim(), `google-site-verification: ${GOOGLE_VERIFICATION_FILE}`);
 
     const staticAsset = await page('/_next/static/chunk.js');
     assert.equal(staticAsset.status, 200);
@@ -92,9 +100,6 @@ test('Express serves a Next.js static export with clean URLs, aliases, 404 page,
       ['/profile-setup.html', '<html>Profile Setup Page</html>'],
       ['/reset-password', '<html>Reset Password Page</html>'],
       ['/reset-password.html', '<html>Reset Password Page</html>'],
-      ['/login', '<html>Auth Page</html>'],
-      ['/setup', '<html>Profile Setup Page</html>'],
-      ['/forgot-password', '<html>Reset Password Page</html>']
     ];
     for (const [route, expectedBody] of noindexPages) {
       const res = await page(route);
@@ -106,6 +111,25 @@ test('Express serves a Next.js static export with clean URLs, aliases, 404 page,
     for (const variant of ['/AUTH', '/AUTH.HTML', '/PROFILE/', '/LOGIN', '/SETUP', '/FORGOT-PASSWORD']) {
       const res = await page(variant);
       assert.equal(res.robotsTag, 'noindex, nofollow', `Expected X-Robots-Tag on variant ${variant}`);
+    }
+    const aliasExpectations = [
+      ['/dashboard', '/'],
+      ['/dashboard/', '/'],
+      ['/login', '/auth'],
+      ['/login?return=%2Fprofile', '/auth?return=%2Fprofile'],
+      ['/setup', '/profile-setup'],
+      ['/forgot-password', '/reset-password'],
+      ['/create-story', '/stories/create'],
+      ['/story', '/stories'],
+      ['/story?id=oshi-no-ko', '/stories?id=oshi-no-ko']
+    ];
+    for (const [aliasPath, expectedLocation] of aliasExpectations) {
+      const aliasRes = await page(aliasPath);
+      assert.equal(aliasRes.status, 301, `Expected 301 for alias ${aliasPath}`);
+      assert.equal(aliasRes.location, expectedLocation, `Expected Location ${expectedLocation} for alias ${aliasPath}`);
+      if (/^\/(login|setup|forgot-password)([/?]|$)/.test(aliasPath)) {
+        assert.equal(aliasRes.robotsTag, 'noindex, nofollow');
+      }
     }
 
     const deepChat = await page('/chat/kana-arima?opener=hello');
@@ -140,17 +164,16 @@ test('Express serves a Next.js static export with clean URLs, aliases, 404 page,
 
 test('Express serves discovery endpoints (robots.txt, sitemap.xml, llms.txt, llms-full.txt) with accurate headers and content', async () => {
   const { createApp } = await import('../backend/app.js');
-  const { config } = await import('../backend/config/index.js');
   const staticDir = makeNextExportLayout();
-  const originalPublicBaseUrl = config.PUBLIC_BASE_URL;
-  config.PUBLIC_BASE_URL = 'https://my-c-ai-universe.onrender.com///';
+  const originalPublicBaseUrl = process.env.PUBLIC_BASE_URL;
+  process.env.PUBLIC_BASE_URL = 'https://public.example.test///';
 
   const appServer = createApp({ staticWebDir: staticDir });
   const srv = appServer.start(0);
   try {
     if (!srv.listening) await once(srv, 'listening');
     const base = `http://127.0.0.1:${srv.address().port}`;
-    const expectedOrigin = 'https://my-c-ai-universe.onrender.com';
+    const expectedOrigin = 'https://public.example.test';
 
     const robotsRes = await fetch(`${base}/robots.txt`);
     assert.equal(robotsRes.status, 200);
@@ -162,18 +185,18 @@ test('Express serves discovery endpoints (robots.txt, sitemap.xml, llms.txt, llm
       '/api/',
       '/admin',
       '/response-lab',
-      '/auth',
-      '/reset-password',
-      '/profile',
-      '/profile-setup',
-      '/personas',
-      '/chats',
       '/create',
       '/characters/create',
       '/stories/create',
-      '/chat'
+      '/chat$',
+      '/chat/',
+      '/chat?',
+      '/chat.html'
     ]) {
       assert.ok(robotsBody.includes(`Disallow: ${disallowed}\n`), `Expected robots.txt to disallow ${disallowed}`);
+    }
+    for (const route of ['/auth', '/reset-password', '/profile', '/profile-setup', '/personas', '/chats']) {
+      assert.ok(!robotsBody.includes(`Disallow: ${route}\n`), `${route} must remain crawlable so bots can read noindex`);
     }
     assert.ok(robotsBody.includes(`Sitemap: ${expectedOrigin}/sitemap.xml`));
 
@@ -184,9 +207,10 @@ test('Express serves discovery endpoints (robots.txt, sitemap.xml, llms.txt, llm
     const sitemapBody = await sitemapRes.text();
     assert.ok(sitemapBody.startsWith('<?xml version="1.0" encoding="UTF-8"?>'));
     assert.ok(sitemapBody.includes('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'));
-    assert.ok(sitemapBody.includes(`<loc>${expectedOrigin}/</loc>`));
-    assert.ok(sitemapBody.includes(`<loc>${expectedOrigin}/characters</loc>`));
-    assert.ok(sitemapBody.includes(`<loc>${expectedOrigin}/stories</loc>`));
+    assert.deepEqual([...sitemapBody.matchAll(/<loc>([^<]+)<\/loc>/g)].map(([, loc]) => loc), [
+      `${expectedOrigin}/`,
+      `${expectedOrigin}/stories`
+    ]);
     assert.ok(sitemapBody.includes('</urlset>'));
 
     const llmsRes = await fetch(`${base}/llms.txt`);
@@ -196,7 +220,7 @@ test('Express serves discovery endpoints (robots.txt, sitemap.xml, llms.txt, llm
     const llmsBody = await llmsRes.text();
     assert.ok(llmsBody.startsWith('# My C.AI Universe — Relational Character Studio'));
     assert.ok(llmsBody.includes('Interactive character roleplay directory backed by relational SQL persistence, semantic recall, and multi-variant scene branching.'));
-    assert.ok(llmsBody.includes(`${expectedOrigin}/characters`));
+    assert.ok(!llmsBody.includes(`${expectedOrigin}/characters`));
     assert.ok(llmsBody.includes(`${expectedOrigin}/stories`));
     assert.ok(llmsBody.includes(`${expectedOrigin}/llms-full.txt`));
 
@@ -208,7 +232,7 @@ test('Express serves discovery endpoints (robots.txt, sitemap.xml, llms.txt, llm
     assert.ok(llmsFullBody.startsWith('# My C.AI Universe — Relational Character Studio'));
     assert.ok(llmsFullBody.includes('## Public Routes'));
     assert.ok(llmsFullBody.includes(`${expectedOrigin}/`));
-    assert.ok(llmsFullBody.includes(`${expectedOrigin}/characters`));
+    assert.ok(!llmsFullBody.includes(`${expectedOrigin}/characters`));
     assert.ok(llmsFullBody.includes(`${expectedOrigin}/stories`));
 
     // HEAD requests receive valid discovery headers and empty body
@@ -230,20 +254,16 @@ test('Express serves discovery endpoints (robots.txt, sitemap.xml, llms.txt, llm
     assert.equal(postRobots.status, 405);
     assert.equal(postRobots.headers.get('allow'), 'GET, HEAD');
 
-    // Default or invalid PUBLIC_BASE_URL falls back to request Host/protocol headers
-    config.PUBLIC_BASE_URL = 'http://localhost:3000';
-    const defaultFallbackRes = await fetch(`${base}/robots.txt`, {
-      headers: { 'x-forwarded-proto': 'https' }
+    const alternateHostResponse = await fetch(`${base}/sitemap.xml`, {
+      headers: { host: 'other.example.test', 'x-forwarded-proto': 'http' }
     });
-    assert.equal(defaultFallbackRes.status, 200);
-    assert.ok((await defaultFallbackRes.text()).includes(`Sitemap: https://127.0.0.1:${srv.address().port}/sitemap.xml`));
-
-    config.PUBLIC_BASE_URL = 'not-a-valid-url';
-    const invalidFallbackRes = await fetch(`${base}/sitemap.xml`);
-    assert.equal(invalidFallbackRes.status, 200);
-    assert.ok((await invalidFallbackRes.text()).includes(`<loc>${base}/</loc>`));
+    assert.equal(alternateHostResponse.status, 200);
+    assert.equal(await alternateHostResponse.text(), sitemapBody);
+    assert.equal(resolveSiteOrigin('file:///tmp', 'https://preview.example.test/path'), 'https://preview.example.test');
+    assert.equal(resolveSiteOrigin('invalid'), DEFAULT_SITE_ORIGIN);
   } finally {
-    config.PUBLIC_BASE_URL = originalPublicBaseUrl;
+    if (originalPublicBaseUrl === undefined) delete process.env.PUBLIC_BASE_URL;
+    else process.env.PUBLIC_BASE_URL = originalPublicBaseUrl;
     srv.closeAllConnections?.();
     await appServer.stop();
     fs.rmSync(staticDir, { recursive: true, force: true });
@@ -256,4 +276,103 @@ test('Render postinstall builds the static frontend only on Render and can be sk
   assert.equal(shouldBuildFrontend({ CI: 'true' }), false);
   assert.equal(shouldBuildFrontend({ RENDER: 'true' }), true);
   assert.equal(shouldBuildFrontend({ RENDER: 'true', SKIP_FRONTEND_BUILD: '1' }), false);
+});
+
+function walkFiles(dir, predicate, results = []) {
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      walkFiles(full, predicate, results);
+    } else if (predicate(full, entry.name)) {
+      results.push(full);
+    }
+  }
+  return results;
+}
+
+test('Next.js routes configure metadataBase and canonical tags in source and static export HTML', () => {
+  const frontendDir = path.resolve(process.cwd(), 'nextjs-frontend');
+  const appDir = path.join(frontendDir, 'app');
+  const rootLayout = fs.readFileSync(path.join(appDir, 'layout.tsx'), 'utf8');
+  assert.match(rootLayout, /metadataBase:/);
+  assert.match(rootLayout, /NEXT_PUBLIC_SITE_URL/);
+  assert.match(rootLayout, /RENDER_EXTERNAL_URL/);
+  assert.match(rootLayout, /PUBLIC_BASE_URL/);
+  const origin = resolveSiteOrigin(
+    process.env.PUBLIC_BASE_URL,
+    process.env.NEXT_PUBLIC_SITE_URL,
+    process.env.RENDER_EXTERNAL_URL
+  );
+
+  const pageFiles = walkFiles(appDir, (_full, name) => name === 'page.tsx');
+  assert.ok(pageFiles.length > 0, 'Expected Next.js page.tsx files');
+  for (const pageFile of pageFiles) {
+    const content = fs.readFileSync(pageFile, 'utf8');
+    const siblingLayout = path.join(path.dirname(pageFile), 'layout.tsx');
+    const layoutContent = fs.existsSync(siblingLayout) ? fs.readFileSync(siblingLayout, 'utf8') : '';
+    const hasCanonical =
+      /alternates:\s*\{[^}]*canonical\b/s.test(content) ||
+      /alternates:\s*\{[^}]*canonical\b/s.test(layoutContent) ||
+      /export\s*\{[^}]*metadata[^}]*\}\s*from\s+['"]@\/app\//.test(content);
+    assert.equal(
+      hasCanonical,
+      true,
+      `Expected canonical metadata in ${path.relative(process.cwd(), pageFile)} or sibling layout.tsx`
+    );
+  }
+
+  const outDir = path.join(frontendDir, 'out');
+  if (!fs.existsSync(outDir)) return;
+
+  assert.deepEqual(
+    fs.readFileSync(path.join(outDir, GOOGLE_VERIFICATION_FILE)),
+    fs.readFileSync(path.join(frontendDir, 'public', GOOGLE_VERIFICATION_FILE))
+  );
+  const htmlFiles = walkFiles(outDir, (full, name) => {
+    if (!name.endsWith('.html') || name === GOOGLE_VERIFICATION_FILE) return false;
+    const rel = path.relative(outDir, full).replaceAll(path.sep, '/');
+    return rel !== '404.html' && rel !== '404/index.html' && rel !== '_not-found.html';
+  });
+  assert.ok(htmlFiles.length > 0, 'Expected exported HTML files in nextjs-frontend/out');
+
+  const canonicalByRel = new Map();
+  const noindexFiles = new Set([
+    'auth.html', 'chats.html', 'personas.html', 'profile.html',
+    'profile-setup.html', 'reset-password.html'
+  ]);
+  for (const htmlFile of htmlFiles) {
+    const rel = path.relative(outDir, htmlFile).replaceAll(path.sep, '/');
+    const html = fs.readFileSync(htmlFile, 'utf8');
+    const matches = [...html.matchAll(/<link\s+rel="canonical"\s+href="([^"]+)"\s*\/?>/g)];
+    assert.equal(matches.length, 1, `Expected exactly one canonical link in ${rel}, found ${matches.length}`);
+    if (noindexFiles.has(rel)) {
+      assert.match(html, /<meta name="robots" content="noindex, nofollow"\s*\/?>/, `Expected noindex in ${rel}`);
+    }
+    const href = matches[0][1];
+    assert.equal(new URL(href).origin, origin, `Unexpected canonical origin in ${rel}`);
+    canonicalByRel.set(rel, href);
+  }
+
+  const expectedCanonicals = {
+    'index.html': `${origin}`,
+    'characters.html': `${origin}`,
+    'create.html': `${origin}/create`,
+    'characters/create.html': `${origin}/create`,
+    'stories.html': `${origin}/stories`,
+    'stories/create.html': `${origin}/stories/create`,
+    'auth.html': `${origin}/auth`,
+    'personas.html': `${origin}/personas`,
+    'profile.html': `${origin}/profile`,
+    'profile-setup.html': `${origin}/profile-setup`,
+    'reset-password.html': `${origin}/reset-password`,
+    'chat.html': `${origin}/chat`,
+    'chat/story.html': `${origin}/chat/story`,
+    'chats.html': `${origin}/chats`,
+    'admin.html': `${origin}/admin`,
+    'response-lab.html': `${origin}/response-lab`
+  };
+
+  for (const [rel, expectedHref] of Object.entries(expectedCanonicals)) {
+    assert.equal(new URL(canonicalByRel.get(rel)).href, new URL(expectedHref).href, `Unexpected canonical URL for ${rel}`);
+  }
 });
