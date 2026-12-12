@@ -852,8 +852,3 @@
       },
     };
   }
-
-  if (typeof window !== 'undefined' && typeof document !== 'undefined') {
-    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => initUniverseScenes(), { once: true });
-    else initUniverseScenes();
-  }

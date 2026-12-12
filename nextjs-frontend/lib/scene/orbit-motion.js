@@ -549,7 +549,3 @@ export function initOrbitMotion(env = globalThis) {
   window.__orbitMotion = handle;
   return handle;
 }
-if (typeof window !== 'undefined' && typeof document !== 'undefined') {
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => initOrbitMotion(), { once: true });
-  else initOrbitMotion();
-}
