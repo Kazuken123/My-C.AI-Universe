@@ -199,10 +199,10 @@ export function ProfileEditor({ user, onProfileUpdated }: ProfileEditorProps) {
             disabled={isSubmitting}
             placeholder="e.g. Commander Shepard"
             className={cn(
-              'w-full rounded-xl border bg-input px-3.5 py-2.5 font-sans text-sm text-text-primary placeholder:text-text-muted/60 transition-colors focus:outline-none focus:ring-1',
+              'w-full rounded-xl border bg-input px-3.5 py-2.5 font-sans text-sm text-text-primary placeholder:text-text-muted/60 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent focus:ring-1',
               errorField === 'displayName'
                 ? 'border-rose-500 focus:border-rose-500 focus:ring-rose-500'
-                : 'border-border-hairline focus:border-accent focus:ring-accent'
+                : 'border-border-control hover:border-border-control-hover focus:border-accent focus:ring-accent'
             )}
           />
           <p className="text-[11px] text-text-muted">
@@ -232,10 +232,10 @@ export function ProfileEditor({ user, onProfileUpdated }: ProfileEditorProps) {
               disabled={isSubmitting}
               placeholder="e.g. vanguard_pilot"
               className={cn(
-                'w-full rounded-xl border bg-input pl-8 pr-3.5 py-2.5 font-mono text-sm text-text-primary placeholder:text-text-muted/60 transition-colors focus:outline-none focus:ring-1',
+                'w-full rounded-xl border bg-input pl-8 pr-3.5 py-2.5 font-mono text-sm text-text-primary placeholder:text-text-muted/60 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent focus:ring-1',
                 errorField === 'username'
                   ? 'border-rose-500 focus:border-rose-500 focus:ring-rose-500'
-                  : 'border-border-hairline focus:border-accent focus:ring-accent'
+                  : 'border-border-control hover:border-border-control-hover focus:border-accent focus:ring-accent'
               )}
             />
           </div>

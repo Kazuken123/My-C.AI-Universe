@@ -180,7 +180,7 @@ export function RegisterForm({ returnUrl = '/', onSwitchToSignIn }: RegisterForm
           maxLength={50}
           autoComplete="name"
           disabled={loading}
-          className="w-full h-11 px-4 rounded-xl bg-input border border-border-hairline text-text-primary placeholder:text-text-muted/60 text-sm focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft focus:bg-input-focus transition-all duration-200 disabled:opacity-50"
+          className="w-full h-11 px-4 rounded-xl bg-input border border-border-control hover:border-border-control-hover text-text-primary placeholder:text-text-muted/60 text-sm focus:border-accent focus:ring-2 focus:ring-accent-soft focus:bg-input-focus focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent transition-all duration-200 disabled:opacity-50"
         />
         <span className="text-[10px] text-text-muted">
           The name characters will address you by in dialogue.
@@ -203,7 +203,7 @@ export function RegisterForm({ returnUrl = '/', onSwitchToSignIn }: RegisterForm
           placeholder="e.g. pilot@universe.ai"
           autoComplete="email"
           disabled={loading}
-          className="w-full h-11 px-4 rounded-xl bg-input border border-border-hairline text-text-primary placeholder:text-text-muted/60 text-sm focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft focus:bg-input-focus transition-all duration-200 disabled:opacity-50"
+          className="w-full h-11 px-4 rounded-xl bg-input border border-border-control hover:border-border-control-hover text-text-primary placeholder:text-text-muted/60 text-sm focus:border-accent focus:ring-2 focus:ring-accent-soft focus:bg-input-focus focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent transition-all duration-200 disabled:opacity-50"
         />
         <span className="text-[10px] text-text-muted">
           Used for password reset codes and security verification.
@@ -228,7 +228,7 @@ export function RegisterForm({ returnUrl = '/', onSwitchToSignIn }: RegisterForm
           maxLength={50}
           autoComplete="username"
           disabled={loading}
-          className="w-full h-11 px-4 rounded-xl bg-input border border-border-hairline text-text-primary placeholder:text-text-muted/60 text-sm focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft focus:bg-input-focus transition-all duration-200 disabled:opacity-50 font-mono"
+          className="w-full h-11 px-4 rounded-xl bg-input border border-border-control hover:border-border-control-hover text-text-primary placeholder:text-text-muted/60 text-sm focus:border-accent focus:ring-2 focus:ring-accent-soft focus:bg-input-focus focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent transition-all duration-200 disabled:opacity-50 font-mono"
         />
         <span className="text-[10px] text-text-muted">
           3-50 characters. Letters, numbers, and underscores only.
@@ -253,7 +253,7 @@ export function RegisterForm({ returnUrl = '/', onSwitchToSignIn }: RegisterForm
             required
             autoComplete="new-password"
             disabled={loading}
-            className="w-full h-11 px-4 rounded-xl bg-input border border-border-hairline text-text-primary placeholder:text-text-muted/60 text-sm focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft focus:bg-input-focus transition-all duration-200 disabled:opacity-50"
+            className="w-full h-11 px-4 rounded-xl bg-input border border-border-control hover:border-border-control-hover text-text-primary placeholder:text-text-muted/60 text-sm focus:border-accent focus:ring-2 focus:ring-accent-soft focus:bg-input-focus focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent transition-all duration-200 disabled:opacity-50"
           />
         </div>
 
@@ -273,7 +273,7 @@ export function RegisterForm({ returnUrl = '/', onSwitchToSignIn }: RegisterForm
             required
             autoComplete="new-password"
             disabled={loading}
-            className="w-full h-11 px-4 rounded-xl bg-input border border-border-hairline text-text-primary placeholder:text-text-muted/60 text-sm focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft focus:bg-input-focus transition-all duration-200 disabled:opacity-50"
+            className="w-full h-11 px-4 rounded-xl bg-input border border-border-control hover:border-border-control-hover text-text-primary placeholder:text-text-muted/60 text-sm focus:border-accent focus:ring-2 focus:ring-accent-soft focus:bg-input-focus focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent transition-all duration-200 disabled:opacity-50"
           />
         </div>
       </div>
@@ -305,7 +305,7 @@ export function RegisterForm({ returnUrl = '/', onSwitchToSignIn }: RegisterForm
           <button
             type="button"
             onClick={onSwitchToSignIn}
-            className="font-semibold text-accent hover:underline hover:text-accent-hover transition-colors focus:outline-none cursor-pointer"
+            className="font-semibold text-accent hover:underline hover:text-accent-hover transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent cursor-pointer"
           >
             Sign in
           </button>

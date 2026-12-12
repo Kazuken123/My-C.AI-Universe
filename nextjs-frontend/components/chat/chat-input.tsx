@@ -83,7 +83,7 @@ export function ChatInput({
     <div className="atlas-chat-composer border-t border-border-hairline bg-rail/80 p-3 md:p-4">
       <div className="max-w-4xl mx-auto space-y-2">
         {/* Input Bar */}
-        <div className="relative flex items-end gap-2 rounded-2xl border border-border-subtle bg-input p-2 transition-colors focus-within:border-accent focus-within:bg-input-focus shadow-sm">
+        <div className="relative flex items-end gap-2 rounded-2xl border border-border-control hover:border-border-control-hover bg-input p-2 transition-colors focus-within:border-accent focus-within:bg-input-focus has-[textarea:focus-visible]:outline has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:outline-offset-2 has-[textarea:focus-visible]:outline-accent shadow-sm">
           <textarea
             ref={textareaRef}
             aria-label="Message"

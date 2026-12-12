@@ -191,7 +191,7 @@ export function ChatDrawerMemories({
                     value={newMemoryText}
                     onChange={(e) => setNewMemoryText(e.target.value)}
                     placeholder="e.g. Promised to return to the clock tower at sunset"
-                    className="flex-1 rounded-lg border border-border-hairline bg-input px-3 py-1.5 text-xs text-text-primary focus:border-accent focus:outline-none"
+                    className="flex-1 rounded-lg border border-border-control hover:border-border-control-hover bg-input px-3 py-1.5 text-xs text-text-primary focus:border-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                   />
                   <button
                     type="submit"

@@ -42,6 +42,9 @@ const config: Config = {
           hairline: 'var(--border-hairline)',
           subtle: 'var(--border-subtle)',
           strong: 'var(--border-strong)',
+          control: 'var(--border-control)',
+          'control-hover': 'var(--border-control-hover)',
+          'control-focus': 'var(--border-control-focus)',
         },
         bubble: {
           user: 'var(--user-bubble)',
