@@ -33,10 +33,13 @@ const UPSERT_CHAT_SESSION_SQL = `
     updated_at = excluded.updated_at
 `;
 
-const UPSERT_CHAT_MESSAGE_SQL = `
+const UPSERT_CHAT_MESSAGE_PREFIX = `
   INSERT INTO chat_messages (
     id, session_id, role, content, selected_variant_index, is_pinned, rating, position, metadata_json, created_at
-  ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  )
+`;
+
+const UPSERT_CHAT_MESSAGE_SUFFIX = `
   ON CONFLICT(id) DO UPDATE SET
     role = excluded.role,
     content = excluded.content,
@@ -47,13 +50,35 @@ const UPSERT_CHAT_MESSAGE_SQL = `
     metadata_json = excluded.metadata_json
 `;
 
-const UPSERT_MESSAGE_VARIANT_SQL = `
-  INSERT INTO message_variants (id, message_id, variant_index, text, created_at)
-  VALUES (?, ?, ?, ?, ?)
+const UPSERT_MESSAGE_VARIANT_PREFIX = 'INSERT INTO message_variants (id, message_id, variant_index, text, created_at)';
+
+const UPSERT_MESSAGE_VARIANT_SUFFIX = `
   ON CONFLICT(id) DO UPDATE SET
     variant_index = excluded.variant_index,
     text = excluded.text
 `;
+
+const UPSERT_MESSAGE_VARIANT_SQL = `
+  ${UPSERT_MESSAGE_VARIANT_PREFIX}
+  VALUES (?, ?, ?, ?, ?)
+  ${UPSERT_MESSAGE_VARIANT_SUFFIX}
+`;
+
+const MAX_UPSERT_BIND_PARAMS = 500;
+
+async function runChunkedUpsert(db, { prefix, suffix, columnsPerRow, params }) {
+  if (params.length === 0) return;
+  const rowsPerChunk = Math.max(1, Math.floor(MAX_UPSERT_BIND_PARAMS / columnsPerRow));
+  const paramsPerChunk = rowsPerChunk * columnsPerRow;
+  const rowPlaceholder = `(${Array(columnsPerRow).fill('?').join(', ')})`;
+
+  for (let offset = 0; offset < params.length; offset += paramsPerChunk) {
+    const chunk = params.slice(offset, offset + paramsPerChunk);
+    const rowCount = chunk.length / columnsPerRow;
+    const valuesSql = Array(rowCount).fill(rowPlaceholder).join(', ');
+    await db.prepare(`${prefix} VALUES ${valuesSql} ${suffix}`).run(chunk);
+  }
+}
 
 /**
  * ChatSessionRepository Class
@@ -422,11 +447,11 @@ export class ChatSessionRepository extends BaseRepository {
   }
 
   async _upsertMessagesWithVariants(db, sessionId, messageEntries) {
-    const upsertMsgStmt = db.prepare(UPSERT_CHAT_MESSAGE_SQL);
-    const upsertVarStmt = db.prepare(UPSERT_MESSAGE_VARIANT_SQL);
+    const messageParams = [];
+    const variantParams = [];
 
     for (const { msg, position } of messageEntries) {
-      await upsertMsgStmt.run(
+      messageParams.push(
         msg.id,
         sessionId,
         msg.role,
@@ -442,7 +467,7 @@ export class ChatSessionRepository extends BaseRepository {
       if (Array.isArray(msg.variants)) {
         for (let varIdx = 0; varIdx < msg.variants.length; varIdx++) {
           const v = msg.variants[varIdx];
-          await upsertVarStmt.run(
+          variantParams.push(
             v.id || `${msg.id}_v${varIdx + 1}`,
             msg.id,
             varIdx,
@@ -452,6 +477,20 @@ export class ChatSessionRepository extends BaseRepository {
         }
       }
     }
+
+    await runChunkedUpsert(db, {
+      prefix: UPSERT_CHAT_MESSAGE_PREFIX,
+      suffix: UPSERT_CHAT_MESSAGE_SUFFIX,
+      columnsPerRow: 10,
+      params: messageParams
+    });
+
+    await runChunkedUpsert(db, {
+      prefix: UPSERT_MESSAGE_VARIANT_PREFIX,
+      suffix: UPSERT_MESSAGE_VARIANT_SUFFIX,
+      columnsPerRow: 5,
+      params: variantParams
+    });
   }
 
   /**
