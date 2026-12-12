@@ -6,7 +6,7 @@ import { isStaticAppMode } from '@/lib/routes';
 export function DynamicIsland() {
   return (
     <div className="universe-island" data-universe-island data-scene-spark data-chat-base={isStaticAppMode() ? '/chat' : '/chat/'}>
-      <button className="island-trigger" type="button" aria-expanded="false" aria-controls="island-menu" aria-label="Open Scene Spark" title="Hover to create a scene. Click to keep open.">
+      <button className="island-trigger" type="button" aria-expanded="false" aria-controls="island-menu" aria-label="Scene spark, open menu" title="Hover to create a scene. Click to keep open.">
         <span className="island-orb" aria-hidden="true" /><span>Scene spark</span><ChevronDown className="island-trigger-hint" size={15} aria-hidden="true" />
       </button>
       <div className="island-menu" id="island-menu" hidden>
