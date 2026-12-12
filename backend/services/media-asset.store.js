@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import fs from 'node:fs';
+import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { r2StorageService } from '../core/r2-client.js';
@@ -183,8 +183,8 @@ export class MediaAssetStore {
     let diskOk = false;
     try {
       const localFilePath = this.#resolveLocalPath(safeCategory, safeRelPath);
-      fs.mkdirSync(path.dirname(localFilePath), { recursive: true });
-      fs.writeFileSync(localFilePath, buffer);
+      await fs.mkdir(path.dirname(localFilePath), { recursive: true });
+      await fs.writeFile(localFilePath, buffer);
       diskOk = true;
     } catch (err) {
       console.warn('[MediaAssetStore] Local disk cache write notice:', err.message);
@@ -224,10 +224,10 @@ export class MediaAssetStore {
     };
   }
 
-  #healDiskCache(localFilePath, buffer) {
+  async #healDiskCache(localFilePath, buffer) {
     try {
-      fs.mkdirSync(path.dirname(localFilePath), { recursive: true });
-      fs.writeFileSync(localFilePath, buffer);
+      await fs.mkdir(path.dirname(localFilePath), { recursive: true });
+      await fs.writeFile(localFilePath, buffer);
     } catch {}
   }
 
@@ -244,14 +244,20 @@ export class MediaAssetStore {
     const relPath = this.#normalizeRelPath(rawRelPath);
     const localFilePath = this.#resolveLocalPath(safeCategory, relPath);
 
-    if (!skipDiskCache && fs.existsSync(localFilePath)) {
-      const buffer = fs.readFileSync(localFilePath);
-      const detected = MediaAssetStore.detectRasterMagicBytes(buffer);
-      return {
-        buffer,
-        mimeType: detected?.mimeType || 'image/png',
-        source: 'disk'
-      };
+    if (!skipDiskCache) {
+      try {
+        const buffer = await fs.readFile(localFilePath);
+        const detected = MediaAssetStore.detectRasterMagicBytes(buffer);
+        return {
+          buffer,
+          mimeType: detected?.mimeType || 'image/png',
+          source: 'disk'
+        };
+      } catch (err) {
+        if (err?.code !== 'ENOENT') {
+          throw err;
+        }
+      }
     }
 
     const r2Key = `${safeCategory}/${relPath}`;
@@ -259,7 +265,7 @@ export class MediaAssetStore {
       try {
         const cloudAsset = await this.r2.getObject(r2Key, 'image/png');
         if (cloudAsset && cloudAsset.buffer) {
-          this.#healDiskCache(localFilePath, cloudAsset.buffer);
+          await this.#healDiskCache(localFilePath, cloudAsset.buffer);
           const safeMime = ALLOWED_AVATAR_MIMES.has(cloudAsset.mimeType) ? cloudAsset.mimeType : 'image/png';
           return { buffer: cloudAsset.buffer, mimeType: safeMime, source: 'r2' };
         }
@@ -275,7 +281,7 @@ export class MediaAssetStore {
           const asset = await this.mediaAssetRepo.findByFilename(lookupKey);
           if (asset && asset.data_base64) {
             const buffer = Buffer.from(asset.data_base64, 'base64');
-            this.#healDiskCache(localFilePath, buffer);
+            await this.#healDiskCache(localFilePath, buffer);
             const safeMime = ALLOWED_AVATAR_MIMES.has(asset.mime_type) ? asset.mime_type : 'application/octet-stream';
             return { buffer, mimeType: safeMime, source: 'sql' };
           }
@@ -288,14 +294,20 @@ export class MediaAssetStore {
     if (!skipDiskCache && this.seedAssetsDir) {
       const seedBase = path.resolve(this.seedAssetsDir, safeCategory);
       const seedPath = path.resolve(seedBase, relPath);
-      if (seedPath.startsWith(seedBase + path.sep) && fs.existsSync(seedPath)) {
-        const buffer = fs.readFileSync(seedPath);
-        const detected = MediaAssetStore.detectRasterMagicBytes(buffer);
-        return {
-          buffer,
-          mimeType: detected?.mimeType || 'image/png',
-          source: 'seed'
-        };
+      if (seedPath.startsWith(seedBase + path.sep)) {
+        try {
+          const buffer = await fs.readFile(seedPath);
+          const detected = MediaAssetStore.detectRasterMagicBytes(buffer);
+          return {
+            buffer,
+            mimeType: detected?.mimeType || 'image/png',
+            source: 'seed'
+          };
+        } catch (err) {
+          if (err?.code !== 'ENOENT') {
+            throw err;
+          }
+        }
       }
     }
 
@@ -318,10 +330,8 @@ export class MediaAssetStore {
     let disk = false;
     try {
       const localFilePath = path.join(this.avatarsDir, filename);
-      if (fs.existsSync(localFilePath)) {
-        fs.unlinkSync(localFilePath);
-        disk = true;
-      }
+      await fs.unlink(localFilePath);
+      disk = true;
     } catch {}
 
     let sql = false;
