@@ -279,3 +279,166 @@ test('5. ChatController SSE surfaces safe AIError message instead of hiding behi
   assert.equal(events.length, 1);
   assert.match(events[0].error, /Gemini quota exceeded/i);
 });
+
+test('6. direct-turn-executor rethrows non-retryable 400/401/403/429/499 and abort errors without calling pipeline.ai.chat', async () => {
+  const { Character } = await import('../backend/models/Character.js');
+  const { RelationshipService } = await import('../backend/services/relationship.service.js');
+
+  const character = new Character({ id: 'char_guard_1', name: 'Kana Arima', greeting: 'Hello.' });
+
+  const makeDirectPipeline = (streamError, chatSpy) => {
+    const session = new ChatSession({
+      id: 'sess_guard_1',
+      userId: 'user-1',
+      characterId: character.id,
+      provider: 'gemini',
+      messages: [{ id: 'm1', role: 'model', content: 'Hello.' }]
+    });
+
+    return {
+      session,
+      pipeline: new ChatTurnPipeline({
+        sessionsRepo: {
+          findById: async () => session,
+          findAll: async () => [session],
+          appendMessages: async () => {}
+        },
+        charsRepo: {
+          findById: async () => character,
+          incrementInteractions: async () => {}
+        },
+        personasRepo: {
+          findById: async () => null,
+          findDefault: async () => null
+        },
+        memoryService: {
+          retrieveRelevantMemories: async () => [],
+          getSessionStorySummary: async () => '',
+          detectAndStoreFromTurn: async () => {},
+          updateRollingStorySummary: async () => {}
+        },
+        ai: {
+          async *chatStream() {
+            throw streamError;
+          },
+          async chat(...args) {
+            chatSpy(args);
+            return '*Fallback reply.*';
+          }
+        },
+        relationshipService: new RelationshipService(),
+        appraiser: { appraise: async () => null }
+      })
+    };
+  };
+
+  for (const status of [400, 401, 403, 429, 499]) {
+    let chatCalls = 0;
+    const { pipeline, session } = makeDirectPipeline(
+      new AIError(`Non-retryable ${status}`, status),
+      () => { chatCalls++; }
+    );
+    await assert.rejects(
+      pipeline.executeTurn({
+        user: { id: 'user-1', role: 'user' },
+        userId: 'user-1',
+        charId: character.id,
+        sessionId: session.id,
+        message: 'Hi',
+        stream: true
+      }),
+      (err) => err.status === status
+    );
+    assert.equal(chatCalls, 0, `direct-turn-executor must NOT call pipeline.ai.chat on HTTP ${status}`);
+  }
+
+  // Aborted signal / AbortError also skips pipeline.ai.chat
+  {
+    let chatCalls = 0;
+    const abortErr = new DOMException('Client aborted', 'AbortError');
+    const { pipeline, session } = makeDirectPipeline(abortErr, () => { chatCalls++; });
+    await assert.rejects(
+      pipeline.executeTurn({
+        user: { id: 'user-1', role: 'user' },
+        userId: 'user-1',
+        charId: character.id,
+        sessionId: session.id,
+        message: 'Hi',
+        stream: true
+      }),
+      (err) => err.name === 'AbortError'
+    );
+    assert.equal(chatCalls, 0, 'direct-turn-executor must NOT call pipeline.ai.chat on AbortError');
+  }
+
+  // Retryable 503 still falls back to pipeline.ai.chat
+  {
+    let chatCalls = 0;
+    const { pipeline, session } = makeDirectPipeline(
+      new AIError('Temporary 503', 503),
+      () => { chatCalls++; }
+    );
+    const result = await pipeline.executeTurn({
+      user: { id: 'user-1', role: 'user' },
+      userId: 'user-1',
+      charId: character.id,
+      sessionId: session.id,
+      message: 'Hi',
+      stream: true
+    });
+    assert.equal(chatCalls, 1, 'direct-turn-executor should fall back to pipeline.ai.chat on retryable 503');
+    assert.equal(result.response, '*Fallback reply.*');
+  }
+});
+
+test('7. story-turn-executor rethrows 499 and AbortError without calling pipeline.ai.chat', async () => {
+  const story = makeOshiStory();
+  for (const streamErr of [new AIError('Client cancelled', 499), new DOMException('Aborted', 'AbortError')]) {
+    const session = makeStorySession();
+    let chatCalls = 0;
+    const pipeline = new ChatTurnPipeline({
+      sessionsRepo: {
+        findById: async () => session,
+        findAllByStory: async () => [session],
+        appendMessages: async () => {}
+      },
+      storiesRepo: {
+        findById: async () => story,
+        findMemoriesBySession: async () => [],
+        incrementInteractions: async () => {}
+      },
+      personasRepo: {
+        findById: async () => ({ toJSON: () => ({ id: 'p-1', name: 'Tony' }) }),
+        findDefault: async () => ({ toJSON: () => ({ id: 'p-1', name: 'Tony' }) })
+      },
+      ai: {
+        async *chatStream() {
+          throw streamErr;
+        },
+        async chat() {
+          chatCalls++;
+          return 'Should not be called';
+        }
+      },
+      storyDirector: {
+        parseStoryCommand: () => null,
+        initStoryState: () => session.narrativeState.story,
+        evaluateStoryBeat: async ({ storyState }) => ({ storyState, directorBeat: null, deterministicRecap: null }),
+        applyStoryTurnState: async ({ storyState, rawReply }) => ({ nextState: storyState, cleanText: rawReply, messageMetadata: {} })
+      }
+    });
+
+    await assert.rejects(
+      pipeline.executeTurn({
+        user: { id: 'user-1', role: 'user' },
+        userId: 'user-1',
+        sessionId: session.id,
+        storyId: story.id,
+        message: 'Hello',
+        stream: true
+      }),
+      (err) => err === streamErr
+    );
+    assert.equal(chatCalls, 0, 'story-turn-executor must NOT call pipeline.ai.chat on 499 or AbortError');
+  }
+});

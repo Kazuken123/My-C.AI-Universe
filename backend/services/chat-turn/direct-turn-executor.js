@@ -466,6 +466,14 @@ Rules:
     } catch (streamErr) {
       console.warn('[CHAT PIPELINE] Streaming fallback:', streamErr.message);
       if (fullReply) throw streamErr;
+      if (
+        aiOptions?.signal?.aborted ||
+        input?.signal?.aborted ||
+        streamErr?.name === 'AbortError' ||
+        [400, 401, 403, 429, 499].includes(streamErr?.status ?? streamErr?.statusCode)
+      ) {
+        throw streamErr;
+      }
       fullReply = await pipeline.ai.chat(character.toJSON(), trimmedMessage, effectiveHistory, aiOptions);
       const { cleanText: fallbackClean } = pipeline.relationshipService.extractAndStripStateTag(fullReply);
       onToken?.(fallbackClean);

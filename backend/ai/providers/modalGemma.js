@@ -3,6 +3,7 @@ import {
   buildNormalizedTurns,
   buildSystemInstruction,
   fetchWithTimeout,
+  readStreamChunkWithTimeout,
   defaultTimeoutFor
 } from '../ai-gateway.js';
 
@@ -75,6 +76,13 @@ export class ModalGemmaPort {
 
   #mapError(error, options = {}) {
     if (options?.signal?.aborted) {
+      const reason = options.signal.reason;
+      if (reason instanceof AIError) {
+        return reason;
+      }
+      if (reason?.name === 'TimeoutError' || reason?.status === 504) {
+        return new AIError('Modal Gemma request timed out (cold start or scaling)', 504, error);
+      }
       return new AIError('Modal Gemma request cancelled by client', 499, error);
     }
     if (error?.name === 'AbortError' || error?.name === 'TimeoutError') {
@@ -134,14 +142,19 @@ export class ModalGemmaPort {
 
   async *generateChatStream(character, userMsg, memory = null, options = {}) {
     let reader = null;
+    let streamFinished = false;
     try {
       if (options?.signal?.aborted) {
-        throw new AIError('Modal Gemma request cancelled by client', 499, options.signal.reason);
+        throw this.#mapError(options.signal.reason, options);
       }
 
       const messages = this.buildMessages(character, userMsg, memory, options);
       const url = `${this.endpointUrl}/v1/chat/completions`;
       const timeout = defaultTimeoutFor('modal_gemma', options);
+      const idleTimeoutMs = typeof options?.idleTimeoutMs === 'number' && options.idleTimeoutMs > 0
+        ? Math.min(options.idleTimeoutMs, timeout)
+        : timeout;
+      const totalDeadlineAt = Date.now() + timeout;
 
       const requestPayload = {
         model: options?.modelOverride || this.modelName,
@@ -178,8 +191,18 @@ export class ModalGemmaPort {
       let buffer = '';
 
       while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
+        const remainingTotalMs = totalDeadlineAt - Date.now();
+        if (remainingTotalMs <= 0) {
+          const timeoutErr = new DOMException('Modal Gemma stream total timeout exceeded', 'TimeoutError');
+          await Promise.resolve(reader.cancel(timeoutErr)).catch(() => {});
+          throw timeoutErr;
+        }
+        const readBudgetMs = Math.min(idleTimeoutMs, remainingTotalMs);
+        const { done, value } = await readStreamChunkWithTimeout(reader, readBudgetMs, options?.signal);
+        if (done) {
+          streamFinished = true;
+          break;
+        }
 
         buffer += decoder.decode(value, { stream: true });
         const lines = buffer.split('\n');
@@ -189,7 +212,10 @@ export class ModalGemmaPort {
           const trimmed = line.trim();
           if (!trimmed || !trimmed.startsWith('data:')) continue;
           const dataStr = trimmed.replace(/^data:\s*/, '');
-          if (dataStr === '[DONE]') return;
+          if (dataStr === '[DONE]') {
+            streamFinished = true;
+            return;
+          }
 
           try {
             const parsed = JSON.parse(dataStr);
@@ -206,6 +232,9 @@ export class ModalGemmaPort {
       throw this.#mapError(error, options);
     } finally {
       if (reader) {
+        if (!streamFinished) {
+          try { await reader.cancel(); } catch { /* ignore */ }
+        }
         try { reader.releaseLock(); } catch { /* ignore */ }
       }
     }

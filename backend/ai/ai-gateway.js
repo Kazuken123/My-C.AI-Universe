@@ -340,6 +340,127 @@ export async function fetchWithTimeout(url, fetchOptions = {}, timeoutMs = confi
   }
 }
 
+export async function readStreamChunkWithTimeout(reader, timeoutMs, signal = null) {
+  if (signal?.aborted) {
+    try { await reader.cancel(signal.reason); } catch { /* ignore */ }
+    throw signal.reason || new DOMException('Request aborted', 'AbortError');
+  }
+
+  const effectiveTimeout = Number.isFinite(Number(timeoutMs)) && Number(timeoutMs) > 0
+    ? Number(timeoutMs)
+    : 0;
+
+  if (effectiveTimeout <= 0 && !signal) {
+    return reader.read();
+  }
+
+  let timer = null;
+  let onAbort = null;
+
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const cleanup = () => {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      if (signal && onAbort) {
+        signal.removeEventListener('abort', onAbort);
+        onAbort = null;
+      }
+    };
+
+    const failAndCancel = (err) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      Promise.resolve(reader.cancel(err)).catch(() => {});
+      reject(err);
+    };
+
+    if (effectiveTimeout > 0) {
+      timer = setTimeout(() => {
+        failAndCancel(new DOMException('Stream read timed out', 'TimeoutError'));
+      }, effectiveTimeout);
+    }
+
+    if (signal) {
+      onAbort = () => {
+        failAndCancel(signal.reason || new DOMException('Request aborted', 'AbortError'));
+      };
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
+
+    reader.read().then(
+      (result) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolve(result);
+      },
+      (err) => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(err);
+      }
+    );
+  });
+}
+
+const NON_FAILOVER_STATUSES = new Set([400, 401, 403, 499]);
+
+function combineAbortSignals(deadlineSignal, callerSignal) {
+  if (!callerSignal) {
+    return { signal: deadlineSignal || undefined, cleanup: () => {} };
+  }
+  if (!deadlineSignal) {
+    return { signal: callerSignal, cleanup: () => {} };
+  }
+  if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.any === 'function') {
+    return { signal: AbortSignal.any([deadlineSignal, callerSignal]), cleanup: () => {} };
+  }
+
+  const combinedController = new AbortController();
+  if (deadlineSignal.aborted) {
+    combinedController.abort(deadlineSignal.reason);
+    return { signal: combinedController.signal, cleanup: () => {} };
+  }
+  if (callerSignal.aborted) {
+    combinedController.abort(callerSignal.reason);
+    return { signal: combinedController.signal, cleanup: () => {} };
+  }
+
+  const onDeadlineAbort = () => combinedController.abort(deadlineSignal.reason);
+  const onCallerAbort = () => combinedController.abort(callerSignal.reason);
+  deadlineSignal.addEventListener('abort', onDeadlineAbort, { once: true });
+  callerSignal.addEventListener('abort', onCallerAbort, { once: true });
+
+  return {
+    signal: combinedController.signal,
+    cleanup: () => {
+      deadlineSignal.removeEventListener('abort', onDeadlineAbort);
+      callerSignal.removeEventListener('abort', onCallerAbort);
+    }
+  };
+}
+
+function shouldSkipFailover(error, { callerSignal = null, signal = null, deadlineExceeded = false } = {}) {
+  if (deadlineExceeded) return true;
+  if (callerSignal?.aborted || signal?.aborted) return true;
+  const status = error?.status ?? error?.statusCode;
+  if (NON_FAILOVER_STATUSES.has(status)) return true;
+  return false;
+}
+
+function buildFallbackOptions(options = {}, fallbackName) {
+  const { modelOverride: _removedModelOverride, ...rest } = options || {};
+  return {
+    ...rest,
+    provider: fallbackName
+  };
+}
+
 function invokeChat(port, character, userMsg, memory, options) {
   if (typeof port.generateChat === 'function') {
     return port.generateChat(character, userMsg, memory, options);
@@ -404,6 +525,11 @@ export class AIGateway {
       modelOverride: safeOptions.modelOverride
     });
 
+    const callerSignal = safeOptions.signal || null;
+    if (callerSignal?.aborted) {
+      throw new AIError('AI request cancelled by client', 499, callerSignal.reason);
+    }
+
     if (this.activeCount >= this.maxConcurrency && this.requestQueue.length >= this.maxQueueSize) {
       throw new ServiceUnavailableError('AI gateway overloaded; please retry shortly');
     }
@@ -426,12 +552,30 @@ export class AIGateway {
         const otelContext = captureActiveContext();
         const reply = await new Promise((resolve, reject) => {
           const abortController = typeof AbortController !== 'undefined' ? new AbortController() : null;
+          const { signal: combinedSignal, cleanup: cleanupCombinedSignal } = combineAbortSignals(
+            abortController?.signal,
+            callerSignal
+          );
+
+          let onCallerAbortQueued = null;
+          const cleanupAll = () => {
+            if (callerSignal && onCallerAbortQueued) {
+              callerSignal.removeEventListener('abort', onCallerAbortQueued);
+              onCallerAbortQueued = null;
+            }
+            cleanupCombinedSignal();
+          };
+
           const job = {
             character,
             userMsg,
             memory,
-            options: abortController && !safeOptions.signal
-              ? { ...safeOptions, signal: abortController.signal }
+            callerSignal,
+            deadlineExceeded: false,
+            releaseSlot: null,
+            cleanupSignal: cleanupAll,
+            options: combinedSignal
+              ? { ...safeOptions, signal: combinedSignal }
               : safeOptions,
             otelContext,
             llmSpan,
@@ -441,24 +585,42 @@ export class AIGateway {
               if (job.settled) return;
               job.settled = true;
               if (job.timer) clearTimeout(job.timer);
+              cleanupAll();
               resolve(value);
             },
             reject: (err) => {
               if (job.settled) return;
               job.settled = true;
               if (job.timer) clearTimeout(job.timer);
+              cleanupAll();
               reject(err);
             }
           };
 
+          if (callerSignal) {
+            onCallerAbortQueued = () => {
+              if (job.settled) return;
+              const idx = this.requestQueue.indexOf(job);
+              if (idx !== -1) {
+                this.requestQueue.splice(idx, 1);
+                this.isProcessing = this.activeCount > 0 || this.requestQueue.length > 0;
+                job.reject(new AIError('AI request cancelled by client', 499, callerSignal.reason));
+              }
+            };
+            callerSignal.addEventListener('abort', onCallerAbortQueued, { once: true });
+          }
+
           if (deadlineMs > 0) {
             job.timer = setTimeout(() => {
               if (job.settled) return;
+              job.deadlineExceeded = true;
+              const timeoutErr = new AIError('AI request deadline exceeded', 504);
               const idx = this.requestQueue.indexOf(job);
               if (idx !== -1) this.requestQueue.splice(idx, 1);
-              try { abortController?.abort(); } catch {}
+              try { abortController?.abort(timeoutErr); } catch {}
+              job.releaseSlot?.();
               this.isProcessing = this.activeCount > 0 || this.requestQueue.length > 0;
-              job.reject(new AIError('AI request deadline exceeded', 504));
+              job.reject(timeoutErr);
             }, deadlineMs);
             job.timer.unref?.();
           }
@@ -472,10 +634,73 @@ export class AIGateway {
     );
   }
 
+  #acquireStreamSlot({ deadlineSignal = null, callerSignal = null } = {}) {
+    if (callerSignal?.aborted) {
+      return Promise.reject(new AIError('AI request cancelled by client', 499, callerSignal.reason));
+    }
+    if (deadlineSignal?.aborted) {
+      return Promise.reject(new AIError('AI request deadline exceeded', 504));
+    }
+    if (this.activeCount >= this.maxConcurrency && this.requestQueue.length >= this.maxQueueSize) {
+      return Promise.reject(new ServiceUnavailableError('AI gateway overloaded; please retry shortly'));
+    }
+
+    return new Promise((resolve, reject) => {
+      let onDeadlineAbort = null;
+      let onCallerAbort = null;
+
+      const cleanupListeners = () => {
+        if (deadlineSignal && onDeadlineAbort) {
+          deadlineSignal.removeEventListener('abort', onDeadlineAbort);
+          onDeadlineAbort = null;
+        }
+        if (callerSignal && onCallerAbort) {
+          callerSignal.removeEventListener('abort', onCallerAbort);
+          onCallerAbort = null;
+        }
+      };
+
+      const waiter = {
+        settled: false,
+        onAcquire: (releaseSlot) => {
+          if (waiter.settled) {
+            releaseSlot();
+            return;
+          }
+          waiter.settled = true;
+          cleanupListeners();
+          resolve(releaseSlot);
+        }
+      };
+
+      const cancelWaiter = (err) => {
+        if (waiter.settled) return;
+        waiter.settled = true;
+        cleanupListeners();
+        const idx = this.requestQueue.indexOf(waiter);
+        if (idx !== -1) this.requestQueue.splice(idx, 1);
+        this.isProcessing = this.activeCount > 0 || this.requestQueue.length > 0;
+        reject(err);
+      };
+
+      if (deadlineSignal) {
+        onDeadlineAbort = () => cancelWaiter(new AIError('AI request deadline exceeded', 504));
+        deadlineSignal.addEventListener('abort', onDeadlineAbort, { once: true });
+      }
+      if (callerSignal) {
+        onCallerAbort = () => cancelWaiter(new AIError('AI request cancelled by client', 499, callerSignal.reason));
+        callerSignal.addEventListener('abort', onCallerAbort, { once: true });
+      }
+
+      this.requestQueue.push(waiter);
+      this.#pumpQueue();
+    });
+  }
+
   async *chatStream(character, userMsg, memory = null, options = {}) {
     const allowed = this.providers.size > 0 ? [...this.providers.keys()] : ALLOWED_PROVIDERS;
     const preferredName = resolveProviderForCharacter(character, options?.provider, allowed);
-    const safeOptions = { ...options, provider: preferredName };
+    const safeOptions = { ...options, provider: normalizeProvider(preferredName, allowed) };
     const primaryProvider = this.providers.get(preferredName);
     const fallbackName = this.#fallbackProviderFor(preferredName);
     const fallbackProvider = this.providers.get(fallbackName);
@@ -498,48 +723,165 @@ export class AIGateway {
         }
       },
       async function* (llmSpan) {
-        const primaryStream = primaryProvider ? invokeChatStream(primaryProvider, character, userMsg, memory, safeOptions) : null;
-        if (primaryStream) {
+        const hasPrimaryStream = Boolean(
+          primaryProvider && (
+            typeof primaryProvider.generateChatStream === 'function' ||
+            typeof primaryProvider.generateReplyStream === 'function'
+          )
+        );
+
+        if (!hasPrimaryStream) {
+          const fullReply = await self.chat(character, userMsg, memory, safeOptions);
+          yield fullReply;
+          return;
+        }
+
+        const callerSignal = safeOptions.signal || null;
+        if (callerSignal?.aborted) {
+          throw new AIError('AI request cancelled by client', 499, callerSignal.reason);
+        }
+
+        const rawDeadline = options?.deadlineMs ?? self.defaultDeadlineMs;
+        const deadlineMs = Number.isFinite(Number(rawDeadline)) ? Math.max(0, Number(rawDeadline)) : self.defaultDeadlineMs;
+        const deadlineController = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        const { signal: combinedSignal, cleanup: cleanupCombinedSignal } = combineAbortSignals(
+          deadlineController?.signal,
+          callerSignal
+        );
+
+        let deadlineExceeded = false;
+        let deadlineTimer = null;
+        let deadlineReject = null;
+        const deadlinePromise = new Promise((_, reject) => {
+          deadlineReject = reject;
+        });
+        deadlinePromise.catch(() => {});
+
+        if (deadlineMs > 0) {
+          deadlineTimer = setTimeout(() => {
+            deadlineExceeded = true;
+            const timeoutErr = new AIError('AI request deadline exceeded', 504);
+            try { deadlineController?.abort(timeoutErr); } catch {}
+            deadlineReject(timeoutErr);
+          }, deadlineMs);
+          deadlineTimer.unref?.();
+        }
+
+        let callerAbortPromise = null;
+        let removeCallerAbortRace = null;
+        if (callerSignal) {
+          callerAbortPromise = new Promise((_, reject) => {
+            const onAbort = () => reject(new AIError('AI request cancelled by client', 499, callerSignal.reason));
+            if (callerSignal.aborted) {
+              onAbort();
+            } else {
+              callerSignal.addEventListener('abort', onAbort, { once: true });
+              removeCallerAbortRace = () => callerSignal.removeEventListener('abort', onAbort);
+            }
+          });
+          callerAbortPromise.catch(() => {});
+        }
+
+        const raceWithGuards = (promise) => {
+          const racers = [promise, deadlinePromise];
+          if (callerAbortPromise) racers.push(callerAbortPromise);
+          return Promise.race(racers);
+        };
+
+        let releaseSlot = null;
+        let activeIterator = null;
+
+        const streamOptions = combinedSignal
+          ? { ...safeOptions, signal: combinedSignal }
+          : safeOptions;
+
+        try {
+          releaseSlot = await self.#acquireStreamSlot({
+            deadlineSignal: deadlineController?.signal || null,
+            callerSignal
+          });
+
+          const primaryStream = invokeChatStream(primaryProvider, character, userMsg, memory, streamOptions);
+          if (!primaryStream) {
+            const fullReply = await raceWithGuards(invokeChat(primaryProvider, character, userMsg, memory, streamOptions));
+            yield fullReply;
+            return;
+          }
+
           let hasYielded = false;
           try {
-            for await (const token of primaryStream) {
+            activeIterator = primaryStream[Symbol.asyncIterator]();
+            while (true) {
+              const step = await raceWithGuards(activeIterator.next());
+              if (step.done) break;
               hasYielded = true;
-              yield token;
+              yield step.value;
             }
+            activeIterator = null;
             return;
           } catch (streamErr) {
+            if (activeIterator) {
+              Promise.resolve(activeIterator.return?.()).catch(() => {});
+              activeIterator = null;
+            }
             if (hasYielded) {
               throw streamErr instanceof AIError
                 ? streamErr
                 : new AIError(streamErr?.message || 'Stream interrupted mid-generation', 503, streamErr);
             }
+            if (shouldSkipFailover(streamErr, { callerSignal, signal: combinedSignal, deadlineExceeded })) {
+              throw streamErr;
+            }
             console.warn(`[AI GATEWAY] Primary streaming provider ${preferredName} failed before first token, falling back to ${fallbackName}:`, streamErr?.message);
             if (!fallbackProvider) throw streamErr;
+            const fallbackOptions = buildFallbackOptions(streamOptions, fallbackName);
             llmSpan.setAttributes({
               'llm.fallback_used': true,
               [SemanticConventions.LLM_PROVIDER]: fallbackName,
               [SemanticConventions.LLM_MODEL_NAME]: resolveModel({
                 provider: fallbackName,
                 task: 'chat',
-                modelOverride: safeOptions.modelOverride
+                modelOverride: fallbackOptions.modelOverride
               })
             });
             try {
-              const fallbackStream = invokeChatStream(fallbackProvider, character, userMsg, memory, safeOptions);
+              const fallbackStream = invokeChatStream(fallbackProvider, character, userMsg, memory, fallbackOptions);
               if (fallbackStream) {
-                for await (const token of fallbackStream) {
-                  yield token;
+                activeIterator = fallbackStream[Symbol.asyncIterator]();
+                while (true) {
+                  const step = await raceWithGuards(activeIterator.next());
+                  if (step.done) break;
+                  yield step.value;
                 }
+                activeIterator = null;
               } else {
-                yield await invokeChat(fallbackProvider, character, userMsg, memory, safeOptions);
+                yield await raceWithGuards(invokeChat(fallbackProvider, character, userMsg, memory, fallbackOptions));
               }
             } catch (fallbackErr) {
+              if (activeIterator) {
+                Promise.resolve(activeIterator.return?.()).catch(() => {});
+                activeIterator = null;
+              }
+              if (deadlineExceeded && fallbackErr instanceof AIError && fallbackErr.status === 504) {
+                throw fallbackErr;
+              }
               throw (streamErr instanceof AIError ? streamErr : fallbackErr);
             }
           }
-        } else {
-          const fullReply = await self.chat(character, userMsg, memory, safeOptions);
-          yield fullReply;
+        } finally {
+          if (deadlineTimer) {
+            clearTimeout(deadlineTimer);
+          }
+          if (removeCallerAbortRace) {
+            removeCallerAbortRace();
+          }
+          cleanupCombinedSignal();
+          if (activeIterator) {
+            Promise.resolve(activeIterator.return?.()).catch(() => {});
+          }
+          if (releaseSlot) {
+            releaseSlot();
+          }
         }
       }
     );
@@ -674,12 +1016,26 @@ export class AIGateway {
 
       this.activeCount += 1;
       this.isProcessing = true;
+      let slotReleased = false;
+      const releaseSlot = () => {
+        if (slotReleased) return;
+        slotReleased = true;
+        this.activeCount = Math.max(0, this.activeCount - 1);
+        this.#pumpQueue();
+        this.isProcessing = this.activeCount > 0 || this.requestQueue.length > 0;
+      };
+
+      if (typeof job.onAcquire === 'function') {
+        job.onAcquire(releaseSlot);
+        continue;
+      }
+
+      job.releaseSlot = releaseSlot;
       runWithCapturedContext(job.otelContext, () => this.#executeJob(job))
         .catch(err => job.reject(err))
         .finally(() => {
-          this.activeCount = Math.max(0, this.activeCount - 1);
-          this.#pumpQueue();
-          this.isProcessing = this.activeCount > 0 || this.requestQueue.length > 0;
+          job.cleanupSignal?.();
+          releaseSlot();
         });
     }
     this.isProcessing = this.activeCount > 0 || this.requestQueue.length > 0;
@@ -698,19 +1054,27 @@ export class AIGateway {
         response = await invokeChat(primaryProvider, character, userMsg, memory, options);
       } catch (primaryErr) {
         if (job.settled) return;
+        if (shouldSkipFailover(primaryErr, {
+          callerSignal: job.callerSignal,
+          signal: options?.signal,
+          deadlineExceeded: job.deadlineExceeded
+        })) {
+          throw primaryErr;
+        }
         console.warn(`[AI GATEWAY] Primary provider ${preferredName} failed, trying fallback (${fallbackName}):`, primaryErr?.message);
+        const fallbackOptions = buildFallbackOptions(options, fallbackName);
         llmSpan?.setAttributes({
           'llm.fallback_used': true,
           [SemanticConventions.LLM_PROVIDER]: fallbackName,
           [SemanticConventions.LLM_MODEL_NAME]: resolveModel({
             provider: fallbackName,
             task: 'chat',
-            modelOverride: options?.modelOverride
+            modelOverride: fallbackOptions.modelOverride
           })
         });
         try {
           if (!fallbackProvider) throw primaryErr;
-          response = await invokeChat(fallbackProvider, character, userMsg, memory, options);
+          response = await invokeChat(fallbackProvider, character, userMsg, memory, fallbackOptions);
         } catch (fallbackError) {
           if (job.settled) return;
           if (options.requireComplete || options.failOnProviderError) {

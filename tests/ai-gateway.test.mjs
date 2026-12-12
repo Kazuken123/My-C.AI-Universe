@@ -378,3 +378,399 @@ describe('AIGateway — Slice 6: Bounded Concurrency, Backpressure & Request Dea
     );
   });
 });
+
+describe('AIGateway — Slice 7: Reliability Regressions (SSE Timeouts, Stream Concurrency, Signals, Failover, Gemini Status)', () => {
+  it('ModalGemmaPort.generateChatStream aborts stalled post-header SSE reads with 504 and cancels reader', async () => {
+    const { ModalGemmaPort } = await import('../backend/ai/providers/modalGemma.js');
+    const { AIError } = await import('../backend/ai/errors.js');
+    const prevFetch = globalThis.fetch;
+    let readerCancelled = false;
+
+    globalThis.fetch = async () => {
+      const stalledStream = new ReadableStream({
+        pull() {
+          return new Promise(() => {}); // Stalls forever after HTTP 200 headers
+        },
+        cancel() {
+          readerCancelled = true;
+        }
+      });
+      return new Response(stalledStream, {
+        status: 200,
+        headers: { 'Content-Type': 'text/event-stream' }
+      });
+    };
+
+    try {
+      const port = new ModalGemmaPort();
+      const startedAt = Date.now();
+      await assert.rejects(async () => {
+        for await (const _ of port.generateChatStream({ name: 'Kana' }, 'Hi', [], { timeout: 40 })) {
+          // noop
+        }
+      }, (err) => err instanceof AIError && err.status === 504);
+      assert.equal(readerCancelled, true, 'Must cancel stalled ReadableStream reader');
+      assert.ok(Date.now() - startedAt < 500, 'Must fail promptly within timeout');
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
+  });
+
+  it('ColabGlmPort.generateChatStream aborts stalled post-header SSE reads with 504 and cancels reader', async () => {
+    const { ColabGlmPort } = await import('../backend/ai/providers/colabGlm.js');
+    const { AIError } = await import('../backend/ai/errors.js');
+    const prevFetch = globalThis.fetch;
+    let readerCancelled = false;
+
+    globalThis.fetch = async () => {
+      const stalledStream = new ReadableStream({
+        pull() {
+          return new Promise(() => {}); // Stalls forever after HTTP 200 headers
+        },
+        cancel() {
+          readerCancelled = true;
+        }
+      });
+      return new Response(stalledStream, {
+        status: 200,
+        headers: { 'Content-Type': 'text/event-stream' }
+      });
+    };
+
+    try {
+      const port = new ColabGlmPort({
+        service: {
+          getActiveConfig: async () => ({
+            endpointUrl: 'http://127.0.0.1:9999',
+            modelName: 'glm-test',
+            apiKey: 'test-key'
+          })
+        }
+      });
+      const startedAt = Date.now();
+      await assert.rejects(async () => {
+        for await (const _ of port.generateChatStream({ name: 'Kana' }, 'Hi', [], { timeout: 40 })) {
+          // noop
+        }
+      }, (err) => err instanceof AIError && err.status === 504);
+      assert.equal(readerCancelled, true, 'Must cancel stalled ReadableStream reader');
+      assert.ok(Date.now() - startedAt < 500, 'Must fail promptly within timeout');
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
+  });
+
+  it('AIGateway.chatStream enforces maxConcurrency, maxQueueSize (503), defaultDeadlineMs (504), and cleans up activeCount on completion or early break', async () => {
+    let inFlight = 0;
+    let peakInFlight = 0;
+    const gwSerial = new AIGateway({
+      maxConcurrency: 1,
+      maxQueueSize: 2,
+      defaultDeadlineMs: 2000,
+      ports: {
+        gemini: {
+          async *generateChatStream(_c, msg) {
+            inFlight++;
+            peakInFlight = Math.max(peakInFlight, inFlight);
+            try {
+              await new Promise((r) => setTimeout(r, 25));
+              yield `a:${msg}`;
+              await new Promise((r) => setTimeout(r, 15));
+              yield `b:${msg}`;
+            } finally {
+              inFlight--;
+            }
+          }
+        }
+      }
+    });
+
+    const collect = async (gen) => {
+      const out = [];
+      for await (const tok of gen) out.push(tok);
+      return out.join('|');
+    };
+
+    const results = await Promise.all([
+      collect(gwSerial.chatStream({ name: 'A' }, '1', [], { provider: 'gemini' })),
+      collect(gwSerial.chatStream({ name: 'A' }, '2', [], { provider: 'gemini' })),
+      collect(gwSerial.chatStream({ name: 'A' }, '3', [], { provider: 'gemini' }))
+    ]);
+    assert.deepEqual(results, ['a:1|b:1', 'a:2|b:2', 'a:3|b:3']);
+    assert.equal(peakInFlight, 1, 'maxConcurrency: 1 must execute only one stream at a time');
+    assert.equal(gwSerial.activeCount, 0, 'activeCount must return to 0 after completion');
+
+    // Early break releases activeCount
+    for await (const tok of gwSerial.chatStream({ name: 'A' }, 'early', [], { provider: 'gemini' })) {
+      assert.equal(tok, 'a:early');
+      break;
+    }
+    assert.equal(gwSerial.activeCount, 0, 'activeCount must return to 0 after early return');
+
+    // maxQueueSize overflow rejects with 503
+    let releaseGate;
+    const gate = new Promise((r) => { releaseGate = r; });
+    const gwOverflow = new AIGateway({
+      maxConcurrency: 1,
+      maxQueueSize: 1,
+      defaultDeadlineMs: 2000,
+      ports: {
+        gemini: {
+          async *generateChatStream(_c, msg) {
+            await gate;
+            yield msg;
+          }
+        }
+      }
+    });
+
+    const p1 = collect(gwOverflow.chatStream({ name: 'A' }, 'active', [], { provider: 'gemini' }));
+    const p2 = collect(gwOverflow.chatStream({ name: 'A' }, 'queued', [], { provider: 'gemini' }));
+    await assert.rejects(
+      collect(gwOverflow.chatStream({ name: 'A' }, 'overflow', [], { provider: 'gemini' })),
+      (err) => err.status === 503
+    );
+    releaseGate();
+    assert.deepEqual(await Promise.all([p1, p2]), ['active', 'queued']);
+    assert.equal(gwOverflow.activeCount, 0);
+
+    // defaultDeadlineMs enforces 504 and releases activeCount
+    const gwDeadline = new AIGateway({
+      maxConcurrency: 1,
+      defaultDeadlineMs: 40,
+      ports: {
+        gemini: {
+          async *generateChatStream() {
+            await new Promise((r) => setTimeout(r, 250));
+            yield 'late';
+          }
+        }
+      }
+    });
+    await assert.rejects(
+      collect(gwDeadline.chatStream({ name: 'A' }, 'slow', [], { provider: 'gemini' })),
+      (err) => err.status === 504
+    );
+    assert.equal(gwDeadline.activeCount, 0, 'activeCount must return to 0 after 504 stream deadline');
+  });
+
+  it('AIGateway.chat and chatStream combine caller AbortSignal with deadline AbortController and clean up activeCount on 504', async () => {
+    let chatProviderSignal = null;
+    let streamProviderSignal = null;
+
+    const gw = new AIGateway({
+      maxConcurrency: 1,
+      defaultDeadlineMs: 40,
+      ports: {
+        gemini: {
+          async generateChat(_c, _m, _mem, opts) {
+            chatProviderSignal = opts.signal;
+            await new Promise((resolve, reject) => {
+              opts.signal?.addEventListener('abort', () => reject(opts.signal.reason || new Error('aborted')), { once: true });
+              setTimeout(resolve, 300);
+            });
+            return 'late';
+          },
+          async *generateChatStream(_c, _m, _mem, opts) {
+            streamProviderSignal = opts.signal;
+            await new Promise((resolve, reject) => {
+              opts.signal?.addEventListener('abort', () => reject(opts.signal.reason || new Error('aborted')), { once: true });
+              setTimeout(resolve, 300);
+            });
+            yield 'late';
+          }
+        }
+      }
+    });
+
+    const callerAc1 = new AbortController();
+    await assert.rejects(
+      gw.chat({ name: 'A' }, 'slow', [], { provider: 'gemini', signal: callerAc1.signal, deadlineMs: 40, failOnProviderError: true }),
+      (err) => err.status === 504
+    );
+    assert.ok(chatProviderSignal, 'Provider must receive combined AbortSignal');
+    assert.equal(chatProviderSignal.aborted, true, 'Deadline must abort in-flight provider signal even when caller signal is present');
+    assert.equal(callerAc1.signal.aborted, false, 'Caller signal itself must remain untouched');
+    assert.equal(gw.activeCount, 0, 'activeCount must be 0 after 504 with caller signal');
+
+    const callerAc2 = new AbortController();
+    await assert.rejects(async () => {
+      for await (const _ of gw.chatStream({ name: 'A' }, 'slow', [], { provider: 'gemini', signal: callerAc2.signal, deadlineMs: 40 })) {
+        // noop
+      }
+    }, (err) => err.status === 504);
+    assert.ok(streamProviderSignal, 'Stream provider must receive combined AbortSignal');
+    assert.equal(streamProviderSignal.aborted, true, 'Deadline must abort in-flight stream provider signal');
+    assert.equal(gw.activeCount, 0, 'activeCount must be 0 after 504 stream deadline with caller signal');
+  });
+
+  it('AIGateway skips failover on client aborts and 400/401/403 errors, and strips modelOverride on retryable failover', async () => {
+    const { AIError } = await import('../backend/ai/errors.js');
+    const prevModalEndpoint = process.env.MODAL_GEMMA_ENDPOINT;
+    process.env.MODAL_GEMMA_ENDPOINT = 'https://cai-universe--gemma4-fastapi.modal.run';
+    let fallbackCalls = [];
+
+    const makeGw = (primaryErrorFactory) => {
+      fallbackCalls = [];
+      return new AIGateway({
+        ports: {
+          modal_gemma: {
+            async generateChat(_c, _m, _mem, opts) {
+              throw primaryErrorFactory(opts);
+            },
+            async *generateChatStream(_c, _m, _mem, opts) {
+              throw primaryErrorFactory(opts);
+            }
+          },
+          gemini: {
+            async generateChat(_c, _m, _mem, opts) {
+              fallbackCalls.push(opts);
+              return 'gemini-fallback-chat';
+            },
+            async *generateChatStream(_c, _m, _mem, opts) {
+              fallbackCalls.push(opts);
+              yield 'gemini-fallback-stream';
+            }
+          }
+        }
+      });
+    };
+
+    try {
+      // 1. Caller abort suppresses failover in both chat and chatStream
+      const abortAc = new AbortController();
+      const gwAbort = makeGw(() => {
+        abortAc.abort(new Error('client cancelled'));
+        return new AIError('cancelled', 499);
+      });
+      await assert.rejects(
+        gwAbort.chat({ name: 'Kana' }, 'hi', [], { provider: 'modal_gemma', signal: abortAc.signal }),
+        (err) => err.status === 499
+      );
+      assert.equal(fallbackCalls.length, 0, 'chat must NOT fail over on client abort');
+
+      const abortAc2 = new AbortController();
+      const gwAbortStream = makeGw(() => {
+        abortAc2.abort(new Error('client cancelled'));
+        return new AIError('cancelled', 499);
+      });
+      await assert.rejects(async () => {
+        for await (const _ of gwAbortStream.chatStream({ name: 'Kana' }, 'hi', [], { provider: 'modal_gemma', signal: abortAc2.signal })) {
+          // noop
+        }
+      }, (err) => err.status === 499);
+      assert.equal(fallbackCalls.length, 0, 'chatStream must NOT fail over on client abort');
+
+      // 2. Non-retryable 400, 401, 403 suppress failover in both chat and chatStream
+      for (const status of [400, 401, 403]) {
+        const gwClientErr = makeGw(() => new AIError(`Client error ${status}`, status));
+        await assert.rejects(
+          gwClientErr.chat({ name: 'Kana' }, 'hi', [], { provider: 'modal_gemma', requireComplete: true }),
+          (err) => err.status === status
+        );
+        assert.equal(fallbackCalls.length, 0, `chat must NOT fail over on HTTP ${status}`);
+
+        await assert.rejects(async () => {
+          for await (const _ of gwClientErr.chatStream({ name: 'Kana' }, 'hi', [], { provider: 'modal_gemma' })) {
+            // noop
+          }
+        }, (err) => err.status === status);
+        assert.equal(fallbackCalls.length, 0, `chatStream must NOT fail over on HTTP ${status}`);
+      }
+
+      // 3. Retryable 503 triggers fallback with provider: fallbackName and modelOverride stripped
+      const gwRetryable = makeGw(() => new AIError('Modal upstream 503', 503));
+      const chatReply = await gwRetryable.chat(
+        { name: 'Kana' },
+        'hi',
+        [],
+        { provider: 'modal_gemma', modelOverride: 'gemma-4-custom' }
+      );
+      assert.equal(chatReply, 'gemini-fallback-chat');
+      assert.equal(fallbackCalls.length, 1);
+      assert.equal(fallbackCalls[0].provider, 'gemini');
+      assert.equal('modelOverride' in fallbackCalls[0], false, 'chat failover must strip primary modelOverride');
+
+      fallbackCalls = [];
+      const tokens = [];
+      for await (const tok of gwRetryable.chatStream(
+        { name: 'Kana' },
+        'hi',
+        [],
+        { provider: 'modal_gemma', modelOverride: 'gemma-4-custom' }
+      )) {
+        tokens.push(tok);
+      }
+      assert.equal(tokens.join(''), 'gemini-fallback-stream');
+      assert.equal(fallbackCalls.length, 1);
+      assert.equal(fallbackCalls[0].provider, 'gemini');
+      assert.equal('modelOverride' in fallbackCalls[0], false, 'chatStream failover must strip primary modelOverride');
+    } finally {
+      if (prevModalEndpoint === undefined) delete process.env.MODAL_GEMMA_ENDPOINT;
+      else process.env.MODAL_GEMMA_ENDPOINT = prevModalEndpoint;
+    }
+  });
+
+  it('GeminiPort.generateChat exits after first model and preserves 400 safety, 401, and 403 statuses', async () => {
+    const { GeminiPort } = await import('../backend/ai/providers/gemini.js');
+    const prevKey = process.env.GEMINI_API_KEY;
+    const prevModel = process.env.GEMINI_MODEL;
+    const prevFallback = process.env.GEMINI_FALLBACK_MODEL;
+    const prevFetch = globalThis.fetch;
+
+    process.env.GEMINI_API_KEY = 'test-key';
+    process.env.GEMINI_MODEL = 'gemini-3.5-flash-lite';
+    process.env.GEMINI_FALLBACK_MODEL = 'gemini-3.1-flash-lite';
+
+    try {
+      const port = new GeminiPort();
+
+      // Safety block -> 400 after single model attempt
+      let calls = [];
+      globalThis.fetch = async (url) => {
+        calls.push(String(url));
+        return new Response(JSON.stringify({
+          promptFeedback: { blockReason: 'SAFETY' }
+        }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      };
+      await assert.rejects(
+        port.generateChat({ name: 'Kana' }, 'hello', []),
+        (err) => err.status === 400 && /safety filter/i.test(err.message)
+      );
+      assert.equal(calls.length, 1, 'Safety block must not retry secondary models');
+
+      // Auth 401 -> 401 after single model attempt
+      calls = [];
+      globalThis.fetch = async (url) => {
+        calls.push(String(url));
+        return new Response(JSON.stringify({
+          error: { code: 401, message: 'API_KEY_INVALID', status: 'UNAUTHENTICATED' }
+        }), { status: 401, headers: { 'Content-Type': 'application/json' } });
+      };
+      await assert.rejects(
+        port.generateChat({ name: 'Kana' }, 'hello', []),
+        (err) => err.status === 401
+      );
+      assert.equal(calls.length, 1, '401 auth error must not retry secondary models');
+
+      // Auth 403 -> 403 after single model attempt
+      calls = [];
+      globalThis.fetch = async (url) => {
+        calls.push(String(url));
+        return new Response(JSON.stringify({
+          error: { code: 403, message: 'Permission denied', status: 'PERMISSION_DENIED' }
+        }), { status: 403, headers: { 'Content-Type': 'application/json' } });
+      };
+      await assert.rejects(
+        port.generateChat({ name: 'Kana' }, 'hello', []),
+        (err) => err.status === 403
+      );
+      assert.equal(calls.length, 1, '403 auth error must not retry secondary models');
+    } finally {
+      globalThis.fetch = prevFetch;
+      if (prevKey === undefined) delete process.env.GEMINI_API_KEY; else process.env.GEMINI_API_KEY = prevKey;
+      if (prevModel === undefined) delete process.env.GEMINI_MODEL; else process.env.GEMINI_MODEL = prevModel;
+      if (prevFallback === undefined) delete process.env.GEMINI_FALLBACK_MODEL; else process.env.GEMINI_FALLBACK_MODEL = prevFallback;
+    }
+  });
+});
