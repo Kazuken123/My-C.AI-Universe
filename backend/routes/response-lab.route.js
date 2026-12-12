@@ -1,11 +1,27 @@
 import express from 'express';
-import { requireAuth } from '../middlewares/auth.js';
+import { rateLimit } from 'express-rate-limit';
+import { requireAdmin } from '../middlewares/auth.js';
 import { BaseController } from '../controllers/BaseController.js';
 import { responseLabService as service } from '../services/response-lab.service.js';
 
 class LabController extends BaseController {}
 const controller = new LabController();
 const router = express.Router();
+const testRateScale = process.env.NODE_ENV === 'test'
+  ? Math.max(1, Math.min(100, Number(process.env.TEST_RATE_LIMIT_MULTIPLIER) || 1))
+  : 1;
+const responseLabRateLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  limit: 120 * testRateScale,
+  standardHeaders: false,
+  legacyHeaders: false,
+  message: {
+    error: {
+      message: 'API rate limit exceeded. Please wait a moment before sending more requests.',
+      code: 429
+    }
+  }
+});
 // Detailed generation inputs are retained for export, not sent on every UI poll.
 const reviewTrial = ({ context, prepared, ...trial }) => ({ ...trial,
   batches: trial.batches.map(({ writingPreferences, tournamentMemory, screeningAttempts, ...batch }) => ({ ...batch,
@@ -17,7 +33,7 @@ const route = fn => async (req, res) => {
   try { return controller.sendJson(res, await fn(req), req.method === 'POST' ? 201 : 200); }
   catch (error) { return controller.handleError(res, error, 'Response Lab request failed'); }
 };
-router.use('/response-lab', requireAuth);
+router.use('/response-lab', responseLabRateLimiter, requireAdmin);
 router.get('/response-lab', route(req => service.repo.list(req.user.id)));
 router.post('/response-lab', route(req => service.create(req.user.id, req.body, req.user)));
 router.get('/response-lab/labs/:id', route(async req => ({ lab: await service.repo.get(req.params.id, req.user.id), trials: (await service.repo.trials(req.params.id, req.user.id)).map(reviewTrial) })));
