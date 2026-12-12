@@ -7,6 +7,7 @@ import { backgroundTaskRegistry } from '../../core/background-tasks.js';
 import { withSpan, OpenInferenceSpanKind, SemanticConventions } from '../../core/tracing.js';
 import { createStreamSanitizer } from '../relationship.service.js';
 import { ChatSession, ChatMessage, snapshot } from '../../models/ChatSession.js';
+import { resolveDirectorEffort } from '../story-director.service.js';
 import { resolveActivePersona } from './turn-context.js';
 
 /**
@@ -22,6 +23,8 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
     personaId,
     provider: requestedProvider,
     reasoningLevel: rawReasoningLevel,
+    directorEffort: requestedDirectorEffort,
+    directorEffortExplicit = false,
     message = '',
     regenerate = false,
     previousResponse,
@@ -96,13 +99,15 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
   let isNewSession = false;
   let initialEvent = null;
   if (!session) {
+    const initialDirectorEffort = resolveDirectorEffort(requestedDirectorEffort, null, { mode: 'story' });
     const storyConfig = {
       startingArcId: story.arcs?.[0]?.id || null,
       playerRoleType: 'oc',
       canonCastId: null,
       canonStrictness: 'butterfly',
       openingHookIndex: 0,
-      sessionOverrides: []
+      sessionOverrides: [],
+      directorEffort: initialDirectorEffort
     };
     const initialStoryState = pipeline.storyDirector.initStoryState(story, storyConfig);
     const openingText = String(
@@ -143,6 +148,10 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
   }
 
   if (personaId && activePersona) session.personaId = activePersona.id;
+  const effectiveDirectorEffort = resolveDirectorEffort(requestedDirectorEffort, session, { mode: 'story' });
+  if (directorEffortExplicit || !session.storyConfig?.directorEffort) {
+    session.storyConfig = { ...(session.storyConfig || {}), directorEffort: effectiveDirectorEffort };
+  }
   const rawResolvedProvider = requestedProvider
     ? normalizeProviderName(requestedProvider)
     : resolveStoredProviderName(session.provider || config.AI_PROVIDER || 'gemini');
@@ -159,7 +168,7 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
 
   const pinnedMessages = session.getPinnedMessages().map(m => m.toJSON());
   const personaContext = activePersona ? activePersona.toJSON() : null;
-  const storyMemories = await withSpan(
+  const loadStoryMemories = () => withSpan(
     'turn.memory_retrieval',
     {
       kind: OpenInferenceSpanKind.RETRIEVER,
@@ -179,8 +188,17 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
     }
   );
   const storySubject = { ...story, name: story.title, mode: 'story' };
+  let storySummary = String(
+    session.narrativeState?.story?.rollingSummary ||
+    session.narrativeState?.storySummary ||
+    ''
+  ).trim();
+  if (!storySummary && !isNewSession && typeof pipeline.memoryService?.getSessionStorySummary === 'function') {
+    storySummary = await pipeline.memoryService.getSessionStorySummary(session.id);
+  }
 
   if (regenerate) {
+    const storyMemories = await loadStoryMemories();
     const sessionMsgs = session.messages;
     const targetModelIdx = messageId
       ? sessionMsgs.findIndex(m => m.id === messageId)
@@ -224,6 +242,7 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
       pinnedMessages,
       storyMemories,
       memories: storyMemories,
+      storySummary,
       provider: resolvedProvider,
       reasoningLevel,
       fallbackContinuationPrompt: isAutoOrigin,
@@ -274,17 +293,22 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
   const slashCommand = !isAutoAdvance ? pipeline.storyDirector.parseStoryCommand(trimmedMessage) : null;
   const isEmptyRecap = Boolean(slashCommand?.command === 'recap' && !slashCommand.args);
 
-  const { storyState: postBeatState, directorBeat, deterministicRecap } = await pipeline.storyDirector.evaluateStoryBeat({
-    story,
-    session,
-    storyState: preTurnStory,
-    userText: isAutoAdvance ? '' : trimmedMessage,
-    recentHistory: effectiveHistory,
-    slashCommand,
-    autoPlay: isAutoAdvance,
-    provider: resolvedProvider,
-    storySummary: ''
-  });
+  const [storyMemories, beatResult] = await Promise.all([
+    loadStoryMemories(),
+    pipeline.storyDirector.evaluateStoryBeat({
+      story,
+      session,
+      storyState: preTurnStory,
+      userText: isAutoAdvance ? '' : trimmedMessage,
+      recentHistory: effectiveHistory,
+      slashCommand,
+      autoPlay: isAutoAdvance,
+      provider: resolvedProvider,
+      storySummary,
+      directorEffort: effectiveDirectorEffort
+    })
+  ]);
+  const { storyState: postBeatState, directorBeat, deterministicRecap } = beatResult;
 
   turnSpan.setAttributes({
     'story.director_beat_type': directorBeat?.beatType || 'none',
@@ -296,7 +320,11 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
       beatType: directorBeat.beatType,
       label: directorBeat.label || directorBeat.beatType,
       eventHook: directorBeat.eventHook || null,
-      activatedCastIds: directorBeat.activatedCastIds || []
+      activatedCastIds: directorBeat.activatedCastIds || [],
+      ...(Array.isArray(directorBeat.characterAgendas) && directorBeat.characterAgendas.length > 0
+        ? { characterAgendas: directorBeat.characterAgendas }
+        : {}),
+      effort: effectiveDirectorEffort
     });
   }
 
@@ -321,6 +349,7 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
     pinnedMessages,
     storyMemories,
     memories: storyMemories,
+    storySummary,
     userMsg: isAutoAdvance ? '' : trimmedMessage,
     provider: resolvedProvider,
     reasoningLevel,
@@ -408,11 +437,13 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
   if (autoAgreeMessageId && prevModelMsg) prevModelMsg.rating = 4;
   session.touch();
 
-  session.narrativeState = {
+  const nextNarrativeState = {
     ...(session.narrativeState || {}),
     story: reduced.nextState,
     lastChange: reduced.messageMetadata?.directorBeat?.label || 'Story turn completed.'
   };
+  delete nextNarrativeState.directorPreplan;
+  session.narrativeState = nextNarrativeState;
 
   const turnEvent = {
     kind: isAutoAdvance ? 'autoplay' : 'turn',
@@ -434,6 +465,65 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
     'story.incrementInteractions'
   );
 
+  const postTurnRevision = session.revision;
+  const postTurnHistory = session.messages
+    .slice(-config.MAX_MEMORY_MESSAGES)
+    .map(m => ({
+      role: m.role,
+      content: (m.variants && m.variants[m.selectedVariantIndex]?.text) || m.content
+    }));
+
+  if (typeof pipeline.scheduleBackground === 'function') {
+    pipeline.scheduleBackground(() => {
+      if (session.messages.length >= 12 && typeof pipeline.memoryService?.updateRollingStorySummary === 'function') {
+        backgroundTaskRegistry.track(
+          pipeline.memoryService.updateRollingStorySummary(session, storySubject).catch(err => {
+            console.warn('[CHAT PIPELINE] Story rolling summary warning:', err?.message || err);
+          }),
+          'story.updateRollingStorySummary'
+        );
+      }
+
+      if (
+        effectiveDirectorEffort === 'low' &&
+        !isEmptyRecap &&
+        typeof pipeline.storyDirector?.planNextStoryBeat === 'function'
+      ) {
+        backgroundTaskRegistry.track(
+          (async () => {
+            const preplan = await pipeline.storyDirector.planNextStoryBeat({
+              story,
+              session,
+              storyState: reduced.nextState,
+              recentHistory: postTurnHistory,
+              storySummary,
+              provider: resolvedProvider
+            });
+            if (!preplan) return null;
+            if (typeof pipeline.sessionsRepo?.saveDirectorPreplan === 'function') {
+              const saved = await pipeline.sessionsRepo.saveDirectorPreplan(session.id, postTurnRevision, preplan);
+              if (saved && session.revision === postTurnRevision && session.narrativeState) {
+                session.narrativeState.directorPreplan = preplan;
+                if (session.narrativeState.story) {
+                  session.narrativeState.story.preplannedBeat = preplan;
+                }
+              }
+            } else if (session.narrativeState) {
+              session.narrativeState.directorPreplan = preplan;
+              if (session.narrativeState.story) {
+                session.narrativeState.story.preplannedBeat = preplan;
+              }
+            }
+            return preplan;
+          })().catch(err => {
+            console.warn('[CHAT PIPELINE] Story low-tier lookahead warning:', err?.message || err);
+          }),
+          'story.directorLookahead'
+        );
+      }
+    });
+  }
+
   turnSpan.setAttributes({
     'turn.latency_ms': Date.now() - turnStartedAt,
     'turn.output_chars': reduced.cleanText.length,
@@ -445,6 +535,7 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
   return {
     response: reduced.cleanText,
     sessionId: session.id,
+    directorEffort: effectiveDirectorEffort,
     ...(userMsgObj ? { userMessage: userMsgObj.toJSON() } : {}),
     aiMessage: aiMsgObj.toJSON(),
     ...(isContinue && !autoPlay ? { continuation: true, message: aiMsgObj.toJSON() } : {}),

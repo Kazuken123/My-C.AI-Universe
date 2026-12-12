@@ -1,7 +1,59 @@
 import { aiGateway } from '../ai/index.js';
+import { ValidationError } from '../core/errors.js';
 import { relationshipService } from './relationship.service.js';
 import { mergeCanonOverrides, formatCanonOverrideLine } from '../ai/prompt/ensemble-prompt.js';
 import { withSpan, OpenInferenceSpanKind, SemanticConventions } from '../core/tracing.js';
+
+export const DIRECTOR_EFFORT_TIERS = ['off', 'low', 'medium', 'high'];
+export const ALLOWED_DIRECTOR_EFFORTS = new Set(DIRECTOR_EFFORT_TIERS);
+export const DIRECTOR_TIMEOUT_MS = Object.freeze({
+  off: 0,
+  low: 0,
+  medium: 1200,
+  high: 2200
+});
+
+export function defaultDirectorEffortForMode(mode = 'story') {
+  return mode === 'story' ? 'medium' : 'low';
+}
+
+export function normalizeDirectorEffort(value, { defaultValue = 'medium', strict = false } = {}) {
+  if (value === undefined || value === null || value === '') {
+    return defaultValue;
+  }
+  const normalized = String(value).trim().toLowerCase();
+  if (ALLOWED_DIRECTOR_EFFORTS.has(normalized)) {
+    return normalized;
+  }
+  if (strict) {
+    throw new ValidationError(
+      `Invalid directorEffort: ${value}. Must be one of: ${DIRECTOR_EFFORT_TIERS.join(', ')}`,
+      'directorEffort'
+    );
+  }
+  return defaultValue;
+}
+
+export function resolveDirectorEffort(inputEffort, session = null, { mode = 'story', strict = false } = {}) {
+  const fallback = defaultDirectorEffortForMode(mode);
+  if (inputEffort !== undefined && inputEffort !== null && inputEffort !== '') {
+    return normalizeDirectorEffort(inputEffort, { defaultValue: fallback, strict });
+  }
+  const persisted = session?.storyConfig?.directorEffort;
+  if (persisted !== undefined && persisted !== null && persisted !== '') {
+    return normalizeDirectorEffort(persisted, { defaultValue: fallback, strict: false });
+  }
+  return fallback;
+}
+
+const SCENE_SHIFT_RE = /\b(timeskip|time\s+skip|meanwhile|next\s+(?:day|morning|week|month|night)|hours?\s+later|days?\s+later|flashback|cut\s+to|scene\s+change|teleport(?:s|ed|ing)?|suddenly\s+in|leave\s+the\s+\w+\s+and\s+go)\b/i;
+
+export function hasSuddenSceneShift(text = '') {
+  const raw = String(text || '').trim();
+  if (!raw) return false;
+  if (/^\/(timeskip|meanwhile|event|summon|recap)\b/i.test(raw)) return true;
+  return SCENE_SHIFT_RE.test(raw);
+}
 
 export const STORY_DIRECTOR_SCHEMA = {
   type: 'object',
@@ -26,6 +78,40 @@ export const STORY_DIRECTOR_SCHEMA = {
     tensionDelta: { type: 'number' }
   },
   required: ['beatType', 'activatedCastIds', 'directorDirective']
+};
+
+export const STORY_DIRECTOR_HIGH_SCHEMA = {
+  ...STORY_DIRECTOR_SCHEMA,
+  properties: {
+    ...STORY_DIRECTOR_SCHEMA.properties,
+    characterAgendas: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          castId: { type: 'string' },
+          name: { type: 'string' },
+          directive: { type: 'string' }
+        },
+        required: ['name', 'directive']
+      }
+    }
+  }
+};
+
+export const DIRECT_DIRECTOR_SCHEMA = {
+  type: 'object',
+  properties: {
+    beatType: {
+      type: 'string',
+      enum: ['none', 'agenda_push', 'emotional_shift', 'scene_beat', 'tension_hook', 'callback']
+    },
+    label: { type: 'string' },
+    directorDirective: { type: 'string' },
+    characterAgenda: { type: 'string' },
+    tensionDelta: { type: 'number' }
+  },
+  required: ['beatType', 'directorDirective']
 };
 
 const STOPWORDS = new Set([
@@ -392,6 +478,65 @@ export class StoryDirectorService {
     };
   }
 
+  async #runBoundedStructuredCall({
+    provider = 'gemini',
+    task = 'appraisal',
+    prompt,
+    schema,
+    temperature = 0.3,
+    timeoutMs = 1200
+  }) {
+    if (typeof this.ai?.generateStructured !== 'function') return null;
+    const boundedMs = Number(timeoutMs);
+    if (!Number.isFinite(boundedMs) || boundedMs <= 0) return null;
+
+    const controller = new AbortController();
+    let timer = null;
+    try {
+      const timeoutPromise = new Promise(resolve => {
+        timer = setTimeout(() => {
+          try {
+            controller.abort();
+          } catch {
+            // Ignore abort errors
+          }
+          resolve(null);
+        }, boundedMs);
+      });
+
+      const callPromise = Promise.resolve(
+        this.ai.generateStructured({
+          provider,
+          task,
+          prompt,
+          schema,
+          temperature,
+          timeout: boundedMs,
+          signal: controller.signal
+        })
+      ).catch(() => null);
+
+      return await Promise.race([callPromise, timeoutPromise]);
+    } catch {
+      return null;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  #formatCastDirectorEntry(member, npcRelations = {}, { includeId = false } = {}) {
+    const id = String(member.id || '');
+    const rel = npcRelations[id] || npcRelations[member.name] || null;
+    const parts = [includeId ? `${id}:${member.name}(${member.roleTier || 'supporting'})` : `${member.name}(${member.roleTier || 'supporting'})`];
+    if (member.motivation) parts.push(`Motivation: ${String(member.motivation).slice(0, 140)}`);
+    if (member.frictionTrigger) parts.push(`FrictionTrigger: ${String(member.frictionTrigger).slice(0, 140)}`);
+    if (rel && typeof rel === 'object') {
+      const relStr = `Relation[trust=${rel.trust ?? 0}, affinity=${rel.affinity ?? 0}, disposition=${rel.disposition || 'Neutral'}${rel.note ? `, note=${String(rel.note).slice(0, 120)}` : ''}]`;
+      parts.push(relStr);
+    }
+    return parts.join(' | ');
+  }
+
   #buildDirectorPrompt({
     story,
     storyConfig,
@@ -403,10 +548,19 @@ export class StoryDirectorService {
     userText,
     recentHistory,
     slashCommand,
-    autoPlay
+    autoPlay,
+    storySummary = '',
+    effort = 'medium',
+    lookahead = false
   }) {
     const presentSet = new Set((nextState.presentCastIds || []).map(String));
+    const presentNameSet = new Set((nextState.presentCastNames || []).map(n => String(n || '').toLowerCase().trim()));
     const npcCooldowns = nextState.npcCooldowns || {};
+    const npcRelations = nextState.npcRelations || {};
+
+    const activeCast = npcRoster.filter(c =>
+      presentSet.has(String(c.id)) || presentNameSet.has(String(c.name).toLowerCase().trim())
+    );
     const eligibleDormant = npcRoster.filter(c => {
       const id = String(c.id);
       if (presentSet.has(id)) return false;
@@ -426,9 +580,24 @@ export class StoryDirectorService {
     lines.push(
       `Story: ${story.title || 'Untitled'} (${story.originType === 'wiki' ? 'Wiki Universe' : 'Original World'})`,
       `Current Scene: Location="${nextState.location}", Time="${nextState.timeLabel}", Arc="${nextState.arcTitle}"`,
-      `Present Cast: ${(nextState.presentCastNames || []).join(', ') || 'None'}`,
-      `Eligible Dormant Cast: ${eligibleDormant.map(c => `${c.id}:${c.name}(${c.roleTier})`).join(', ') || 'None'}`
+      `Present Cast: ${(nextState.presentCastNames || []).join(', ') || 'None'}`
     );
+
+    if (activeCast.length > 0) {
+      lines.push(
+        `Active Cast Agendas & Relations:\n${activeCast.map(c => `- ${this.#formatCastDirectorEntry(c, npcRelations)}`).join('\n')}`
+      );
+    }
+
+    lines.push(
+      eligibleDormant.length > 0
+        ? `Eligible Dormant Cast:\n${eligibleDormant.slice(0, 10).map(c => `- ${this.#formatCastDirectorEntry(c, npcRelations, { includeId: true })}`).join('\n')}`
+        : 'Eligible Dormant Cast: None'
+    );
+
+    if (storySummary && String(storySummary).trim()) {
+      lines.push(`Rolling Story Summary:\n${String(storySummary).trim().slice(0, 1200)}`);
+    }
 
     if (story.originType === 'wiki') {
       lines.push(`Canon Strictness: ${storyConfig?.canonStrictness || 'butterfly'} | Divergence: ${nextState.canonDivergence ?? 0}%`);
@@ -452,20 +621,28 @@ export class StoryDirectorService {
       lines.push(`Event Deck Seeds: ${unusedDeck.join(' | ') || 'None'}`);
     }
 
-    if (slashCommand) {
+    if (lookahead) {
+      lines.push('Trigger: Background lookahead pre-plan for the upcoming turn (prepare one lightweight, natural scene beat or NPC initiative).');
+    } else if (slashCommand) {
       lines.push(`Slash Command Triggered: /${slashCommand.command}${slashCommand.args ? ` ${slashCommand.args}` : ''}`);
     } else if (autoPlay) {
       lines.push('Trigger: Auto-Play turn (advance plot or introduce a scene beat/NPC naturally).');
     } else {
-      lines.push(`Latest User Input: ${String(userText || '').slice(0, 300)}`);
+      lines.push(`Latest User Input: ${String(userText || '').slice(0, 400)}`);
     }
 
     if (Array.isArray(recentHistory) && recentHistory.length > 0) {
-      const tail = recentHistory.slice(-2).map(m => `${m.role}: ${String(m.content || '').slice(0, 160)}`).join('\n');
+      const tail = recentHistory.slice(-6).map(m => `${m.role}: ${String(m.content || '').slice(0, 400)}`).join('\n');
       lines.push(`Recent Context:\n${tail}`);
     }
 
-    lines.push('Output strict JSON matching schema. Cap activatedCastIds to at most 2 IDs from Eligible Dormant Cast.');
+    const highGuidance = effort === 'high'
+      ? ' Also populate characterAgendas (up to 3 active NPCs) with concrete per-character initiatives grounded in their motivation, frictionTrigger, and current relation.'
+      : '';
+
+    lines.push(
+      `Output strict JSON matching schema. Cap activatedCastIds to at most 2 IDs from Eligible Dormant Cast.${highGuidance} NEVER write dialogue, actions, or decisions for the user's character or canon player character.`
+    );
     return lines.join('\n\n');
   }
 
@@ -683,12 +860,33 @@ export class StoryDirectorService {
     nextState.canonDivergence = clampInt((nextState.canonDivergence ?? 0) + divDelta, 0, 100, 0);
     nextState.tensionLevel = clampInt((nextState.tensionLevel ?? 25) + tensDelta, 0, 100, 25);
 
+    const validatedAgendas = [];
+    if (Array.isArray(beat.characterAgendas)) {
+      const seenAgendaIds = new Set();
+      for (const item of beat.characterAgendas) {
+        if (validatedAgendas.length >= 3) break;
+        if (!item || typeof item !== 'object') continue;
+        const directive = String(item.directive || '').trim().slice(0, 180);
+        if (!directive) continue;
+        const rawKey = String(item.castId || item.name || '').trim();
+        if (!rawKey) continue;
+        if (playerCastId && rawKey === playerCastId) continue;
+        const member = rosterById.get(rawKey) || rosterByName.get(rawKey.toLowerCase());
+        if (!member) continue;
+        const cid = String(member.id);
+        if (seenAgendaIds.has(cid)) continue;
+        seenAgendaIds.add(cid);
+        validatedAgendas.push({ castId: cid, name: member.name, directive });
+      }
+    }
+
     const validatedBeat = {
       beatType,
       label: String(beat.label || eventHook?.title || beatType).slice(0, 100),
       activatedCastIds: validatedCastIds,
       eventHook,
       directorDirective,
+      ...(validatedAgendas.length > 0 ? { characterAgendas: validatedAgendas } : {}),
       triggeredMilestone,
       divergenceDelta: divDelta,
       tensionDelta: tensDelta
@@ -703,8 +901,34 @@ export class StoryDirectorService {
     return validatedBeat;
   }
 
+  #extractValidStoryPreplan(nextState, session, { slashCommand = null, userText = '' } = {}) {
+    const candidate = nextState?.preplannedBeat || session?.narrativeState?.directorPreplan || null;
+    if (nextState && 'preplannedBeat' in nextState) {
+      delete nextState.preplannedBeat;
+    }
+    if (!candidate || typeof candidate !== 'object' || !candidate.beat) return null;
+    if (candidate.mode && candidate.mode !== 'story') return null;
+    if (slashCommand) return null;
+    if (hasSuddenSceneShift(userText)) return null;
+    if (
+      Number.isInteger(candidate.forTurnIndex) &&
+      Number.isInteger(nextState?.turnIndex) &&
+      candidate.forTurnIndex !== nextState.turnIndex
+    ) {
+      return null;
+    }
+    if (
+      candidate.location &&
+      nextState?.location &&
+      normalizeText(candidate.location) !== normalizeText(nextState.location)
+    ) {
+      return null;
+    }
+    return candidate.beat;
+  }
+
   /**
-   * Evaluate Tier-1 pacing and, when triggered, run Tier-2 structured LLM Director.
+   * Evaluate Tier-1 pacing and dispatch Plot Director by effort tier (`off`, `low`, `medium`, `high`).
    */
   async evaluateStoryBeat({
     story = {},
@@ -715,7 +939,9 @@ export class StoryDirectorService {
     slashCommand = null,
     autoPlay = false,
     provider = 'gemini',
-    storySummary = ''
+    storySummary = '',
+    directorEffort = undefined,
+    timeoutMs = undefined
   } = {}) {
     return await withSpan(
       'turn.plot_director',
@@ -731,6 +957,7 @@ export class StoryDirectorService {
       },
       async (dirSpan) => {
     const storyConfig = session?.storyConfig || {};
+    const effort = resolveDirectorEffort(directorEffort, session, { mode: 'story' });
     const tier1 = this.runTier1Pacing(story, storyState ?? session?.narrativeState?.story ?? null, {
       storyConfig,
       userText,
@@ -741,6 +968,7 @@ export class StoryDirectorService {
 
     const nextState = tier1.storyState;
     dirSpan.setAttributes({
+      'director.effort': effort,
       'director.needs_director': Boolean(tier1.needsDirector),
       'director.is_recap': Boolean(tier1.isRecap)
     });
@@ -758,6 +986,7 @@ export class StoryDirectorService {
       return {
         storyState: nextState,
         deterministicRecap: tier1.deterministicRecap,
+        directorEffort: effort,
         directorBeat: {
           beatType: 'recap',
           label: 'Story Recap',
@@ -769,18 +998,104 @@ export class StoryDirectorService {
       };
     }
 
-    if (!tier1.needsDirector) {
+    const mergedOverrides = getEffectiveOverrides(story, storyConfig);
+    const npcRoster = getNpcRoster(story, storyConfig);
+    const cachedPreplanBeat = this.#extractValidStoryPreplan(nextState, session, { slashCommand, userText });
+
+    // `off` tier: 0ms, zero LLM director calls, deterministic slash commands & autoPlay only
+    if (effort === 'off') {
+      const detBeat = (slashCommand || autoPlay)
+        ? this.#buildDeterministicFallbackBeat({
+            story,
+            nextState,
+            npcRoster,
+            storyConfig,
+            slashCommand,
+            autoPlay,
+            allowedMilestones: tier1.allowedMilestones || [],
+            mergedOverrides
+          })
+        : null;
+      const validated = this.#postValidateAndApplyBeat({
+        beat: detBeat,
+        story,
+        storyConfig,
+        nextState,
+        mergedOverrides,
+        npcRoster,
+        slashCommand
+      });
+      dirSpan.setAttributes({
+        'director.beat_type': validated?.beatType || 'none',
+        'director.used_llm': false,
+        'director.fallback_used': false,
+        'director.activated_cast_count': Array.isArray(validated?.activatedCastIds) ? validated.activatedCastIds.length : 0
+      });
+      return { storyState: nextState, directorBeat: validated, directorEffort: 'off' };
+    }
+
+    // `low` tier: 0ms synchronous (cached pre-plan or deterministic fallback; lookahead runs post-turn)
+    if (effort === 'low') {
+      let rawBeat = null;
+      if (slashCommand) {
+        rawBeat = this.#buildDeterministicFallbackBeat({
+          story,
+          nextState,
+          npcRoster,
+          storyConfig,
+          slashCommand,
+          autoPlay,
+          allowedMilestones: tier1.allowedMilestones || [],
+          mergedOverrides
+        });
+      } else if (cachedPreplanBeat) {
+        rawBeat = cachedPreplanBeat;
+      } else if (autoPlay) {
+        rawBeat = this.#buildDeterministicFallbackBeat({
+          story,
+          nextState,
+          npcRoster,
+          storyConfig,
+          slashCommand,
+          autoPlay,
+          allowedMilestones: tier1.allowedMilestones || [],
+          mergedOverrides
+        });
+      }
+
+      const validated = this.#postValidateAndApplyBeat({
+        beat: rawBeat,
+        story,
+        storyConfig,
+        nextState,
+        mergedOverrides,
+        npcRoster,
+        slashCommand
+      });
+      dirSpan.setAttributes({
+        'director.beat_type': validated?.beatType || 'none',
+        'director.used_llm': false,
+        'director.fallback_used': false,
+        'director.activated_cast_count': Array.isArray(validated?.activatedCastIds) ? validated.activatedCastIds.length : 0
+      });
+      return {
+        storyState: nextState,
+        directorBeat: validated,
+        directorEffort: 'low',
+        usedPreplan: Boolean(cachedPreplanBeat && !slashCommand && validated)
+      };
+    }
+
+    // `medium` tier respects Tier-1 pacing gate; `high` tier runs agenda-aware director every turn
+    if (effort === 'medium' && !tier1.needsDirector) {
       dirSpan.setAttributes({
         'director.beat_type': 'none',
         'director.used_llm': false,
         'director.fallback_used': false,
         'director.activated_cast_count': 0
       });
-      return { storyState: nextState, directorBeat: null };
+      return { storyState: nextState, directorBeat: null, directorEffort: 'medium' };
     }
-
-    const mergedOverrides = getEffectiveOverrides(story, storyConfig);
-    const npcRoster = getNpcRoster(story, storyConfig);
 
     const activeArc = (Array.isArray(story?.arcs) ? story.arcs : []).find(
       a => String(a?.id) === String(nextState.arcId) || String(a?.title) === String(nextState.arcTitle)
@@ -789,52 +1104,48 @@ export class StoryDirectorService {
       .filter(m => m && isMilestoneErased(m, mergedOverrides));
 
     const directorProvider = provider === 'ollama' ? 'ollama' : 'gemini';
-    let rawBeat = null;
-    let usedLlm = false;
-    let fallbackUsed = false;
+    const effectiveTimeout = timeoutMs !== undefined ? Number(timeoutMs) : DIRECTOR_TIMEOUT_MS[effort];
+    const usedLlm = typeof this.ai?.generateStructured === 'function';
+    const prompt = this.#buildDirectorPrompt({
+      story,
+      storyConfig,
+      nextState,
+      mergedOverrides,
+      allowedMilestones: tier1.allowedMilestones || [],
+      erasedMilestones,
+      npcRoster,
+      userText,
+      recentHistory,
+      slashCommand,
+      autoPlay,
+      storySummary,
+      effort
+    });
 
-    if (typeof this.ai?.generateStructured === 'function') {
-      const prompt = this.#buildDirectorPrompt({
-        story,
-        storyConfig,
-        nextState,
-        mergedOverrides,
-        allowedMilestones: tier1.allowedMilestones || [],
-        erasedMilestones,
-        npcRoster,
-        userText,
-        recentHistory,
-        slashCommand,
-        autoPlay
-      });
+    let rawBeat = await this.#runBoundedStructuredCall({
+      provider: directorProvider,
+      task: 'appraisal',
+      prompt,
+      schema: effort === 'high' ? STORY_DIRECTOR_HIGH_SCHEMA : STORY_DIRECTOR_SCHEMA,
+      temperature: effort === 'high' ? 0.35 : 0.3,
+      timeoutMs: effectiveTimeout
+    });
 
-      try {
-        usedLlm = true;
-        rawBeat = await this.ai.generateStructured({
-          provider: directorProvider,
-          task: 'appraisal',
-          prompt,
-          schema: STORY_DIRECTOR_SCHEMA,
-          temperature: 0.3,
-          timeout: 6000
-        });
-      } catch {
-        rawBeat = null;
-      }
-    }
-
+    let fellBack = false;
     if (!rawBeat) {
-      fallbackUsed = true;
-      rawBeat = this.#buildDeterministicFallbackBeat({
-        story,
-        nextState,
-        npcRoster,
-        storyConfig,
-        slashCommand,
-        autoPlay,
-        allowedMilestones: tier1.allowedMilestones || [],
-        mergedOverrides
-      });
+      fellBack = true;
+      rawBeat = (!slashCommand && cachedPreplanBeat)
+        ? cachedPreplanBeat
+        : this.#buildDeterministicFallbackBeat({
+            story,
+            nextState,
+            npcRoster,
+            storyConfig,
+            slashCommand,
+            autoPlay,
+            allowedMilestones: tier1.allowedMilestones || [],
+            mergedOverrides
+          });
     }
 
     const validatedBeat = this.#postValidateAndApplyBeat({
@@ -850,17 +1161,313 @@ export class StoryDirectorService {
     dirSpan.setAttributes({
       'director.provider': directorProvider,
       'director.used_llm': usedLlm,
-      'director.fallback_used': fallbackUsed,
+      'director.fallback_used': fellBack,
       'director.beat_type': validatedBeat?.beatType || 'none',
       'director.activated_cast_count': Array.isArray(validatedBeat?.activatedCastIds) ? validatedBeat.activatedCastIds.length : 0
     });
 
     return {
       storyState: nextState,
-      directorBeat: validatedBeat
+      directorBeat: validatedBeat,
+      directorEffort: effort,
+      fellBack
     };
       }
     );
+  }
+
+  /**
+   * Asynchronous post-turn lookahead job for `low` tier Story Mode.
+   */
+  async planNextStoryBeat({
+    story = {},
+    session = {},
+    storyState = null,
+    recentHistory = [],
+    storySummary = '',
+    provider = 'gemini',
+    timeoutMs = 2200
+  } = {}) {
+    const storyConfig = session?.storyConfig || {};
+    const state = cloneState(storyState ?? session?.narrativeState?.story ?? initStoryState(story, storyConfig));
+    const mergedOverrides = getEffectiveOverrides(story, storyConfig);
+    const npcRoster = getNpcRoster(story, storyConfig);
+
+    const activeArc = (Array.isArray(story?.arcs) ? story.arcs : []).find(
+      a => String(a?.id) === String(state.arcId) || String(a?.title) === String(state.arcTitle)
+    ) || story?.arcs?.[0] || null;
+    const triggeredSet = new Set((state.triggeredMilestones || []).map(normalizeText));
+    const allowedMilestones = (Array.isArray(activeArc?.canonMilestones) ? activeArc.canonMilestones : [])
+      .filter(m => m && !triggeredSet.has(normalizeText(m)) && !isMilestoneErased(m, mergedOverrides));
+    const erasedMilestones = (Array.isArray(activeArc?.canonMilestones) ? activeArc.canonMilestones : [])
+      .filter(m => m && isMilestoneErased(m, mergedOverrides));
+
+    const prompt = this.#buildDirectorPrompt({
+      story,
+      storyConfig,
+      nextState: state,
+      mergedOverrides,
+      allowedMilestones,
+      erasedMilestones,
+      npcRoster,
+      userText: '',
+      recentHistory,
+      slashCommand: null,
+      autoPlay: false,
+      storySummary,
+      effort: 'low',
+      lookahead: true
+    });
+
+    const directorProvider = provider === 'ollama' ? 'ollama' : 'gemini';
+    const rawBeat = await this.#runBoundedStructuredCall({
+      provider: directorProvider,
+      task: 'appraisal',
+      prompt,
+      schema: STORY_DIRECTOR_SCHEMA,
+      temperature: 0.3,
+      timeoutMs
+    });
+
+    if (!rawBeat || typeof rawBeat !== 'object' || rawBeat.beatType === 'none') {
+      return null;
+    }
+
+    return {
+      mode: 'story',
+      forTurnIndex: Number(state.turnIndex ?? 0) + 1,
+      baseMessageCount: Array.isArray(session?.messages) ? session.messages.length : 0,
+      location: state.location || '',
+      createdAt: new Date().toISOString(),
+      beat: rawBeat
+    };
+  }
+
+  #buildDirectDirectorPrompt({
+    character = {},
+    session = {},
+    userText = '',
+    recentHistory = [],
+    storySummary = '',
+    relationship = null,
+    effort = 'medium',
+    lookahead = false
+  }) {
+    const rel = relationship || {
+      affinity: session?.affinity ?? 0,
+      trust: session?.trust ?? 0,
+      strain: session?.strain ?? 0,
+      stage: session?.relationshipStage || 'Stranger / Neutral',
+      mood: session?.relationshipMood || 'Calm'
+    };
+    const scene = session?.narrativeState?.scene || null;
+    const directorState = session?.narrativeState?.director || {};
+    const lines = [
+      `Character: ${character.name || 'Character'}`,
+      character.tagline ? `Tagline: ${String(character.tagline).slice(0, 160)}` : '',
+      character.personality ? `Personality: ${String(character.personality).slice(0, 260)}` : '',
+      character.backstory ? `Motivation/Backstory: ${String(character.backstory).slice(0, 260)}` : '',
+      `Relationship State: Stage="${rel.stage || rel.relationshipStage || 'Stranger / Neutral'}", Affinity=${rel.affinity ?? 0}, Trust=${rel.trust ?? 0}, Strain=${rel.strain ?? 0}, Mood="${rel.mood || rel.relationshipMood || 'Calm'}"`,
+      scene ? `Current Scene: ${JSON.stringify(scene).slice(0, 220)}` : '',
+      directorState.activeAgenda ? `Previous Character Agenda: ${String(directorState.activeAgenda).slice(0, 180)}` : '',
+      storySummary && String(storySummary).trim() ? `Rolling Story Summary:\n${String(storySummary).trim().slice(0, 1000)}` : ''
+    ].filter(Boolean);
+
+    if (lookahead) {
+      lines.push('Trigger: Background lookahead pre-plan for the next turn (suggest one subtle, grounded proactive beat or character agenda).');
+    } else {
+      lines.push(`Latest User Input: ${String(userText || '').slice(0, 400)}`);
+    }
+
+    if (Array.isArray(recentHistory) && recentHistory.length > 0) {
+      const tail = recentHistory.slice(-6).map(m => `${m.role}: ${String(m.content || '').slice(0, 400)}`).join('\n');
+      lines.push(`Recent Context:\n${tail}`);
+    }
+
+    const depthNote = effort === 'high'
+      ? 'Craft a nuanced beat and concrete characterAgenda reflecting emotional subtext, unresolved tension, or personal goals.'
+      : 'Keep the beat concise and grounded in the immediate moment.';
+
+    lines.push(
+      `Output strict JSON matching schema. ${depthNote} NEVER write dialogue, actions, or decisions for the user's character.`
+    );
+    return lines.join('\n\n');
+  }
+
+  #normalizeDirectBeat(rawBeat) {
+    if (!rawBeat || typeof rawBeat !== 'object') return null;
+    const beatType = String(rawBeat.beatType || 'none').trim();
+    const directorDirective = String(rawBeat.directorDirective || '').trim().slice(0, 260);
+    const characterAgenda = String(rawBeat.characterAgenda || '').trim().slice(0, 180);
+    if (beatType === 'none' || (!directorDirective && !characterAgenda)) return null;
+    return {
+      beatType,
+      label: String(rawBeat.label || beatType).slice(0, 100),
+      directorDirective,
+      ...(characterAgenda ? { characterAgenda } : {}),
+      tensionDelta: clampInt(rawBeat.tensionDelta ?? 0, -10, 15, 0)
+    };
+  }
+
+  #extractValidDirectPreplan(session, { userText = '', messageCount = null } = {}) {
+    const candidate = session?.narrativeState?.directorPreplan || null;
+    if (!candidate || typeof candidate !== 'object' || !candidate.beat) return null;
+    if (candidate.mode && candidate.mode !== 'character') return null;
+    if (hasSuddenSceneShift(userText)) return null;
+    if (
+      Number.isInteger(candidate.baseMessageCount) &&
+      Number.isInteger(messageCount) &&
+      candidate.baseMessageCount !== messageCount
+    ) {
+      return null;
+    }
+    return candidate.beat;
+  }
+
+  /**
+   * Lightweight effort-tiered Plot Director for Direct Character Chat.
+   */
+  async evaluateDirectBeat({
+    character = {},
+    session = {},
+    userText = '',
+    recentHistory = [],
+    storySummary = '',
+    relationship = null,
+    provider = 'gemini',
+    directorEffort = undefined,
+    isContinue = false,
+    timeoutMs = undefined
+  } = {}) {
+    const effort = resolveDirectorEffort(directorEffort, session, { mode: 'character' });
+    const prevDirector = session?.narrativeState?.director || {};
+    const nextDirectorState = {
+      turnIndex: Number(prevDirector.turnIndex ?? 0) + 1,
+      turnsSinceLastBeat: Number(prevDirector.turnsSinceLastBeat ?? 0) + 1,
+      lastBeat: prevDirector.lastBeat || null,
+      activeAgenda: prevDirector.activeAgenda || ''
+    };
+
+    const messageCount = Array.isArray(session?.messages) ? session.messages.length : recentHistory.length;
+    const cachedBeat = this.#extractValidDirectPreplan(session, { userText, messageCount });
+
+    const buildDeterministicDirectFallback = () => {
+      if (isContinue) {
+        return {
+          beatType: 'scene_beat',
+          label: 'Scene Momentum',
+          directorDirective: `Advance the moment naturally through ${character.name || 'the character'}'s own initiative without speaking or acting for the user.`,
+          characterAgenda: nextDirectorState.activeAgenda || `Follow through on ${character.name || 'the character'}'s immediate goal.`,
+          tensionDelta: 0
+        };
+      }
+      return null;
+    };
+
+    if (effort === 'off') {
+      return { directorBeat: null, directorState: nextDirectorState, directorEffort: 'off' };
+    }
+
+    if (effort === 'low') {
+      const rawBeat = cachedBeat || buildDeterministicDirectFallback();
+      const validated = this.#normalizeDirectBeat(rawBeat);
+      if (validated) {
+        nextDirectorState.turnsSinceLastBeat = 0;
+        nextDirectorState.lastBeat = { beatType: validated.beatType, label: validated.label };
+        if (validated.characterAgenda) nextDirectorState.activeAgenda = validated.characterAgenda;
+      }
+      return {
+        directorBeat: validated,
+        directorState: nextDirectorState,
+        directorEffort: 'low',
+        usedPreplan: Boolean(cachedBeat && validated)
+      };
+    }
+
+    const directorProvider = provider === 'ollama' ? 'ollama' : 'gemini';
+    const effectiveTimeout = timeoutMs !== undefined ? Number(timeoutMs) : DIRECTOR_TIMEOUT_MS[effort];
+    const prompt = this.#buildDirectDirectorPrompt({
+      character,
+      session,
+      userText,
+      recentHistory,
+      storySummary,
+      relationship,
+      effort
+    });
+
+    let rawBeat = await this.#runBoundedStructuredCall({
+      provider: directorProvider,
+      task: 'appraisal',
+      prompt,
+      schema: DIRECT_DIRECTOR_SCHEMA,
+      temperature: effort === 'high' ? 0.35 : 0.3,
+      timeoutMs: effectiveTimeout
+    });
+
+    let fellBack = false;
+    if (!rawBeat) {
+      fellBack = true;
+      rawBeat = cachedBeat || buildDeterministicDirectFallback();
+    }
+
+    const validated = this.#normalizeDirectBeat(rawBeat);
+    if (validated) {
+      nextDirectorState.turnsSinceLastBeat = 0;
+      nextDirectorState.lastBeat = { beatType: validated.beatType, label: validated.label };
+      if (validated.characterAgenda) nextDirectorState.activeAgenda = validated.characterAgenda;
+    }
+
+    return {
+      directorBeat: validated,
+      directorState: nextDirectorState,
+      directorEffort: effort,
+      fellBack
+    };
+  }
+
+  /**
+   * Asynchronous post-turn lookahead job for `low` tier Direct Character Chat.
+   */
+  async planNextDirectBeat({
+    character = {},
+    session = {},
+    recentHistory = [],
+    storySummary = '',
+    relationship = null,
+    provider = 'gemini',
+    timeoutMs = 2200
+  } = {}) {
+    const prompt = this.#buildDirectDirectorPrompt({
+      character,
+      session,
+      userText: '',
+      recentHistory,
+      storySummary,
+      relationship,
+      effort: 'low',
+      lookahead: true
+    });
+
+    const directorProvider = provider === 'ollama' ? 'ollama' : 'gemini';
+    const rawBeat = await this.#runBoundedStructuredCall({
+      provider: directorProvider,
+      task: 'appraisal',
+      prompt,
+      schema: DIRECT_DIRECTOR_SCHEMA,
+      temperature: 0.3,
+      timeoutMs
+    });
+
+    const validated = this.#normalizeDirectBeat(rawBeat);
+    if (!validated) return null;
+
+    return {
+      mode: 'character',
+      baseMessageCount: Array.isArray(session?.messages) ? session.messages.length : recentHistory.length,
+      createdAt: new Date().toISOString(),
+      beat: validated
+    };
   }
 
   /**

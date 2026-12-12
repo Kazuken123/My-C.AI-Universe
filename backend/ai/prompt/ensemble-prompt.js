@@ -343,6 +343,16 @@ export function buildStoryDepth0Anchor(
     : '';
   let overridesLine = overridesText ? `OVERRIDES: ${truncateText(overridesText, 190)}` : '';
 
+  const agendaEntries = Array.isArray(directorBeat?.characterAgendas)
+    ? directorBeat.characterAgendas
+        .filter(a => a && a.name && a.directive)
+        .slice(0, 3)
+        .map(a => `${a.name}: ${truncateText(a.directive, 55)}`)
+    : [];
+  let agendasLine = agendaEntries.length > 0
+    ? `Agendas: ${truncateText(agendaEntries.join(' | '), 160)}`
+    : '';
+
   let directorLine = (directorBeat && directorBeat.beatType && directorBeat.beatType !== 'none' && directorBeat.directorDirective)
     ? `[DIRECTOR (${directorBeat.beatType})]: ${truncateText(directorBeat.directorDirective, 160)}`
     : '';
@@ -351,13 +361,18 @@ export function buildStoryDepth0Anchor(
     ? `<activated_director_command name="${slashCommand.command}">${truncateText(slashCommand.directive, 140)}</activated_director_command>`
     : '';
 
-  const assemble = () => [sceneLine, castLine, eventsLine, overridesLine, directorLine, slashLine]
+  const assemble = () => [sceneLine, castLine, eventsLine, overridesLine, directorLine, agendasLine, slashLine]
     .filter(Boolean)
     .join('\n');
 
   let out = assemble();
   if (out.length > MAX_DEPTH0_CHARS) {
     eventsLine = '';
+    out = assemble();
+  }
+  if (out.length > MAX_DEPTH0_CHARS && agendasLine) {
+    const budgetForAgendas = Math.max(40, agendasLine.length - (out.length - MAX_DEPTH0_CHARS) - 2);
+    agendasLine = `Agendas: ${truncateText(agendaEntries.join(' | '), budgetForAgendas - 9)}`;
     out = assemble();
   }
   if (out.length > MAX_DEPTH0_CHARS && overridesLine) {

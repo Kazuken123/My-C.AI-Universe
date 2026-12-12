@@ -152,11 +152,63 @@ export class ChatSessionRepository extends BaseRepository {
     });
   }
 
+  async findStorySummaryFromNarrativeState(sessionId) {
+    if (!sessionId) return '';
+    const row = await this.db
+      .prepare('SELECT narrative_state FROM chat_sessions WHERE id = ?')
+      .get(sessionId);
+    if (!row?.narrative_state) return '';
+    try {
+      const state = JSON.parse(row.narrative_state);
+      return String(state?.story?.rollingSummary || state?.storySummary || '').trim();
+    } catch {
+      return '';
+    }
+  }
+
+  async saveDirectorPreplan(sessionId, expectedRevision, preplan) {
+    if (!sessionId) return false;
+    return await this.runInTransaction(async (db) => {
+      const row = await db
+        .prepare('SELECT revision, narrative_state FROM chat_sessions WHERE id = ?')
+        .get(sessionId);
+      if (!row) return false;
+      if (Number.isInteger(expectedRevision) && Number(row.revision) !== expectedRevision) {
+        return false;
+      }
+      let state;
+      try {
+        state = row.narrative_state ? JSON.parse(row.narrative_state) : {};
+      } catch {
+        state = {};
+      }
+      if (preplan) {
+        state.directorPreplan = preplan;
+        if (preplan.mode === 'story' && state.story && typeof state.story === 'object') {
+          state.story.preplannedBeat = preplan;
+        }
+      } else {
+        delete state.directorPreplan;
+        if (state.story && typeof state.story === 'object') {
+          delete state.story.preplannedBeat;
+        }
+      }
+      await db
+        .prepare('UPDATE chat_sessions SET narrative_state = ? WHERE id = ?')
+        .run(JSON.stringify(state), sessionId);
+      return true;
+    });
+  }
+
   async restoreStateAt(session, position) {
     const forgotten = session.narrativeState?.forgottenMemoryKeys || [];
     const found = await this.findStateAtPosition(session.id, position);
     Object.assign(session, found.state);
     session.narrativeState = session.narrativeState || {};
+    delete session.narrativeState.directorPreplan;
+    if (session.narrativeState.story && typeof session.narrativeState.story === 'object') {
+      delete session.narrativeState.story.preplannedBeat;
+    }
     session.narrativeState.forgottenMemoryKeys = [...new Set([...(session.narrativeState.forgottenMemoryKeys || []), ...forgotten])];
     session.narrativeState.memories = activeMemories(session.narrativeState);
     const stateOptions = { invalidateEventsFrom: position + 1 };

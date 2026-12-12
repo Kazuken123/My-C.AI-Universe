@@ -235,7 +235,11 @@ export class SemanticMemoryService {
     if (!sessionId) return '';
     try {
       const summaryMem = await this.repository.findStorySummary(sessionId);
-      return summaryMem ? summaryMem.content : '';
+      if (summaryMem?.content) return summaryMem.content;
+      if (typeof this.sessionRepo?.findStorySummaryFromNarrativeState === 'function') {
+        return await this.sessionRepo.findStorySummaryFromNarrativeState(sessionId);
+      }
+      return '';
     } catch {
       return '';
     }
@@ -243,9 +247,24 @@ export class SemanticMemoryService {
 
   /**
    * Automatically generate a rolling story checkpoint summarizing earlier conversation turns
+   * for both Direct Chat and Story Mode sessions.
    */
-  async updateRollingStorySummary(session, character, apiKey = process.env.GEMINI_API_KEY, generate = null) {
-    if (!session || !session.messages || session.messages.length < 24) return null;
+  async updateRollingStorySummary(session, character, apiKey = process.env.GEMINI_API_KEY, generate = null, options = {}) {
+    const isStoryMode = Boolean(
+      session?.mode === 'story' ||
+      character?.mode === 'story' ||
+      (!session?.characterId && session?.storyId)
+    );
+    const minMessages = Number.isFinite(Number(options?.minMessages))
+      ? Number(options.minMessages)
+      : (isStoryMode ? 12 : 24);
+    const checkpointInterval = Number.isFinite(Number(options?.checkpointInterval))
+      ? Number(options.checkpointInterval)
+      : (isStoryMode ? 6 : 12);
+    const tailKeep = isStoryMode ? 6 : 10;
+    const minOlder = isStoryMode ? 4 : 8;
+
+    if (!session || !session.messages || session.messages.length < minMessages) return null;
     if (this.activeSummaryLocks.has(session.id)) return null;
 
     const totalMsgs = session.messages.length;
@@ -253,21 +272,37 @@ export class SemanticMemoryService {
     try {
       // Checkpoints work for greeting + paired turns (25, 37, ...) as well as even histories.
       const checkpoint = await this.sessionRepo.getSummaryCheckpoint(session.id);
-      if (checkpoint && totalMsgs - Number(checkpoint.message_count) < 12) return null;
+      if (checkpoint && totalMsgs - Number(checkpoint.message_count) < checkpointInterval) return null;
 
-      const existingSummary = await this.getSessionStorySummary(session.id);
-      const olderMsgs = session.messages.slice(0, totalMsgs - 10);
-      if (olderMsgs.length < 8) return null;
+      const existingSummary = (isStoryMode && session?.narrativeState?.story?.rollingSummary)
+        ? String(session.narrativeState.story.rollingSummary).trim()
+        : await this.getSessionStorySummary(session.id);
+      const olderMsgs = session.messages.slice(0, totalMsgs - tailKeep);
+      if (olderMsgs.length < minOlder) return null;
 
+      const subjectName = character?.name || character?.title || 'Story';
       const conversationSnippet = olderMsgs.map(m => {
         const text = (m.variants && m.variants[m.selectedVariantIndex]?.text) || m.content;
-        const speaker = m.role === 'user' ? 'User' : character.name;
+        const speaker = m.role === 'user' ? 'User' : subjectName;
         return `${speaker}: ${text.slice(0, 300)}`;
       }).join('\n');
 
       if (!apiKey && !generate) return null;
 
-      const summaryPrompt = `You are a story chronicler for an ongoing roleplay narrative. Summarize the following earlier events between User and ${character.name} into a cohesive narrative recap (3-5 sentences).
+      const summaryPrompt = isStoryMode
+        ? `You are a story chronicler for an ongoing multi-cast interactive story ("${subjectName}"). Summarize the following earlier events into a cohesive narrative chronicle (3-5 sentences).
+Preserve:
+1. Key locations visited, active arcs, and major plot events or canon divergences
+2. Active cast agendas, relationship shifts, promises, and secrets revealed
+3. Unresolved dramatic hooks carrying into the current scene
+
+Earlier Story Transcript:
+${conversationSnippet.slice(0, 15000)}
+
+${existingSummary ? `Previous Story Chronicle:\n${existingSummary}\n` : ''}
+
+Output ONLY the distilled narrative chronicle text:`
+        : `You are a story chronicler for an ongoing roleplay narrative. Summarize the following earlier events between User and ${subjectName} into a cohesive narrative recap (3-5 sentences).
 Preserve:
 1. Key places visited and battles/events that occurred
 2. Promises, confessions, shared secrets, and agreements
@@ -305,9 +340,33 @@ Output ONLY the distilled narrative summary text:`;
         session.id,
         totalMsgs,
         session.revision,
-        (db) => this.repository.upsertStorySummary(character.id, session.id, summaryText, db)
+        async (db) => {
+          if (isStoryMode) {
+            const row = await db.prepare('SELECT narrative_state FROM chat_sessions WHERE id = ?').get(session.id);
+            let state;
+            try {
+              state = row?.narrative_state ? JSON.parse(row.narrative_state) : {};
+            } catch {
+              state = {};
+            }
+            state.storySummary = summaryText;
+            if (!state.story || typeof state.story !== 'object') state.story = {};
+            state.story.rollingSummary = summaryText;
+            await db.prepare('UPDATE chat_sessions SET narrative_state = ? WHERE id = ?')
+              .run(JSON.stringify(state), session.id);
+            if (session.narrativeState && typeof session.narrativeState === 'object') {
+              session.narrativeState.storySummary = summaryText;
+              if (session.narrativeState.story && typeof session.narrativeState.story === 'object') {
+                session.narrativeState.story.rollingSummary = summaryText;
+              }
+            }
+            return { sessionId: session.id, content: summaryText, source: 'story_summary' };
+          }
+          return await this.repository.upsertStorySummary(character.id, session.id, summaryText, db);
+        }
       );
-      return saved ? saved.toJSON() : null;
+      if (!saved) return null;
+      return typeof saved.toJSON === 'function' ? saved.toJSON() : saved;
     } catch (err) {
       console.warn('[MEMORY SERVICE] Rolling summary warning:', err.message);
       return null;
