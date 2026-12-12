@@ -8,8 +8,8 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const rootDir = path.resolve(__dirname, '..');
 
-const { ModalGemmaProvider, modalGemmaProvider } = await import('../backend/ai/providers/modalGemma.js');
-const { AIGateway, buildNormalizedTurns, normalizeProvider } = await import('../backend/ai/ai-gateway.js');
+const { modalGemmaProvider } = await import('../backend/ai/providers/modalGemma.js');
+const { buildNormalizedTurns, normalizeProvider } = await import('../backend/ai/ai-gateway.js');
 const { AIOrchestrator } = await import('../backend/ai/index.js');
 
 test('1. prepare_gemma4_data generates valid thinking datasets with 4-part thoughts', () => {

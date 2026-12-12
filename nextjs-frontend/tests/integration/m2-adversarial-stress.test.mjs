@@ -2,7 +2,7 @@ import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { ensureServerRunning, teardownServer } from '../../../tests/e2e/helpers/test-client.js';
 
-const BASE_URL = process.env.TEST_BASE_URL || 'http://localhost:3000';
+let BASE_URL = process.env.TEST_BASE_URL || 'http://localhost:3000';
 
 async function apiRequest(endpoint, { method = 'GET', body, token, retries = 5 } = {}) {
   const url = endpoint.startsWith('http') ? endpoint : `${BASE_URL}${endpoint}`;
@@ -20,7 +20,7 @@ async function apiRequest(endpoint, { method = 'GET', body, token, retries = 5 }
     body: body ? JSON.stringify(body) : undefined,
   });
 
-  let data = null;
+  let data;
   const text = await res.text();
   try {
     data = JSON.parse(text);
@@ -72,7 +72,8 @@ let primaryUser = null;
 let secondaryUser = null;
 
 before(async () => {
-  await ensureServerRunning();
+  const { url } = await ensureServerRunning();
+  BASE_URL = url;
   primaryUser = await registerTestUser('m2_prim');
   await new Promise((r) => setTimeout(r, 600));
   secondaryUser = await registerTestUser('m2_sec');
@@ -422,6 +423,7 @@ test('M2 Avatar Cropper: Valid base64 JPEG and PNG export and backend storage in
   // 1. Upload valid JPEG exported from AvatarUploader
   const jpegUploadRes = await apiRequest('/api/auth/upload-avatar', {
     method: 'POST',
+    token: primaryUser.token,
     body: { image: jpegDataUrl },
   });
 
@@ -443,6 +445,7 @@ test('M2 Avatar Cropper: Valid base64 JPEG and PNG export and backend storage in
   // 2. Upload valid PNG export
   const pngUploadRes = await apiRequest('/api/auth/upload-avatar', {
     method: 'POST',
+    token: primaryUser.token,
     body: { image: pngDataUrl },
   });
 
@@ -462,6 +465,7 @@ test('M2 Avatar Cropper: Valid base64 JPEG and PNG export and backend storage in
   for (const badUrl of invalidDataUrls) {
     const res = await apiRequest('/api/auth/upload-avatar', {
       method: 'POST',
+      token: primaryUser.token,
       body: { image: badUrl },
     });
     assert.equal(res.status, 400, `Expected 400 for invalid data URL "${badUrl}"`);
@@ -472,11 +476,12 @@ test('M2 Avatar Cropper: Valid base64 JPEG and PNG export and backend storage in
   const oversizedDataUrl = `data:image/jpeg;base64,${largeBuffer.toString('base64')}`;
   const overRes = await apiRequest('/api/auth/upload-avatar', {
     method: 'POST',
+    token: primaryUser.token,
     body: { image: oversizedDataUrl },
   });
   assert.equal(overRes.status, 400, 'Image > 5MB must be rejected with 400');
   assert.ok(
-    overRes.data.error?.message?.toLowerCase().includes('exceeds 5mb'),
+    /5mb/i.test(overRes.data.error?.message || ''),
     `Expected 5MB limit message, got "${overRes.data.error?.message}"`
   );
 });

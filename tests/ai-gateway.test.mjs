@@ -144,6 +144,7 @@ describe('AIGateway — Slice 3: Chat, Stream Failover Invariant, Structured & T
     const gw = new AIGateway({
       ports: {
         gemini: {
+          // eslint-disable-next-line require-yield
           async *generateChatStream() {
             throw new Error('Upstream 503 before first token');
           }

@@ -2,11 +2,9 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  DynamicLorebookResolver,
   dynamicLorebookResolver,
   resolveStoryLorebook,
-  matchesKeyword,
-  buildDormantCastCandidates
+  matchesKeyword
 } from '../backend/ai/prompt/dynamic-lorebook.js';
 import {
   LOREBOOK_REGISTRY,
@@ -18,7 +16,6 @@ import {
   createStreamTailFilter,
   createStreamSanitizer,
   findBalancedJsonEnd,
-  findCompleteStateTag,
   stripStateTags
 } from '../backend/services/relationship.service.js';
 

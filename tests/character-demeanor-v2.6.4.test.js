@@ -135,7 +135,7 @@ Satoru Gojo: "Throughout heaven and earth, I alone am the honored one. Did you r
 
 // 5. Verify Satoru Gojo Goofy/Playful Baseline vs Gated Arrogance
 {
-  const gojoDirective = buildStageEvolutionDirective(
+  buildStageEvolutionDirective(
     { affinity: 20, trust: 25, strain: 0, stage: 'Acquaintance / Comrade', mood: 'Calm' },
     mockGojo,
     'Yuji'

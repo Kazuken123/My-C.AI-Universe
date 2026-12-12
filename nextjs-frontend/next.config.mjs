@@ -48,6 +48,9 @@ const nextConfig = {
   images: {
     unoptimized: true,
   },
+  eslint: {
+    dirs: ['app', 'components', 'context', 'hooks', 'lib', 'scripts', 'tests', 'types'],
+  },
 };
 
 export default nextConfig;

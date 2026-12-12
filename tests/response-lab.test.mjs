@@ -19,7 +19,7 @@ service.providers.gemini = { modelName: 'fixture-model', async generateReply(cha
   if (release) await release.promise;
   if (fail) throw Error('fixture upstream failure');
   if (invalid === true) return JSON.stringify({ alternatives: [{ move: 'Incomplete', paragraphs: [] }] });
-  const alternatives = options.labAlternatives.approaches.map((approach, index) => ({
+  const alternatives = options.labAlternatives.approaches.map(() => ({
     move: `Concrete move ${++sequence}`,
     paragraphs: [
       { kind: 'narration', sentences: ['She settles beside the table.', 'She leaves the next move to her companion.'] },
