@@ -435,6 +435,10 @@ export class UniverseClient {
     });
   }
 
+  getStoryMemories(sessionId) {
+    return this.request(`/api/memories?sessionId=${encodeURIComponent(sessionId)}`);
+  }
+
   // Chat Sessions & Messages
   getChatSessions(characterId = null) {
     const qs = characterId ? `?characterId=${encodeURIComponent(characterId)}` : '';
