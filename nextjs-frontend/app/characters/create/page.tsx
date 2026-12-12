@@ -2,10 +2,15 @@ import React, { Suspense } from 'react';
 import type { Metadata } from 'next';
 import { CharacterStudio } from '@/components/characters/character-studio';
 import StudioLoading from './loading';
+import { buildPageMetadata } from '@/lib/seo';
 
 export const metadata: Metadata = {
-  title: 'Character Studio · My C.AI Universe',
-  description: 'Design and synthesize autonomous roleplay characters with relational SQL persistence.',
+  ...buildPageMetadata({
+    title: 'Create an AI Character',
+    description:
+      'Design custom AI characters with unique personalities, backstories, and opening greetings for interactive roleplay.',
+    path: '/create',
+  }),
   alternates: {
     canonical: '/create',
   },

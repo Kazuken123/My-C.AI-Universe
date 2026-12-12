@@ -8,7 +8,7 @@
     "build:app": "node scripts/build-app.mjs",
     "start": "next start -p 3001",
     "lint": "next lint",
-    "test": "node --experimental-strip-types --test tests/unit/core.test.mjs tests/unit/routes-and-lab.test.mjs tests/unit/accent-contrast.test.mjs",
+    "test": "node --experimental-strip-types --test tests/unit/core.test.mjs tests/unit/routes-and-lab.test.mjs tests/unit/accent-contrast.test.mjs tests/unit/seo.test.mjs",
     "typecheck": "tsc --noEmit --incremental false"
   },
   "dependencies": {

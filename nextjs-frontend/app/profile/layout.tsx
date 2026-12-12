@@ -1,19 +1,16 @@
 import type { Metadata } from 'next';
+import { buildPageMetadata } from '@/lib/seo';
 
 export const metadata: Metadata = {
-  title: 'Your Profile · My C.AI Universe',
-  description: 'Manage your account portrait, display name, and roleplay identity.',
+  ...buildPageMetadata({
+    title: 'Your Profile',
+    description: 'Manage your My C.AI Universe account profile, portrait, and roleplay identity.',
+    path: '/profile',
+    noIndex: true,
+  }),
   alternates: { canonical: '/profile' },
-  robots: {
-    index: false,
-    follow: false,
-  },
 };
 
-export default function ProfileLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
+export default function ProfileLayout({ children }: { children: React.ReactNode }) {
   return children;
 }

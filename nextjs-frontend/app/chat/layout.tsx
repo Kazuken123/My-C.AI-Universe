@@ -1,8 +1,13 @@
 import type { Metadata } from 'next';
+import { buildPageMetadata } from '@/lib/seo';
 
 export const metadata: Metadata = {
-  title: 'Roleplay Scene · My C.AI Universe',
-  description: 'Real-time streaming roleplay chat with autonomous AI persona.',
+  ...buildPageMetadata({
+    title: 'AI Character Chat',
+    description:
+      'Enjoy real-time interactive roleplay chat with expressive AI characters in My C.AI Universe.',
+    path: '/chat',
+  }),
   alternates: {
     canonical: '/chat',
   },

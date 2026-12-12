@@ -1,9 +1,13 @@
 import type { Metadata } from 'next';
+import { buildPageMetadata } from '@/lib/seo';
 
 export const metadata: Metadata = {
-  title: 'Ensemble Story Scene · My C.AI Universe',
-  description:
-    'Real-time multi-character interactive story powered by the Hybrid Two-Tier Story Director and live World State HUD.',
+  ...buildPageMetadata({
+    title: 'Interactive Story Scene',
+    description:
+      'Play through a real-time multi-character interactive story where your choices shape the unfolding scene.',
+    path: '/chat/story',
+  }),
   alternates: {
     canonical: '/chat/story',
   },
