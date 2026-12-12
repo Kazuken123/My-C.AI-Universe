@@ -127,9 +127,20 @@ export class CharacterController extends BaseController {
 
   async getCharacters(req, res) {
     try {
-      const { search, category, sort, limit, offset } = req.query;
-      const characters = await this.repository.findAllFiltered({ search, category, sort, limit, offset });
-      return this.sendJson(res, characters.map(c => c.toJSON()));
+      const { search, category, sort, limit, offset, view } = req.query;
+      const normalizedView = view === 'full' ? 'full' : 'summary';
+      const characters = await this.repository.findAllFiltered({
+        search,
+        category,
+        sort,
+        limit,
+        offset,
+        view: normalizedView
+      });
+      if (normalizedView === 'full') {
+        return this.sendJson(res, characters.map(c => (typeof c.toJSON === 'function' ? c.toJSON() : c)));
+      }
+      return this.sendJson(res, characters);
     } catch (error) {
       return this.handleError(res, error, 'Failed to load characters');
     }

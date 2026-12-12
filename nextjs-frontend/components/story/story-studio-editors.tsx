@@ -316,7 +316,7 @@ export function ImportCharactersModal({
     let active = true;
     setLoading(true);
     api
-      .getCharacters({})
+      .getCharacters({ view: 'full' })
       .then((list) => {
         if (active) setCharacters(Array.isArray(list) ? list : []);
       })

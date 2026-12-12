@@ -242,6 +242,7 @@ export class UniverseClient {
     if (params.sort) qs.set('sort', params.sort);
     if (params.limit !== undefined) qs.set('limit', String(params.limit));
     if (params.offset !== undefined) qs.set('offset', String(params.offset));
+    if (params.view) qs.set('view', params.view);
     const queryStr = qs.toString();
     return this.request(`/api/characters${queryStr ? `?${queryStr}` : ''}`);
   }
