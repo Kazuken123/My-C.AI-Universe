@@ -188,6 +188,7 @@ test('executeStoryTurn loads user-scoped writingPreferences and passes them into
       incrementInteractions: async () => {}
     },
     sessionsRepo: {
+      findLatestForStory: async () => null,
       findAllByStory: async () => [],
       appendMessages: async () => {}
     },
