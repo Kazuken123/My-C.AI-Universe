@@ -40,10 +40,14 @@ export class MemoryController extends BaseController {
       if (sessionId) {
         let session = null;
         if (req.user?.id) {
-          session = await this.sessionRepo.findById(sessionId, req.user.id);
+          session = typeof this.sessionRepo.findMetaById === 'function'
+            ? await this.sessionRepo.findMetaById(sessionId, req.user.id)
+            : await this.sessionRepo.findById(sessionId, req.user.id);
         }
         if (!session && isAdmin) {
-          session = await this.sessionRepo.findByIdAdmin(sessionId);
+          session = typeof this.sessionRepo.findMetaByIdAdmin === 'function'
+            ? await this.sessionRepo.findMetaByIdAdmin(sessionId)
+            : await this.sessionRepo.findByIdAdmin(sessionId);
         }
         if (session && (!characterId || session.characterId === characterId)) {
           verifiedSessionId = session.id;
@@ -142,7 +146,9 @@ export class MemoryController extends BaseController {
       if (memory.sessionId) {
         let isOwner = false;
         if (req.user?.id) {
-          const session = await this.sessionRepo.findById(memory.sessionId, req.user.id);
+          const session = typeof this.sessionRepo.findMetaById === 'function'
+            ? await this.sessionRepo.findMetaById(memory.sessionId, req.user.id)
+            : await this.sessionRepo.findById(memory.sessionId, req.user.id);
           if (session) isOwner = true;
         }
         if (!isOwner && !isAdmin) {

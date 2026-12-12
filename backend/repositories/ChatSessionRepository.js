@@ -55,9 +55,17 @@ export class ChatSessionRepository extends BaseRepository {
       } else if (cutoffAt) {
         await db.prepare('DELETE FROM story_memories WHERE session_id = ? AND created_at >= ?').run(session.id, cutoffAt);
       } else {
-        const lastKeptMsg = Array.isArray(session.messages) ? session.messages[invalidateEventsFrom - 1] : null;
-        if (lastKeptMsg?.createdAt) {
-          await db.prepare('DELETE FROM story_memories WHERE session_id = ? AND created_at > ?').run(session.id, lastKeptMsg.createdAt);
+        let lastKeptCreatedAt = Array.isArray(session.messages)
+          ? session.messages[invalidateEventsFrom - 1]?.createdAt || null
+          : null;
+        if (!lastKeptCreatedAt) {
+          const lastKeptRow = await db.prepare(
+            'SELECT created_at FROM chat_messages WHERE session_id = ? AND position <= ? ORDER BY position DESC, created_at DESC LIMIT 1'
+          ).get(session.id, invalidateEventsFrom - 1);
+          lastKeptCreatedAt = lastKeptRow?.created_at || null;
+        }
+        if (lastKeptCreatedAt) {
+          await db.prepare('DELETE FROM story_memories WHERE session_id = ? AND created_at > ?').run(session.id, lastKeptCreatedAt);
         }
       }
     } else if (invalidateSummary) {
@@ -315,6 +323,72 @@ export class ChatSessionRepository extends BaseRepository {
 
     query += ' GROUP BY s.id ORDER BY s.updated_at DESC';
     return await this.db.prepare(query).all(...params);
+  }
+
+  /**
+   * Find a single chat session header/metadata row by ID scoped to userId (1 SQL query, no message hydration)
+   * @param {string} sessionId
+   * @param {string|null} userId
+   * @param {Object} [targetDb]
+   * @returns {Promise<ChatSession|null>}
+   */
+  async findMetaById(sessionId, userId = null, targetDb = null) {
+    if (!sessionId || !userId) return null;
+    const conn = targetDb || this.db;
+    const row = await conn.prepare('SELECT * FROM chat_sessions WHERE id = ? AND user_id = ?').get(sessionId, userId);
+    return row ? ChatSession.fromDatabaseRow(row, []) : null;
+  }
+
+  /**
+   * Find a single chat session header/metadata row by ID without user ownership scoping (Admin privileged only, 1 SQL query)
+   * @param {string} sessionId
+   * @param {Object} [targetDb]
+   * @returns {Promise<ChatSession|null>}
+   */
+  async findMetaByIdAdmin(sessionId, targetDb = null) {
+    if (!sessionId) return null;
+    const conn = targetDb || this.db;
+    const row = await conn.prepare('SELECT * FROM chat_sessions WHERE id = ?').get(sessionId);
+    return row ? ChatSession.fromDatabaseRow(row, []) : null;
+  }
+
+  /**
+   * Find a single message and its variants within a verified session without hydrating the rest of the transcript
+   * @param {string} sessionId
+   * @param {string} messageId
+   * @param {Object} [targetDb]
+   * @returns {Promise<ChatMessage|null>}
+   */
+  async findMessageById(sessionId, messageId, targetDb = null) {
+    if (!sessionId || !messageId) return null;
+    const conn = targetDb || this.db;
+    const msgRow = await conn
+      .prepare('SELECT * FROM chat_messages WHERE id = ? AND session_id = ?')
+      .get(messageId, sessionId);
+    if (!msgRow) return null;
+    const variantRows = await conn
+      .prepare('SELECT * FROM message_variants WHERE message_id = ? ORDER BY variant_index ASC')
+      .all(msgRow.id);
+    return ChatMessage.fromDatabaseRow(msgRow, variantRows);
+  }
+
+  /**
+   * Find the latest message position and identifier in a session without hydrating messages (1 SQL query)
+   * @param {string} sessionId
+   * @param {Object} [targetDb]
+   * @returns {Promise<{ position: number, messageId: string|null }>}
+   */
+  async findLastMessagePosition(sessionId, targetDb = null) {
+    if (!sessionId) return { position: -1, messageId: null };
+    const conn = targetDb || this.db;
+    const row = await conn
+      .prepare('SELECT id, position FROM chat_messages WHERE session_id = ? ORDER BY position DESC, created_at DESC LIMIT 1')
+      .get(sessionId);
+    if (!row) return { position: -1, messageId: null };
+    return {
+      position: Number(row.position ?? 0),
+      messageId: row.id || null
+    };
   }
 
   /**

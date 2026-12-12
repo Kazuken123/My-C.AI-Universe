@@ -112,8 +112,12 @@ export interface UpdateMessagePayload {
 }
 
 export interface UpdateMessageResponse {
+  sessionId?: string;
   message: ChatMessage;
-  session: ChatSession;
+  revision?: number;
+  updatedAt?: string;
+  relationship?: RelationshipMetrics;
+  narrativeState?: ChatSession['narrativeState'];
 }
 
 export interface UpdateRelationshipPayload {

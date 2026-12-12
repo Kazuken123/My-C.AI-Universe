@@ -219,7 +219,14 @@ export class ApiClient {
   updateSessionRelationship(
     sessionId: string,
     payload: UpdateRelationshipPayload
-  ): Promise<{ success: boolean; relationship: RelationshipMetrics; session: ChatSession }> {
+  ): Promise<{
+    success: boolean;
+    sessionId?: string;
+    relationship: RelationshipMetrics;
+    narrativeState?: ChatSession['narrativeState'];
+    revision?: number;
+    updatedAt?: string;
+  }> {
     return this.client.updateSessionRelationship(sessionId, payload);
   }
 
@@ -442,9 +449,12 @@ export class ApiClient {
 
   updateSessionVoice(sessionId: string, payload: { voiceIdOverride?: string; voiceNameOverride?: string }): Promise<{
     success: boolean;
+    sessionId?: string;
     voiceIdOverride: string;
     voiceNameOverride: string;
-    session: ChatSession;
+    voice_id_override?: string;
+    voice_name_override?: string;
+    updatedAt?: string;
   }> {
     return this.client.updateSessionVoice(sessionId, payload);
   }

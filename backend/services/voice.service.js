@@ -509,12 +509,16 @@ Rules:
     }
 
     // 1. Authoritative Session & Ownership Verification
-    const session = await this.sessionRepo.findById(sessionId, userId);
+    const session = typeof this.sessionRepo.findMetaById === 'function'
+      ? await this.sessionRepo.findMetaById(sessionId, userId)
+      : await this.sessionRepo.findById(sessionId, userId);
     if (!session) {
       throw new NotFoundError('Chat session not found or unauthorized');
     }
 
-    const message = (session.messages || []).find(m => m.id === messageId);
+    const message = typeof this.sessionRepo.findMessageById === 'function'
+      ? await this.sessionRepo.findMessageById(sessionId, messageId)
+      : (session.messages || []).find(m => m.id === messageId);
     if (!message) {
       throw new NotFoundError('Target message not found in this chat session');
     }
