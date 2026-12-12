@@ -2,7 +2,7 @@ import { config } from '../../config/index.js';
 import { enforceProviderAccess } from '../../ai/index.js';
 import { normalizeReasoningLevel } from '../../ai/providers/colabGlm.js';
 import { normalizeProviderName, resolveStoredProviderName } from '../../ai/providerSelection.js';
-import { ValidationError, NotFoundError } from '../../core/errors.js';
+import { ValidationError, NotFoundError, ForbiddenError } from '../../core/errors.js';
 import { backgroundTaskRegistry } from '../../core/background-tasks.js';
 import { ChatSession, ChatMessage, snapshot } from '../../models/ChatSession.js';
 import { resolveActivePersona } from './turn-context.js';
@@ -66,6 +66,9 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
 
   if (!storyEntity) {
     throw new NotFoundError('Story not found');
+  }
+  if (storyEntity.visibility === 'draft' && !storyEntity.canModify(user)) {
+    throw new ForbiddenError('You do not have permission to play this draft story');
   }
   if (sessionLookup && storyId && sessionLookup.storyId !== storyId) {
     throw new ValidationError('Session belongs to a different story', 'storyId');
