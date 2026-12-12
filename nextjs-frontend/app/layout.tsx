@@ -13,6 +13,7 @@ import { AuthProvider } from '@/context/auth-context';
 import { AmbientCanvas } from '@/components/layout/ambient-canvas';
 import { ShellLayout } from '@/components/layout/shell-layout';
 import { UniverseRuntime } from '@/components/layout/universe-runtime';
+import { resolveSiteOrigin } from '../../shared/site-origin.js';
 
 const manrope = Manrope({
   subsets: ['latin'],
@@ -50,6 +51,12 @@ const fontVariables = [
 ].join(' ');
 
 export const metadata: Metadata = {
+  verification: { google: 'S1pYsR8abbu0k_LLGCiy3OBaROyg3qHZ2jylM-LTqJw' },
+  metadataBase: new URL(resolveSiteOrigin(
+    process.env.PUBLIC_BASE_URL,
+    process.env.NEXT_PUBLIC_SITE_URL,
+    process.env.RENDER_EXTERNAL_URL,
+  )),
   title: 'My C.AI Universe — Relational Character Studio',
   description:
     'Interactive character roleplay directory backed by relational SQL persistence, semantic recall, and multi-variant scene branching.',

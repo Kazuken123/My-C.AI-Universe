@@ -22,9 +22,14 @@ export class R2StorageService {
   #bucketName = '';
   #publicUrl = '';
   #accountId = '';
+  #timeoutMs = 15000;
 
-  constructor(customConfig = null, injectedClient = null) {
+  constructor(customConfig = null, injectedClient = null, { timeoutMs } = {}) {
     const activeConfig = customConfig || config;
+    const resolvedTimeout = timeoutMs ?? customConfig?.timeoutMs ?? activeConfig.R2_TIMEOUT_MS;
+    this.#timeoutMs = Number.isFinite(Number(resolvedTimeout)) && Number(resolvedTimeout) > 0
+      ? Number(resolvedTimeout)
+      : 15000;
     this.#accountId = activeConfig.R2_ACCOUNT_ID || '';
     this.#bucketName = activeConfig.R2_BUCKET_NAME || 'cai-universe-avatars';
     this.#publicUrl = (activeConfig.R2_PUBLIC_URL || '').replace(/\/+$/, '');
@@ -39,6 +44,10 @@ export class R2StorageService {
           credentials: {
             accessKeyId: activeConfig.R2_ACCESS_KEY_ID,
             secretAccessKey: activeConfig.R2_SECRET_ACCESS_KEY,
+          },
+          requestHandler: {
+            connectionTimeout: 5000,
+            requestTimeout: this.#timeoutMs,
           },
         });
       } catch (err) {
@@ -73,7 +82,7 @@ export class R2StorageService {
         ContentType: mimeType || 'application/octet-stream',
       });
 
-      await this.#client.send(command);
+      await this.#client.send(command, { abortSignal: AbortSignal.timeout(this.#timeoutMs) });
 
       const publicUrl = this.#publicUrl
         ? `${this.#publicUrl}/${key}`
@@ -95,11 +104,15 @@ export class R2StorageService {
         Key: key,
       });
 
-      const response = await this.#client.send(command);
+      const abortSignal = AbortSignal.timeout(this.#timeoutMs);
+      const response = await this.#client.send(command, { abortSignal });
       if (!response || !response.Body) return null;
 
       const chunks = [];
       for await (const chunk of response.Body) {
+        if (abortSignal.aborted) {
+          throw abortSignal.reason || new Error('R2 getObject timed out');
+        }
         chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
       }
 
@@ -123,7 +136,7 @@ export class R2StorageService {
         Bucket: this.#bucketName,
         Key: key,
       });
-      await this.#client.send(command);
+      await this.#client.send(command, { abortSignal: AbortSignal.timeout(this.#timeoutMs) });
       return true;
     } catch (err) {
       console.warn(`[R2StorageService] R2 deleteObject failed for ${key}:`, err.message);
@@ -152,11 +165,15 @@ export class R2StorageService {
         Key: `voices/cache/${sha256Hex}.mp3`,
       });
 
-      const response = await this.#client.send(command);
+      const abortSignal = AbortSignal.timeout(this.#timeoutMs);
+      const response = await this.#client.send(command, { abortSignal });
       if (!response || !response.Body) return null;
 
       const chunks = [];
       for await (const chunk of response.Body) {
+        if (abortSignal.aborted) {
+          throw abortSignal.reason || new Error('R2 getCachedVoiceAudio timed out');
+        }
         chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
       }
       return {
@@ -184,7 +201,7 @@ export class R2StorageService {
         ContentType: 'audio/mpeg',
       });
 
-      await this.#client.send(command);
+      await this.#client.send(command, { abortSignal: AbortSignal.timeout(this.#timeoutMs) });
       return true;
     } catch (err) {
       console.warn(`[R2StorageService] Voice cache write notice for ${sha256Hex}:`, err.message);
@@ -208,7 +225,7 @@ export class R2StorageService {
         ContentType: mimeType || 'audio/wav',
       });
 
-      await this.#client.send(command);
+      await this.#client.send(command, { abortSignal: AbortSignal.timeout(this.#timeoutMs) });
       return { success: true };
     } catch (err) {
       console.warn(`[R2StorageService] Custom voice upload notice for ${filename}:`, err.message);
