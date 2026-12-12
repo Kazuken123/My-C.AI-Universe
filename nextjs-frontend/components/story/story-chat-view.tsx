@@ -15,7 +15,7 @@ import {
   Compass,
   Plus,
 } from 'lucide-react';
-import type { ChatMessage, ChatSession } from '@/types/chat';
+import type { ChatSession } from '@/types/chat';
 import type { StoryNarrativeState, StoryTurnDirectorEvent, StoryWithLike } from '@/types/story';
 import type { UserPersona } from '@/types/persona';
 import { api } from '@/lib/api';
