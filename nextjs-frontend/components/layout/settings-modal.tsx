@@ -7,9 +7,24 @@ import { useAuth } from '@/context/auth-context';
 import { api } from '@/lib/api';
 import { AvatarUploader } from '@/components/profile/avatar-uploader';
 import { cn } from '@/lib/utils';
+import {
+  getShortcutMode,
+  setShortcutMode,
+  type ShortcutMode,
+} from '@/lib/keyboard-shortcuts';
 import type { UserPersona } from '@/types/persona';
 
 const AVATAR_PRESETS = ['👤', '🚀', '🌟', '🛡️', '⚔️', '🎭', '🧙', '🐺'];
+
+const SHORTCUT_MODE_OPTIONS: Array<{
+  value: ShortcutMode;
+  label: string;
+  description: string;
+}> = [
+  { value: 'single', label: 'Single key', description: '1–4, [, /' },
+  { value: 'modifier', label: 'Alt + Key', description: 'Requires Alt' },
+  { value: 'off', label: 'Off', description: 'Disabled' },
+];
 
 export interface SettingsModalProps {
   isOpen: boolean;
@@ -34,11 +49,18 @@ export function SettingsModal({ isOpen, onClose, onSaved }: SettingsModalProps) 
   const [isSaving, setIsSaving] = useState(false);
   const [alertMsg, setAlertMsg] = useState<string | null>(null);
   const [alertType, setAlertType] = useState<'error' | 'success'>('error');
+  const [shortcutMode, setShortcutModeState] = useState<ShortcutMode>('single');
+
+  const handleShortcutModeChange = (mode: ShortcutMode) => {
+    setShortcutModeState(mode);
+    setShortcutMode(mode);
+  };
 
   useEffect(() => {
     if (!isOpen) return;
     setAlertMsg(null);
     setActiveTab('account');
+    setShortcutModeState(getShortcutMode());
 
     if (!user) return;
     setDisplayName(user.displayName || user.username || '');
@@ -172,7 +194,7 @@ export function SettingsModal({ isOpen, onClose, onSaved }: SettingsModalProps) 
             </span>
             <div>
               <h2 className="settings-modal-title" id="settingsModalTitle">Settings</h2>
-              <p className="settings-modal-subtitle">Account identity &amp; active roleplay persona</p>
+              <p className="settings-modal-subtitle">Account identity, persona &amp; keyboard preferences</p>
             </div>
           </div>
           <button
@@ -203,6 +225,32 @@ export function SettingsModal({ isOpen, onClose, onSaved }: SettingsModalProps) 
                   <i className="ph-light ph-arrow-right" />
                 </span>
               </Link>
+            </div>
+
+            <div className="settings-modal-shortcuts" role="group" aria-labelledby="guestShortcutsLabel">
+              <div className="settings-modal-field">
+                <label id="guestShortcutsLabel">Keyboard Shortcuts</label>
+                <div className="settings-modal-shortcuts-group">
+                  {SHORTCUT_MODE_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      aria-pressed={shortcutMode === opt.value}
+                      className={cn(
+                        'settings-modal-shortcut-btn',
+                        shortcutMode === opt.value && 'active'
+                      )}
+                      onClick={() => handleShortcutModeChange(opt.value)}
+                    >
+                      <span>{opt.label}</span>
+                      <span className="settings-modal-shortcut-sub">{opt.description}</span>
+                    </button>
+                  ))}
+                </div>
+                <span className="settings-modal-hint">
+                  Controls navigation keys (1–4, [, /). Saved automatically on this device.
+                </span>
+              </div>
             </div>
           </div>
         ) : (
@@ -288,6 +336,32 @@ export function SettingsModal({ isOpen, onClose, onSaved }: SettingsModalProps) 
                           required
                         />
                         <span className="settings-modal-hint">3–25 letters, numbers, or underscores.</span>
+                      </div>
+                    </div>
+
+                    <div className="settings-modal-shortcuts" role="group" aria-labelledby="accountShortcutsLabel">
+                      <div className="settings-modal-field">
+                        <label id="accountShortcutsLabel">Keyboard Shortcuts</label>
+                        <div className="settings-modal-shortcuts-group">
+                          {SHORTCUT_MODE_OPTIONS.map((opt) => (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              aria-pressed={shortcutMode === opt.value}
+                              className={cn(
+                                'settings-modal-shortcut-btn',
+                                shortcutMode === opt.value && 'active'
+                              )}
+                              onClick={() => handleShortcutModeChange(opt.value)}
+                            >
+                              <span>{opt.label}</span>
+                              <span className="settings-modal-shortcut-sub">{opt.description}</span>
+                            </button>
+                          ))}
+                        </div>
+                        <span className="settings-modal-hint">
+                          Controls navigation keys (1–4, [, /). Saved automatically on this device.
+                        </span>
                       </div>
                     </div>
                   </div>

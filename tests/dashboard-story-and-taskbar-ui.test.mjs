@@ -65,7 +65,7 @@ test('Taskbar, switch, search, and Scene spark are glassy black with right-fadin
   assert.doesNotMatch(atlasCss, purpleTokens);
 
   const topSidebarStart = orbitCss.indexOf('[data-theme="higgsfield"] .sidebar { background:');
-  const topSidebarEnd = orbitCss.indexOf(':where(button, a, input', topSidebarStart);
+  const topSidebarEnd = orbitCss.indexOf(':is(button, a, input', topSidebarStart);
   assert.ok(topSidebarStart !== -1 && topSidebarEnd > topSidebarStart);
   assert.doesNotMatch(orbitCss.slice(topSidebarStart, topSidebarEnd), purpleTokens);
 

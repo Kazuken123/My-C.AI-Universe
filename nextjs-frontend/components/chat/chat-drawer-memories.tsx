@@ -192,7 +192,7 @@ export function ChatDrawerMemories({
                     value={newMemoryText}
                     onChange={(e) => setNewMemoryText(e.target.value)}
                     placeholder="e.g. Promised to return to the clock tower at sunset"
-                    className="flex-1 rounded-lg border border-border-hairline bg-input px-3 py-1.5 text-xs text-text-primary focus:border-accent focus:outline-none"
+                    className="flex-1 rounded-lg border border-border-hairline bg-input px-3 py-1.5 text-xs text-text-primary focus:border-accent"
                   />
                   <AccentButton
                     type="submit"
@@ -242,7 +242,8 @@ export function ChatDrawerMemories({
                       <button
                         type="button"
                         onClick={() => handleDeleteMemory(mem.id)}
-                        className="opacity-0 group-hover:opacity-100 text-text-muted hover:text-rose-400 p-1 shrink-0 transition-opacity"
+                        className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus:opacity-100 focus-visible:opacity-100 text-text-muted hover:text-rose-400 p-1 rounded shrink-0 transition-opacity"
+                        aria-label="Delete memory"
                         title="Delete memory"
                       >
                         <Trash2 className="h-3.5 w-3.5" />

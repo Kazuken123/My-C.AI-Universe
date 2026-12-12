@@ -222,7 +222,7 @@ export function ChatMessages({
                       value={editText}
                       onChange={(e) => setEditText(e.target.value)}
                       rows={3}
-                      className="w-full rounded-lg border border-border-hairline bg-input p-2 text-xs text-text-primary focus:border-accent focus:outline-none"
+                      className="w-full rounded-lg border border-border-hairline bg-input p-2 text-xs text-text-primary focus:border-accent"
                     />
                     <div className="flex justify-end gap-2">
                       <button
@@ -249,7 +249,7 @@ export function ChatMessages({
 
                 {/* Turn Actions on Hover */}
                 {editingId !== msg.id && (
-                  <div className="atlas-turn-actions opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1.5 pt-0.5 px-1 text-text-muted text-[11px]">
+                  <div className="atlas-turn-actions opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-within:opacity-100 transition-opacity flex items-center gap-1.5 pt-0.5 px-1 text-text-muted text-[11px]">
                     <button
                       type="button"
                       onClick={() => handleStartEdit(msg)}
@@ -310,7 +310,7 @@ export function ChatMessages({
                     value={editText}
                     onChange={(e) => setEditText(e.target.value)}
                     rows={4}
-                    className="w-full rounded-lg border border-border-hairline bg-input p-2 text-xs text-text-primary focus:border-accent focus:outline-none"
+                    className="w-full rounded-lg border border-border-hairline bg-input p-2 text-xs text-text-primary focus:border-accent"
                   />
                   <div className="flex justify-end gap-2">
                     <button
@@ -364,7 +364,7 @@ export function ChatMessages({
 
               {/* Turn Actions on Hover */}
               {editingId !== msg.id && (
-                <div className="atlas-turn-actions opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-2 pt-0.5 px-1 text-text-muted text-[11px]">
+                <div className="atlas-turn-actions opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-within:opacity-100 transition-opacity flex items-center gap-2 pt-0.5 px-1 text-text-muted text-[11px]">
                   <button
                     type="button"
                     onClick={() => onPinMessage(msg.id)}
