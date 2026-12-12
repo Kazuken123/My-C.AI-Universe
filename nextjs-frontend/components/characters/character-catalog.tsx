@@ -99,7 +99,7 @@ export function CharacterCatalog() {
           </div>
         </div>
       </header>
-      {!hasFilters && <OrbitHero />}
+      {hasFilters ? <h1 className="sr-only">Discover characters</h1> : <OrbitHero />}
       <section className="section-block orbit-roster" id="character-roster" aria-labelledby="roster-heading">
         <div className="orbit-section-heading">
           <div><h2 id="roster-heading">{hasFilters ? 'Find your kind of story' : 'Discover your next connection'}</h2><p role="status">{loading ? 'Finding your next connection…' : error ? 'Your universe will be right back.' : characters.length + ' characters. Endless ways to begin.'}</p></div>

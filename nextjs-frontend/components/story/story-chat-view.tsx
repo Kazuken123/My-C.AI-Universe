@@ -287,7 +287,7 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
       <header className="flex items-center justify-between gap-3 border-b border-border-hairline px-4 py-2.5 bg-panel/80 backdrop-blur-md">
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
           <Link href="/stories" className="icon-btn" title="Back to Stories" aria-label="Back to Stories">
-            <i className="ph-light ph-arrow-left" />
+            <i className="ph-light ph-arrow-left" aria-hidden="true" />
           </Link>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
@@ -592,8 +592,10 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
                       type="button"
                       onClick={() => handleCopy(msg.id, displayText)}
                       className="hover:text-text-primary flex items-center gap-1"
+                      aria-label={copiedId === msg.id ? 'Copied message' : 'Copy message'}
+                      title={copiedId === msg.id ? 'Copied message' : 'Copy message'}
                     >
-                      {copiedId === msg.id ? <Check className="h-3 w-3 text-success" /> : <Copy className="h-3 w-3" />}
+                      {copiedId === msg.id ? <Check className="h-3 w-3 text-success" aria-hidden="true" /> : <Copy className="h-3 w-3" aria-hidden="true" />}
                     </button>
                     <button
                       type="button"

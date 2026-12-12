@@ -240,6 +240,15 @@ body::after {
   pointer-events: auto;
 }
 
+#main-workspace:focus {
+  outline: none;
+}
+
+#main-workspace:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
 .hidden {
   display: none !important;
 }
@@ -872,6 +881,31 @@ textarea::placeholder {
   image-rendering: smooth;
   transform: translate3d(0, 0, 0);
   backface-visibility: hidden;
+}
+
+.cai-card {
+  position: relative;
+}
+
+.cai-card-primary-link {
+  position: static;
+}
+
+.cai-card-primary-link:hover {
+  transform: none;
+}
+
+.cai-card-primary-link::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+}
+
+.cai-card-action-elevated {
+  position: relative;
+  z-index: 2;
 }
 
 .cai-card-top {

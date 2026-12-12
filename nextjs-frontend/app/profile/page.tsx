@@ -46,10 +46,10 @@ export default function ProfilePage() {
       {/* Breadcrumb Navigation Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <nav className="flex items-center gap-1.5 font-mono text-xs text-text-muted pb-1.5">
+          <nav className="flex items-center gap-1.5 font-mono text-xs text-text-muted pb-1.5" aria-label="Breadcrumb">
             <Link href="/" className="hover:text-text-primary transition-colors">Universe</Link>
-            <ChevronRight className="h-3 w-3" />
-            <span className="text-text-secondary">Account</span>
+            <ChevronRight className="h-3 w-3" aria-hidden="true" />
+            <span className="text-text-secondary" aria-current="page">Account</span>
           </nav>
           <h1 className="font-display text-2xl md:text-3xl font-extrabold tracking-tight text-text-primary">
             Your profile
@@ -102,9 +102,9 @@ export default function ProfilePage() {
               </div>
 
               <div>
-                <h3 className="font-display text-lg font-bold text-text-primary">
+                <h2 className="font-display text-lg font-bold text-text-primary">
                   {user.displayName}
-                </h3>
+                </h2>
                 <p className="font-mono text-xs text-text-muted">
                   @{user.username}
                 </p>

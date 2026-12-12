@@ -125,15 +125,21 @@ export function StoryHud({
         <button
           type="button"
           className="story-meter-pill"
-          role="meter"
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={meterVal}
           title={isWiki ? `Canon Divergence: ${meterVal}%` : `Scene Tension: ${meterVal}%`}
+          aria-label={isWiki ? `Open canon events. Canon Divergence ${meterVal}%` : `Open scene events. Scene Tension ${meterVal}%`}
           onClick={onOpenEventsDrawer}
         >
-          <span>{isWiki ? 'Divergence' : 'Tension'}</span>
-          <strong>{meterVal}%</strong>
+          <span
+            className="story-meter-readout"
+            role="meter"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={meterVal}
+            aria-label={isWiki ? 'Canon Divergence' : 'Scene Tension'}
+          >
+            <span>{isWiki ? 'Divergence' : 'Tension'}</span>
+            <strong>{meterVal}%</strong>
+          </span>
         </button>
       </div>
 
@@ -164,7 +170,7 @@ export function StoryHud({
               onClick={() => setSelectedCast(null)}
               aria-label="Close character popover"
             >
-              <i className="ph-light ph-x" />
+              <i className="ph-light ph-x" aria-hidden="true" />
             </button>
           </div>
 
@@ -199,7 +205,7 @@ export function StoryHud({
                 setSelectedCast(null);
               }}
             >
-              <i className="ph-light ph-megaphone" />
+              <i className="ph-light ph-megaphone" aria-hidden="true" />
               <span>Summon into Scene</span>
             </button>
           )}
