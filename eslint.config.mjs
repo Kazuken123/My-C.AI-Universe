@@ -17,7 +17,7 @@ export default [
   },
   js.configs.recommended,
   {
-    files: ['server.js', 'backend/**/*.js', 'shared/**/*.js', 'scripts/**/*.{js,mjs}'],
+    files: ['server.js', 'backend/**/*.js', 'shared/**/*.js', 'scripts/**/*.{js,mjs}', 'gemini-relay/**/*.js'],
     languageOptions: {
       ecmaVersion: 2024,
       sourceType: 'module',

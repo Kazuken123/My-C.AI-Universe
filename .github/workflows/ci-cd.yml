@@ -17,8 +17,32 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    name: Detect changed paths
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      runtime: ${{ steps.detect.outputs.runtime }}
+      backend: ${{ steps.detect.outputs.backend }}
+      frontend: ${{ steps.detect.outputs.frontend }}
+      relay: ${{ steps.detect.outputs.relay }}
+      memory_service: ${{ steps.detect.outputs.memory_service }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Classify changed files
+        id: detect
+        env:
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+          CI_BASE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          CI_HEAD_SHA: HEAD
+        run: node scripts/detect-ci-changes.mjs
+
   ci:
     name: CI status
+    needs: changes
     runs-on: ubuntu-latest
     timeout-minutes: 20
     concurrency:
@@ -27,10 +51,16 @@ jobs:
     env:
       NEXT_TELEMETRY_DISABLED: '1'
     steps:
+      - name: Skip runtime checks for non-runtime changes
+        if: needs.changes.outputs.backend != 'true' && needs.changes.outputs.frontend != 'true' && needs.changes.outputs.relay != 'true' && needs.changes.outputs.memory_service != 'true'
+        run: |
+          echo "No runtime, relay, or memory-service changes detected; skipping installs, builds, and tests." >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.frontend == 'true' || needs.changes.outputs.relay == 'true' || needs.changes.outputs.memory_service == 'true'
         with:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.frontend == 'true' || needs.changes.outputs.relay == 'true'
         with:
           node-version: ${{ inputs.node_version || '24' }}
           cache: npm
@@ -38,22 +68,37 @@ jobs:
             package-lock.json
             nextjs-frontend/package-lock.json
       - name: Install backend dependencies
+        if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.relay == 'true'
         run: npm ci
       - name: Install frontend dependencies
+        if: needs.changes.outputs.frontend == 'true'
         working-directory: nextjs-frontend
         run: npm ci
       - name: Check JavaScript syntax and architecture boundaries
+        if: needs.changes.outputs.backend == 'true'
         run: npm run check
-      - name: Lint backend, shared, and scripts
+      - name: Lint backend, shared, scripts, and gemini-relay
+        if: needs.changes.outputs.backend == 'true'
         run: npm run lint
       - name: Check optional Python memory-service syntax
+        if: needs.changes.outputs.memory_service == 'true'
         run: python3 -c "import ast, pathlib; ast.parse(pathlib.Path('memory-service/memory_service.py').read_text(encoding='utf-8'))"
+      - name: Check gemini-relay syntax and vercel.json
+        if: needs.changes.outputs.relay == 'true'
+        run: npm --prefix gemini-relay run check
+      - name: Lint gemini-relay
+        if: needs.changes.outputs.relay == 'true' && needs.changes.outputs.backend != 'true'
+        run: npx eslint gemini-relay
+      - name: Run gemini-relay unit tests
+        if: needs.changes.outputs.relay == 'true'
+        run: node --test tests/gemini-relay.test.mjs
       - name: Run all discovered regressions and isolated HTTP/SQLite tests
+        if: needs.changes.outputs.backend == 'true'
         run: npm test
         env:
           TEST_REPORT_PATH: ${{ runner.temp }}/backend-results.json
       - name: Preserve test-file results
-        if: always()
+        if: always() && needs.changes.outputs.backend == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: backend-results
@@ -61,27 +106,32 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
       - name: Run frontend unit tests
+        if: needs.changes.outputs.frontend == 'true'
         working-directory: nextjs-frontend
         run: npm test
       - name: Lint frontend
+        if: needs.changes.outputs.frontend == 'true'
         working-directory: nextjs-frontend
         run: npm run lint
       - name: Check TypeScript
+        if: needs.changes.outputs.frontend == 'true'
         working-directory: nextjs-frontend
         run: npm run typecheck
       - name: Build static app export (mobile and desktop)
+        if: needs.changes.outputs.frontend == 'true'
         working-directory: nextjs-frontend
         run: |
           npm run build:app
           rm -rf out
       - name: Build production frontend
+        if: needs.changes.outputs.frontend == 'true'
         working-directory: nextjs-frontend
         run: npm run build
 
   deploy:
     name: Request Render deployment
-    needs: ci
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    needs: [changes, ci]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push' && needs.changes.outputs.runtime == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     concurrency:

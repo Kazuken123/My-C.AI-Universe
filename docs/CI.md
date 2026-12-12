@@ -15,18 +15,49 @@ This is a strictly enforced layered codebase checked statically on every run of
 
 The workflow in ../.github/workflows/ci-cd.yml runs on pushes to main, pull
 requests targeting main, and manual dispatch. Feature-branch pushes do not run
-it separately, avoiding duplicate push/PR checks. Backend and frontend checks
-share one **CI status** job on Node 24, suitable for a required branch check.
-Node 22 can be selected for a manual compatibility run. Superseded CI jobs on
-the same ref are cancelled; deployment requests remain serialized separately.
+it separately, avoiding duplicate push/PR checks. A fast **Detect changed paths**
+(`changes`) job runs first via `scripts/detect-ci-changes.mjs` and emits boolean
+outputs (`runtime`, `backend`, `frontend`, `relay`, `memory_service`) that gate
+steps inside the single **CI status** job on Node 24, suitable for a required
+branch check. Node 22 can be selected for a manual compatibility run. Superseded
+CI jobs on the same ref are cancelled; deployment requests remain serialized
+separately.
 
 Adding a required branch check in repository settings is a separate operation.
 
-- Backend: install from the lockfile, check all project JavaScript syntax and
-  architectural layer boundaries (`npm run check`), run ESLint (`npm run lint`),
-  parse the optional Python memory service, and execute every discovered test
-  file under `tests/*.test.js` and `tests/*.test.mjs` (including the hermetic
-  four-tier E2E suite in `tests/e2e-suite.test.mjs`).
+### Path-scoped execution
+
+- **Non-runtime paths**: Changes limited to `docs/**`, `notebooks/**`,
+  `.agents/**`, `**/*.md`, `.gitignore`, `.github/ISSUE_TEMPLATE/**`,
+  `.github/PULL_REQUEST_TEMPLATE.md`, or `.github/CODEOWNERS` set all outputs to
+  `false`. The **CI status** job skips `npm ci`, builds, and tests and completes
+  with status `success` in seconds so required branch protection never stalls.
+- **Gemini Relay (`gemini-relay/**`)**: Classified as non-Render-runtime
+  (`runtime=false`, `relay=true`). **CI status** runs `gemini-relay` syntax
+  checks, `gemini-relay/vercel.json` JSON validation, ESLint on `gemini-relay/`,
+  and `node --test tests/gemini-relay.test.mjs`, while skipping frontend builds
+  and Render deploys.
+- **Runtime paths**: Changes under `backend/`, `shared/`, `server.js`,
+  `nextjs-frontend/`, `scripts/`, `tests/`, `memory-service/`, or root
+  `package*.json` set `runtime=true` and enable the matching check suites
+  (`shared/` triggers both backend and frontend).
+- **Manual dispatch and fallback**: `workflow_dispatch` runs, or events without
+  a valid git base SHA (e.g., initial pushes or unavailable history), default
+  all outputs to `true` so full backend, frontend, `gemini-relay/`, and
+  `memory-service/` validation executes.
+
+### Suite details
+
+- Backend: install from the lockfile, check all project JavaScript syntax
+  (including `gemini-relay/api` and `gemini-relay/lib`) and architectural layer
+  boundaries (`npm run check`), run ESLint across `server.js`, `backend/`,
+  `shared/`, `scripts/`, and `gemini-relay/` (`npm run lint`), and execute every
+  discovered test file under `tests/*.test.js` and `tests/*.test.mjs` (including
+  the hermetic four-tier E2E suite in `tests/e2e-suite.test.mjs`).
+- Gemini Relay: validate JavaScript syntax and `gemini-relay/vercel.json` JSON
+  parsing (`npm --prefix gemini-relay run check`), lint `gemini-relay/` with
+  root ESLint, and run `node --test tests/gemini-relay.test.mjs`. No runtime
+  dependencies are added to `gemini-relay/package.json`.
 - Frontend: install its own lockfile, run unit tests (`tests/unit/*.test.mjs`),
   ESLint (`next lint`), TypeScript (`tsc --noEmit`), static mobile/desktop app
   export (`npm run build:app`), and a complete Next.js production build.
@@ -38,10 +69,11 @@ Adding a required branch check in repository settings is a separate operation.
   SQLite persistence, and SSE formatting remain real; only the external AI
   provider is replaced by a deterministic fixture in the test process.
 - Backend JSON reports list test-file results and are retained as CI artifacts
-  for seven days, including when a test fails. These are file-level results,
-  not a code-coverage percentage.
-- The memory-service check validates Python syntax and existing source
-  regressions; it does not install or execute the optional embedding model.
+  for seven days whenever backend tests run, including when a test fails. These
+  are file-level results, not a code-coverage percentage.
+- The memory-service check validates Python syntax whenever `memory-service/`
+  changes (or on full runs); it does not install or execute the optional
+  embedding model.
 - Live-provider scripts such as `live-character-validation.js`, `proxy-empirical.mjs`,
   and external-target runs of `tests/e2e/runner.js` (when `TEST_BASE_URL` is set)
   are not auto-discovered. In CI and `npm test`, `tests/e2e-suite.test.mjs` runs
@@ -67,7 +99,15 @@ tests, in addition to unit tests; test:api runs only the HTTP integration suite.
 Run the API suite through npm so its temporary environment is provisioned.
 It cannot reuse an existing developer or production HTTP server.
 
-From repository root you can also run `npm run lint`. From `nextjs-frontend`:
+From repository root you can also run `npm run lint` and `gemini-relay` checks:
+
+```powershell
+npm run lint
+npm --prefix gemini-relay run check
+npm --prefix gemini-relay test
+```
+
+From `nextjs-frontend`:
 
 ```powershell
 npm ci
@@ -83,6 +123,13 @@ needed. A failing or timed-out file returns a nonzero overall status.
 
 ## Deployment gate
 
+Only a push to `main` with `needs.changes.outputs.runtime == 'true'` can request
+deployment, after **CI status** passes. Commits touching only non-runtime paths
+(`docs/`, `notebooks/`, `.agents/`, `*.md`, `.gitignore`, `.github/` templates,
+or standalone `gemini-relay/`) skip the Render `deploy` job automatically. The
+existing `RENDER_DEPLOY_HOOK` repository secret is used; no live AI, email, or
+database secrets are required by the test jobs.
+
 ### Public SEO origin
 
 Set `PUBLIC_BASE_URL` to the public HTTPS origin in both the Render build and
@@ -97,10 +144,7 @@ After deployment, check that `/robots.txt` points to the same origin as
 `/stories`. Check a legacy redirect with a query string and confirm the
 `X-Robots-Tag` header on an account page.
 
-
-Only a push to main can request deployment, after all backend and frontend
-checks pass. The existing RENDER_DEPLOY_HOOK repository secret is used;
-no live AI, email, or database secrets are required by the test jobs.
+### Render deploy hook behavior
 
 If the hook is absent, the workflow explicitly records that no deployment was
 requested. It does not infer Render dashboard settings or claim auto-deployment.
