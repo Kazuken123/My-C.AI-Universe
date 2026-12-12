@@ -130,6 +130,22 @@ or standalone `gemini-relay/`) skip the Render `deploy` job automatically. The
 existing `RENDER_DEPLOY_HOOK` repository secret is used; no live AI, email, or
 database secrets are required by the test jobs.
 
+### Public SEO origin
+
+Set `PUBLIC_BASE_URL` to the public HTTPS origin in both the Render build and
+service environments. Next.js embeds canonical URLs during export. Express
+resolves the sitemap and discovery URLs at runtime. Both use
+`PUBLIC_BASE_URL`, then `NEXT_PUBLIC_SITE_URL`, then `RENDER_EXTERNAL_URL`.
+The default is `https://my-c-ai-universe.onrender.com`. `PUBLIC_BASE_URL` also
+sets the origin of password-reset email links.
+
+After deployment, check that `/robots.txt` points to the same origin as
+`/sitemap.xml` and the HTML canonical links. The sitemap should list `/` and
+`/stories`. Check a legacy redirect with a query string and confirm the
+`X-Robots-Tag` header on an account page.
+
+### Render deploy hook behavior
+
 If the hook is absent, the workflow explicitly records that no deployment was
 requested. It does not infer Render dashboard settings or claim auto-deployment.
 The job checks that main has not advanced and sends the tested commit SHA as
