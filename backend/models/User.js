@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { promisify } from 'node:util';
 import { ValidationError } from '../core/errors.js';
+import { validateUsername } from '../../shared/domain/username.js';
 
 const scryptAsync = promisify(crypto.scrypt);
 
@@ -42,11 +43,9 @@ export class User {
    * Validate user constraints
    */
   validate() {
-    if (!this.username || this.username.length < 3 || this.username.length > 50) {
-      throw new ValidationError('Username must be between 3 and 50 characters', 'username');
-    }
-    if (!/^[a-zA-Z0-9_.-]+$/.test(this.username)) {
-      throw new ValidationError('Username may only contain letters, numbers, underscores, dashes, and dots', 'username');
+    const usernameCheck = validateUsername(this.username);
+    if (!usernameCheck.valid) {
+      throw new ValidationError(usernameCheck.message, 'username');
     }
     if (this.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(this.email)) {
       throw new ValidationError('Invalid email format', 'email');

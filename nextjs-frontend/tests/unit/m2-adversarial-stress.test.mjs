@@ -148,8 +148,8 @@ test('M2 Profile Edge Cases: Username collisions, case insensitivity, self-updat
     assert.equal(res.data.error?.field, 'username');
   }
 
-  // 5. Username format validation (3-25 chars, alphanumeric + underscore only)
-  const invalidUsernames = ['ab', 'a'.repeat(26), 'user-name', 'user name', 'user@domain'];
+  // 5. Username format validation (3-50 chars, letters, numbers, underscores, dashes, and dots)
+  const invalidUsernames = ['ab', 'a'.repeat(51), 'user name', 'user@domain', 'user!name'];
   for (const badUser of invalidUsernames) {
     const res = await apiRequest('/api/auth/profile', {
       method: 'PUT',
@@ -158,6 +158,31 @@ test('M2 Profile Edge Cases: Username collisions, case insensitivity, self-updat
     });
     assert.equal(res.status, 400, `Expected HTTP 400 for invalid username "${badUser}"`);
   }
+
+  // 6. Valid 26-50 char username containing dots and dashes must be accepted
+  const longPunctuatedUsername = `pilot.alpha-${'x'.repeat(24)}_${String(Date.now()).slice(-6)}`;
+  assert.ok(longPunctuatedUsername.length >= 26 && longPunctuatedUsername.length <= 50);
+  const longUpdateRes = await apiRequest('/api/auth/profile', {
+    method: 'PUT',
+    token: primaryUser.token,
+    body: {
+      username: longPunctuatedUsername,
+      displayName: 'Long Handle Pilot',
+    },
+  });
+  assert.equal(longUpdateRes.status, 200, '26-50 char username with dots and dashes must succeed with HTTP 200');
+  assert.equal(longUpdateRes.data.user.username, longPunctuatedUsername);
+
+  // Restore original username so downstream tests keep expected identity
+  const restoreRes = await apiRequest('/api/auth/profile', {
+    method: 'PUT',
+    token: primaryUser.token,
+    body: {
+      username: primaryUser.username,
+      displayName: 'Updated Display Name Only',
+    },
+  });
+  assert.equal(restoreRes.status, 200);
 });
 
 test('M2 Profile Edge Cases: Display name boundary conditions (0, 50, 51, extreme length)', async () => {

@@ -2,6 +2,9 @@ import crypto from 'node:crypto';
 import { BaseEntity } from './BaseEntity.js';
 import { ValidationError } from '../core/errors.js';
 import { RESERVED_USERNAMES } from '../config/index.js';
+import { isSafeImageRef } from '../../shared/domain/image-ref.js';
+
+export { isSafeImageRef };
 
 export const ALLOWED_ORIGIN_TYPES = new Set(['wiki', 'original']);
 export const ALLOWED_VISIBILITIES = new Set(['public', 'draft']);
@@ -10,7 +13,6 @@ export const ALLOWED_LORE_CATEGORIES = new Set(['location', 'faction', 'rule', '
 export const ALLOWED_MEMORY_KINDS = new Set(['event', 'fact', 'npc_update', 'divergence']);
 export const ALLOWED_OVERRIDE_TYPES = new Set(['delete_event', 'alter_event', 'add_fact', 'alter_relationship']);
 
-const SAFE_IMAGE_URL_REGEX = /^(https?:\/\/|\/(?!\/)|data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$)/i;
 const ALLOWED_CAST_EXPRESSION_KEYS = new Set(['neutral', 'happy', 'blushing', 'angry', 'sad', 'surprised']);
 
 export function parseJsonArray(value, fallback = []) {
@@ -26,16 +28,6 @@ export function parseJsonArray(value, fallback = []) {
     }
   }
   return [...fallback];
-}
-
-export function isSafeImageRef(value) {
-  if (typeof value !== 'string') return false;
-  const str = value.trim();
-  if (!str) return false;
-  if (str.length <= 8 && !/[<>"'\/\\&;:]/.test(str)) {
-    return true;
-  }
-  return SAFE_IMAGE_URL_REGEX.test(str);
 }
 
 /**
