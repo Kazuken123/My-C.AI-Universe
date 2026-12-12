@@ -508,6 +508,9 @@ export class AIGateway {
             }
             return;
           } catch (streamErr) {
+            if (safeOptions.signal?.aborted) {
+              throw streamErr;
+            }
             if (hasYielded) {
               throw streamErr instanceof AIError
                 ? streamErr
@@ -698,6 +701,7 @@ export class AIGateway {
         response = await invokeChat(primaryProvider, character, userMsg, memory, options);
       } catch (primaryErr) {
         if (job.settled) return;
+        if (options.signal?.aborted) throw primaryErr;
         console.warn(`[AI GATEWAY] Primary provider ${preferredName} failed, trying fallback (${fallbackName}):`, primaryErr?.message);
         llmSpan?.setAttributes({
           'llm.fallback_used': true,

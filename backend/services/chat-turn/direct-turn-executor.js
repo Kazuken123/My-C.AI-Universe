@@ -162,7 +162,7 @@ ${existingVariants.length > 0 ? `- Do NOT repeat previous takes:\n${existingVari
 /**
  * Execute a direct character conversation turn (standard chat, continuation, regenerate, or `/update`).
  */
-export async function executeCharacterTurn(pipeline, input, { sessionById = null, provider, reasoningLevel, onReady, onToken, onThought } = {}) {
+export async function executeCharacterTurn(pipeline, input, { sessionById = null, provider, reasoningLevel, onReady, onToken, onThought, signal } = {}) {
   const {
     user = null,
     userId = user?.id ?? null,
@@ -334,7 +334,7 @@ export async function executeCharacterTurn(pipeline, input, { sessionById = null
 
   const beforeState = snapshot(session);
   const personaContext = activePersona ? activePersona.toJSON() : null;
-  const { context, appraisal, evaluatedState, aiOptions } = await pipeline.prepareTurnContext({
+  const { context, appraisal, evaluatedState, aiOptions: baseAiOptions } = await pipeline.prepareTurnContext({
     userId,
     character,
     session,
@@ -349,6 +349,7 @@ export async function executeCharacterTurn(pipeline, input, { sessionById = null
     reasoningLevel,
     evaluate: !regenerate && !isContinue
   });
+  const aiOptions = signal ? { ...baseAiOptions, signal } : baseAiOptions;
 
   if (regenerate) {
     const regenResult = await executeRegenerateTurn(pipeline, {
@@ -459,11 +460,13 @@ Rules:
 
     try {
       for await (const chunk of pipeline.ai.chatStream(character.toJSON(), trimmedMessage, effectiveHistory, aiOptions)) {
+        if (signal?.aborted) throw signal.reason || new Error('Client disconnected');
         fullReply += chunk;
         sanitizer.push(chunk);
       }
       sanitizer.flush();
     } catch (streamErr) {
+      if (signal?.aborted) throw streamErr;
       console.warn('[CHAT PIPELINE] Streaming fallback:', streamErr.message);
       if (fullReply) throw streamErr;
       fullReply = await pipeline.ai.chat(character.toJSON(), trimmedMessage, effectiveHistory, aiOptions);

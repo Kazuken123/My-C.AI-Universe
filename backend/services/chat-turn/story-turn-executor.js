@@ -12,7 +12,7 @@ import { resolveActivePersona } from './turn-context.js';
 /**
  * Execute an interactive multi-cast Story Mode turn (including regenerate, slash commands, and auto-play).
  */
-export async function executeStoryTurn(pipeline, input, existingSession = null, { onReady, onToken, onThought, onDirector } = {}) {
+export async function executeStoryTurn(pipeline, input, existingSession = null, { onReady, onToken, onThought, onDirector, signal } = {}) {
   const {
     user = null,
     userId = null,
@@ -229,7 +229,8 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
       fallbackContinuationPrompt: isAutoOrigin,
       isRegenerate: true,
       excludeVariants: existingVariants,
-      failOnProviderError: true
+      failOnProviderError: true,
+      ...(signal ? { signal } : {})
     };
 
     const rawReply = await pipeline.ai.chat(storySubject, promptInput, historyBeforeTarget, regenAiOptions);
@@ -325,6 +326,7 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
     provider: resolvedProvider,
     reasoningLevel,
     failOnProviderError: true,
+    ...(signal ? { signal } : {}),
     onLorebookResolved: (res) => {
       triggeredLoreIds = Array.isArray(res?.triggeredLoreIds) ? res.triggeredLoreIds : [];
     }
@@ -345,11 +347,13 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
 
     try {
       for await (const chunk of pipeline.ai.chatStream(storySubject, userInputForAi, effectiveHistory, aiOptions)) {
+        if (signal?.aborted) throw signal.reason || new Error('Client disconnected');
         fullReply += chunk;
         sanitizer.push(chunk);
       }
       sanitizer.flush();
     } catch (streamErr) {
+      if (signal?.aborted) throw streamErr;
       console.warn('[CHAT PIPELINE] Story streaming fallback:', streamErr.message);
       if (fullReply) throw streamErr;
       if ([400, 401, 403, 429].includes(streamErr?.status)) throw streamErr;
