@@ -1,15 +1,29 @@
+const RETURN_URL_ORIGIN = 'https://app.invalid';
+const UNSAFE_RETURN_URL_CHARS = /[\u0000-\u001F\u007F\\]/;
+
 /**
- * Pure return-URL sanitizer (rejects open redirects like `//evil.com` or `/\\evil.com`).
+ * Pure return-URL sanitizer (rejects open redirects, control characters, and backslashes).
  * @param {string} [raw]
  * @returns {string}
  */
 export function sanitizeReturnUrl(raw) {
   if (!raw || typeof raw !== 'string') return '/';
+  if (UNSAFE_RETURN_URL_CHARS.test(raw)) return '/';
   const trimmed = raw.trim();
-  if (!trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.startsWith('/\\')) {
+  if (!trimmed.startsWith('/')) return '/';
+  try {
+    const parsed = new globalThis.URL(trimmed, RETURN_URL_ORIGIN);
+    if (
+      parsed.origin !== RETURN_URL_ORIGIN ||
+      !parsed.pathname.startsWith('/') ||
+      parsed.pathname.startsWith('//')
+    ) {
+      return '/';
+    }
+    return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+  } catch {
     return '/';
   }
-  return trimmed;
 }
 
 /**
