@@ -18,6 +18,7 @@ import { api } from '@/lib/api';
 import type { CharacterExpressionKey } from '../../../shared/domain/character-expressions.js';
 import { useAuth } from '@/context/auth-context';
 import { DoubleBezel } from '@/components/ui/double-bezel';
+import { FormField } from '@/components/ui/form-field';
 import { VoicePickerModal } from '@/components/characters/voice-picker-modal';
 import { characterChatHref } from '@/lib/routes';
 import {
@@ -414,36 +415,38 @@ export function CharacterStudio() {
             </h2>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <label className="font-mono text-xs text-text-secondary">
-                  Character Name <span className="text-accent">*</span>
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="e.g. Makise Kurisu"
-                  className="w-full rounded-lg border border-border-hairline bg-input px-3 py-2 text-sm text-text-primary focus:border-accent focus:outline-none"
-                />
-              </div>
+              <FormField label="Character Name" required>
+                {({ id }) => (
+                  <input
+                    id={id}
+                    type="text"
+                    required
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="e.g. Makise Kurisu"
+                    className="w-full rounded-lg border border-border-hairline bg-input px-3 py-2 text-sm text-text-primary focus:border-accent focus:outline-none"
+                  />
+                )}
+              </FormField>
 
-              <div className="space-y-1.5">
-                <label className="font-mono text-xs text-text-secondary">Tagline / Archetype</label>
-                <input
-                  type="text"
-                  value={tagline}
-                  onChange={(e) => setTagline(e.target.value)}
-                  placeholder="e.g. Neuroscientist & Tsundere Lab Member 004"
-                  className="w-full rounded-lg border border-border-hairline bg-input px-3 py-2 text-sm text-text-primary focus:border-accent focus:outline-none"
-                />
-              </div>
+              <FormField label="Tagline / Archetype">
+                {({ id }) => (
+                  <input
+                    id={id}
+                    type="text"
+                    value={tagline}
+                    onChange={(e) => setTagline(e.target.value)}
+                    placeholder="e.g. Neuroscientist & Tsundere Lab Member 004"
+                    className="w-full rounded-lg border border-border-hairline bg-input px-3 py-2 text-sm text-text-primary focus:border-accent focus:outline-none"
+                  />
+                )}
+              </FormField>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <label className="font-mono text-xs text-text-secondary">Avatar URL</label>
+              <FormField
+                label="Avatar URL"
+                labelExtra={
                   <div className="flex items-center gap-3">
                     <button
                       type="button"
@@ -463,29 +466,35 @@ export function CharacterStudio() {
                       Procedural Seed
                     </button>
                   </div>
-                </div>
-                <input
-                  type="text"
-                  value={avatar}
-                  onChange={(e) => {
-                    setAvatar(e.target.value);
-                    setPreviewExpressionKey('');
-                  }}
-                  placeholder="https://... or Dicebear seed"
-                  className="w-full rounded-lg border border-border-hairline bg-input px-3 py-2 text-sm text-text-primary focus:border-accent focus:outline-none"
-                />
-              </div>
+                }
+              >
+                {({ id }) => (
+                  <input
+                    id={id}
+                    type="text"
+                    value={avatar}
+                    onChange={(e) => {
+                      setAvatar(e.target.value);
+                      setPreviewExpressionKey('');
+                    }}
+                    placeholder="https://... or Dicebear seed"
+                    className="w-full rounded-lg border border-border-hairline bg-input px-3 py-2 text-sm text-text-primary focus:border-accent focus:outline-none"
+                  />
+                )}
+              </FormField>
 
-              <div className="space-y-1.5">
-                <label className="font-mono text-xs text-text-secondary">Categories (Comma separated)</label>
-                <input
-                  type="text"
-                  value={categories}
-                  onChange={(e) => setCategories(e.target.value)}
-                  placeholder="Roleplay, Anime, Sci-Fi"
-                  className="w-full rounded-lg border border-border-hairline bg-input px-3 py-2 text-sm text-text-primary focus:border-accent focus:outline-none"
-                />
-              </div>
+              <FormField label="Categories (Comma separated)">
+                {({ id }) => (
+                  <input
+                    id={id}
+                    type="text"
+                    value={categories}
+                    onChange={(e) => setCategories(e.target.value)}
+                    placeholder="Roleplay, Anime, Sci-Fi"
+                    className="w-full rounded-lg border border-border-hairline bg-input px-3 py-2 text-sm text-text-primary focus:border-accent focus:outline-none"
+                  />
+                )}
+              </FormField>
             </div>
 
             <ExpressionPackPanel
@@ -513,9 +522,9 @@ export function CharacterStudio() {
             />
 
             <div className="space-y-1.5">
-              <label className="font-mono text-xs text-text-secondary">
+              <span className="block font-mono text-xs text-text-secondary">
                 Default Character Voice / Anime Seiyuu (Author Default)
-              </label>
+              </span>
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border-hairline bg-core-elevated px-3.5 py-2.5">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <span
@@ -566,22 +575,24 @@ export function CharacterStudio() {
               </div>
             </div>
 
-            <div className="space-y-1.5">
-              <label className="font-mono text-xs text-text-secondary">
-                Opening Scene / Greeting <span className="text-accent">*</span>
-              </label>
-              <textarea
-                rows={3}
-                required
-                value={greeting}
-                onChange={(e) => setGreeting(e.target.value)}
-                placeholder="*Adjusts lab coat and glares suspiciously at your phone.* Who are you, and how did you find this laboratory?"
-                className="w-full rounded-lg border border-border-hairline bg-input p-3 text-sm text-text-primary focus:border-accent focus:outline-none"
-              />
-              <p className="text-[11px] text-text-muted">
-                Tip: Use *asterisks* for narration/actions and standard quotes for dialogue.
-              </p>
-            </div>
+            <FormField
+              label="Opening Scene / Greeting"
+              required
+              hint="Tip: Use *asterisks* for narration/actions and standard quotes for dialogue."
+            >
+              {({ id, describedBy }) => (
+                <textarea
+                  id={id}
+                  aria-describedby={describedBy}
+                  rows={3}
+                  required
+                  value={greeting}
+                  onChange={(e) => setGreeting(e.target.value)}
+                  placeholder="*Adjusts lab coat and glares suspiciously at your phone.* Who are you, and how did you find this laboratory?"
+                  className="w-full rounded-lg border border-border-hairline bg-input p-3 text-sm text-text-primary focus:border-accent focus:outline-none"
+                />
+              )}
+            </FormField>
           </DoubleBezel>
 
           <CharacterDeepFields

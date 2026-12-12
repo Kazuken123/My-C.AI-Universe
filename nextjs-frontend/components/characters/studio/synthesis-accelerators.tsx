@@ -4,6 +4,7 @@ import React from 'react';
 import { Globe, Loader2, Sparkles } from 'lucide-react';
 import { AccentButton } from '@/components/ui/accent-button';
 import { DoubleBezel } from '@/components/ui/double-bezel';
+import { FormField } from '@/components/ui/form-field';
 
 export interface SynthesisAcceleratorsProps {
   aiConcept: string;
@@ -37,19 +38,24 @@ export function SynthesisAccelerators({
           Input a one-line prompt to generate a full personality, appearance, backstory, and greeting.
         </p>
         <div className="flex gap-2">
-          <input
-            type="text"
-            value={aiConcept}
-            onChange={(e) => onAiConceptChange(e.target.value)}
-            placeholder="e.g. Rogue alchemist seeking redemption in neon Tokyo"
-            className="flex-1 rounded-lg border border-border-hairline bg-input px-3 py-1.5 text-xs text-text-primary placeholder:text-text-muted focus:border-accent focus:outline-none"
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                onGenerateAI();
-              }
-            }}
-          />
+          <FormField label="Character concept prompt" srOnlyLabel className="flex-1 min-w-0">
+            {({ id }) => (
+              <input
+                id={id}
+                type="text"
+                value={aiConcept}
+                onChange={(e) => onAiConceptChange(e.target.value)}
+                placeholder="e.g. Rogue alchemist seeking redemption in neon Tokyo"
+                className="w-full rounded-lg border border-border-hairline bg-input px-3 py-1.5 text-xs text-text-primary placeholder:text-text-muted focus:border-accent focus:outline-none"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    onGenerateAI();
+                  }
+                }}
+              />
+            )}
+          </FormField>
           <AccentButton
             type="button"
             onClick={onGenerateAI}
@@ -71,19 +77,24 @@ export function SynthesisAccelerators({
           Ingest character lore, history, and traits directly from Fandom or Wikipedia.
         </p>
         <div className="flex gap-2">
-          <input
-            type="url"
-            value={wikiInput}
-            onChange={(e) => onWikiInputChange(e.target.value)}
-            placeholder="https://fandom.com/wiki/..."
-            className="flex-1 rounded-lg border border-border-hairline bg-input px-3 py-1.5 text-xs text-text-primary placeholder:text-text-muted focus:border-accent focus:outline-none"
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                onExtractWiki();
-              }
-            }}
-          />
+          <FormField label="Canon wiki URL" srOnlyLabel className="flex-1 min-w-0">
+            {({ id }) => (
+              <input
+                id={id}
+                type="url"
+                value={wikiInput}
+                onChange={(e) => onWikiInputChange(e.target.value)}
+                placeholder="https://fandom.com/wiki/..."
+                className="w-full rounded-lg border border-border-hairline bg-input px-3 py-1.5 text-xs text-text-primary placeholder:text-text-muted focus:border-accent focus:outline-none"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    onExtractWiki();
+                  }
+                }}
+              />
+            )}
+          </FormField>
           <button
             type="button"
             onClick={onExtractWiki}

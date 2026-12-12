@@ -154,6 +154,7 @@ export function StorySlashBar({
 
           <textarea
             ref={textareaRef}
+            aria-label={`Compose action in ${story.title}`}
             className="form-textarea"
             rows={2}
             value={value}

@@ -131,10 +131,10 @@ export function RegisterForm({ returnUrl = '/', onSwitchToSignIn }: RegisterForm
 
       {/* Starter Avatar Picker */}
       <div className="flex flex-col gap-1.5">
-        <label className="text-[11px] font-bold uppercase tracking-wider text-text-secondary">
+        <span id="register-starter-avatar-label" className="text-[11px] font-bold uppercase tracking-wider text-text-secondary">
           Starter Identity Avatar
-        </label>
-        <div className="flex items-center gap-2.5 pt-0.5">
+        </span>
+        <div className="flex items-center gap-2.5 pt-0.5" role="group" aria-labelledby="register-starter-avatar-label">
           {STARTER_AVATARS.map((item) => {
             const isSelected = avatar === item.url;
             return (

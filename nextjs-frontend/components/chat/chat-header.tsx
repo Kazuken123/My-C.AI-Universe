@@ -211,6 +211,7 @@ export function ChatHeader({
                     <span>User Persona</span>
                   </div>
                   <select
+                    aria-label="User Persona"
                     value={activePersonaId}
                     onChange={(e) => onSelectPersona(e.target.value)}
                     className="bg-transparent text-xs text-text-primary focus:outline-none cursor-pointer max-w-[110px] truncate text-right font-medium"

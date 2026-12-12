@@ -133,6 +133,34 @@ test('M3: resolveAvatarUrl handles relative avatars and Dicebear fallbacks', asy
     resolveAvatarUrl('https://example.com/avatar.jpg'),
     'https://example.com/avatar.jpg'
   );
+  assert.equal(
+    resolveAvatarUrl('javascript:alert(1)', 'Kurisu'),
+    'https://api.dicebear.com/9.x/adventurer/svg?seed=Kurisu'
+  );
+  assert.equal(
+    resolveAvatarUrl('data:text/html,<script>alert(1)</script>', 'Kurisu'),
+    'https://api.dicebear.com/9.x/adventurer/svg?seed=Kurisu'
+  );
+  assert.equal(
+    resolveAvatarUrl('data:image/svg+xml,<svg onload=alert(1)>', 'Kurisu'),
+    'https://api.dicebear.com/9.x/adventurer/svg?seed=Kurisu'
+  );
+  assert.equal(
+    resolveAvatarUrl('//evil.example/avatar.png', 'Kurisu'),
+    'https://api.dicebear.com/9.x/adventurer/svg?seed=Kurisu'
+  );
+  assert.equal(
+    resolveAvatarUrl('data:image/png;base64,iVBORw0KGgo=', 'Kurisu'),
+    'data:image/png;base64,iVBORw0KGgo='
+  );
+  assert.equal(
+    resolveAvatarUrl('data:image/png;base64,<script>alert(1)</script>', 'Kurisu'),
+    'https://api.dicebear.com/9.x/adventurer/svg?seed=Kurisu'
+  );
+  assert.equal(
+    resolveAvatarUrl('/assets/avatars/custom.png?tag=<script>'),
+    '/assets/avatars/custom.png?tag=%3Cscript%3E&v=5'
+  );
 });
 
 test('M4: stripStreamingRelState removes complete and incomplete streaming REL_STATE blocks', async () => {
@@ -334,3 +362,33 @@ test('SharedClientCore: 14-day cookie TTL, VOICE-04 sanitizeTextForSpeech, and C
   assert.match(chatViewSrc, /setActiveSessionForCharacter\(/);
   assert.match(chatViewSrc, /ChatSessionModel/);
 });
+
+test('A11Y-01: FormField primitive wires useId/htmlFor/hint and ESLint enables jsx-a11y label guardrails', async () => {
+  const { readFileSync } = await import('node:fs');
+  const path = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const baseDir = path.dirname(fileURLToPath(import.meta.url));
+
+  const formFieldSrc = readFileSync(
+    path.resolve(baseDir, '../../components/ui/form-field.tsx'),
+    'utf8'
+  );
+  assert.match(formFieldSrc, /useId\(\)/, 'FormField must use React useId() for SSR-safe unique IDs');
+  assert.match(formFieldSrc, /htmlFor=\{controlId\}/, 'FormField must associate <label> via htmlFor');
+  assert.match(formFieldSrc, /srOnlyLabel/, 'FormField must support srOnlyLabel');
+  assert.match(formFieldSrc, /labelExtra/, 'FormField must support labelExtra');
+  assert.match(formFieldSrc, /describedBy:\s*hintId/, 'FormField must wire hint via describedBy');
+
+  const eslintCfg = JSON.parse(
+    readFileSync(path.resolve(baseDir, '../../.eslintrc.json'), 'utf8')
+  );
+  assert.ok(
+    eslintCfg.rules?.['jsx-a11y/label-has-associated-control'],
+    '.eslintrc.json must enable jsx-a11y/label-has-associated-control'
+  );
+  assert.ok(
+    eslintCfg.rules?.['jsx-a11y/control-has-associated-label'],
+    '.eslintrc.json must enable jsx-a11y/control-has-associated-label'
+  );
+});
+
