@@ -8,10 +8,10 @@ on:
   workflow_dispatch:
     inputs:
       node_version:
-        description: Node version to check
+        description: Node version to check (defaults to .node-version on push/PR)
         type: choice
-        default: '24'
-        options: ['24', '22']
+        default: '22'
+        options: ['22', '24']
 
 permissions:
   contents: read
@@ -32,7 +32,8 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
-          node-version: ${{ inputs.node_version || '24' }}
+          node-version: ${{ inputs.node_version }}
+          node-version-file: '.node-version'
           cache: npm
           cache-dependency-path: |
             package-lock.json

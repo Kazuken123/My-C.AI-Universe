@@ -20,7 +20,7 @@ async function apiRequest(endpoint, { method = 'GET', body, token, retries = 5 }
     body: body ? JSON.stringify(body) : undefined,
   });
 
-  let data = null;
+  let data;
   const text = await res.text();
   try {
     data = JSON.parse(text);

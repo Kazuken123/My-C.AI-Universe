@@ -1,6 +1,6 @@
 {
   "name": "my-c.ai-universe",
-  "version": "2.7.0",
+  "version": "2.8.0",
   "description": "Full-featured OOP + Relational SQL Character.AI web application with Wiki ingestion, swipeable response variants, user personas, and hybrid long-term semantic memory.",
   "main": "server.js",
   "type": "module",
@@ -17,7 +17,7 @@
     "setup-memory": "node scripts/setup-memory.js",
     "notebook:pack": "node scripts/sync-notebooklm-packs.mjs",
     "audit:pack": "node scripts/prepare-audit.js",
-    "check": "node scripts/check-syntax.js && node scripts/check-architecture.mjs",
+    "check": "node scripts/check-syntax.js && node scripts/check-architecture.mjs && node scripts/check-config-drift.mjs",
     "check:arch": "node scripts/check-architecture.mjs",
     "lint": "eslint server.js backend shared scripts",
     "test:unit": "node scripts/run-tests.js --unit",
