@@ -211,10 +211,8 @@ test('M4: deduplicateSessionsByCharacter groups sessions by character and counts
   assert.equal(result[1].threadCount, 1);
 });
 
-test('EBAP-01: saved chats list stores rawSessions and deduplicates on render', async () => {
+test('EBAP-01: removeSessionById immutably removes a session while preserving older threads for deduplication', async () => {
   const { removeSessionById, deduplicateSessionsByCharacter } = await import('../../lib/chat-utils.ts');
-  const { readFileSync } = await import('node:fs');
-  const source = readFileSync(new URL('../../components/chat/saved-chats-list.tsx', import.meta.url), 'utf8');
 
   const sessions = [
     { id: 'sess_newest', characterId: 'char_kana' },
@@ -222,13 +220,13 @@ test('EBAP-01: saved chats list stores rawSessions and deduplicates on render', 
     { id: 'sess_gojo', characterId: 'char_gojo' },
   ];
 
-  assert.deepEqual(removeSessionById(sessions, 'sess_newest'), [sessions[1], sessions[2]]);
+  const afterRemovingNewest = removeSessionById(sessions, 'sess_newest');
+  assert.deepEqual(afterRemovingNewest, [sessions[1], sessions[2]]);
   assert.deepEqual(removeSessionById(sessions, 'sess_older'), [sessions[0], sessions[2]]);
   assert.equal(sessions.length, 3);
-  assert.match(source, /const sessions = useMemo/);
-  assert.match(source, /deduplicateSessionsByCharacter\(rawSessions\)/);
-  assert.match(source, /removeSessionById\(prev, sessionId\)/);
-  assert.match(source, /clearActiveSessionForCharacter/);
+  const promoted = deduplicateSessionsByCharacter(afterRemovingNewest);
+  assert.equal(promoted[0].id, 'sess_older');
+  assert.equal(promoted[0].threadCount, 1);
 });
 
 test('EBAP-02: every Next.js AI_PROVIDERS option is accepted by backend normalizeProviderName and legacy providers normalize safely', async () => {
@@ -250,11 +248,8 @@ test('EBAP-02: every Next.js AI_PROVIDERS option is accepted by backend normaliz
   assert.equal(resolveSupportedProvider(''), 'gemini');
 });
 
-test('VOICE-01: ApiError.fromResponse and ApiClient.synthesizeMessageVoice extract nested error.message instead of [object Object]', async () => {
+test('VOICE-01: ApiError.fromResponse extracts nested error.message instead of [object Object]', async () => {
   const { ApiError } = await import('../../types/api.ts');
-  const { readFileSync } = await import('node:fs');
-  const path = await import('node:path');
-  const { fileURLToPath } = await import('node:url');
 
   assert.equal(typeof ApiError.fromResponse, 'function');
 
@@ -278,59 +273,15 @@ test('VOICE-01: ApiError.fromResponse and ApiClient.synthesizeMessageVoice extra
   const stringErr = ApiError.fromResponse({ error: 'Rate limit exceeded' }, 429, 'Voice synthesis failed');
   assert.equal(stringErr.message, 'Rate limit exceeded');
   assert.equal(stringErr.status, 429);
-
-  const apiSrc = readFileSync(
-    path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../lib/api.ts'),
-    'utf8'
-  );
-  assert.match(apiSrc, /ApiError\.fromResponse\(/, 'ApiClient.synthesizeMessageVoice must construct errors via ApiError.fromResponse');
 });
 
-test('VOICE-02: CharacterStudio renders VoicePickerModal and ChatView autoTTS forwards messageId & variantIndex', async () => {
-  const { readFileSync } = await import('node:fs');
-  const path = await import('node:path');
-  const { fileURLToPath } = await import('node:url');
-  const baseDir = path.dirname(fileURLToPath(import.meta.url));
-
-  const studioSrc = readFileSync(
-    path.resolve(baseDir, '../../components/characters/character-studio.tsx'),
-    'utf8'
-  );
-  assert.match(studioSrc, /VoicePickerModal/, 'CharacterStudio must import and mount VoicePickerModal');
-  assert.match(studioSrc, /setIsVoicePickerOpen\(true\)/, 'CharacterStudio must provide a trigger to open VoicePickerModal');
-
-  const chatViewSrc = readFileSync(
-    path.resolve(baseDir, '../../components/chat/chat-view.tsx'),
-    'utf8'
-  );
-  // Every autoTTS speakText call must pass messageId & variantIndex (no bare 1-arg speakText calls)
-  const bareSpeakCalls = chatViewSrc.match(/speakText\([^,)]+\)\s*;/g) || [];
-  assert.equal(
-    bareSpeakCalls.length,
-    0,
-    `ChatView must pass messageId and variantIndex to speakText for Fish Audio synthesis, found bare calls: ${bareSpeakCalls.join(', ')}`
-  );
-});
-
-test('SharedClientCore: 14-day cookie TTL, VOICE-04 sanitizeTextForSpeech, and ChatView optimistic swipe + active-session sync', async () => {
+test('SharedClientCore: 14-day cookie TTL and VOICE-04 sanitizeTextForSpeech', async () => {
   const { COOKIE_MAX_AGE_SECONDS } = await import('../../lib/auth.ts');
   const { sanitizeTextForSpeech } = await import('../../lib/chat-utils.ts');
-  const { readFileSync } = await import('node:fs');
-  const path = await import('node:path');
-  const { fileURLToPath } = await import('node:url');
-  const baseDir = path.dirname(fileURLToPath(import.meta.url));
 
   assert.equal(COOKIE_MAX_AGE_SECONDS, 1209600);
   assert.equal(
     sanitizeTextForSpeech('Kana: *glances* "What are you **doing**?!" [[REL_STATE: {"mood":"Warm"}]]'),
     'What are you doing?!'
   );
-
-  const chatViewSrc = readFileSync(
-    path.resolve(baseDir, '../../components/chat/chat-view.tsx'),
-    'utf8'
-  );
-  assert.match(chatViewSrc, /sanitizeTextForSpeech\(/);
-  assert.match(chatViewSrc, /setActiveSessionForCharacter\(/);
-  assert.match(chatViewSrc, /ChatSessionModel/);
 });

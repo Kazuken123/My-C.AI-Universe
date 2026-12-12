@@ -8,7 +8,10 @@
     "build:app": "node scripts/build-app.mjs",
     "start": "next start -p 3001",
     "lint": "next lint",
-    "test": "node --experimental-strip-types --test tests/unit/core.test.mjs tests/unit/routes-and-lab.test.mjs tests/unit/accent-contrast.test.mjs",
+    "test:unit": "node --experimental-strip-types --test tests/unit/core.test.mjs tests/unit/routes-and-lab.test.mjs tests/unit/accent-contrast.test.mjs",
+    "test:components": "vitest run",
+    "test": "npm run test:unit && npm run test:components",
+    "test:e2e": "playwright test",
     "typecheck": "tsc --noEmit --incremental false"
   },
   "dependencies": {
@@ -20,14 +23,21 @@
     "tailwind-merge": "^2.5.4"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.0",
+    "@testing-library/jest-dom": "^6.9.1",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.15",
     "@types/node": "^20.17.6",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.7.0",
     "autoprefixer": "^10.4.20",
     "eslint": "^8.57.1",
     "eslint-config-next": "^14.2.35",
+    "jsdom": "^26.1.0",
     "postcss": "^8.4.47",
     "tailwindcss": "^3.4.14",
-    "typescript": "^5.6.3"
+    "typescript": "^5.6.3",
+    "vitest": "^3.2.7"
   }
 }
