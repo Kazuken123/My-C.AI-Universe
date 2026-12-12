@@ -11,7 +11,9 @@ export const MAX_FAILURE_EXCERPT_BYTES = 16 * 1024;
 export const API_TEST_FILES = new Set([
   'api.test.js',
   'chat-feedback-and-access.test.js',
+  'chat-request-allowlist.test.js',
   'colab-glm.test.mjs',
+  'expression-ownership-and-uniqueness.test.mjs',
   'google-auth.test.mjs',
   'high-capacity-backend.test.mjs',
   'response-lab.test.mjs',
@@ -49,7 +51,8 @@ export function createTestEnvironment(directory, inherited = process.env) {
     'SMTP_HOST', 'SMTP_PORT', 'SMTP_USER', 'SMTP_PASS', 'GMAIL_USER', 'GMAIL_APP_PASS',
     'ADMIN_USERNAMES', 'ADMIN_EMAILS', 'TEST_BASE_URL', 'NODE_OPTIONS',
     'GLM_ENDPOINT_URL', 'GLM_API_KEY', 'GLM_WEBHOOK_SECRET', 'GLM_ALLOWED_HOSTS',
-    'GLM_ALLOW_LOCAL_HTTP', 'MODAL_GEMMA_ENDPOINT'
+    'GLM_ALLOW_LOCAL_HTTP', 'MODAL_GEMMA_ENDPOINT',
+    'ARIZE_SPACE_ID', 'ARIZE_API_KEY', 'ARIZE_PROJECT_NAME', 'ARIZE_OTLP_ENDPOINT'
   ]) env[key] = '';
   return {
     ...env,

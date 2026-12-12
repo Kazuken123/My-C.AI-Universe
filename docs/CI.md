@@ -82,7 +82,7 @@ node scripts/run-tests.js --unit --list
 while excluding the HTTP server (`--api`) and E2E (`--e2e`) suites for faster local
 feedback. `test:api` runs the HTTP integration suites, `test:e2e` runs the hermetic
 E2E suites (`tests/e2e-suite.test.mjs` and `tests/story-e2e.test.mjs`), and `npm test`
-runs all 79 discovered test files. Run the API and E2E suites through npm so their
+runs all discovered test files. Run the API and E2E suites through npm so their
 temporary environments are provisioned. They cannot reuse an existing developer or
 production HTTP server.
 
