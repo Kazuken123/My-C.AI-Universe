@@ -111,6 +111,7 @@ async function sendFixture({ requestedPersonaId, persistedAvailable = true, newS
   const sessionsRepo = {
     async findById(id, owner) { assert.equal(owner, userId); assert.equal(id, session.id); return session; },
     async findAll(id, owner) { assert.equal(owner, userId); assert.equal(id, character.id); return []; },
+    async findLatestForCharacter(id, owner) { assert.equal(owner, userId); assert.equal(id, character.id); return null; },
     async appendMessages(saved) { captured.savedPersonaId = saved.personaId; }
   };
   const appraiser = new AppraisalService(async prompt => { captured.appraisal = parseData(prompt); return JSON.stringify(appraisalValue); });

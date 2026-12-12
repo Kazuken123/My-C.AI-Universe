@@ -18,6 +18,14 @@ import {
 import { compileStorySystemPrompt, buildStoryDepth0Anchor } from './prompt/ensemble-prompt.js';
 import { findBalancedJsonEnd, stripStateTags } from '../services/relationship.service.js';
 import { buildResponseAlternativesNote } from './prompt/responseAlternatives.js';
+import {
+  withSpan,
+  withAsyncGeneratorSpan,
+  captureActiveContext,
+  runWithCapturedContext,
+  OpenInferenceSpanKind,
+  SemanticConventions
+} from '../core/tracing.js';
 
 export {
   ALLOWED_PROVIDERS,
@@ -460,7 +468,13 @@ export class AIGateway {
   async chat(character, userMsg, memory = null, options = {}) {
     const allowed = this.providers.size > 0 ? [...this.providers.keys()] : ALLOWED_PROVIDERS;
     const resolvedProvider = resolveProviderForCharacter(character, options?.provider, allowed);
-    const safeOptions = { ...options, provider: normalizeProvider(resolvedProvider, allowed) };
+    const normalizedProvider = normalizeProvider(resolvedProvider, allowed);
+    const safeOptions = { ...options, provider: normalizedProvider };
+    const resolvedModel = resolveModel({
+      provider: normalizedProvider,
+      task: 'chat',
+      modelOverride: safeOptions.modelOverride
+    });
 
     if (safeOptions.signal?.aborted) {
       throw safeOptions.signal.reason || createDeadlineError('AI request deadline exceeded');
@@ -477,55 +491,74 @@ export class AIGateway {
       : (deadlineMs > 0 ? Date.now() + deadlineMs : null);
     const effectiveBudgetMs = effectiveDeadlineAt ? Math.max(1, effectiveDeadlineAt - Date.now()) : deadlineMs;
 
-    return new Promise((resolve, reject) => {
-      const linked = linkAbortSignal(safeOptions.signal || null, effectiveBudgetMs, 'AI request deadline exceeded');
-      const boundedTimeout = effectiveBudgetMs > 0
-        ? Math.min(safeOptions.timeout || effectiveBudgetMs, effectiveBudgetMs)
-        : safeOptions.timeout;
-
-      const job = {
-        character,
-        userMsg,
-        memory,
-        options: {
-          ...safeOptions,
-          signal: linked.signal,
-          ...(effectiveDeadlineAt ? { deadlineAt: effectiveDeadlineAt, deadlineMs: effectiveBudgetMs } : {}),
-          ...(boundedTimeout ? { timeout: boundedTimeout } : {})
-        },
-        settled: false,
-        resolve: (value) => {
-          if (job.settled) return;
-          job.settled = true;
-          linked.cleanup();
-          resolve(value);
-        },
-        reject: (err) => {
-          if (job.settled) return;
-          job.settled = true;
-          linked.cleanup();
-          reject(err);
+    return await withSpan(
+      'llm.chat',
+      {
+        kind: OpenInferenceSpanKind.LLM,
+        attributes: {
+          [SemanticConventions.LLM_PROVIDER]: normalizedProvider,
+          [SemanticConventions.LLM_MODEL_NAME]: resolvedModel,
+          'llm.streaming': false,
+          'turn.mode': isStoryModeRequest(character, safeOptions) ? 'story' : 'chat'
         }
-      };
+      },
+      async (llmSpan) => {
+        const otelContext = captureActiveContext();
+        const reply = await new Promise((resolve, reject) => {
+          const linked = linkAbortSignal(safeOptions.signal || null, effectiveBudgetMs, 'AI request deadline exceeded');
+          const boundedTimeout = effectiveBudgetMs > 0
+            ? Math.min(safeOptions.timeout || effectiveBudgetMs, effectiveBudgetMs)
+            : safeOptions.timeout;
 
-      const onAbort = () => {
-        if (job.settled) return;
-        const idx = this.requestQueue.indexOf(job);
-        if (idx !== -1) this.requestQueue.splice(idx, 1);
-        this.isProcessing = this.activeCount > 0 || this.requestQueue.length > 0;
-        const reason = linked.signal.reason;
-        job.reject(reason instanceof Error ? reason : createDeadlineError('AI request deadline exceeded'));
-      };
+          const job = {
+            character,
+            userMsg,
+            memory,
+            options: {
+              ...safeOptions,
+              signal: linked.signal,
+              ...(effectiveDeadlineAt ? { deadlineAt: effectiveDeadlineAt, deadlineMs: effectiveBudgetMs } : {}),
+              ...(boundedTimeout ? { timeout: boundedTimeout } : {})
+            },
+            otelContext,
+            llmSpan,
+            settled: false,
+            resolve: (value) => {
+              if (job.settled) return;
+              job.settled = true;
+              linked.cleanup();
+              resolve(value);
+            },
+            reject: (err) => {
+              if (job.settled) return;
+              job.settled = true;
+              linked.cleanup();
+              reject(err);
+            }
+          };
 
-      if (linked.signal.aborted) {
-        onAbort();
-        return;
+          const onAbort = () => {
+            if (job.settled) return;
+            const idx = this.requestQueue.indexOf(job);
+            if (idx !== -1) this.requestQueue.splice(idx, 1);
+            this.isProcessing = this.activeCount > 0 || this.requestQueue.length > 0;
+            const reason = linked.signal.reason;
+            job.reject(reason instanceof Error ? reason : createDeadlineError('AI request deadline exceeded'));
+          };
+
+          if (linked.signal.aborted) {
+            onAbort();
+            return;
+          }
+          linked.signal.addEventListener('abort', onAbort, { once: true });
+
+          this.requestQueue.push(job);
+          this.#pumpQueue();
+        });
+        llmSpan.setAttribute('llm.output_chars', typeof reply === 'string' ? reply.length : 0);
+        return reply;
       }
-      linked.signal.addEventListener('abort', onAbort, { once: true });
-
-      this.requestQueue.push(job);
-      this.#pumpQueue();
-    });
+    );
   }
 
   async *chatStream(character, userMsg, memory = null, options = {}) {
@@ -562,64 +595,93 @@ export class AIGateway {
     const primaryProvider = this.providers.get(preferredName);
     const fallbackName = this.#fallbackProviderFor(preferredName);
     const fallbackProvider = this.providers.get(fallbackName);
+    const resolvedModel = resolveModel({
+      provider: preferredName,
+      task: 'chat',
+      modelOverride: safeOptions.modelOverride
+    });
+    const self = this;
 
-    const streamOptions = buildAttemptOptions();
-    const primaryStream = primaryProvider ? invokeChatStream(primaryProvider, character, userMsg, memory, streamOptions) : null;
     try {
-      if (primaryStream) {
-        let hasYielded = false;
-        const primaryIter = primaryStream[Symbol.asyncIterator]();
-        try {
-          while (true) {
-            const { value, done } = await nextWithAbort(primaryIter, activeSignal);
-            if (done) break;
-            hasYielded = true;
-            yield value;
+      yield* withAsyncGeneratorSpan(
+        'llm.chat_stream',
+        {
+          kind: OpenInferenceSpanKind.LLM,
+          attributes: {
+            [SemanticConventions.LLM_PROVIDER]: preferredName,
+            [SemanticConventions.LLM_MODEL_NAME]: resolvedModel,
+            'llm.streaming': true,
+            'turn.mode': isStoryModeRequest(character, safeOptions) ? 'story' : 'chat'
           }
-          return;
-        } catch (streamErr) {
-          primaryIter.return?.().catch(() => {});
-          if (activeSignal?.aborted) {
-            throw activeSignal.reason || createDeadlineError('AI stream deadline exceeded');
-          }
-          if (hasYielded) {
-            throw streamErr instanceof AIError
-              ? streamErr
-              : new AIError(streamErr?.message || 'Stream interrupted mid-generation', 503, streamErr);
-          }
-          const remAfterPrimary = effectiveDeadlineAt ? effectiveDeadlineAt - Date.now() : Infinity;
-          if (!fallbackProvider || remAfterPrimary <= 250) {
-            throw streamErr;
-          }
-          console.warn(`[AI GATEWAY] Primary streaming provider ${preferredName} failed before first token, falling back to ${fallbackName}:`, streamErr?.message);
-          try {
-            const fallbackOptions = buildAttemptOptions();
-            const fallbackStream = invokeChatStream(fallbackProvider, character, userMsg, memory, fallbackOptions);
-            if (fallbackStream) {
-              const fallbackIter = fallbackStream[Symbol.asyncIterator]();
-              try {
-                while (true) {
-                  const { value, done } = await nextWithAbort(fallbackIter, activeSignal);
-                  if (done) break;
-                  yield value;
-                }
-              } finally {
-                fallbackIter.return?.().catch(() => {});
+        },
+        async function* (llmSpan) {
+          const streamOptions = buildAttemptOptions();
+          const primaryStream = primaryProvider ? invokeChatStream(primaryProvider, character, userMsg, memory, streamOptions) : null;
+          if (primaryStream) {
+            let hasYielded = false;
+            const primaryIter = primaryStream[Symbol.asyncIterator]();
+            try {
+              while (true) {
+                const { value, done } = await nextWithAbort(primaryIter, activeSignal);
+                if (done) break;
+                hasYielded = true;
+                yield value;
               }
-            } else {
-              yield await invokeChat(fallbackProvider, character, userMsg, memory, fallbackOptions);
+              return;
+            } catch (streamErr) {
+              primaryIter.return?.().catch(() => {});
+              if (activeSignal?.aborted) {
+                throw activeSignal.reason || createDeadlineError('AI stream deadline exceeded');
+              }
+              if (hasYielded) {
+                throw streamErr instanceof AIError
+                  ? streamErr
+                  : new AIError(streamErr?.message || 'Stream interrupted mid-generation', 503, streamErr);
+              }
+              const remAfterPrimary = effectiveDeadlineAt ? effectiveDeadlineAt - Date.now() : Infinity;
+              if (!fallbackProvider || remAfterPrimary <= 250) {
+                throw streamErr;
+              }
+              console.warn(`[AI GATEWAY] Primary streaming provider ${preferredName} failed before first token, falling back to ${fallbackName}:`, streamErr?.message);
+              llmSpan.setAttributes({
+                'llm.fallback_used': true,
+                [SemanticConventions.LLM_PROVIDER]: fallbackName,
+                [SemanticConventions.LLM_MODEL_NAME]: resolveModel({
+                  provider: fallbackName,
+                  task: 'chat',
+                  modelOverride: safeOptions.modelOverride
+                })
+              });
+              try {
+                const fallbackOptions = buildAttemptOptions();
+                const fallbackStream = invokeChatStream(fallbackProvider, character, userMsg, memory, fallbackOptions);
+                if (fallbackStream) {
+                  const fallbackIter = fallbackStream[Symbol.asyncIterator]();
+                  try {
+                    while (true) {
+                      const { value, done } = await nextWithAbort(fallbackIter, activeSignal);
+                      if (done) break;
+                      yield value;
+                    }
+                  } finally {
+                    fallbackIter.return?.().catch(() => {});
+                  }
+                } else {
+                  yield await invokeChat(fallbackProvider, character, userMsg, memory, fallbackOptions);
+                }
+              } catch (fallbackErr) {
+                if (activeSignal?.aborted) {
+                  throw activeSignal.reason || createDeadlineError('AI stream deadline exceeded');
+                }
+                throw (streamErr instanceof AIError ? streamErr : fallbackErr);
+              }
             }
-          } catch (fallbackErr) {
-            if (activeSignal?.aborted) {
-              throw activeSignal.reason || createDeadlineError('AI stream deadline exceeded');
-            }
-            throw (streamErr instanceof AIError ? streamErr : fallbackErr);
+          } else {
+            const fullReply = await self.chat(character, userMsg, memory, streamOptions);
+            yield fullReply;
           }
         }
-      } else {
-        const fullReply = await this.chat(character, userMsg, memory, streamOptions);
-        yield fullReply;
-      }
+      );
     } finally {
       linked?.cleanup();
     }
@@ -647,20 +709,36 @@ export class AIGateway {
     }
     const targetModel = model || resolveModel({ provider: targetProvider, task, modelOverride });
     const timeoutMs = timeout || defaultTimeoutFor(targetProvider);
-    const raw = await port.generateRaw({
-      model: targetModel,
-      prompt,
-      contents,
-      systemInstruction,
-      schema,
-      temperature,
-      maxOutputTokens,
-      timeout: timeoutMs,
-      signal,
-      requireComplete,
-      safetySettings: PERMISSIVE_SAFETY_SETTINGS
-    });
-    return typeof raw === 'string' ? raw.trim() : '';
+    return await withSpan(
+      'llm.generate_text',
+      {
+        kind: OpenInferenceSpanKind.LLM,
+        attributes: {
+          [SemanticConventions.LLM_PROVIDER]: targetProvider,
+          [SemanticConventions.LLM_MODEL_NAME]: targetModel,
+          'llm.task': task,
+          [SemanticConventions.LLM_INVOCATION_PARAMETERS]: JSON.stringify({ temperature, maxOutputTokens })
+        }
+      },
+      async (llmSpan) => {
+        const raw = await port.generateRaw({
+          model: targetModel,
+          prompt,
+          contents,
+          systemInstruction,
+          schema,
+          temperature,
+          maxOutputTokens,
+          timeout: timeoutMs,
+          signal,
+          requireComplete,
+          safetySettings: PERMISSIVE_SAFETY_SETTINGS
+        });
+        const trimmed = typeof raw === 'string' ? raw.trim() : '';
+        llmSpan.setAttribute('llm.output_chars', trimmed.length);
+        return trimmed;
+      }
+    );
   }
 
   async generateStructured({
@@ -684,36 +762,51 @@ export class AIGateway {
     }
     const targetModel = model || resolveModel({ provider: targetProvider, task, modelOverride });
     const timeoutMs = timeout || defaultTimeoutFor(targetProvider);
-    const raw = await port.generateRaw({
-      model: targetModel,
-      prompt,
-      contents,
-      systemInstruction,
-      schema,
-      temperature,
-      maxOutputTokens,
-      timeout: timeoutMs,
-      signal,
-      safetySettings: PERMISSIVE_SAFETY_SETTINGS
-    });
-    const rawStr = String(raw || '').trim();
-    const fenced = rawStr.match(/```(?:json)?\s*([\s\S]*?)```/i);
-    const cleaned = (fenced ? fenced[1] : rawStr)
-      .trim()
-      .replace(/^```(?:json)?\s*/i, '')
-      .replace(/\s*```$/, '');
-    try {
-      return JSON.parse(cleaned);
-    } catch (parseErr) {
-      const braceIdx = cleaned.indexOf('{');
-      if (braceIdx !== -1) {
-        const endIdx = findBalancedJsonEnd(cleaned, braceIdx);
-        if (endIdx !== -1) {
-          return JSON.parse(cleaned.slice(braceIdx, endIdx + 1));
+    return await withSpan(
+      'llm.generate_structured',
+      {
+        kind: OpenInferenceSpanKind.LLM,
+        attributes: {
+          [SemanticConventions.LLM_PROVIDER]: targetProvider,
+          [SemanticConventions.LLM_MODEL_NAME]: targetModel,
+          'llm.task': task,
+          [SemanticConventions.LLM_INVOCATION_PARAMETERS]: JSON.stringify({ temperature, maxOutputTokens, structured: true })
+        }
+      },
+      async (llmSpan) => {
+        const raw = await port.generateRaw({
+          model: targetModel,
+          prompt,
+          contents,
+          systemInstruction,
+          schema,
+          temperature,
+          maxOutputTokens,
+          timeout: timeoutMs,
+          signal,
+          safetySettings: PERMISSIVE_SAFETY_SETTINGS
+        });
+        const rawStr = String(raw || '').trim();
+        llmSpan.setAttribute('llm.output_chars', rawStr.length);
+        const fenced = rawStr.match(/```(?:json)?\s*([\s\S]*?)```/i);
+        const cleaned = (fenced ? fenced[1] : rawStr)
+          .trim()
+          .replace(/^```(?:json)?\s*/i, '')
+          .replace(/\s*```$/, '');
+        try {
+          return JSON.parse(cleaned);
+        } catch (parseErr) {
+          const braceIdx = cleaned.indexOf('{');
+          if (braceIdx !== -1) {
+            const endIdx = findBalancedJsonEnd(cleaned, braceIdx);
+            if (endIdx !== -1) {
+              return JSON.parse(cleaned.slice(braceIdx, endIdx + 1));
+            }
+          }
+          throw parseErr;
         }
       }
-      throw parseErr;
-    }
+    );
   }
 
   #pumpQueue() {
@@ -723,7 +816,7 @@ export class AIGateway {
 
       this.activeCount += 1;
       this.isProcessing = true;
-      this.#executeJob(job)
+      runWithCapturedContext(job.otelContext, () => this.#executeJob(job))
         .catch(err => job.reject(err))
         .finally(() => {
           this.activeCount = Math.max(0, this.activeCount - 1);
@@ -735,7 +828,7 @@ export class AIGateway {
   }
 
   async #executeJob(job) {
-    const { character, userMsg, memory, options, resolve, reject } = job;
+    const { character, userMsg, memory, options, llmSpan, resolve, reject } = job;
     try {
       const allowed = this.providers.size > 0 ? [...this.providers.keys()] : ALLOWED_PROVIDERS;
       const preferredName = resolveProviderForCharacter(character, options?.provider, allowed);
@@ -759,6 +852,15 @@ export class AIGateway {
           throw primaryErr;
         }
         console.warn(`[AI GATEWAY] Primary provider ${preferredName} failed, trying fallback (${fallbackName}):`, primaryErr?.message);
+        llmSpan?.setAttributes({
+          'llm.fallback_used': true,
+          [SemanticConventions.LLM_PROVIDER]: fallbackName,
+          [SemanticConventions.LLM_MODEL_NAME]: resolveModel({
+            provider: fallbackName,
+            task: 'chat',
+            modelOverride: options?.modelOverride
+          })
+        });
         try {
           if (!fallbackProvider) throw primaryErr;
           const fallbackOptions = Number.isFinite(remainingMs)
@@ -773,6 +875,7 @@ export class AIGateway {
           if (options.requireComplete || options.failOnProviderError) {
             throw (primaryErr instanceof AIError ? primaryErr : fallbackError);
           }
+          llmSpan?.setAttribute('llm.in_character_fallback', true);
           response = this.#buildInCharacterFallback(character, userMsg, options);
         }
       }

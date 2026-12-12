@@ -13,6 +13,7 @@ import { responsePreferencesService } from '../response-preferences.service.js';
 import { normalizeReasoningLevel } from '../../ai/providers/colabGlm.js';
 import { generateDefaultGreeting } from '../../core/character-defaults.js';
 import { config } from '../../config/index.js';
+import { withSpan, withSyncSpan, OpenInferenceSpanKind, SemanticConventions } from '../../core/tracing.js';
 
 export { RELATIONSHIP_KEYS, snapshot, textFingerprint, memoryKey, activeMemories };
 
@@ -108,30 +109,71 @@ export async function prepareResponseContext({
   let evaluatedState;
 
   if (useLookahead) {
-    const lookahead = precomputedLookahead !== undefined
-      ? precomputedLookahead
-      : getValidatedLookaheadAppraisal(session);
-    appraisal = lookahead?.appraisal || null;
+    appraisal = withSyncSpan(
+      'turn.appraisal',
+      {
+        kind: OpenInferenceSpanKind.EVALUATOR,
+        attributes: {
+          'character.id': character?.id,
+          [SemanticConventions.SESSION_ID]: session?.id,
+          'appraisal.provider': session?.provider || provider,
+          'appraisal.mode': 'lookahead'
+        }
+      },
+      (appraisalSpan) => {
+        const lookahead = precomputedLookahead !== undefined
+          ? precomputedLookahead
+          : getValidatedLookaheadAppraisal(session);
+        const result = lookahead?.appraisal || null;
+        appraisalSpan.setAttributes({
+          'appraisal.status': result ? 'verified' : 'pending',
+          'appraisal.intent': result?.intent,
+          'appraisal.mood': result?.mood,
+          'appraisal.memories_extracted': Array.isArray(result?.memories) ? result.memories.length : 0
+        });
+        return result;
+      }
+    );
     // Lookahead appraisal deltas were already committed to session state post-turn;
     // evaluate deterministically with appraisal: null to preserve scores without double-counting.
     evaluatedState = relationships.evaluateAppraisal({ userText: message || '', session, character, appraisal: null });
   } else {
     appraisal = evaluate
-      ? await appraiser.appraise({
-          character,
-          session,
-          userText: message.trim(),
-          history,
-          memories: context.memories,
-          persona,
-          pinnedMessages,
-          storySummary,
-          retrievedMemories: memories
-        })
+      ? await withSpan(
+          'turn.appraisal',
+          {
+            kind: OpenInferenceSpanKind.EVALUATOR,
+            attributes: {
+              'character.id': character?.id,
+              [SemanticConventions.SESSION_ID]: session?.id,
+              'appraisal.provider': session?.provider || provider,
+              'appraisal.mode': 'sync'
+            }
+          },
+          async (appraisalSpan) => {
+            const result = await appraiser.appraise({
+              character,
+              session,
+              userText: message.trim(),
+              history,
+              memories: context.memories,
+              persona,
+              pinnedMessages,
+              storySummary,
+              retrievedMemories: memories
+            });
+            appraisalSpan.setAttributes({
+              'appraisal.status': result ? 'verified' : 'unavailable',
+              'appraisal.intent': result?.intent,
+              'appraisal.mood': result?.mood,
+              'appraisal.memories_extracted': Array.isArray(result?.memories) ? result.memories.length : 0
+            });
+            return result;
+          }
+        )
       : null;
     evaluatedState = relationships.evaluateAppraisal({ userText: message || '', session, character, appraisal });
   }
-
   // Review examples steer writing only; they never enter appraisal or story state.
   const writingPreferences = preloadedPreferences !== undefined
     ? preloadedPreferences

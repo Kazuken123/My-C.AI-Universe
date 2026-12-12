@@ -1,6 +1,7 @@
 import { createGeminiClient } from './gemini-client.js';
 import { AIError } from '../errors.js';
 import { config } from '../../config/index.js';
+import { recordLlmMetadataOnActiveSpan } from '../../core/tracing.js';
 import { responseAlternativesSchema } from '../prompt/responseAlternatives.js';
 import {
   PERMISSIVE_SAFETY_SETTINGS,
@@ -89,6 +90,14 @@ export class GeminiPort {
     }
 
     const candidate = response.candidates?.[0];
+    recordLlmMetadataOnActiveSpan({
+      provider: 'gemini',
+      model: targetModel,
+      promptTokens: response.usageMetadata?.promptTokenCount,
+      completionTokens: response.usageMetadata?.candidatesTokenCount,
+      totalTokens: response.usageMetadata?.totalTokenCount,
+      finishReason: candidate?.finishReason
+    });
     if (requireComplete && candidate?.finishReason !== 'STOP') {
       throw new AIError('Gemini response did not complete', 503);
     }
@@ -198,6 +207,14 @@ export class GeminiPort {
           }
 
           const candidate = response.candidates?.[0];
+          recordLlmMetadataOnActiveSpan({
+            provider: 'gemini',
+            model: currentModel,
+            promptTokens: response.usageMetadata?.promptTokenCount,
+            completionTokens: response.usageMetadata?.candidatesTokenCount,
+            totalTokens: response.usageMetadata?.totalTokenCount,
+            finishReason: candidate?.finishReason
+          });
           if (options.requireComplete && candidate?.finishReason !== 'STOP') {
             throw new AIError('Character response did not complete', 503);
           }
@@ -331,9 +348,13 @@ export class GeminiPort {
 
           let finished = false;
           let lastFinishReason = null;
+          let lastUsage = null;
           for await (const chunk of stream) {
             if (options.signal?.aborted) {
               throw options.signal.reason || new AIError('Gemini stream deadline exceeded', 504);
+            }
+            if (chunk.usageMetadata) {
+              lastUsage = chunk.usageMetadata;
             }
             const reason = chunk.candidates?.[0]?.finishReason;
             if (reason) {
@@ -347,6 +368,14 @@ export class GeminiPort {
               yield text;
             }
           }
+          recordLlmMetadataOnActiveSpan({
+            provider: 'gemini',
+            model: currentModel,
+            promptTokens: lastUsage?.promptTokenCount,
+            completionTokens: lastUsage?.candidatesTokenCount,
+            totalTokens: lastUsage?.totalTokenCount,
+            finishReason: lastFinishReason
+          });
           if (!hasYielded && lastFinishReason && ['SAFETY', 'PROHIBITED_CONTENT', 'BLOCKLIST', 'SPII'].includes(lastFinishReason)) {
             throw new AIError(`Gemini safety filter blocked response: ${lastFinishReason}`, 400);
           }
