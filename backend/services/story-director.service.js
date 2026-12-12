@@ -780,9 +780,11 @@ export class StoryDirectorService {
         rawBeat = await this.ai.generateStructured({
           provider: directorProvider,
           task: 'appraisal',
+          profile: 'director_json',
           prompt,
           schema: STORY_DIRECTOR_SCHEMA,
-          temperature: 0.3,
+          maxOutputTokens: 600,
+          reasoningLevel: storyConfig?.directorReasoningLevel || 'low',
           timeout: 6000
         });
       } catch {

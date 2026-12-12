@@ -9,19 +9,125 @@ import {
   buildNormalizedTurns,
   buildSystemInstruction
 } from '../ai-gateway.js';
+import {
+  clampSamplingParams,
+  resolveSamplingProfile
+} from '../sampling-profiles.js';
 
 export { PERMISSIVE_SAFETY_SETTINGS, sanitizePromptForGemini, isGemini35Model };
+
+/**
+ * Determine model-family capabilities for Gemini sampling & thinkingConfig translation.
+ * - Gemini 3.x (e.g., gemini-3.5-flash-lite, gemini-3.1-flash-lite): thinkingConfig.thinkingLevel
+ * - Gemini 2.5 (e.g., gemini-2.5-flash): thinkingConfig.thinkingBudget
+ * - Legacy / unknown models: omit thinkingConfig and penalties to avoid HTTP 400
+ */
+export function getGeminiModelCapabilities(model) {
+  const name = typeof model === 'string' ? model.trim().toLowerCase() : '';
+  if (/^gemini-3(?:\.\d+)?(-|$)/.test(name)) {
+    return {
+      family: 'gemini-3',
+      thinkingMode: 'level',
+      supportsPenalties: true
+    };
+  }
+  if (/^gemini-2\.5(-|$)/.test(name)) {
+    return {
+      family: 'gemini-2.5',
+      thinkingMode: 'budget',
+      supportsPenalties: true
+    };
+  }
+  return {
+    family: 'legacy',
+    thinkingMode: 'none',
+    supportsPenalties: false
+  };
+}
+
+/**
+ * Translate resolved sampling and thinking parameters into a @google/genai config object
+ * for the active Gemini model family, omitting unsupported fields to prevent HTTP 400s.
+ */
+export function buildGeminiConfig(
+  model,
+  sampling = {},
+  {
+    systemInstruction,
+    signal,
+    timeout,
+    schema,
+    safetySettings = PERMISSIVE_SAFETY_SETTINGS
+  } = {}
+) {
+  const capabilities = getGeminiModelCapabilities(model);
+  const normalized = clampSamplingParams(sampling || {});
+  const hasSchema = Boolean(schema);
+
+  const cfg = {
+    ...(systemInstruction ? { systemInstruction } : {}),
+    ...(signal ? { abortSignal: signal } : {}),
+    ...(typeof normalized.temperature === 'number' ? { temperature: normalized.temperature } : {}),
+    ...(typeof normalized.topP === 'number' ? { topP: normalized.topP } : {}),
+    ...(typeof normalized.topK === 'number' ? { topK: normalized.topK } : {}),
+    ...(typeof normalized.maxOutputTokens === 'number' ? { maxOutputTokens: normalized.maxOutputTokens } : {}),
+    ...(timeout ? { httpOptions: { timeout } } : {}),
+    ...(hasSchema ? { responseMimeType: 'application/json', responseJsonSchema: schema } : {}),
+    safetySettings: safetySettings || PERMISSIVE_SAFETY_SETTINGS
+  };
+
+  if (capabilities.supportsPenalties && !hasSchema) {
+    if (typeof normalized.presencePenalty === 'number' && normalized.presencePenalty !== 0) {
+      cfg.presencePenalty = normalized.presencePenalty;
+    }
+    if (typeof normalized.frequencyPenalty === 'number' && normalized.frequencyPenalty !== 0) {
+      cfg.frequencyPenalty = normalized.frequencyPenalty;
+    }
+  }
+
+  if (capabilities.thinkingMode === 'level' && normalized.thinkingLevel !== undefined) {
+    cfg.thinkingConfig = { thinkingLevel: normalized.thinkingLevel };
+  } else if (capabilities.thinkingMode === 'budget' && typeof normalized.thinkingBudget === 'number') {
+    cfg.thinkingConfig = { thinkingBudget: normalized.thinkingBudget };
+  }
+
+  return cfg;
+}
+
+function resolveGeminiChatSampling(character, options = {}) {
+  const safeOptions = options || {};
+  if (safeOptions._samplingResolved && safeOptions.sampling) {
+    return safeOptions.sampling;
+  }
+  const isStory = Boolean(
+    safeOptions.storyMode ||
+    safeOptions.story ||
+    safeOptions.mode === 'story' ||
+    character?.mode === 'story'
+  );
+  return resolveSamplingProfile({
+    profile: safeOptions.profile || safeOptions.samplingProfile,
+    isStory,
+    isRegenerate: Boolean(safeOptions.isRegenerate),
+    reasoningLevel: safeOptions.reasoningLevel,
+    overrides: safeOptions
+  });
+}
 
 /**
  * Slim Gemini ProviderPort adapter.
  * Enforces PERMISSIVE_SAFETY_SETTINGS (BLOCK_NONE) on all Gemini calls.
  */
 export class GeminiPort {
-  constructor() {
+  constructor({ clientFactory } = {}) {
     this.providerName = 'gemini';
+    this._clientFactory = typeof clientFactory === 'function' ? clientFactory : null;
   }
 
   #getClient() {
+    if (this._clientFactory) {
+      return this._clientFactory(process.env);
+    }
     const apiKey = process.env.GEMINI_API_KEY;
     if (!apiKey) {
       throw new AIError('GEMINI_API_KEY not configured', 500);
@@ -54,8 +160,20 @@ export class GeminiPort {
     contents,
     systemInstruction,
     schema,
-    temperature = 0.2,
+    sampling,
+    profile,
+    samplingProfile,
+    temperature,
+    topP,
+    topK,
+    presencePenalty,
+    frequencyPenalty,
     maxOutputTokens,
+    reasoningLevel,
+    thinkingLevel,
+    thinkingBudget,
+    thinkingConfig,
+    isRegenerate = false,
     timeout,
     signal,
     requireComplete = false,
@@ -70,18 +188,48 @@ export class GeminiPort {
         : systemInstruction)
       : undefined;
 
+    const explicitProfile = profile || samplingProfile;
+    const resolvedSampling = sampling && typeof sampling === 'object'
+      ? sampling
+      : explicitProfile
+        ? resolveSamplingProfile({
+            profile: explicitProfile,
+            isRegenerate: Boolean(isRegenerate),
+            reasoningLevel,
+            overrides: {
+              temperature,
+              topP,
+              topK,
+              presencePenalty,
+              frequencyPenalty,
+              maxOutputTokens,
+              thinkingLevel,
+              thinkingBudget,
+              thinkingConfig
+            }
+          })
+        : clampSamplingParams({
+            temperature: temperature ?? 0.2,
+            topP,
+            topK,
+            presencePenalty,
+            frequencyPenalty,
+            maxOutputTokens,
+            thinkingLevel,
+            thinkingBudget,
+            thinkingConfig
+          });
+
     const response = await ai.models.generateContent({
       model: targetModel,
       contents: resolvedContents,
-      config: {
-        ...(resolvedSystem ? { systemInstruction: resolvedSystem } : {}),
-        ...(signal ? { abortSignal: signal } : {}),
-        ...(typeof temperature === 'number' ? { temperature } : {}),
-        ...(typeof maxOutputTokens === 'number' ? { maxOutputTokens } : {}),
-        ...(timeout ? { httpOptions: { timeout } } : {}),
-        ...(schema ? { responseMimeType: 'application/json', responseJsonSchema: schema } : {}),
+      config: buildGeminiConfig(targetModel, resolvedSampling, {
+        systemInstruction: resolvedSystem,
+        signal,
+        timeout,
+        schema,
         safetySettings: safetySettings || PERMISSIVE_SAFETY_SETTINGS
-      }
+      })
     });
 
     if (response.promptFeedback?.blockReason) {
@@ -111,6 +259,9 @@ export class GeminiPort {
     const contents = this.#toGeminiContents(
       buildNormalizedTurns({ character, userMsg, memory, options: { ...options, provider: 'gemini' } })
     );
+    const resolvedSampling = resolveGeminiChatSampling(character, options);
+    const chatTimeout = options.timeout || config.AI_TIMEOUT || 30000;
+    const labSchema = options.labAlternatives ? responseAlternativesSchema(options) : null;
     let lastError = null;
 
     for (let i = 0; i < modelsToTry.length; i++) {
@@ -122,6 +273,13 @@ export class GeminiPort {
         provider: 'gemini',
         model: currentModel
       });
+      const requestConfig = buildGeminiConfig(currentModel, resolvedSampling, {
+        systemInstruction: systemPrompt,
+        signal: options.signal,
+        timeout: chatTimeout,
+        schema: labSchema,
+        safetySettings: PERMISSIVE_SAFETY_SETTINGS
+      });
       let attempt = 0;
       const maxRetries = 1;
 
@@ -130,14 +288,7 @@ export class GeminiPort {
           const response = await ai.models.generateContent({
             model: currentModel,
             contents,
-            config: {
-              systemInstruction: systemPrompt,
-              ...(options.signal ? { abortSignal: options.signal } : {}),
-              temperature: options.isRegenerate ? 0.95 : 0.85,
-              httpOptions: { timeout: options.timeout || config.AI_TIMEOUT || 30000 },
-              ...(options.labAlternatives ? { responseMimeType: 'application/json', responseJsonSchema: responseAlternativesSchema(options) } : {}),
-              safetySettings: PERMISSIVE_SAFETY_SETTINGS
-            }
+            config: requestConfig
           });
 
           if (response.promptFeedback?.blockReason) {
@@ -217,6 +368,7 @@ export class GeminiPort {
       buildNormalizedTurns({ character, userMsg, memory, options: { ...options, provider: 'gemini' } })
     );
     const modelsToTry = options.modelOverride ? [options.modelOverride] : this.#getModelsToTry();
+    const resolvedSampling = resolveGeminiChatSampling(character, options);
     const isStory = Boolean(options.storyMode || options.mode === 'story');
     const streamTimeout = options.timeout || (isStory ? (config.AI_TIMEOUT || 30000) : (config.GEMINI_STREAM_TIMEOUT || 18000));
     let lastError = null;
@@ -230,6 +382,12 @@ export class GeminiPort {
         provider: 'gemini',
         model: currentModel
       });
+      const requestConfig = buildGeminiConfig(currentModel, resolvedSampling, {
+        systemInstruction: systemPrompt,
+        signal: options.signal,
+        timeout: streamTimeout,
+        safetySettings: PERMISSIVE_SAFETY_SETTINGS
+      });
       let attempt = 0;
       const maxRetries = 1;
       let hasYielded = false;
@@ -240,13 +398,7 @@ export class GeminiPort {
           const stream = await ai.models.generateContentStream({
             model: currentModel,
             contents,
-            config: {
-              systemInstruction: systemPrompt,
-              ...(options.signal ? { abortSignal: options.signal } : {}),
-              temperature: options.isRegenerate ? 0.95 : 0.85,
-              httpOptions: { timeout: streamTimeout },
-              safetySettings: PERMISSIVE_SAFETY_SETTINGS
-            }
+            config: requestConfig
           });
 
           let finished = false;

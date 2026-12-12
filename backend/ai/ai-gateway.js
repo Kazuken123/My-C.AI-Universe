@@ -18,6 +18,16 @@ import {
 import { compileStorySystemPrompt, buildStoryDepth0Anchor } from './prompt/ensemble-prompt.js';
 import { findBalancedJsonEnd, stripStateTags } from '../services/relationship.service.js';
 import { buildResponseAlternativesNote } from './prompt/responseAlternatives.js';
+import {
+  STAGE_PROFILE_NAMES,
+  STAGE_SAMPLING_PROFILES,
+  REGENERATE_DELTAS,
+  REASONING_TO_THINKING,
+  SAMPLING_BOUNDS,
+  clampSamplingParams,
+  normalizeStageReasoningLevel,
+  resolveSamplingProfile
+} from './sampling-profiles.js';
 
 export {
   ALLOWED_PROVIDERS,
@@ -26,7 +36,14 @@ export {
   resolveStoredProvider,
   isKanaArima,
   hasValidModalEndpoint,
-  resolveProviderForCharacter
+  resolveProviderForCharacter,
+  STAGE_PROFILE_NAMES,
+  STAGE_SAMPLING_PROFILES,
+  REGENERATE_DELTAS,
+  REASONING_TO_THINKING,
+  SAMPLING_BOUNDS,
+  clampSamplingParams,
+  resolveSamplingProfile
 };
 
 export const PERMISSIVE_SAFETY_SETTINGS = [
@@ -99,6 +116,105 @@ function isStoryModeRequest(character, options = {}) {
     options?.mode === 'story' ||
     character?.mode === 'story'
   );
+}
+
+function attachResolvedSampling(character, options = {}) {
+  const safeOptions = options || {};
+  if (safeOptions._samplingResolved && safeOptions.sampling) {
+    return safeOptions;
+  }
+  const isStory = isStoryModeRequest(character, safeOptions);
+  const resolved = resolveSamplingProfile({
+    profile: safeOptions.profile || safeOptions.samplingProfile,
+    isStory,
+    isRegenerate: Boolean(safeOptions.isRegenerate),
+    reasoningLevel: safeOptions.reasoningLevel,
+    overrides: safeOptions
+  });
+  return {
+    ...safeOptions,
+    samplingProfile: resolved.profile,
+    sampling: resolved,
+    temperature: resolved.temperature,
+    topP: resolved.topP,
+    topK: resolved.topK,
+    presencePenalty: resolved.presencePenalty,
+    frequencyPenalty: resolved.frequencyPenalty,
+    maxOutputTokens: resolved.maxOutputTokens,
+    thinkingLevel: resolved.thinkingLevel,
+    thinkingBudget: resolved.thinkingBudget,
+    thinkingConfig: resolved.thinkingConfig,
+    _samplingResolved: true
+  };
+}
+
+function resolveRawSamplingOptions({
+  profile,
+  samplingProfile,
+  task,
+  isRegenerate = false,
+  reasoningLevel,
+  temperature,
+  topP,
+  topK,
+  presencePenalty,
+  frequencyPenalty,
+  maxOutputTokens,
+  thinkingLevel,
+  thinkingBudget,
+  thinkingConfig,
+  defaultTemperature
+} = {}) {
+  const explicitProfile = profile || samplingProfile;
+  const shouldUseProfile = Boolean(explicitProfile || task === 'director' || task === 'appraisal');
+  if (shouldUseProfile) {
+    return resolveSamplingProfile({
+      profile: explicitProfile,
+      task,
+      isRegenerate: Boolean(isRegenerate),
+      reasoningLevel,
+      overrides: {
+        temperature,
+        topP,
+        topK,
+        presencePenalty,
+        frequencyPenalty,
+        maxOutputTokens,
+        thinkingLevel,
+        thinkingBudget,
+        thinkingConfig
+      }
+    });
+  }
+
+  const normalizedReasoning = normalizeStageReasoningLevel(reasoningLevel);
+  const reasoningDefaults = normalizedReasoning ? REASONING_TO_THINKING[normalizedReasoning] : {};
+  const clamped = clampSamplingParams({
+    ...reasoningDefaults,
+    temperature: temperature ?? defaultTemperature,
+    topP,
+    topK,
+    presencePenalty,
+    frequencyPenalty,
+    maxOutputTokens,
+    thinkingLevel,
+    thinkingBudget,
+    thinkingConfig
+  });
+
+  const hasThinking = clamped.thinkingLevel !== undefined || clamped.thinkingBudget !== undefined;
+  return {
+    profile: null,
+    ...clamped,
+    ...(hasThinking
+      ? {
+          thinkingConfig: {
+            ...(clamped.thinkingLevel !== undefined ? { thinkingLevel: clamped.thinkingLevel } : {}),
+            ...(clamped.thinkingBudget !== undefined ? { thinkingBudget: clamped.thinkingBudget } : {})
+          }
+        }
+      : {})
+  };
 }
 
 /**
@@ -388,7 +504,10 @@ export class AIGateway {
   async chat(character, userMsg, memory = null, options = {}) {
     const allowed = this.providers.size > 0 ? [...this.providers.keys()] : ALLOWED_PROVIDERS;
     const resolvedProvider = resolveProviderForCharacter(character, options?.provider, allowed);
-    const safeOptions = { ...options, provider: normalizeProvider(resolvedProvider, allowed) };
+    const safeOptions = attachResolvedSampling(character, {
+      ...options,
+      provider: normalizeProvider(resolvedProvider, allowed)
+    });
 
     if (this.activeCount >= this.maxConcurrency && this.requestQueue.length >= this.maxQueueSize) {
       throw new ServiceUnavailableError('AI gateway overloaded; please retry shortly');
@@ -442,7 +561,10 @@ export class AIGateway {
   async *chatStream(character, userMsg, memory = null, options = {}) {
     const allowed = this.providers.size > 0 ? [...this.providers.keys()] : ALLOWED_PROVIDERS;
     const preferredName = resolveProviderForCharacter(character, options?.provider, allowed);
-    const safeOptions = { ...options, provider: preferredName };
+    const safeOptions = attachResolvedSampling(character, {
+      ...options,
+      provider: preferredName
+    });
     const primaryProvider = this.providers.get(preferredName);
     const fallbackName = this.#fallbackProviderFor(preferredName);
     const fallbackProvider = this.providers.get(fallbackName);
@@ -486,14 +608,25 @@ export class AIGateway {
   async generateText({
     provider = 'gemini',
     task = 'chat',
+    profile,
+    samplingProfile,
     model,
     modelOverride,
     prompt,
     contents,
     systemInstruction,
     schema,
-    temperature = 0.3,
+    temperature,
+    topP,
+    topK,
+    presencePenalty,
+    frequencyPenalty,
     maxOutputTokens,
+    reasoningLevel,
+    thinkingLevel,
+    thinkingBudget,
+    thinkingConfig,
+    isRegenerate = false,
     timeout,
     signal,
     requireComplete = false
@@ -505,14 +638,40 @@ export class AIGateway {
     }
     const targetModel = model || resolveModel({ provider: targetProvider, task, modelOverride });
     const timeoutMs = timeout || defaultTimeoutFor(targetProvider);
+    const resolvedSampling = resolveRawSamplingOptions({
+      profile,
+      samplingProfile,
+      task,
+      isRegenerate,
+      reasoningLevel,
+      temperature,
+      topP,
+      topK,
+      presencePenalty,
+      frequencyPenalty,
+      maxOutputTokens,
+      thinkingLevel,
+      thinkingBudget,
+      thinkingConfig,
+      defaultTemperature: 0.3
+    });
     const raw = await port.generateRaw({
       model: targetModel,
       prompt,
       contents,
       systemInstruction,
       schema,
-      temperature,
-      maxOutputTokens,
+      samplingProfile: resolvedSampling.profile,
+      sampling: resolvedSampling,
+      temperature: resolvedSampling.temperature,
+      topP: resolvedSampling.topP,
+      topK: resolvedSampling.topK,
+      presencePenalty: resolvedSampling.presencePenalty,
+      frequencyPenalty: resolvedSampling.frequencyPenalty,
+      maxOutputTokens: resolvedSampling.maxOutputTokens,
+      thinkingLevel: resolvedSampling.thinkingLevel,
+      thinkingBudget: resolvedSampling.thinkingBudget,
+      thinkingConfig: resolvedSampling.thinkingConfig,
       timeout: timeoutMs,
       signal,
       requireComplete,
@@ -524,14 +683,25 @@ export class AIGateway {
   async generateStructured({
     provider = 'gemini',
     task = 'chat',
+    profile,
+    samplingProfile,
     model,
     modelOverride,
     prompt,
     contents,
     systemInstruction,
     schema,
-    temperature = 0.1,
+    temperature,
+    topP,
+    topK,
+    presencePenalty,
+    frequencyPenalty,
     maxOutputTokens,
+    reasoningLevel,
+    thinkingLevel,
+    thinkingBudget,
+    thinkingConfig,
+    isRegenerate = false,
     timeout,
     signal
   } = {}) {
@@ -542,14 +712,40 @@ export class AIGateway {
     }
     const targetModel = model || resolveModel({ provider: targetProvider, task, modelOverride });
     const timeoutMs = timeout || defaultTimeoutFor(targetProvider);
+    const resolvedSampling = resolveRawSamplingOptions({
+      profile,
+      samplingProfile,
+      task,
+      isRegenerate,
+      reasoningLevel,
+      temperature,
+      topP,
+      topK,
+      presencePenalty,
+      frequencyPenalty,
+      maxOutputTokens,
+      thinkingLevel,
+      thinkingBudget,
+      thinkingConfig,
+      defaultTemperature: 0.1
+    });
     const raw = await port.generateRaw({
       model: targetModel,
       prompt,
       contents,
       systemInstruction,
       schema,
-      temperature,
-      maxOutputTokens,
+      samplingProfile: resolvedSampling.profile,
+      sampling: resolvedSampling,
+      temperature: resolvedSampling.temperature,
+      topP: resolvedSampling.topP,
+      topK: resolvedSampling.topK,
+      presencePenalty: resolvedSampling.presencePenalty,
+      frequencyPenalty: resolvedSampling.frequencyPenalty,
+      maxOutputTokens: resolvedSampling.maxOutputTokens,
+      thinkingLevel: resolvedSampling.thinkingLevel,
+      thinkingBudget: resolvedSampling.thinkingBudget,
+      thinkingConfig: resolvedSampling.thinkingConfig,
       timeout: timeoutMs,
       signal,
       safetySettings: PERMISSIVE_SAFETY_SETTINGS

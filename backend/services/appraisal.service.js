@@ -99,9 +99,11 @@ DATA: ${JSON.stringify(data)}`;
                 parsed = await aiGateway.generateStructured({
                     provider,
                     task: 'appraisal',
+                    profile: 'appraisal_json',
                     prompt,
                     schema: APPRAISAL_SCHEMA,
-                    temperature: 0.1,
+                    maxOutputTokens: 450,
+                    reasoningLevel: 'off',
                     timeout: provider === 'ollama' ? 12000 : 6000
                 });
             }
