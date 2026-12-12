@@ -8,11 +8,9 @@ import {
   VolumeX,
   BookOpen,
   History,
-  Cpu,
   UserCheck,
   Mic,
   MoreHorizontal,
-  Sparkles,
 } from 'lucide-react';
 import type { Character } from '@/types/character';
 import type { RelationshipMetrics } from '@/types/chat';
@@ -22,11 +20,14 @@ import { resolveAvatarUrl } from '@/lib/character-utils';
 import { resolveCharacterExpressionAvatar } from '../../../shared/domain/character-expressions.js';
 import {
   calculateAffinityPercent,
-  getAvailableProviders,
-  GLM_REASONING_LEVELS,
   type GlmReasoningLevel,
 } from '@/lib/chat-utils';
 import { cn } from '@/lib/utils';
+import {
+  AiProviderSelect,
+  GlmStatusBadge,
+  GlmReasoningSelect,
+} from './provider-controls';
 
 export interface ChatHeaderProps {
   character: Character;
@@ -225,58 +226,27 @@ export function ChatHeader({
               )}
 
               {/* AI Model Row */}
-              <div className="flex items-center justify-between p-2 rounded-lg hover:bg-white/[0.04]">
-                <div className="flex items-center gap-2 text-text-secondary">
-                  <Cpu className="h-4 w-4 text-text-muted" />
-                  <span>AI Model</span>
-                </div>
-                <select
-                  aria-label="AI Model"
-                  value={aiProvider}
-                  onChange={(e) => onSelectProvider(e.target.value)}
-                  className="bg-transparent text-xs text-text-primary focus:outline-none cursor-pointer text-right font-medium max-w-[160px] truncate"
-                >
-                  {getAvailableProviders(isAdmin).map((prov) => (
-                    <option key={prov.id} value={prov.id} className="bg-core text-text-primary">
-                      {prov.id === 'colab_glm'
-                        ? `${prov.label} (${glmStatus?.online ? `● Online ${glmStatus.quantTier || '3.05'} bpw` : '○ Offline'})`
-                        : prov.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              <AiProviderSelect
+                layout="popover"
+                value={aiProvider}
+                onChange={onSelectProvider}
+                isAdmin={isAdmin}
+                glmStatus={glmStatus}
+              />
 
-              {isAdmin && glmStatus && (
-                <div className="flex items-center justify-between px-2 py-1 text-[11px] font-mono">
-                  <span className="text-text-muted">Colab G4</span>
-                  <span className={glmStatus.online ? 'text-emerald-400' : 'text-text-muted'}>
-                    {glmStatus.online
-                      ? `● Online (${glmStatus.quantTier || '3.05'} bpw)`
-                      : '○ Offline'}
-                  </span>
-                </div>
-              )}
+              <GlmStatusBadge
+                layout="popover"
+                isAdmin={isAdmin}
+                glmStatus={glmStatus}
+              />
 
-              {isAdmin && aiProvider === 'colab_glm' && onSelectReasoningLevel && (
-                <div className="flex items-center justify-between p-2 rounded-lg hover:bg-white/[0.04]">
-                  <div className="flex items-center gap-2 text-text-secondary">
-                    <Sparkles className="h-4 w-4 text-accent" />
-                    <span>Reasoning</span>
-                  </div>
-                  <select
-                    aria-label="GLM Reasoning Level"
-                    value={reasoningLevel}
-                    onChange={(e) => onSelectReasoningLevel(e.target.value as GlmReasoningLevel)}
-                    className="bg-transparent text-xs text-text-primary focus:outline-none cursor-pointer text-right font-medium"
-                  >
-                    {GLM_REASONING_LEVELS.map((lvl) => (
-                      <option key={lvl.id} value={lvl.id} className="bg-core text-text-primary">
-                        {lvl.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
+              <GlmReasoningSelect
+                layout="popover"
+                value={reasoningLevel}
+                onChange={onSelectReasoningLevel}
+                isAdmin={isAdmin}
+                aiProvider={aiProvider}
+              />
 
               {/* Voice Picker Row */}
               {onOpenVoiceModal && (

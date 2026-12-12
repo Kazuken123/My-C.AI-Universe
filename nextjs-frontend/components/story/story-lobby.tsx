@@ -12,12 +12,12 @@ import { formatCount } from '@/lib/character-utils';
 import { storyChatHref, storyLobbyHref } from '@/lib/routes';
 import {
   clearActiveSessionForStory,
-  getAvailableProviders,
   resolveSupportedProvider,
   setActiveSessionForStory,
 } from '@/lib/chat-utils';
-import type { GlmEndpointStatus } from '@/types/api';
 import { useAuth } from '@/context/auth-context';
+import { useGlmStatus } from '@/hooks/use-glm-status';
+import { AiProviderSelect, GlmStatusBadge } from '@/components/chat/provider-controls';
 
 const STRICTNESS_OPTIONS = [
   {
@@ -69,7 +69,7 @@ export function StoryLobby({ storyId }: { storyId: string }) {
   const [openingHookIndex, setOpeningHookIndex] = useState<number>(0);
   const [personaId, setPersonaId] = useState<string>('');
   const [provider, setProvider] = useState<string>('gemini');
-  const [glmStatus, setGlmStatus] = useState<GlmEndpointStatus | null>(null);
+  const glmStatus = useGlmStatus(isAdmin);
   const [sessionOverrides, setSessionOverrides] = useState<CanonOverride[]>([]);
   const [isLaunching, setIsLaunching] = useState(false);
   const [isDeletingStory, setIsDeletingStory] = useState(false);
@@ -110,22 +110,6 @@ export function StoryLobby({ storyId }: { storyId: string }) {
       loadLobby();
     }
   }, [authLoading, loadLobby]);
-
-  useEffect(() => {
-    if (!isAdmin) {
-      setGlmStatus(null);
-      return;
-    }
-    let cancelled = false;
-    api.getColabGlmStatus({ silent: true })
-      .then((status) => {
-        if (!cancelled) setGlmStatus(status);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [isAdmin]);
 
   if (loading || authLoading) {
     return (
@@ -788,29 +772,19 @@ export function StoryLobby({ storyId }: { storyId: string }) {
 
               <div className="form-group" style={{ marginBottom: 0 }}>
                 <label htmlFor="lobbyProviderSelect">AI Engine</label>
-                <div className="select-wrap">
-                  <select
-                    className="select-control"
-                    id="lobbyProviderSelect"
-                    value={resolveSupportedProvider(provider, isAdmin)}
-                    onChange={(e) => setProvider(resolveSupportedProvider(e.target.value, isAdmin))}
-                  >
-                    {getAvailableProviders(isAdmin).map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.id === 'colab_glm'
-                          ? `${p.label} · ${glmStatus?.online ? `● Online (${glmStatus.quantTier || '3.05'} bpw)` : '○ Offline'}`
-                          : p.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                {isAdmin && (
-                  <div style={{ marginTop: '6px', fontSize: '.74rem', color: glmStatus?.online ? '#34d399' : 'var(--text-muted)' }}>
-                    {glmStatus?.online
-                      ? `● Colab G4 Online (${glmStatus.quantTier || '3.05'} bpw)`
-                      : '○ Colab G4 Offline'}
-                  </div>
-                )}
+                <AiProviderSelect
+                  layout="field"
+                  id="lobbyProviderSelect"
+                  value={provider}
+                  onChange={setProvider}
+                  isAdmin={isAdmin}
+                  glmStatus={glmStatus}
+                />
+                <GlmStatusBadge
+                  layout="field"
+                  isAdmin={isAdmin}
+                  glmStatus={glmStatus}
+                />
               </div>
 
               <button

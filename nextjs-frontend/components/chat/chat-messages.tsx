@@ -1,26 +1,13 @@
 'use client';
 
-import React, { useRef, useLayoutEffect, useState } from 'react';
-import {
-  Pin,
-  Edit3,
-  RotateCcw,
-  Copy,
-  Volume2,
-  ChevronLeft,
-  ChevronRight,
-  Radio,
-  Check,
-  CheckCircle2,
-  RadioReceiver,
-} from 'lucide-react';
+import React from 'react';
+import { Volume2 } from 'lucide-react';
 import type { Character } from '@/types/character';
 import type { ChatMessage } from '@/types/chat';
 import { resolveAvatarUrl } from '@/lib/character-utils';
-import { getInitials, stripStreamingRelState } from '@/lib/chat-utils';
+import { stripStreamingRelState } from '@/lib/chat-utils';
 import { resolveCharacterExpressionAvatar } from '../../../shared/domain/character-expressions.js';
-import { cn } from '@/lib/utils';
-import { AccentButton } from '@/components/ui/accent-button';
+import { ChatTranscript } from './chat-transcript';
 
 export interface ChatMessagesProps {
   character: Character;
@@ -106,78 +93,26 @@ export function ChatMessages({
   onRewindMessage,
   onSpeakText,
 }: ChatMessagesProps) {
-  const pageSize = 28;
-  const [visibleCount, setVisibleCount] = useState(pageSize);
-  const visibleStart = Math.max(0, messages.length - visibleCount);
-  const keepAtBottom = useRef(true);
-  const historyAnchor = useRef<{ id: string; top: number } | null>(null);
-  const containerRef = useRef<HTMLDivElement | null>(null);
-
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editText, setEditText] = useState('');
-  const [copiedId, setCopiedId] = useState<string | null>(null);
-
-  useLayoutEffect(() => {
-    const container = containerRef.current;
-    if (!container) return;
-    const anchor = historyAnchor.current;
-    if (anchor) {
-      const row = [...container.querySelectorAll<HTMLElement>('[data-turn-id]')]
-        .find(element => element.dataset.turnId === anchor.id);
-      if (row) container.scrollTop += row.getBoundingClientRect().top - anchor.top;
-      historyAnchor.current = null;
-    } else if (keepAtBottom.current) {
-      container.scrollTop = container.scrollHeight;
-    }
-  }, [messages, visibleCount, streamingBuffer, isStreaming]);
-
-  const loadOlderTurns = () => {
-    const container = containerRef.current;
-    const firstTurn = container?.querySelector<HTMLElement>('[data-turn-id]');
-    if (!firstTurn?.dataset.turnId) return;
-    const shouldMoveFocus = visibleStart <= pageSize && document.activeElement === container?.querySelector('.atlas-older-turns button');
-    historyAnchor.current = {
-      id: firstTurn.dataset.turnId,
-      top: firstTurn.getBoundingClientRect().top,
-    };
-    keepAtBottom.current = false;
-    setVisibleCount(count => count + pageSize);
-    if (shouldMoveFocus) firstTurn.focus({ preventScroll: true });
-  };
-
-  const handleCopy = (id: string, text: string) => {
-    navigator.clipboard?.writeText(text);
-    setCopiedId(id);
-    setTimeout(() => setCopiedId(null), 1500);
-  };
-
-  const handleStartEdit = (msg: ChatMessage) => {
-    setEditingId(msg.id);
-    setEditText(msg.content);
-  };
-
-  const handleSaveEdit = (msgId: string) => {
-    if (!editText.trim()) return;
-    onEditMessage(msgId, editText.trim());
-    setEditingId(null);
-  };
-
   const avatarUrl = resolveAvatarUrl(
     resolveCharacterExpressionAvatar(character, relationshipMood) || character.avatar,
     character.name
   );
-  const userInitials = getInitials(userPersonaName);
 
   return (
-    <div
-      ref={containerRef}
-      onScroll={event => {
-        const container = event.currentTarget;
-        keepAtBottom.current = container.scrollHeight - container.scrollTop - container.clientHeight < 120;
-      }}
-      className="atlas-chat-transcript flex-1 overflow-y-auto p-4 md:p-6 space-y-6"
-    >
-      {messages.length === 0 && !isStreaming && (
+    <ChatTranscript
+      messages={messages}
+      userPersonaName={userPersonaName}
+      modelName={character.name}
+      modelAvatarUrl={avatarUrl}
+      isStreaming={isStreaming}
+      streamingBuffer={streamingBuffer}
+      onSelectVariant={onSelectVariant}
+      onRegenerate={onRegenerate}
+      onPinMessage={onPinMessage}
+      onEditMessage={onEditMessage}
+      onRewindMessage={onRewindMessage}
+      confirmRewind
+      emptyState={
         <div className="flex min-h-[300px] flex-col items-center justify-center text-center p-8 space-y-3">
           <div className="h-16 w-16 rounded-2xl overflow-hidden border border-accent/40 bg-core-elevated shadow-md">
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -190,250 +125,21 @@ export function ChatMessages({
             Send a message below or press Continue to advance the narrative.
           </p>
         </div>
+      }
+      renderUserContent={(text) => <FormattedRoleplayText text={text} />}
+      renderModelContent={(_msg, text) => <FormattedRoleplayText text={text} />}
+      renderModelExtraActions={(msg, text) => (
+        <button
+          type="button"
+          onClick={() => onSpeakText(text, msg.id, msg.selectedVariantIndex)}
+          className="hover:text-text-primary flex items-center gap-1"
+          title="Speak text aloud"
+        >
+          <Volume2 className="h-3 w-3" />
+          <span>Speak</span>
+        </button>
       )}
-
-      {visibleStart > 0 && (
-        <div className="atlas-older-turns">
-          <button className="btn-secondary btn-sm" type="button" onClick={loadOlderTurns}>Show earlier messages</button>
-        </div>
-      )}
-
-      {messages.slice(visibleStart).map((msg, index) => {
-        const isUser = msg.role === 'user';
-        const isLatest = index + visibleStart === messages.length - 1;
-        const variants = msg.variants || [];
-        const variantIndex = msg.selectedVariantIndex ?? 0;
-        const displayContent =
-          variants.length > 0 && variants[variantIndex]?.text
-            ? variants[variantIndex].text
-            : msg.content;
-
-        if (isUser) {
-          return (
-            <div key={msg.id} data-turn-id={msg.id} tabIndex={-1} className="flex justify-end gap-3 group">
-              <div className="flex flex-col items-end max-w-xl space-y-1">
-                <span className="font-mono text-[11px] text-text-muted px-1">
-                  {userPersonaName}
-                </span>
-
-                {editingId === msg.id ? (
-                  <div className="w-full space-y-2 rounded-2xl border border-accent/40 bg-user-bubble p-3">
-                    <textarea
-                      value={editText}
-                      onChange={(e) => setEditText(e.target.value)}
-                      rows={3}
-                      className="w-full rounded-lg border border-border-hairline bg-input p-2 text-xs text-text-primary focus:border-accent focus:outline-none"
-                    />
-                    <div className="flex justify-end gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setEditingId(null)}
-                        className="rounded px-2 py-1 text-[11px] text-text-muted hover:text-text-primary"
-                      >
-                        Cancel
-                      </button>
-                      <AccentButton
-                        type="button"
-                        onClick={() => handleSaveEdit(msg.id)}
-                        className="rounded px-3 py-1 text-[11px] font-semibold"
-                      >
-                        Save
-                      </AccentButton>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="relative rounded-2xl border border-user-bubble-border bg-user-bubble px-4 py-3 text-text-primary shadow-sm">
-                    <FormattedRoleplayText text={displayContent} />
-                  </div>
-                )}
-
-                {/* Turn Actions on Hover */}
-                {editingId !== msg.id && (
-                  <div className="atlas-turn-actions opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1.5 pt-0.5 px-1 text-text-muted text-[11px]">
-                    <button
-                      type="button"
-                      onClick={() => handleStartEdit(msg)}
-                      className="hover:text-text-primary flex items-center gap-1"
-                      title="Edit message"
-                    >
-                      <Edit3 className="h-3 w-3" />
-                      <span>Edit</span>
-                    </button>
-                    <span>&bull;</span>
-                    <button
-                      type="button"
-                      onClick={() => handleCopy(msg.id, displayContent)}
-                      className="hover:text-text-primary flex items-center gap-1"
-                      title="Copy text"
-                    >
-                      {copiedId === msg.id ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
-                      <span>Copy</span>
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              {/* User Monogram Avatar */}
-              <div className="h-8 w-8 shrink-0 rounded-full border border-accent/30 bg-accent/20 flex items-center justify-center font-mono text-xs font-bold text-accent shadow-sm">
-                {userInitials}
-              </div>
-            </div>
-          );
-        }
-
-        // Model / Character Message
-        return (
-          <div key={msg.id} data-turn-id={msg.id} tabIndex={-1} className="flex justify-start gap-3 group">
-            {/* Character Avatar */}
-            <div className="h-8 w-8 shrink-0 rounded-full overflow-hidden border border-border-subtle bg-core-elevated shadow-sm">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={avatarUrl} alt={character.name} className="h-full w-full object-cover" />
-            </div>
-
-            <div className="flex flex-col items-start max-w-xl space-y-1">
-              <div className="flex items-center gap-2 px-1">
-                <span className="font-display font-bold text-xs text-text-primary">
-                  {character.name}
-                </span>
-
-                {msg.isPinned && (
-                  <span className="inline-flex items-center gap-0.5 rounded-full bg-accent/15 px-1.5 py-0.2 font-mono text-[9px] text-accent">
-                    <Pin className="h-2.5 w-2.5" />
-                    Pinned
-                  </span>
-                )}
-              </div>
-
-              {editingId === msg.id ? (
-                <div className="w-full space-y-2 rounded-2xl border border-accent/40 bg-ai-bubble p-3">
-                  <textarea
-                    value={editText}
-                    onChange={(e) => setEditText(e.target.value)}
-                    rows={4}
-                    className="w-full rounded-lg border border-border-hairline bg-input p-2 text-xs text-text-primary focus:border-accent focus:outline-none"
-                  />
-                  <div className="flex justify-end gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setEditingId(null)}
-                      className="rounded px-2 py-1 text-[11px] text-text-muted hover:text-text-primary"
-                    >
-                      Cancel
-                    </button>
-                    <AccentButton
-                      type="button"
-                      onClick={() => handleSaveEdit(msg.id)}
-                      className="rounded px-3 py-1 text-[11px] font-semibold"
-                    >
-                      Save Turn
-                    </AccentButton>
-                  </div>
-                </div>
-              ) : (
-                <div className="relative rounded-2xl border border-ai-bubble-border bg-ai-bubble px-4 py-3 text-text-primary shadow-sm">
-                  <FormattedRoleplayText text={displayContent} />
-                </div>
-              )}
-
-              {/* Multi-take / Variant Switcher Bar (if variants exist) */}
-              {variants.length > 1 && (
-                <div className="flex items-center gap-2 px-1 text-xs text-text-muted">
-                  <button
-                    type="button"
-                    disabled={variantIndex <= 0}
-                    onClick={() => onSelectVariant(msg.id, variantIndex - 1)}
-                    className="icon-btn h-5 w-5 disabled:opacity-30"
-                    title="Previous Take"
-                  >
-                    <ChevronLeft className="h-3 w-3" />
-                  </button>
-                  <span className="font-mono text-[10px]">
-                    Take {variantIndex + 1} of {variants.length}
-                  </span>
-                  <button
-                    type="button"
-                    disabled={variantIndex >= variants.length - 1}
-                    onClick={() => onSelectVariant(msg.id, variantIndex + 1)}
-                    className="icon-btn h-5 w-5 disabled:opacity-30"
-                    title="Next Take"
-                  >
-                    <ChevronRight className="h-3 w-3" />
-                  </button>
-                </div>
-              )}
-
-              {/* Turn Actions on Hover */}
-              {editingId !== msg.id && (
-                <div className="atlas-turn-actions opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-2 pt-0.5 px-1 text-text-muted text-[11px]">
-                  <button
-                    type="button"
-                    onClick={() => onPinMessage(msg.id)}
-                    className={cn(
-                      'hover:text-text-primary flex items-center gap-1',
-                      msg.isPinned && 'text-accent'
-                    )}
-                    title={msg.isPinned ? 'Unpin from memory' : 'Pin to memory'}
-                  >
-                    <Pin className="h-3 w-3" />
-                    <span>{msg.isPinned ? 'Pinned' : 'Pin'}</span>
-                  </button>
-                  <span>&bull;</span>
-                  {isLatest && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => onRegenerate(msg.id)}
-                        className="hover:text-text-primary flex items-center gap-1"
-                        title="Regenerate alternative take"
-                      >
-                        <RotateCcw className="h-3 w-3" />
-                        <span>Swipe</span>
-                      </button>
-                      <span>&bull;</span>
-                    </>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => onSpeakText(displayContent, msg.id, msg.selectedVariantIndex)}
-                    className="hover:text-text-primary flex items-center gap-1"
-                    title="Speak text aloud"
-                  >
-                    <Volume2 className="h-3 w-3" />
-                    <span>Speak</span>
-                  </button>
-                  <span>&bull;</span>
-                  <button
-                    type="button"
-                    onClick={() => handleCopy(msg.id, displayContent)}
-                    className="hover:text-text-primary flex items-center gap-1"
-                    title="Copy text"
-                  >
-                    {copiedId === msg.id ? <Check className="h-3 w-3 text-emerald-400" /> : <Copy className="h-3 w-3" />}
-                    <span>Copy</span>
-                  </button>
-                  {!isLatest && (
-                    <>
-                      <span>&bull;</span>
-                      <button
-                        type="button"
-                        onClick={() => onRewindMessage(msg.id)}
-                        className="hover:text-rose-400 flex items-center gap-1"
-                        title="Rewind storyline back to this point"
-                      >
-                        <RotateCcw className="h-3 w-3 text-rose-400" />
-                        <span>Rewind</span>
-                      </button>
-                    </>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-        );
-      })}
-
-      {/* Streaming Live Token Bubble */}
-      {isStreaming && (
+      renderStreamingContent={(buffer) => (
         <div className="flex justify-start gap-3">
           <div className="h-8 w-8 shrink-0 rounded-full overflow-hidden border border-accent/60 bg-core-elevated shadow-md shadow-accent/20 animate-pulse">
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -451,8 +157,8 @@ export function ChatMessages({
             </div>
 
             <div className="relative rounded-2xl border border-accent/40 bg-ai-bubble px-4 py-3 text-text-primary shadow-md min-h-[44px]">
-              {streamingBuffer.trim() ? (
-                <FormattedRoleplayText text={streamingBuffer} />
+              {buffer.trim() ? (
+                <FormattedRoleplayText text={buffer} />
               ) : (
                 <span className="text-text-muted italic text-xs animate-pulse">
                   Contemplating response...
@@ -465,9 +171,6 @@ export function ChatMessages({
           </div>
         </div>
       )}
-
-      {/* Bottom Anchor */}
-
-    </div>
+    />
   );
 }

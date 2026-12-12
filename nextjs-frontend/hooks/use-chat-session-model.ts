@@ -1,0 +1,53 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
+import { api } from '@/lib/api';
+import {
+  ChatSessionModel,
+  type ChatSessionModelOptions,
+  type ChatSessionModelState,
+} from '../../shared/client/chat-session-model.js';
+
+export type UseChatSessionModelOptions = Partial<ChatSessionModelOptions>;
+
+export interface UseChatSessionModelResult<TSession = any, TCharacter = any, TStory = any> {
+  model: ChatSessionModel<TSession, TCharacter, TStory>;
+  state: ChatSessionModelState<TSession, TCharacter, TStory>;
+}
+
+/**
+ * React hook wrapping the framework-agnostic ChatSessionModel.
+ * Subscribes to observable state snapshots and cleans up timers and listeners on unmount.
+ */
+export function useChatSessionModel<TSession = any, TCharacter = any, TStory = any>(
+  options: UseChatSessionModelOptions = {}
+): UseChatSessionModelResult<TSession, TCharacter, TStory> {
+  const modelRef = useRef<ChatSessionModel<TSession, TCharacter, TStory> | null>(null);
+  if (!modelRef.current) {
+    modelRef.current = new ChatSessionModel<TSession, TCharacter, TStory>({
+      client: options.client ?? api,
+      debounceMs: options.debounceMs,
+      setActiveSession: options.setActiveSession,
+      clearActiveSession: options.clearActiveSession,
+    });
+  }
+
+  const model = modelRef.current;
+
+  const subscribe = useCallback(
+    (onStoreChange: () => void) => model.subscribe(onStoreChange),
+    [model]
+  );
+
+  const getSnapshot = useCallback(() => model.getState(), [model]);
+
+  const state = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+
+  useEffect(() => {
+    return () => {
+      model.destroy();
+    };
+  }, [model]);
+
+  return { model, state };
+}

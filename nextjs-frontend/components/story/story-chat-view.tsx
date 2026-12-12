@@ -1,39 +1,33 @@
 'use client';
 
-import React, { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import {
   AlertCircle,
-  ChevronLeft,
-  ChevronRight,
-  Copy,
-  Check,
-  Edit3,
-  Pin,
-  RotateCcw,
   Sliders,
-  Compass,
   Plus,
 } from 'lucide-react';
-import type { ChatMessage, ChatSession } from '@/types/chat';
-import type { StoryNarrativeState, StoryTurnDirectorEvent, StoryWithLike } from '@/types/story';
+import type { ChatSession } from '@/types/chat';
+import type { StoryWithLike } from '@/types/story';
 import type { UserPersona } from '@/types/persona';
 import { api } from '@/lib/api';
 import {
   clearActiveSessionForStory,
   getActiveSessionForStory,
-  getAvailableProviders,
-  getInitials,
-  GLM_REASONING_LEVELS,
   normalizeReasoningLevel,
   resolveSupportedProvider,
   setActiveSessionForStory,
-  type GlmReasoningLevel,
 } from '@/lib/chat-utils';
-import type { GlmEndpointStatus } from '@/types/api';
-import { ChatSessionModel } from '../../../shared/client/chat-session-model.js';
 import { storyChatHref, storyLobbyHref } from '@/lib/routes';
 import { useAuth } from '@/context/auth-context';
+import { useChatSessionModel } from '@/hooks/use-chat-session-model';
+import { useGlmStatus } from '@/hooks/use-glm-status';
+import {
+  AiProviderSelect,
+  GlmStatusBadge,
+  GlmReasoningSelect,
+} from '@/components/chat/provider-controls';
+import { ChatTranscript } from '@/components/chat/chat-transcript';
 import { StoryHud } from './story-hud';
 import { MultiSpeakerContent } from './multi-speaker-content';
 import { StorySlashBar } from './story-slash-bar';
@@ -49,89 +43,39 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
   const { user, loading: authLoading } = useAuth();
   const isAdmin = user?.role === 'admin';
 
-  const [story, setStory] = useState<StoryWithLike | null>(null);
-  const [session, setSession] = useState<ChatSession | null>(null);
-  const [storyState, setStoryState] = useState<StoryNarrativeState | null>(null);
-  const [activeDirectorBeat, setActiveDirectorBeat] = useState<StoryTurnDirectorEvent | null>(null);
-  const [personas, setPersonas] = useState<UserPersona[]>([]);
-  const [activePersonaId, setActivePersonaId] = useState<string>('persona_default');
-  const [aiProvider, setAiProvider] = useState<string>('gemini');
-  const [reasoningLevel, setReasoningLevel] = useState<GlmReasoningLevel>('off');
-  const [glmStatus, setGlmStatus] = useState<GlmEndpointStatus | null>(null);
+  const { model, state: modelState } = useChatSessionModel<ChatSession, unknown, StoryWithLike>({
+    client: api,
+    setActiveSession: (scope, sid) => {
+      const cleanStoryId = scope?.startsWith('story:') ? scope.slice(6) : scope;
+      setActiveSessionForStory(cleanStoryId, sid);
+    },
+    clearActiveSession: (scope, expectedSid) => {
+      const cleanStoryId = scope?.startsWith('story:') ? scope.slice(6) : scope;
+      clearActiveSessionForStory(cleanStoryId, expectedSid);
+    },
+  });
+  const glmStatus = useGlmStatus(isAdmin);
 
+  const story = modelState.story;
+  const session = modelState.session;
+  const storyState = modelState.storyState || session?.narrativeState?.story || null;
+  const activeDirectorBeat = modelState.activeDirectorBeat || null;
+  const isStreaming = Boolean(modelState.isStreaming);
+  const streamingBuffer = modelState.streamingBuffer || '';
+  const aiProvider = resolveSupportedProvider(modelState.provider, isAdmin);
+  const reasoningLevel = normalizeReasoningLevel(modelState.reasoningLevel);
+  const activePersonaId = modelState.activePersonaId;
+
+  const [personas, setPersonas] = useState<UserPersona[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState('');
-  const [isStreaming, setIsStreaming] = useState(false);
-  const [streamingBuffer, setStreamingBuffer] = useState('');
   const [composerValue, setComposerValue] = useState('');
 
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [drawerTab, setDrawerTab] = useState<'cast' | 'events' | 'memories'>('cast');
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editText, setEditText] = useState('');
-  const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const sessionRequestRef = useRef(0);
-  const transcriptRef = useRef<HTMLDivElement | null>(null);
-  const keepAtBottomRef = useRef(true);
-  const modelRef = useRef<ChatSessionModel<ChatSession, unknown, StoryWithLike> | null>(null);
-
-  if (!modelRef.current) {
-    modelRef.current = new ChatSessionModel<ChatSession, unknown, StoryWithLike>({
-      client: api,
-      setActiveSession: (scope, sid) => {
-        const cleanStoryId = scope?.startsWith('story:') ? scope.slice(6) : scope;
-        setActiveSessionForStory(cleanStoryId, sid);
-      },
-      clearActiveSession: (scope, expectedSid) => {
-        const cleanStoryId = scope?.startsWith('story:') ? scope.slice(6) : scope;
-        clearActiveSessionForStory(cleanStoryId, expectedSid);
-      },
-    });
-  }
-
-  useEffect(() => {
-    const model = modelRef.current;
-    if (!model) return;
-    const unsub = model.subscribe((st) => {
-      setSession(st.session);
-      setStoryState(st.storyState || st.session?.narrativeState?.story || null);
-      setActiveDirectorBeat(st.activeDirectorBeat || null);
-      setIsStreaming(Boolean(st.isStreaming));
-      setStreamingBuffer(st.streamingBuffer || '');
-      if (st.provider) setAiProvider(resolveSupportedProvider(st.provider, isAdmin));
-      if (st.reasoningLevel) setReasoningLevel(normalizeReasoningLevel(st.reasoningLevel));
-      if (st.activePersonaId) setActivePersonaId(st.activePersonaId);
-    });
-    return () => {
-      unsub();
-      model.destroy();
-    };
-  }, [isAdmin]);
-
-  useEffect(() => {
-    if (!isAdmin) {
-      setGlmStatus(null);
-      return;
-    }
-    let cancelled = false;
-    api.getColabGlmStatus({ silent: true })
-      .then((status) => {
-        if (!cancelled) setGlmStatus(status);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [isAdmin]);
-
-  useLayoutEffect(() => {
-    const el = transcriptRef.current;
-    if (el && keepAtBottomRef.current) {
-      el.scrollTop = el.scrollHeight;
-    }
-  }, [session?.messages, streamingBuffer, isStreaming, activeDirectorBeat]);
 
   const initWorkspace = useCallback(async () => {
     const req = ++sessionRequestRef.current;
@@ -169,10 +113,9 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
       }
       if (req !== sessionRequestRef.current) return;
 
-      modelRef.current?.setStory(loadedStory);
-      modelRef.current?.setSession(nextSession, { defaultPersonaId });
-      modelRef.current?.setProvider(resolveSupportedProvider(nextSession.provider, isAdmin));
-      setStory(loadedStory);
+      model.setStory(loadedStory);
+      model.setSession(nextSession, { defaultPersonaId });
+      model.setProvider(resolveSupportedProvider(nextSession.provider, isAdmin));
       setPersonas(nextPersonas);
       setActiveSessionForStory(storyId, nextSession.id);
     } catch (err: unknown) {
@@ -181,7 +124,7 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
     } finally {
       if (req === sessionRequestRef.current) setLoading(false);
     }
-  }, [storyId, initialSessionId, isAdmin]);
+  }, [storyId, initialSessionId, isAdmin, model]);
 
   useEffect(() => {
     if (!authLoading && user) {
@@ -190,8 +133,7 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
   }, [authLoading, user, initWorkspace]);
 
   const handleSendText = async (text: string) => {
-    const model = modelRef.current;
-    if (!model || !session || isStreaming) return;
+    if (!session || isStreaming) return;
     setActionError('');
     setComposerValue('');
     try {
@@ -204,21 +146,17 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
   };
 
   const handleContinue = async () => {
-    const model = modelRef.current;
-    if (!model || !session || isStreaming) return;
+    if (!session || isStreaming) return;
     setActionError('');
     try {
-      await model.continueScene({
-        onError: (err: Error) => setActionError(err.message || 'Continue failed.'),
-      });
+      await model.continueScene();
     } catch (err: unknown) {
       setActionError(err instanceof Error ? err.message : 'Continue failed.');
     }
   };
 
   const handleAutoPlay = async () => {
-    const model = modelRef.current;
-    if (!model || !session || isStreaming) return;
+    if (!session || isStreaming) return;
     setActionError('');
     try {
       await model.autoPlayTurn({
@@ -229,10 +167,13 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
     }
   };
 
-  const handleCopy = (id: string, text: string) => {
-    navigator.clipboard?.writeText(text);
-    setCopiedId(id);
-    window.setTimeout(() => setCopiedId(null), 1500);
+  const handleRewindMessage = async (messageId: string) => {
+    if (!session) return;
+    try {
+      await model.rewindToMessage(messageId);
+    } catch (err: unknown) {
+      setActionError(err instanceof Error ? err.message : 'Failed to rewind storyline.');
+    }
   };
 
   if (authLoading || loading) {
@@ -277,9 +218,9 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
     story.originType === 'wiki' && session.storyConfig?.playerRoleType === 'canon'
       ? story.cast?.find((c) => c.id === session.storyConfig?.canonCastId)?.name || activePersona?.name || 'Traveler'
       : activePersona?.name || 'Traveler';
-  const userInitials = getInitials(userPersonaName);
   const messages = Array.isArray(session.messages) ? session.messages : [];
   const presentCastNames = storyState?.presentCastNames || session.narrativeState?.story?.presentCastNames || [];
+  const coverAvatarUrl = safeStoryImgSrc(story.coverImage);
 
   return (
     <div className="atlas-chat-reader chat-main-column flex h-[calc(100vh)] w-full flex-col overflow-hidden bg-canvas text-text-primary">
@@ -291,7 +232,7 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
           </Link>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
-            src={safeStoryImgSrc(story.coverImage)}
+            src={coverAvatarUrl}
             alt={story.title}
             style={{ width: '36px', height: '36px', borderRadius: '.55rem', objectFit: 'cover', flexShrink: 0 }}
           />
@@ -311,56 +252,27 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-          <select
-            aria-label="AI Engine"
+          <AiProviderSelect
+            layout="toolbar"
             value={aiProvider}
-            onChange={(e) => {
-              const nextProv = resolveSupportedProvider(e.target.value, isAdmin);
-              setAiProvider(nextProv);
-              modelRef.current?.setProvider(nextProv);
-            }}
-            className="select-control"
-            style={{ minHeight: '34px', fontSize: '.76rem', width: 'auto' }}
-          >
-            {getAvailableProviders(isAdmin).map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.id === 'colab_glm'
-                  ? `${p.label} (${glmStatus?.online ? `● Online ${glmStatus.quantTier || '3.05'} bpw` : '○ Offline'})`
-                  : p.label}
-              </option>
-            ))}
-          </select>
+            onChange={(nextProv) => model.setProvider(resolveSupportedProvider(nextProv, isAdmin))}
+            isAdmin={isAdmin}
+            glmStatus={glmStatus}
+          />
 
-          {isAdmin && (
-            <span
-              className={`font-mono text-[11px] ${glmStatus?.online ? 'text-emerald-400' : 'text-text-muted'}`}
-              title="Colab G4 Endpoint Status"
-            >
-              {glmStatus?.online
-                ? `● Online (${glmStatus.quantTier || '3.05'} bpw)`
-                : '○ Offline'}
-            </span>
-          )}
+          <GlmStatusBadge
+            layout="toolbar"
+            isAdmin={isAdmin}
+            glmStatus={glmStatus}
+          />
 
-          {isAdmin && aiProvider === 'colab_glm' && (
-            <select
-              aria-label="GLM Reasoning Level"
-              value={reasoningLevel}
-              onChange={(e) => {
-                const nextLvl = normalizeReasoningLevel(e.target.value);
-                setReasoningLevel(nextLvl);
-                modelRef.current?.setReasoningLevel(nextLvl);
-              }}
-              className="select-control"
-              style={{ minHeight: '34px', fontSize: '.76rem', width: 'auto' }}
-            >
-              {GLM_REASONING_LEVELS.map((lvl) => (
-                <option key={lvl.id} value={lvl.id}>
-                  Reasoning: {lvl.label}
-                </option>
-              ))}
-            </select>
-          )}
+          <GlmReasoningSelect
+            layout="toolbar"
+            value={reasoningLevel}
+            onChange={(nextLvl) => model.setReasoningLevel(nextLvl)}
+            isAdmin={isAdmin}
+            aiProvider={aiProvider}
+          />
 
           <Link
             href={storyLobbyHref(story.id)}
@@ -404,223 +316,50 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
         </div>
       )}
 
-      {/* Message Stream */}
-      <div
-        ref={transcriptRef}
-        onScroll={(e) => {
-          const c = e.currentTarget;
-          keepAtBottomRef.current = c.scrollHeight - c.scrollTop - c.clientHeight < 120;
-        }}
-        className="atlas-chat-transcript flex-1 overflow-y-auto p-4 md:p-6 space-y-6"
-      >
-        {messages.map((msg, idx) => {
-          const isUser = msg.role === 'user';
-          const isLatest = idx === messages.length - 1;
-          const variants = msg.variants || [];
-          const variantIndex = msg.selectedVariantIndex ?? 0;
-          const displayText =
-            variants.length > 0 && variants[variantIndex]?.text ? variants[variantIndex].text : msg.content;
-
-          if (isUser) {
-            return (
-              <div key={msg.id} className="flex justify-end gap-3 group">
-                <div className="flex flex-col items-end max-w-xl space-y-1">
-                  <span className="font-mono text-[11px] text-text-muted px-1">{userPersonaName}</span>
-                  {editingId === msg.id ? (
-                    <div className="w-full space-y-2 rounded-2xl border border-accent/40 bg-user-bubble p-3">
-                      <textarea
-                        value={editText}
-                        onChange={(e) => setEditText(e.target.value)}
-                        rows={3}
-                        className="w-full rounded-lg border border-border-hairline bg-input p-2 text-xs text-text-primary focus:outline-none"
-                      />
-                      <div className="flex justify-end gap-2">
-                        <button type="button" className="btn-ghost btn-sm" onClick={() => setEditingId(null)}>
-                          Cancel
-                        </button>
-                        <button
-                          type="button"
-                          className="btn-island btn-sm"
-                          onClick={async () => {
-                            if (editText.trim()) {
-                              await modelRef.current?.editMessage(msg.id, editText.trim());
-                            }
-                            setEditingId(null);
-                          }}
-                        >
-                          Save
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="relative rounded-2xl border border-user-bubble-border bg-user-bubble px-4 py-3 text-text-primary shadow-sm">
-                      <p style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{displayText}</p>
-                    </div>
-                  )}
-
-                  {editingId !== msg.id && (
-                    <div className="atlas-turn-actions opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-2 pt-0.5 text-text-muted text-[11px]">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingId(msg.id);
-                          setEditText(displayText);
-                        }}
-                        className="hover:text-text-primary flex items-center gap-1"
-                      >
-                        <Edit3 className="h-3 w-3" /> Edit
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => modelRef.current?.rewindToMessage(msg.id)}
-                        className="hover:text-danger flex items-center gap-1"
-                      >
-                        <RotateCcw className="h-3 w-3" /> Rewind here
-                      </button>
-                    </div>
-                  )}
-                </div>
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border-subtle bg-core-elevated text-[11px] font-bold text-accent">
-                  {userInitials}
-                </div>
-              </div>
-            );
-          }
-
-          return (
-            <div key={msg.id} className="flex justify-start gap-3 group">
-              <div className="h-8 w-8 shrink-0 overflow-hidden rounded-full border border-border-subtle bg-core-elevated">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={safeStoryImgSrc(story.coverImage)} alt={story.title} className="h-full w-full object-cover" />
-              </div>
-
-              <div className="flex flex-col items-start max-w-3xl space-y-1">
-                <div className="flex items-center gap-2 px-1">
-                  <span className="font-mono text-[11px] font-semibold text-accent">{story.title}</span>
-                  {msg.isPinned && <Pin className="h-3 w-3 text-warning" />}
-                </div>
-
-                {editingId === msg.id ? (
-                  <div className="w-full space-y-2 rounded-2xl border border-accent/40 bg-ai-bubble p-3">
-                    <textarea
-                      value={editText}
-                      onChange={(e) => setEditText(e.target.value)}
-                      rows={4}
-                      className="w-full rounded-lg border border-border-hairline bg-input p-2 text-xs text-text-primary focus:outline-none"
-                    />
-                    <div className="flex justify-end gap-2">
-                      <button type="button" className="btn-ghost btn-sm" onClick={() => setEditingId(null)}>
-                        Cancel
-                      </button>
-                      <button
-                        type="button"
-                        className="btn-island btn-sm"
-                        onClick={async () => {
-                          if (editText.trim()) {
-                            await modelRef.current?.editMessage(msg.id, editText.trim());
-                          }
-                          setEditingId(null);
-                        }}
-                      >
-                        Save
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="relative rounded-2xl border border-ai-bubble-border bg-ai-bubble px-4 py-3 text-text-primary shadow-sm w-full">
-                    <MultiSpeakerContent
-                      text={displayText}
-                      story={story}
-                      directorBeat={msg.metadata?.directorBeat || null}
-                      storyState={storyState}
-                    />
-                  </div>
-                )}
-
-                {editingId !== msg.id && (
-                  <div className="atlas-turn-actions opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-2 pt-0.5 text-text-muted text-[11px]">
-                    {variants.length > 1 && (
-                      <div className="flex items-center gap-1 rounded-md border border-border-hairline bg-input px-1.5 py-0.5 text-[10px]">
-                        <button
-                          type="button"
-                          disabled={variantIndex === 0 || isStreaming}
-                          onClick={() => modelRef.current?.swipeVariant(msg.id, -1)}
-                          aria-label="Previous take"
-                        >
-                          <ChevronLeft className="h-3 w-3" />
-                        </button>
-                        <span className="font-mono">
-                          {variantIndex + 1}/{variants.length}
-                        </span>
-                        <button
-                          type="button"
-                          disabled={variantIndex >= variants.length - 1 || isStreaming}
-                          onClick={() => modelRef.current?.swipeVariant(msg.id, 1)}
-                          aria-label="Next take"
-                        >
-                          <ChevronRight className="h-3 w-3" />
-                        </button>
-                      </div>
-                    )}
-                    {isLatest && !isStreaming && (
-                      <button
-                        type="button"
-                        onClick={() => modelRef.current?.regenerateVariant(msg.id)}
-                        className="hover:text-text-primary flex items-center gap-1"
-                      >
-                        <Compass className="h-3 w-3" /> Alternative Take
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditingId(msg.id);
-                        setEditText(displayText);
-                      }}
-                      className="hover:text-text-primary flex items-center gap-1"
-                    >
-                      <Edit3 className="h-3 w-3" /> Edit
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => modelRef.current?.togglePinMessage(msg.id)}
-                      className="hover:text-warning flex items-center gap-1"
-                    >
-                      <Pin className="h-3 w-3" /> {msg.isPinned ? 'Unpin' : 'Pin'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleCopy(msg.id, displayText)}
-                      className="hover:text-text-primary flex items-center gap-1"
-                    >
-                      {copiedId === msg.id ? <Check className="h-3 w-3 text-success" /> : <Copy className="h-3 w-3" />}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => modelRef.current?.rewindToMessage(msg.id)}
-                      className="hover:text-danger flex items-center gap-1"
-                    >
-                      <RotateCcw className="h-3 w-3" /> Rewind
-                    </button>
-                  </div>
-                )}
-              </div>
-            </div>
-          );
-        })}
-
-        {/* Streaming Preview Turn */}
-        {isStreaming && (
+      {/* Paginated Message Stream */}
+      <ChatTranscript
+        key={session.id}
+        messages={messages}
+        userPersonaName={userPersonaName}
+        modelName={story.title}
+        modelAvatarUrl={coverAvatarUrl}
+        isStreaming={isStreaming}
+        streamingBuffer={streamingBuffer}
+        onSelectVariant={(messageId, index) => model.swipeVariant(messageId, index, { isIndex: true })}
+        onRegenerate={(messageId) => model.regenerateVariant(messageId)}
+        onPinMessage={(messageId) => model.togglePinMessage(messageId)}
+        onEditMessage={(messageId, content) => model.editMessage(messageId, content)}
+        onRewindMessage={handleRewindMessage}
+        confirmRewind
+        allowUserRewind
+        allowModelEdit
+        allowRewindOnLatest
+        showUserCopy={false}
+        modelBubbleMaxWidthClass="max-w-3xl"
+        modelHeaderClassName="font-mono text-[11px] font-semibold text-accent"
+        userAvatarClassName="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border-subtle bg-core-elevated text-[11px] font-bold text-accent"
+        regenerateLabel="Alternative Take"
+        variantStyle="inline"
+        scrollTrigger={activeDirectorBeat}
+        renderModelContent={(msg, displayText) => (
+          <MultiSpeakerContent
+            text={displayText}
+            story={story}
+            directorBeat={msg.metadata?.directorBeat || null}
+            storyState={storyState}
+          />
+        )}
+        renderStreamingContent={(buffer) => (
           <div className="flex justify-start gap-3">
             <div className="h-8 w-8 shrink-0 overflow-hidden rounded-full border border-border-subtle bg-core-elevated">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={safeStoryImgSrc(story.coverImage)} alt={story.title} className="h-full w-full object-cover" />
+              <img src={coverAvatarUrl} alt={story.title} className="h-full w-full object-cover" />
             </div>
             <div className="flex flex-col items-start max-w-3xl space-y-1">
               <div className="relative rounded-2xl border border-ai-bubble-border bg-ai-bubble px-4 py-3 text-text-primary shadow-sm w-full">
-                {streamingBuffer ? (
+                {buffer ? (
                   <MultiSpeakerContent
-                    text={streamingBuffer}
+                    text={buffer}
                     story={story}
                     directorBeat={activeDirectorBeat}
                     storyState={storyState}
@@ -639,7 +378,7 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
             </div>
           </div>
         )}
-      </div>
+      />
 
       {/* Slash Command Bar + Auto-Play Composer */}
       <StorySlashBar

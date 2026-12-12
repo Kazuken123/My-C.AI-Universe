@@ -1,22 +1,22 @@
 'use client';
 
-import React, { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
+import React, { useState, useLayoutEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { AlertCircle } from 'lucide-react';
 import type { Character } from '@/types/character';
-import type { ChatSession, ChatMessage, RelationshipMetrics } from '@/types/chat';
+import type { ChatSession, RelationshipMetrics } from '@/types/chat';
 import type { UserPersona } from '@/types/persona';
 import { api } from '@/lib/api';
 import {
+  normalizeReasoningLevel,
   resolveSupportedProvider,
   sanitizeTextForSpeech,
   setActiveSessionForCharacter,
-  type GlmReasoningLevel,
 } from '@/lib/chat-utils';
-import type { GlmEndpointStatus } from '@/types/api';
-import { ChatSessionModel } from '../../../shared/client/chat-session-model.js';
 import { characterChatHref } from '@/lib/routes';
 import { useAuth } from '@/context/auth-context';
+import { useChatSessionModel } from '@/hooks/use-chat-session-model';
+import { useGlmStatus } from '@/hooks/use-glm-status';
 import { ChatHeader } from './chat-header';
 import { ChatMessages } from './chat-messages';
 import { ChatInput } from './chat-input';
@@ -39,16 +39,23 @@ export function ChatView({
   const { user, loading: authLoading } = useAuth();
   const isAdmin = user?.role === 'admin';
 
-  // State
-  const [character, setCharacter] = useState<Character | null>(null);
-  const [session, setSession] = useState<ChatSession | null>(null);
+  const { model, state: modelState } = useChatSessionModel<ChatSession, Character>({
+    client: api,
+  });
+  const glmStatus = useGlmStatus(isAdmin);
+
+  const character = modelState.character;
+  const session = modelState.session;
+  const activePersonaId = modelState.activePersonaId;
+  const aiProvider = resolveSupportedProvider(modelState.provider, isAdmin);
+  const reasoningLevel = normalizeReasoningLevel(modelState.reasoningLevel);
+  const streamingBuffer = modelState.streamingBuffer;
+
+  // Direct-chat local UI state
   const [personas, setPersonas] = useState<UserPersona[]>([]);
-  const [activePersonaId, setActivePersonaId] = useState<string>('persona_default');
-  const [aiProvider, setAiProvider] = useState<string>('gemini');
-  const [reasoningLevel, setReasoningLevel] = useState<GlmReasoningLevel>('off');
-  const [glmStatus, setGlmStatus] = useState<GlmEndpointStatus | null>(null);
   const [autoTTS, setAutoTTS] = useState(false);
   const [isSpeaking, setIsSpeaking] = useState(false);
+  const [isUpdating, setIsUpdating] = useState(false);
 
   // Loading & Error states
   const [loading, setLoading] = useState(true);
@@ -56,11 +63,7 @@ export function ChatView({
   const sessionRequest = useRef(0);
   const pendingSessionChange = useRef(false);
   const [switchingSession, setSwitchingSession] = useState(false);
-
-  // Streaming state
   const [actionError, setActionError] = useState('');
-  const [isStreaming, setIsStreaming] = useState(false);
-  const [streamingBuffer, setStreamingBuffer] = useState('');
 
   // Modals & Drawers
   const [isMemoriesOpen, setIsMemoriesOpen] = useState(false);
@@ -69,17 +72,8 @@ export function ChatView({
   const [isVoiceModalOpen, setIsVoiceModalOpen] = useState(false);
   const currentAudioRef = useRef<HTMLAudioElement | null>(null);
   const activeBlobUrlRef = useRef<string | null>(null);
-  const sessionModelRef = useRef<ChatSessionModel<ChatSession, Character> | null>(null);
-  if (!sessionModelRef.current) {
-    sessionModelRef.current = new ChatSessionModel<ChatSession, Character>({ client: api });
-  }
 
-  useEffect(() => {
-    const model = sessionModelRef.current;
-    return () => {
-      model?.destroy();
-    };
-  }, []);
+  const isStreaming = modelState.isStreaming || isUpdating;
 
   // Relationship metrics
   const relationship: RelationshipMetrics = session?.relationship || {
@@ -122,7 +116,7 @@ export function ChatView({
         const audioBlob = await api.synthesizeMessageVoice({
           sessionId: targetSessionId,
           messageId,
-          variantIndex: variantIndex ?? 0
+          variantIndex: variantIndex ?? 0,
         });
 
         const blobUrl = URL.createObjectURL(audioBlob);
@@ -173,12 +167,15 @@ export function ChatView({
 
   const handleSelectSessionVoice = async (voiceId: string, voiceName: string) => {
     if (session?.id) {
+      const targetSessionId = session.id;
       try {
-        const res = await api.updateSessionVoice(session.id, {
+        const res = await api.updateSessionVoice(targetSessionId, {
           voiceIdOverride: voiceId,
-          voiceNameOverride: voiceName
+          voiceNameOverride: voiceName,
         });
-        setSession(current => current?.id === session.id ? res.session : current);
+        if (model.getState().session?.id === targetSessionId && res.session) {
+          model.setSession(res.session);
+        }
       } catch (err: any) {
         console.warn('Failed to update session voice override:', err.message);
       }
@@ -188,27 +185,9 @@ export function ChatView({
   const activateSession = useCallback((next: ChatSession, defaultPersonaId: string) => {
     if (next.characterId !== characterId) throw new Error('This chat belongs to another character.');
     setActiveSessionForCharacter(characterId, next.id);
-    sessionModelRef.current?.setSession(next, { defaultPersonaId });
-    setAiProvider(resolveSupportedProvider(next.provider, isAdmin));
-    setActivePersonaId(next.personaId || defaultPersonaId);
-    setSession(next);
-  }, [characterId, isAdmin]);
-
-  useEffect(() => {
-    if (!isAdmin) {
-      setGlmStatus(null);
-      return;
-    }
-    let cancelled = false;
-    api.getColabGlmStatus({ silent: true })
-      .then((status) => {
-        if (!cancelled) setGlmStatus(status);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [isAdmin]);
+    model.setSession(next, { defaultPersonaId });
+    model.setProvider(resolveSupportedProvider(next.provider || model.getState().provider, isAdmin));
+  }, [characterId, isAdmin, model]);
 
   const initWorkspace = useCallback(async () => {
     const request = ++sessionRequest.current;
@@ -230,8 +209,8 @@ export function ChatView({
         : await api.createChatSession({ characterId, provider: 'gemini', personaId: defaultPersonaId });
 
       if (request !== sessionRequest.current) return;
+      model.setCharacter(nextCharacter);
       activateSession(next, defaultPersonaId);
-      setCharacter(nextCharacter);
       setPersonas(nextPersonas);
     } catch (err: unknown) {
       if (request !== sessionRequest.current) return;
@@ -239,7 +218,7 @@ export function ChatView({
     } finally {
       if (request === sessionRequest.current) setLoading(false);
     }
-  }, [characterId, initialSessionId, activateSession]);
+  }, [characterId, initialSessionId, activateSession, model]);
 
   const invalidateSessionRequest = useCallback(() => {
     // Late responses from the previous route must not commit state.
@@ -302,141 +281,56 @@ export function ChatView({
     window.history.replaceState(window.history.state, '', url);
   }, [session, characterId, loading, error]);
 
-  // Send standard user message with real-time SSE streaming
+  // Send standard user message via ChatSessionModel (with /update command pre-check)
   const handleSendMessage = async (text: string) => {
     if (!character || !session || isStreaming || pendingSessionChange.current) return;
 
     // Handle in-chat /update command
     if (text.startsWith('/update ')) {
-      setIsStreaming(true);
+      setIsUpdating(true);
       try {
+        const targetSessionId = session.id;
         const res = await api.sendChatMessage({
           charId: character.id,
-          sessionId: session.id,
+          sessionId: targetSessionId,
           message: text,
         });
         if (res.characterUpdated) {
-          setCharacter(res.characterUpdated);
+          model.setCharacter(res.characterUpdated);
         }
-        const updatedSession = await api.getChatSession(session.id);
-        setSession(current => current?.id === session.id ? updatedSession : current);
+        const updatedSession = await api.getChatSession(targetSessionId);
+        if (model.getState().session?.id === targetSessionId) {
+          model.setSession(updatedSession);
+        }
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : 'Update command failed';
         setActionError(msg);
         throw err;
       } finally {
-        setIsStreaming(false);
+        setIsUpdating(false);
       }
       return;
     }
 
-    // 1. Optimistically append user message
-    const tempUserMsgId = `temp_user_${Date.now()}`;
-    const userMsg: ChatMessage = {
-      id: tempUserMsgId,
-      role: 'user',
-      content: text,
-      selectedVariantIndex: 0,
-      variants: [{ id: `v_${Date.now()}`, text, createdAt: new Date().toISOString() }],
-      isPinned: false,
-      rating: 0,
-      createdAt: new Date().toISOString(),
-    };
-
-    setSession((prev) => {
-      if (prev?.id !== session.id) return prev;
-      return {
-        ...prev,
-        messages: [...prev.messages, userMsg],
-      };
-    });
-
-    setIsStreaming(true);
-    setStreamingBuffer('');
-
-    const memoryPayload = session.messages.slice(-40).map((m) => ({
-      role: m.role,
-      content: (m.variants && m.variants[m.selectedVariantIndex]?.text) || m.content,
-    }));
-
-    let accumulatedTokens = '';
-
+    setActionError('');
     try {
-      await api.sendChatMessageStream(
-        {
-          charId: character.id,
-          sessionId: session.id,
-          personaId: activePersonaId,
-          provider: aiProvider,
-          ...(aiProvider === 'colab_glm' ? { reasoningLevel } : {}),
-          message: text,
-          memory: memoryPayload,
-        },
-        // onToken: typewriter append
-        (token) => {
-          accumulatedTokens += token;
-          setStreamingBuffer((prev) => prev + token);
-        },
-        // onDone: finalized by backend
-        async (doneChunk) => {
-          const finalResponse = doneChunk.response || accumulatedTokens;
-          const finalAiMsg: ChatMessage = doneChunk.aiMessage || {
-            id: `msg_model_${Date.now()}`,
-            role: 'model',
-            content: finalResponse,
-            selectedVariantIndex: 0,
-            variants: [
-              {
-                id: `v_${Date.now()}`,
-                text: finalResponse,
-                createdAt: new Date().toISOString(),
-              },
-            ],
-            isPinned: false,
-            rating: 0,
-            createdAt: new Date().toISOString(),
-          };
-
-          const finalUserMsg: ChatMessage = doneChunk.userMessage
-            ? doneChunk.userMessage
-            : userMsg;
-
-          // Synchronously update session so messages transition cleanly without flicker
-          setSession((prev) => {
-            if (prev?.id !== session.id) return prev;
-            const updatedMessages = prev.messages.map((m) =>
-              m.id === tempUserMsgId ? finalUserMsg : m
-            );
-            if (!updatedMessages.some((m) => m.id === finalAiMsg.id)) {
-              updatedMessages.push(finalAiMsg);
-            }
-            return {
-              ...prev,
-              id: doneChunk.sessionId || prev.id,
-              messages: updatedMessages,
-              affinity: doneChunk.relationship?.affinity ?? prev.affinity,
-              trust: doneChunk.relationship?.trust ?? prev.trust,
-              strain: doneChunk.relationship?.strain ?? prev.strain,
-              relationshipStage: doneChunk.relationship?.relationshipStage ?? prev.relationshipStage,
-              relationshipMood: doneChunk.relationship?.relationshipMood ?? prev.relationshipMood,
-              relationship: doneChunk.relationship || prev.relationship,
-            };
-          });
-
+      await model.sendMessage(text, {
+        onDone: (doneChunk, finalized) => {
+          const finalResponse = finalized?.response || doneChunk?.response;
+          const finalAiMsg = finalized?.aiMessage || doneChunk?.aiMessage;
           if (autoTTS && finalResponse) {
-            speakText(finalResponse, finalAiMsg.id, finalAiMsg.selectedVariantIndex ?? 0, doneChunk.sessionId || session.id);
+            speakText(
+              finalResponse,
+              finalAiMsg?.id,
+              finalAiMsg?.selectedVariantIndex ?? 0,
+              doneChunk?.sessionId || session.id
+            );
           }
-        }
-      );
+        },
+      });
     } catch (streamErr) {
-      // An interrupted stream may already have committed. Read before allowing a manual retry.
-      try { setSession(await api.getChatSession(session.id)); }
-      catch { setSession(prev => prev ? {...prev,messages:prev.messages.filter(m=>m.id!==tempUserMsgId)} : prev); }
       setActionError('Connection interrupted. Review the conversation before sending again.');
       throw streamErr;
-    } finally {
-      setIsStreaming(false);
-      setStreamingBuffer('');
     }
   };
 
@@ -444,146 +338,53 @@ export function ChatView({
   const handleContinueScene = async () => {
     if (!character || !session || isStreaming || pendingSessionChange.current) return;
 
-    setIsStreaming(true);
-    setStreamingBuffer('');
-
     try {
-      const res = await api.sendChatMessage({
-        charId: character.id,
-        sessionId: session.id,
-        personaId: activePersonaId,
-        provider: aiProvider,
-        ...(aiProvider === 'colab_glm' ? { reasoningLevel } : {}),
-        message: '',
-        continue: true,
-      });
-
-      const finalAiMsg: ChatMessage = res.message || {
-        id: `msg_model_${Date.now()}`,
-        role: 'model',
-        content: res.response || '',
-        selectedVariantIndex: 0,
-        variants: [{ id: `v_${Date.now()}`, text: res.response || '', createdAt: new Date().toISOString() }],
-        isPinned: false,
-        rating: 0,
-        createdAt: new Date().toISOString(),
-      };
-
-      setSession((prev) => {
-        if (prev?.id !== session.id) return prev;
-        return {
-          ...prev,
-          id: res.sessionId || prev.id,
-          messages: [...prev.messages, finalAiMsg],
-          affinity: res.relationship?.affinity ?? prev.affinity,
-          trust: res.relationship?.trust ?? prev.trust,
-          strain: res.relationship?.strain ?? prev.strain,
-          relationshipStage: res.relationship?.relationshipStage ?? prev.relationshipStage,
-          relationshipMood: res.relationship?.relationshipMood ?? prev.relationshipMood,
-          relationship: res.relationship || prev.relationship,
-        };
-      });
-
-      if (autoTTS && res.response) {
-        speakText(res.response, finalAiMsg.id, finalAiMsg.selectedVariantIndex ?? 0, res.sessionId || session.id);
+      const res = await model.continueScene();
+      if (autoTTS && res?.response) {
+        speakText(
+          res.response,
+          res.message?.id,
+          res.message?.selectedVariantIndex ?? 0,
+          res.sessionId || session.id
+        );
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to continue scene';
       alert(msg);
-    } finally {
-      setIsStreaming(false);
-      setStreamingBuffer('');
     }
   };
 
   // Variant Swiping (0ms optimistic update + 250ms debounced sync via ChatSessionModel)
   const handleSelectVariant = (messageId: string, index: number) => {
     if (!session) return;
-    const model = sessionModelRef.current;
-    if (model) {
-      if (model.getState().session?.id !== session.id) {
-        model.setSession(session);
-      }
-      const updatedMsg = model.swipeVariant(messageId, index, { isIndex: true });
-      const nextSession = model.getState().session;
-      if (updatedMsg && nextSession) {
-        setSession(nextSession);
-        return;
-      }
-    }
-    setSession((prev) => {
-      if (prev?.id !== session.id) return prev;
-      return {
-        ...prev,
-        messages: prev.messages.map((m) =>
-          m.id === messageId
-            ? {
-                ...m,
-                selectedVariantIndex: index,
-                content: m.variants?.[index]?.text ?? m.content,
-              }
-            : m
-        ),
-      };
-    });
+    model.swipeVariant(messageId, index, { isIndex: true });
   };
 
   // Regenerate new alternative take
   const handleRegenerate = async (messageId: string) => {
     if (!character || !session || isStreaming || pendingSessionChange.current) return;
-    setIsStreaming(true);
-    setStreamingBuffer('');
 
     try {
-      const res = await api.sendChatMessage({
-        charId: character.id,
-        sessionId: session.id,
-        personaId: activePersonaId,
-        provider: aiProvider,
-        ...(aiProvider === 'colab_glm' ? { reasoningLevel } : {}),
-        message: '',
-        regenerate: true,
-        messageId,
-      });
-
-      if (res.message) {
-        setSession((prev) => {
-          if (prev?.id !== session.id) return prev;
-          return {
-            ...prev,
-            messages: prev.messages.map((m) => (m.id === messageId ? res.message! : m)),
-            relationshipMood: res.relationship?.relationshipMood ?? prev.relationshipMood,
-            relationship: res.relationship || prev.relationship,
-          };
-        });
-      } else {
-        const updated = await api.getChatSession(res.sessionId || session.id);
-        setSession(current => current?.id === session.id ? updated : current);
-      }
-
-      if (autoTTS && res.response) {
-        speakText(res.response, res.message?.id || messageId, res.message?.selectedVariantIndex ?? 0, res.sessionId || session.id);
+      const res = await model.regenerateVariant(messageId);
+      if (autoTTS && res?.response) {
+        speakText(
+          res.response,
+          res.message?.id || messageId,
+          res.message?.selectedVariantIndex ?? 0,
+          res.sessionId || session.id
+        );
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to regenerate take';
       alert(msg);
-    } finally {
-      setIsStreaming(false);
-      setStreamingBuffer('');
     }
   };
 
   // Pin message to character memory
   const handlePinMessage = async (messageId: string) => {
     if (!session) return;
-    const msg = session.messages.find((m) => m.id === messageId);
-    if (!msg) return;
-
     try {
-      const res = await api.updateChatMessage(session.id, messageId, {
-        isPinned: !msg.isPinned,
-      });
-      setSession(current => current?.id === session.id ? res.session : current);
+      await model.togglePinMessage(messageId);
     } catch {
       // ignore
     }
@@ -593,24 +394,18 @@ export function ChatView({
   const handleEditMessage = async (messageId: string, newContent: string) => {
     if (!session) return;
     try {
-      const res = await api.updateChatMessage(session.id, messageId, {
-        content: newContent,
-      });
-      setSession(current => current?.id === session.id ? res.session : current);
+      await model.editMessage(messageId, newContent);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to update message';
       alert(msg);
     }
   };
 
-  // Rewind storyline
+  // Rewind storyline (confirmation handled by ChatTranscript)
   const handleRewindMessage = async (messageId: string) => {
     if (!session) return;
-    if (!confirm('Rewind conversation to this turn? Later messages will be discarded.')) return;
-
     try {
-      const updated = await api.rewindChatSession(session.id, messageId);
-      setSession(current => current?.id === session.id ? updated : current);
+      await model.rewindToMessage(messageId);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to rewind storyline';
       alert(msg);
@@ -627,15 +422,7 @@ export function ChatView({
   }) => {
     if (!session) return;
     try {
-      const res = await api.updateSessionRelationship(session.id, overrides);
-      setSession((prev) => {
-        if (prev?.id !== session.id) return prev;
-        return {
-          ...prev,
-          ...overrides,
-          relationship: res.relationship,
-        };
-      });
+      await model.updateRelationship(overrides);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to update relationship';
       alert(msg);
@@ -694,13 +481,13 @@ export function ChatView({
         relationship={relationship}
         personas={personas}
         activePersonaId={activePersonaId}
-        onSelectPersona={setActivePersonaId}
+        onSelectPersona={(id) => model.setActivePersonaId(id)}
         aiProvider={aiProvider}
-        onSelectProvider={(nextProv) => setAiProvider(resolveSupportedProvider(nextProv, isAdmin))}
+        onSelectProvider={(nextProv) => model.setProvider(resolveSupportedProvider(nextProv, isAdmin))}
         isAdmin={isAdmin}
         glmStatus={glmStatus}
         reasoningLevel={reasoningLevel}
-        onSelectReasoningLevel={setReasoningLevel}
+        onSelectReasoningLevel={(lvl) => model.setReasoningLevel(lvl)}
         autoTTS={autoTTS}
         onToggleTTS={() => setAutoTTS((prev) => !prev)}
         onOpenRelationshipModal={() => setIsRelationshipModalOpen(true)}
@@ -752,8 +539,11 @@ export function ChatView({
         session={session}
         onRefreshSession={async () => {
           if (session) {
-            const updated = await api.getChatSession(session.id);
-            setSession(current => current?.id === session.id ? updated : current);
+            const targetSessionId = session.id;
+            const updated = await api.getChatSession(targetSessionId);
+            if (model.getState().session?.id === targetSessionId) {
+              model.setSession(updated);
+            }
           }
         }}
       />
