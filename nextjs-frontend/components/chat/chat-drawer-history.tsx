@@ -14,6 +14,7 @@ import type { ChatSessionSummary } from '@/types/chat';
 import { api } from '@/lib/api';
 import { formatRelativeTime } from '@/lib/chat-utils';
 import { cn } from '@/lib/utils';
+import { AccentButton } from '@/components/ui/accent-button';
 
 export interface ChatDrawerHistoryProps {
   isOpen: boolean;
@@ -118,17 +119,17 @@ export function ChatDrawerHistory({
 
         {/* New Thread CTA */}
         <div className="p-4 border-b border-border-hairline">
-          <button
+          <AccentButton
             type="button"
             disabled={pending}
             onClick={() => {
               onNewSession();
             }}
-            className="w-full flex items-center justify-center gap-2 rounded-xl bg-accent px-4 py-2.5 text-xs font-semibold text-white shadow-sm hover:opacity-90 transition-opacity"
+            className="w-full flex gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold shadow-sm"
           >
             <Plus className="h-4 w-4" />
             <span>Start Fresh Storyline</span>
-          </button>
+          </AccentButton>
         </div>
 
         {actionError && <p className="atlas-chat-action-error" role="alert">{actionError}</p>}

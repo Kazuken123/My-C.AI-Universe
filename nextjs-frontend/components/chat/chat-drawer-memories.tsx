@@ -16,6 +16,7 @@ import type { ChatSession } from '@/types/chat';
 import type { CharacterMemory } from '@/types/memory';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { AccentButton } from '@/components/ui/accent-button';
 
 export interface ChatDrawerMemoriesProps {
   isOpen: boolean;
@@ -193,10 +194,10 @@ export function ChatDrawerMemories({
                     placeholder="e.g. Promised to return to the clock tower at sunset"
                     className="flex-1 rounded-lg border border-border-hairline bg-input px-3 py-1.5 text-xs text-text-primary focus:border-accent"
                   />
-                  <button
+                  <AccentButton
                     type="submit"
                     disabled={addingMemory || !newMemoryText.trim()}
-                    className="inline-flex items-center gap-1 rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50 shrink-0"
+                    className="gap-1 rounded-lg px-3 py-1.5 text-xs font-semibold shrink-0"
                   >
                     {addingMemory ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -204,7 +205,7 @@ export function ChatDrawerMemories({
                       <Plus className="h-3.5 w-3.5" />
                     )}
                     <span>Add</span>
-                  </button>
+                  </AccentButton>
                 </div>
               </form>
 

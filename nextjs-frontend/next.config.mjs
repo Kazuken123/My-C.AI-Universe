@@ -29,6 +29,22 @@ const nextConfig = {
               source: '/assets/story/:path*',
               destination: `${BACKEND_URL}/assets/story/:path*`,
             },
+            {
+              source: '/robots.txt',
+              destination: `${BACKEND_URL}/robots.txt`,
+            },
+            {
+              source: '/sitemap.xml',
+              destination: `${BACKEND_URL}/sitemap.xml`,
+            },
+            {
+              source: '/llms.txt',
+              destination: `${BACKEND_URL}/llms.txt`,
+            },
+            {
+              source: '/llms-full.txt',
+              destination: `${BACKEND_URL}/llms-full.txt`,
+            },
           ];
         },
         async headers() {

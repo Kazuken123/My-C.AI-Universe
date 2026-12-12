@@ -20,6 +20,7 @@ import { resolveAvatarUrl } from '@/lib/character-utils';
 import { getInitials, stripStreamingRelState } from '@/lib/chat-utils';
 import { resolveCharacterExpressionAvatar } from '../../../shared/domain/character-expressions.js';
 import { cn } from '@/lib/utils';
+import { AccentButton } from '@/components/ui/accent-button';
 
 export interface ChatMessagesProps {
   character: Character;
@@ -231,13 +232,13 @@ export function ChatMessages({
                       >
                         Cancel
                       </button>
-                      <button
+                      <AccentButton
                         type="button"
                         onClick={() => handleSaveEdit(msg.id)}
-                        className="rounded bg-accent px-3 py-1 text-[11px] font-semibold text-white"
+                        className="rounded px-3 py-1 text-[11px] font-semibold"
                       >
                         Save
-                      </button>
+                      </AccentButton>
                     </div>
                   </div>
                 ) : (
@@ -319,13 +320,13 @@ export function ChatMessages({
                     >
                       Cancel
                     </button>
-                    <button
+                    <AccentButton
                       type="button"
                       onClick={() => handleSaveEdit(msg.id)}
-                      className="rounded bg-accent px-3 py-1 text-[11px] font-semibold text-white"
+                      className="rounded px-3 py-1 text-[11px] font-semibold"
                     >
                       Save Turn
-                    </button>
+                    </AccentButton>
                   </div>
                 </div>
               ) : (
