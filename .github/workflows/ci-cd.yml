@@ -42,6 +42,14 @@ jobs:
       - name: Install frontend dependencies
         working-directory: nextjs-frontend
         run: npm ci
+      - name: Cache Next.js build output
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: nextjs-frontend/.next/cache
+          key: ${{ runner.os }}-nextjs-node${{ inputs.node_version || '24' }}-${{ hashFiles('nextjs-frontend/package-lock.json') }}-${{ hashFiles('nextjs-frontend/app/**', 'nextjs-frontend/components/**', 'nextjs-frontend/context/**', 'nextjs-frontend/hooks/**', 'nextjs-frontend/lib/**', 'nextjs-frontend/styles/**', 'nextjs-frontend/types/**', 'nextjs-frontend/next.config.mjs', 'nextjs-frontend/tailwind.config.ts', 'nextjs-frontend/postcss.config.mjs', 'nextjs-frontend/tsconfig.json', 'shared/**') }}
+          restore-keys: |
+            ${{ runner.os }}-nextjs-node${{ inputs.node_version || '24' }}-${{ hashFiles('nextjs-frontend/package-lock.json') }}-
+            ${{ runner.os }}-nextjs-node${{ inputs.node_version || '24' }}-
       - name: Check JavaScript syntax and architecture boundaries
         run: npm run check
       - name: Lint backend, shared, and scripts
@@ -71,11 +79,15 @@ jobs:
         run: npm run typecheck
       - name: Build static app export (mobile and desktop)
         working-directory: nextjs-frontend
+        env:
+          SKIP_NEXT_BUILD_CHECKS: '1'
         run: |
           npm run build:app
           rm -rf out
       - name: Build production frontend
         working-directory: nextjs-frontend
+        env:
+          SKIP_NEXT_BUILD_CHECKS: '1'
         run: npm run build
 
   deploy:
