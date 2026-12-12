@@ -1,4 +1,4 @@
-import { aiGateway } from '../ai/index.js';
+import { aiGateway, resolveStageRoute } from '../ai/index.js';
 import { relationshipService } from './relationship.service.js';
 import { mergeCanonOverrides, formatCanonOverrideLine } from '../ai/prompt/ensemble-prompt.js';
 
@@ -758,7 +758,7 @@ export class StoryDirectorService {
     const erasedMilestones = (Array.isArray(activeArc?.canonMilestones) ? activeArc.canonMilestones : [])
       .filter(m => m && isMilestoneErased(m, mergedOverrides));
 
-    const directorProvider = provider === 'ollama' ? 'ollama' : 'gemini';
+    const directorRoute = resolveStageRoute('director_json', { sessionProvider: provider });
     let rawBeat = null;
 
     if (typeof this.ai?.generateStructured === 'function') {
@@ -778,12 +778,13 @@ export class StoryDirectorService {
 
       try {
         rawBeat = await this.ai.generateStructured({
-          provider: directorProvider,
-          task: 'appraisal',
+          provider: directorRoute.provider,
+          task: 'director',
+          model: directorRoute.model,
           prompt,
           schema: STORY_DIRECTOR_SCHEMA,
           temperature: 0.3,
-          timeout: 6000
+          timeout: directorRoute.timeout
         });
       } catch {
         rawBeat = null;

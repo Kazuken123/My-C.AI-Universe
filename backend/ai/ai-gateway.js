@@ -2,6 +2,10 @@ import { config } from '../config/index.js';
 import { AIError, ServiceUnavailableError } from '../core/errors.js';
 import {
   ALLOWED_PROVIDERS,
+  STAGE_NAMES,
+  resolveCloudOssConfig,
+  isCloudOssConfigured,
+  resolveStageRoute,
   enforceProviderAccess,
   normalizeProvider,
   resolveStoredProvider,
@@ -21,6 +25,10 @@ import { buildResponseAlternativesNote } from './prompt/responseAlternatives.js'
 
 export {
   ALLOWED_PROVIDERS,
+  STAGE_NAMES,
+  resolveCloudOssConfig,
+  isCloudOssConfigured,
+  resolveStageRoute,
   enforceProviderAccess,
   normalizeProvider,
   resolveStoredProvider,
@@ -61,6 +69,11 @@ export function resolveModel({ provider = 'gemini', task = 'chat', modelOverride
   if (modelOverride && typeof modelOverride === 'string') {
     return modelOverride;
   }
+  if (provider === 'cloud_oss') {
+    const cloud = resolveCloudOssConfig();
+    const isJsonTask = task === 'appraisal' || task === 'director' || task === 'json';
+    return isJsonTask ? cloud.jsonModel : cloud.proseModel;
+  }
   if (provider === 'colab_glm') {
     return process.env.GLM_MODEL || config.GLM_MODEL || 'glm-5.3-flash-uncensored-3.05bpw';
   }
@@ -70,7 +83,7 @@ export function resolveModel({ provider = 'gemini', task = 'chat', modelOverride
   if (provider === 'ollama') {
     return config.OLLAMA_MODEL || 'qwen2.5:1.5b';
   }
-  if (task === 'appraisal') {
+  if (task === 'appraisal' || task === 'director') {
     return config.GEMINI_APPRAISAL_MODEL || 'gemini-3.1-flash-lite';
   }
   if (task === 'translation') {
@@ -82,6 +95,11 @@ export function resolveModel({ provider = 'gemini', task = 'chat', modelOverride
 export function defaultTimeoutFor(provider, opts = {}) {
   if (typeof opts?.timeout === 'number' && opts.timeout > 0) {
     return opts.timeout;
+  }
+  if (provider === 'cloud_oss') {
+    const cloud = resolveCloudOssConfig();
+    const isJson = opts?.task === 'appraisal' || opts?.task === 'director' || opts?.task === 'json' || Boolean(opts?.schema);
+    return isJson ? cloud.jsonTimeout : cloud.proseTimeout;
   }
   if (provider === 'colab_glm') {
     return config.GLM_TIMEOUT || 120000;
@@ -381,8 +399,48 @@ export class AIGateway {
   }
 
   #fallbackProviderFor(preferredName) {
-    if (preferredName === 'modal_gemma' || preferredName === 'colab_glm') return 'gemini';
-    return preferredName === 'ollama' ? 'gemini' : 'ollama';
+    if (
+      preferredName === 'cloud_oss' ||
+      preferredName === 'modal_gemma' ||
+      preferredName === 'colab_glm' ||
+      preferredName === 'ollama'
+    ) {
+      return 'gemini';
+    }
+    if (preferredName === 'gemini' && this.providers.has('cloud_oss') && isCloudOssConfigured()) {
+      return 'cloud_oss';
+    }
+    return 'ollama';
+  }
+
+  #buildFallbackOptions(options, fallbackName) {
+    return {
+      ...options,
+      provider: fallbackName,
+      modelOverride: undefined,
+      timeout: undefined
+    };
+  }
+
+  #parseStructuredJson(raw) {
+    const rawStr = String(raw || '').trim();
+    const fenced = rawStr.match(/```(?:json)?\s*([\s\S]*?)```/i);
+    const cleaned = (fenced ? fenced[1] : rawStr)
+      .trim()
+      .replace(/^```(?:json)?\s*/i, '')
+      .replace(/\s*```$/, '');
+    try {
+      return JSON.parse(cleaned);
+    } catch (parseErr) {
+      const braceIdx = cleaned.indexOf('{');
+      if (braceIdx !== -1) {
+        const endIdx = findBalancedJsonEnd(cleaned, braceIdx);
+        if (endIdx !== -1) {
+          return JSON.parse(cleaned.slice(braceIdx, endIdx + 1));
+        }
+      }
+      throw parseErr;
+    }
   }
 
   async chat(character, userMsg, memory = null, options = {}) {
@@ -465,13 +523,14 @@ export class AIGateway {
         console.warn(`[AI GATEWAY] Primary streaming provider ${preferredName} failed before first token, falling back to ${fallbackName}:`, streamErr?.message);
         if (!fallbackProvider) throw streamErr;
         try {
-          const fallbackStream = invokeChatStream(fallbackProvider, character, userMsg, memory, safeOptions);
+          const fallbackOptions = this.#buildFallbackOptions(safeOptions, fallbackName);
+          const fallbackStream = invokeChatStream(fallbackProvider, character, userMsg, memory, fallbackOptions);
           if (fallbackStream) {
             for await (const token of fallbackStream) {
               yield token;
             }
           } else {
-            yield await invokeChat(fallbackProvider, character, userMsg, memory, safeOptions);
+            yield await invokeChat(fallbackProvider, character, userMsg, memory, fallbackOptions);
           }
         } catch (fallbackErr) {
           throw (streamErr instanceof AIError ? streamErr : fallbackErr);
@@ -541,36 +600,52 @@ export class AIGateway {
       throw new AIError(`Provider '${targetProvider}' does not support structured generation`, 500);
     }
     const targetModel = model || resolveModel({ provider: targetProvider, task, modelOverride });
-    const timeoutMs = timeout || defaultTimeoutFor(targetProvider);
-    const raw = await port.generateRaw({
-      model: targetModel,
-      prompt,
-      contents,
-      systemInstruction,
-      schema,
-      temperature,
-      maxOutputTokens,
-      timeout: timeoutMs,
-      signal,
-      safetySettings: PERMISSIVE_SAFETY_SETTINGS
-    });
-    const rawStr = String(raw || '').trim();
-    const fenced = rawStr.match(/```(?:json)?\s*([\s\S]*?)```/i);
-    const cleaned = (fenced ? fenced[1] : rawStr)
-      .trim()
-      .replace(/^```(?:json)?\s*/i, '')
-      .replace(/\s*```$/, '');
+    const timeoutMs = timeout || defaultTimeoutFor(targetProvider, { task, schema });
+
     try {
-      return JSON.parse(cleaned);
-    } catch (parseErr) {
-      const braceIdx = cleaned.indexOf('{');
-      if (braceIdx !== -1) {
-        const endIdx = findBalancedJsonEnd(cleaned, braceIdx);
-        if (endIdx !== -1) {
-          return JSON.parse(cleaned.slice(braceIdx, endIdx + 1));
-        }
+      const raw = await port.generateRaw({
+        model: targetModel,
+        prompt,
+        contents,
+        systemInstruction,
+        schema,
+        temperature,
+        maxOutputTokens,
+        timeout: timeoutMs,
+        signal,
+        safetySettings: PERMISSIVE_SAFETY_SETTINGS
+      });
+      return this.#parseStructuredJson(raw);
+    } catch (primaryErr) {
+      if (signal?.aborted) {
+        throw primaryErr;
       }
-      throw parseErr;
+      const fallbackName = this.#fallbackProviderFor(targetProvider);
+      const fallbackPort = this.providers.get(fallbackName);
+      if (!fallbackPort || typeof fallbackPort.generateRaw !== 'function' || fallbackName === targetProvider) {
+        throw primaryErr;
+      }
+      console.warn(
+        `[AI GATEWAY] Structured provider ${targetProvider} failed, falling back to ${fallbackName}:`,
+        primaryErr?.message
+      );
+      const fallbackModel = resolveModel({ provider: fallbackName, task });
+      const fallbackTimeout = fallbackName === 'gemini'
+        ? Math.max(2500, Math.min(timeoutMs || 6000, 6000))
+        : defaultTimeoutFor(fallbackName, { task, schema });
+      const fallbackRaw = await fallbackPort.generateRaw({
+        model: fallbackModel,
+        prompt,
+        contents,
+        systemInstruction,
+        schema,
+        temperature,
+        maxOutputTokens,
+        timeout: fallbackTimeout,
+        signal,
+        safetySettings: PERMISSIVE_SAFETY_SETTINGS
+      });
+      return this.#parseStructuredJson(fallbackRaw);
     }
   }
 
@@ -608,7 +683,8 @@ export class AIGateway {
         console.warn(`[AI GATEWAY] Primary provider ${preferredName} failed, trying fallback (${fallbackName}):`, primaryErr?.message);
         try {
           if (!fallbackProvider) throw primaryErr;
-          response = await invokeChat(fallbackProvider, character, userMsg, memory, options);
+          const fallbackOptions = this.#buildFallbackOptions(options, fallbackName);
+          response = await invokeChat(fallbackProvider, character, userMsg, memory, fallbackOptions);
         } catch (fallbackError) {
           if (job.settled) return;
           if (options.requireComplete || options.failOnProviderError) {

@@ -2,6 +2,12 @@ export { OllamaPort, OllamaProvider, ollamaProvider, chatWithOllama } from './ol
 export { GeminiPort, GeminiProvider, geminiProvider, chatWithGemini, generateCharacterFromConcept } from './gemini.js';
 export { ModalGemmaPort, ModalGemmaProvider, modalGemmaProvider, chatWithModalGemma } from './modalGemma.js';
 export {
+  OpenAICompatiblePort,
+  OpenAICompatibleProvider,
+  cloudOssProvider,
+  chatWithCloudOss
+} from './openaiCompatible.js';
+export {
   ColabGlmPort,
   ColabGlmProvider,
   colabGlmProvider,

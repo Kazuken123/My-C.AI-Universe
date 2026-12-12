@@ -1,6 +1,5 @@
 import { config } from '../../config/index.js';
-import { enforceProviderAccess } from '../../ai/index.js';
-import { resolveStoredProviderName, resolveProviderForCharacter } from '../../ai/providerSelection.js';
+import { resolveStoredProviderName, resolveStageRoute } from '../../ai/providerSelection.js';
 import { ValidationError, NotFoundError } from '../../core/errors.js';
 import { backgroundTaskRegistry } from '../../core/background-tasks.js';
 import { createStreamSanitizer } from '../relationship.service.js';
@@ -238,10 +237,16 @@ export async function executeCharacterTurn(pipeline, input, { sessionById = null
   let isNewSession = false;
   let initialEvent = null;
   if (!session) {
+    const initialRoute = resolveStageRoute('chat_prose', {
+      requestedProvider: provider,
+      sessionProvider: config.AI_PROVIDER,
+      character,
+      user
+    });
     const created = buildNewCharacterSession(
       character,
       activePersona ? activePersona.id : 'persona_default',
-      enforceProviderAccess(resolveProviderForCharacter(character, provider || config.AI_PROVIDER), user),
+      initialRoute.provider,
       '',
       userId
     );
@@ -251,10 +256,13 @@ export async function executeCharacterTurn(pipeline, input, { sessionById = null
   }
 
   if (personaId && activePersona) session.personaId = activePersona.id;
-  const effectiveProvider = enforceProviderAccess(
-    resolveProviderForCharacter(character, provider ?? resolveStoredProviderName(session.provider)),
+  const chatRoute = resolveStageRoute('chat_prose', {
+    requestedProvider: provider,
+    sessionProvider: resolveStoredProviderName(session.provider),
+    character,
     user
-  );
+  });
+  const effectiveProvider = chatRoute.provider;
   session.provider = effectiveProvider;
 
   if (stream && !regenerate && !isContinue && typeof onReady === 'function') {
@@ -301,6 +309,9 @@ export async function executeCharacterTurn(pipeline, input, { sessionById = null
     reasoningLevel,
     evaluate: !regenerate && !isContinue
   });
+  if (chatRoute.modelOverride) {
+    aiOptions.modelOverride = chatRoute.modelOverride;
+  }
 
   if (regenerate) {
     return await executeRegenerateTurn(pipeline, {
