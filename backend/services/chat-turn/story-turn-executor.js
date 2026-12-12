@@ -2,8 +2,9 @@ import { config } from '../../config/index.js';
 import { enforceProviderAccess } from '../../ai/index.js';
 import { normalizeReasoningLevel } from '../../ai/providers/colabGlm.js';
 import { normalizeProviderName, resolveStoredProviderName } from '../../ai/providerSelection.js';
-import { ValidationError, NotFoundError } from '../../core/errors.js';
+import { ValidationError, NotFoundError, ForbiddenError } from '../../core/errors.js';
 import { backgroundTaskRegistry } from '../../core/background-tasks.js';
+import { withSpan, OpenInferenceSpanKind, SemanticConventions } from '../../core/tracing.js';
 import { createStreamSanitizer } from '../relationship.service.js';
 import { ChatSession, ChatMessage, snapshot } from '../../models/ChatSession.js';
 import { resolveActivePersona } from './turn-context.js';
@@ -31,6 +32,23 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
     stream = false
   } = input;
 
+  const turnKind = regenerate ? 'regenerate' : (autoPlay ? 'autoplay' : (isContinue ? 'continue' : 'standard'));
+  const turnStartedAt = Date.now();
+
+  return await withSpan(
+    'turn.story',
+    {
+      kind: OpenInferenceSpanKind.CHAIN,
+      attributes: {
+        'turn.mode': 'story',
+        'turn.kind': turnKind,
+        'turn.streaming': Boolean(stream),
+        'story.id': existingSession?.storyId || storyId || undefined,
+        [SemanticConventions.SESSION_ID]: existingSession?.id || _sessionId || undefined,
+        [SemanticConventions.USER_ID]: userId || undefined
+      }
+    },
+    async (turnSpan) => {
   const reasoningLevel = normalizeReasoningLevel(rawReasoningLevel);
 
   const isAutoAdvance = Boolean(autoPlay || isContinue);
@@ -58,6 +76,9 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
 
   if (!storyEntity) {
     throw new NotFoundError('Story not found');
+  }
+  if (storyEntity.visibility === 'draft' && !storyEntity.canModify(user)) {
+    throw new ForbiddenError('You do not have permission to play this draft story');
   }
   if (sessionLookup && storyId && sessionLookup.storyId !== storyId) {
     throw new ValidationError('Session belongs to a different story', 'storyId');
@@ -128,9 +149,35 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
   const resolvedProvider = enforceProviderAccess(rawResolvedProvider, user);
   session.provider = resolvedProvider;
 
+  turnSpan.setAttributes({
+    [SemanticConventions.SESSION_ID]: session.id,
+    'story.id': story.id,
+    'story.origin_type': story.originType || 'original',
+    'turn.provider': resolvedProvider,
+    'turn.is_new_session': isNewSession
+  });
+
   const pinnedMessages = session.getPinnedMessages().map(m => m.toJSON());
   const personaContext = activePersona ? activePersona.toJSON() : null;
-  const storyMemories = isNewSession ? [] : await pipeline.storiesRepo.findMemoriesBySession(session.id, 10);
+  const storyMemories = await withSpan(
+    'turn.memory_retrieval',
+    {
+      kind: OpenInferenceSpanKind.RETRIEVER,
+      attributes: {
+        'retrieval.mode': 'story',
+        'story.id': story.id,
+        [SemanticConventions.SESSION_ID]: session.id
+      }
+    },
+    async (memSpan) => {
+      const retrieved = isNewSession ? [] : await pipeline.storiesRepo.findMemoriesBySession(session.id, 10);
+      memSpan.setAttributes({
+        'retrieval.documents_count': Array.isArray(retrieved) ? retrieved.length : 0,
+        'retrieval.skipped_new_session': isNewSession
+      });
+      return retrieved;
+    }
+  );
   const storySubject = { ...story, name: story.title, mode: 'story' };
 
   if (regenerate) {
@@ -193,6 +240,12 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
     session.touch();
     await pipeline.sessionsRepo.appendVariant(session, targetModelMsg, newVar);
 
+    turnSpan.setAttributes({
+      'turn.latency_ms': Date.now() - turnStartedAt,
+      'turn.output_chars': cleanText.length,
+      'turn.regenerated': true
+    });
+
     return {
       response: cleanText,
       regenerated: true,
@@ -231,6 +284,11 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
     autoPlay: isAutoAdvance,
     provider: resolvedProvider,
     storySummary: ''
+  });
+
+  turnSpan.setAttributes({
+    'story.director_beat_type': directorBeat?.beatType || 'none',
+    'story.slash_command': slashCommand?.command || undefined
   });
 
   if (directorBeat && directorBeat.beatType && directorBeat.beatType !== 'none' && typeof onDirector === 'function') {
@@ -376,6 +434,14 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
     'story.incrementInteractions'
   );
 
+  turnSpan.setAttributes({
+    'turn.latency_ms': Date.now() - turnStartedAt,
+    'turn.output_chars': reduced.cleanText.length,
+    'turn.memories_used': Array.isArray(storyMemories) ? storyMemories.length : 0,
+    'story.triggered_lore_count': triggeredLoreIds.length,
+    'story.turn_index': reduced.nextState?.turnIndex
+  });
+
   return {
     response: reduced.cleanText,
     sessionId: session.id,
@@ -386,4 +452,6 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
     storyState: reduced.nextState,
     messageMetadata: reduced.messageMetadata
   };
+    }
+  );
 }

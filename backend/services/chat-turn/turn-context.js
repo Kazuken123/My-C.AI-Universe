@@ -13,6 +13,7 @@ import { responsePreferencesService } from '../response-preferences.service.js';
 import { normalizeReasoningLevel } from '../../ai/providers/colabGlm.js';
 import { generateDefaultGreeting } from '../../core/character-defaults.js';
 import { config } from '../../config/index.js';
+import { withSpan, OpenInferenceSpanKind, SemanticConventions } from '../../core/tracing.js';
 
 export { RELATIONSHIP_KEYS, snapshot, textFingerprint, memoryKey, activeMemories };
 
@@ -79,17 +80,37 @@ export async function prepareResponseContext({
 }) {
   const context = narrativeContext(session, query);
   const appraisal = evaluate
-    ? await appraiser.appraise({
-        character,
-        session,
-        userText: message.trim(),
-        history,
-        memories: context.memories,
-        persona,
-        pinnedMessages,
-        storySummary,
-        retrievedMemories: memories
-      })
+    ? await withSpan(
+        'turn.appraisal',
+        {
+          kind: OpenInferenceSpanKind.EVALUATOR,
+          attributes: {
+            'character.id': character?.id,
+            [SemanticConventions.SESSION_ID]: session?.id,
+            'appraisal.provider': session?.provider || provider
+          }
+        },
+        async (appraisalSpan) => {
+          const result = await appraiser.appraise({
+            character,
+            session,
+            userText: message.trim(),
+            history,
+            memories: context.memories,
+            persona,
+            pinnedMessages,
+            storySummary,
+            retrievedMemories: memories
+          });
+          appraisalSpan.setAttributes({
+            'appraisal.status': result ? 'verified' : 'unavailable',
+            'appraisal.intent': result?.intent,
+            'appraisal.mood': result?.mood,
+            'appraisal.memories_extracted': Array.isArray(result?.memories) ? result.memories.length : 0
+          });
+          return result;
+        }
+      )
     : null;
   const evaluatedState = relationships.evaluateAppraisal({ userText: message || '', session, character, appraisal });
   // Review examples steer writing only; they never enter appraisal or story state.

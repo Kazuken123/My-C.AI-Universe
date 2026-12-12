@@ -300,7 +300,7 @@ export async function resetPassword({
     throw new NotFoundError('User account not found');
   }
 
-  const newHash = User.hashPassword(newPassword);
+  const newHash = await User.hashPassword(newPassword);
   await userRepo.updatePassword(user.id, newHash);
 
   await passwordResetRepo.markUsedByEmailAndCode(targetEmail, String(code).trim());
