@@ -275,6 +275,25 @@ export class ApplicationServer {
         next();
       });
 
+      this.app.use((req, res, next) => {
+        let rawPath = String(req.path || '/');
+        try {
+          rawPath = decodeURIComponent(rawPath);
+        } catch {
+          // Keep rawPath when percent-encoding is malformed.
+        }
+        const normalizedPath = path.posix
+          .normalize(rawPath.replace(/\\/g, '/'))
+          .replace(/\/+/g, '/')
+          .replace(/\/+$/, '')
+          .replace(/[.\s]+$/, '');
+
+        if (/^\/(auth|chats|personas|profile|profile-setup|reset-password|login|setup|forgot-password)(\.html|\/index\.html)?$/i.test(normalizedPath)) {
+          res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+        }
+        next();
+      });
+
       // Directories such as out/stories/ coexist with out/stories.html in a Next export,
       // so directory redirects are disabled and clean URLs are resolved below.
       this.app.use(express.static(this.staticWebDir, { redirect: false, index: 'index.html' }));
