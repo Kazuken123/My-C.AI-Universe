@@ -65,6 +65,8 @@ export function bindSceneSpark(island, signal, env = globalThis) {
     const loading = grid?.getAttribute('aria-busy') === 'true';
     const signature = JSON.stringify([loading, characters]);
     if (signature === snapshot) return;
+    // The server-rendered loading state may still be hydrating on first scan.
+    if (!snapshot && loading && select.disabled) return;
     snapshot = signature;
     const selected = select.value;
     const placeholder = document.createElement('option'); placeholder.value = ''; placeholder.textContent = loading ? 'Loading characters...' : characters.length ? 'Choose a character' : 'No characters in the current results';

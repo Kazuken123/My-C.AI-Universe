@@ -52,6 +52,7 @@ function makeLobbyOverrideId(): string {
 
 export function StoryLobby({ storyId }: { storyId: string }) {
   const router = useRouter();
+  const launchHeading = React.useRef<HTMLHeadingElement>(null);
   const { user, loading: authLoading } = useAuth();
   const isAdmin = user?.role === 'admin';
 
@@ -290,6 +291,17 @@ export function StoryLobby({ storyId }: { storyId: string }) {
           <i className="ph-light ph-arrow-left" aria-hidden="true" />
           <span>Back to Stories</span>
         </Link>
+        <button
+          type="button"
+          className="btn-secondary btn-sm lobby-launch-jump"
+          onClick={() => {
+            launchHeading.current?.focus({ preventScroll: true });
+            launchHeading.current?.scrollIntoView({ block: 'start' });
+          }}
+        >
+          <span>{storySessions.length ? 'Launch or resume' : 'Launch setup'}</span>
+          <i className="ph-light ph-arrow-down" aria-hidden="true" />
+        </button>
         {actionMsg && (
           <div className="story-inline-alert" role="alert" style={{ padding: '8px 12px' }}>
             <span>{actionMsg}</span>
@@ -757,7 +769,7 @@ export function StoryLobby({ storyId }: { storyId: string }) {
           <div className="double-bezel-shell sticky-preview-shell">
             <div className="double-bezel-core studio-card">
               <div className="card-header-row">
-                <h2 className="card-heading">Launch Setup</h2>
+                    <h2 ref={launchHeading} tabIndex={-1} className="card-heading lobby-launch-heading">Launch Setup</h2>
                 <span className={`story-origin-badge ${isWiki ? 'is-wiki' : 'is-original'}`}>
                   {isWiki ? 'Wiki' : 'Original'}
                 </span>

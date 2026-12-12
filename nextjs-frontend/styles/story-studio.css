@@ -367,7 +367,7 @@
 }
 .lobby-cast-grid-readonly {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
   gap: 10px;
 }
 .lobby-cast-dossier {
@@ -678,9 +678,35 @@
 /* ============================================================================
    DIVERGENT PRE-PLAY LOBBY (STORY.HTML)
    ============================================================================ */
+.story-lobby-page {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+:is(.story-lobby-page, .story-studio-page) :is(.studio-left-col, .studio-right-col, .form-group, .select-wrap, .select-control, .lobby-choice-card, .lobby-resume-item, input, textarea) {
+  min-width: 0;
+  max-width: 100%;
+}
+:is(.story-lobby-page, .story-studio-page) :is(.card-header-row, .story-editor-item-head, .lobby-summary-row) {
+  flex-wrap: wrap;
+}
+.story-lobby-page :is(.mono-tag, .tag-badge, .lobby-choice-card) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.lobby-summary-row strong {
+  margin-inline-start: auto;
+}
+.story-lobby-page .lobby-launch-jump { display: none; }
+.lobby-launch-heading {
+  scroll-margin-block-start: 6rem;
+}
+.lobby-launch-heading:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
 .story-lobby-hero {
   display: grid;
-  grid-template-columns: 220px 1fr;
+  grid-template-columns: 220px minmax(0, 1fr);
   gap: 24px;
   padding: 24px;
   border-radius: .9rem;
@@ -722,13 +748,13 @@
 }
 .story-lobby-grid {
   display: grid;
-  grid-template-columns: 1.3fr 0.7fr;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, .7fr);
   gap: 1.5rem;
   align-items: start;
 }
 .lobby-choice-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
   gap: .85rem;
 }
 .lobby-choice-card {
@@ -860,8 +886,13 @@
    RESPONSIVE BREAKPOINTS (1024px, 1023px, 768px, 640px)
    ============================================================================ */
 @media (max-width: 1024px) {
-  .story-lobby-grid {
-    grid-template-columns: 1fr;
+  .story-lobby-grid,
+  .story-studio-page .studio-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .story-lobby-page .lobby-launch-jump {
+    display: inline-flex;
+    min-height: 44px;
   }
 }
 @media (max-width: 1023px) {
@@ -874,7 +905,7 @@
     grid-template-columns: 1fr;
   }
   .story-lobby-hero {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     padding: 18px;
   }
   .story-lobby-cover {
@@ -882,15 +913,26 @@
   }
   .lobby-strictness-pills,
   .lobby-role-toggle {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .canon-seg-btn {
     min-height: 44px;
   }
 }
 @media (max-width: 640px) {
+  :is(.story-lobby-page, .story-studio-page) .studio-card {
+    padding: 1rem;
+    gap: .875rem;
+  }
+  :is(.story-lobby-page, .story-studio-page) .form-row-2col {
+    grid-template-columns: minmax(0, 1fr);
+  }
   .story-stepper {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .story-step-pill {
+    padding-inline: 8px;
+    gap: 6px;
   }
   .story-studio-page .form-input,
   .story-studio-page .form-textarea,
@@ -910,6 +952,7 @@
 
 /* Scoped Reduced Motion (preserves .universe-scene) */
 @media (prefers-reduced-motion: reduce) {
+  .story-feature-placeholder .atlas-skeleton,
   .story-origin-card,
   .wiki-candidate-card,
   .story-compile-fill,
@@ -991,6 +1034,14 @@
 .story-role-option input:checked + .story-role-portrait {
   border-color: var(--accent);
 }
+@media (prefers-reduced-motion: no-preference) {
+  .story-role-portrait {
+    transition: transform var(--atlas-press) var(--atlas-ease), border-color var(--atlas-press) var(--atlas-ease);
+  }
+  .story-role-option input:checked + .story-role-portrait {
+    transform: scale(1.06);
+  }
+}
 .story-role-option:has(input:focus-visible) {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
@@ -1018,5 +1069,43 @@
     max-width: 280px;
     max-height: 185px;
     object-position: center 24%;
+  }
+}
+
+/* Use the same hero geometry while the default catalog is pending. */
+.story-feature-placeholder .story-feature-copy {
+  display: grid;
+  width: 100%;
+  gap: 1rem;
+}
+.story-feature-placeholder .atlas-skeleton:nth-child(1) { width: 55%; height: 2.5rem; }
+.story-feature-placeholder .atlas-skeleton:nth-child(2) { width: 85%; height: 1rem; }
+.story-feature-placeholder .atlas-skeleton:nth-child(3) { width: 8rem; height: 2.5rem; border-radius: 2rem; }
+@media (prefers-reduced-motion: no-preference) {
+  @keyframes story-results-enter {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  .story-results, a.story-feature {
+    animation: story-results-enter var(--atlas-panel) var(--atlas-ease);
+  }
+}
+@media (max-width: 768px) {
+  [data-discover-mode="stories"] .universe-searchbar .search-controls {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  [data-discover-mode="stories"] .search-controls .search-box {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+  [data-discover-mode="stories"] .search-controls > a {
+    justify-content: center;
+    min-width: 0;
+    min-height: 44px;
+    padding-inline: .5rem;
+    gap: .375rem;
+    white-space: normal;
+    text-align: center;
   }
 }

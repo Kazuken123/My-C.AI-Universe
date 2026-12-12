@@ -352,3 +352,19 @@
   }
 }
 
+
+/* Native fragment links move focus to the editor and preview without a JS scroll. */
+@media (max-width: 1023px) {
+  :is(#studio-fields, #studio-preview):focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 4px;
+  }
+}
+@media (max-width: 1023px) and (prefers-reduced-motion: no-preference) {
+  :is(#studio-fields, #studio-preview):target:focus > :first-child {
+    animation: studio-arrival 220ms ease-out;
+  }
+}
+@keyframes studio-arrival {
+  from { box-shadow: 0 0 0 3px var(--accent); }
+}

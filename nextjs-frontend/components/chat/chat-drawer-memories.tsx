@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   X,
   BookOpen,
@@ -17,6 +17,7 @@ import type { CharacterMemory } from '@/types/memory';
 import { api } from '@/lib/api';
 import { getErrorMessage } from '@/lib/client-resilience';
 import { cn } from '@/lib/utils';
+import { ChatDrawer } from './chat-drawer';
 
 export interface ChatDrawerMemoriesProps {
   isOpen: boolean;
@@ -101,28 +102,8 @@ export function ChatDrawerMemories({
 
   const pinnedMessages = (session?.messages || []).filter((m) => m.isPinned);
 
-  const dialogRef = useRef<HTMLDialogElement>(null);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (isOpen && !dialog.open) dialog.showModal();
-    if (!isOpen && dialog.open) dialog.close();
-    return () => {
-      if (dialog.open) dialog.close();
-    };
-  }, [isOpen]);
-
   return (
-      <dialog
-        ref={dialogRef}
-        aria-labelledby="chat-memories-title"
-        onCancel={event => {
-          event.preventDefault();
-          onClose();
-        }}
-        className="atlas-chat-dialog"
-      >
+      <ChatDrawer open={isOpen} onClose={onClose} aria-labelledby="chat-memories-title">
         {/* Drawer Header */}
         <div className="flex items-center justify-between border-b border-border-hairline p-4">
           <div className="flex items-center gap-2">
@@ -252,7 +233,7 @@ export function ChatDrawerMemories({
                       <button
                         type="button"
                         onClick={() => handleDeleteMemory(mem.id)}
-                        className="opacity-0 group-hover:opacity-100 text-text-muted hover:text-rose-400 p-1 shrink-0 transition-opacity"
+                        className="atlas-drawer-action text-text-muted hover:text-rose-400"
                         title="Delete memory"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -360,6 +341,6 @@ export function ChatDrawerMemories({
             </div>
           )}
         </div>
-      </dialog>
+      </ChatDrawer>
   );
 }

@@ -115,7 +115,7 @@ export const ChatInput = React.memo(function ChatInput({
             ) : (
               <Send className="h-3.5 w-3.5" aria-hidden="true" />
             )}
-            <span>{isContinueMode ? 'Continue' : 'Send'}</span>
+            <span key={isContinueMode ? 'continue' : 'send'}>{isContinueMode ? 'Continue' : 'Send'}</span>
           </button>
         </div>
 

@@ -207,6 +207,9 @@ function loadTsxModule(relPath, customMocks = {}) {
     if (specifier === '@/lib/utils') {
       return { cn: (...args) => args.filter(Boolean).join(' ') };
     }
+    if (specifier === '@/components/chat/reply-take') {
+      return loadTsxModule('components/chat/reply-take.tsx');
+    }
     if (specifier === '@/lib/character-utils') {
       return { resolveAvatarUrl: (url) => url || '/avatar.png' };
     }

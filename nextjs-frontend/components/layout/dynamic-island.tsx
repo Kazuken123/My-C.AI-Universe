@@ -21,9 +21,9 @@ export function DynamicIsland() {
         <textarea className="spark-prompt" id="spark-prompt" data-spark-prompt rows={4} maxLength={1000} defaultValue={'*Rain taps against the window of the last cafe still open. There is only one free seat, across from you.* "Mind if I stay until the storm passes?"'} />
         <div className="spark-draft-tools"><button type="button" data-spark-reroll><RefreshCw size={14} aria-hidden="true" />Another idea</button><button type="button" data-spark-copy><Copy size={14} aria-hidden="true" />Copy</button></div>
         <label className="spark-label" htmlFor="spark-character">Who is in this scene?</label>
-        <select className="spark-character" id="spark-character" data-spark-character aria-describedby="spark-status" defaultValue=""><option value="">Loading characters...</option></select>
-        <p className="spark-status" id="spark-status" data-spark-status role="status" aria-live="polite">Choose a character from the catalogue.</p>
-        <a className="spark-start" data-spark-start href="#character-roster"><span>Browse characters</span><ArrowUpRight size={16} aria-hidden="true" /></a>
+        <select className="spark-character" id="spark-character" data-spark-character aria-describedby="spark-status" defaultValue="" disabled><option value="">Loading characters...</option></select>
+        <p className="spark-status" id="spark-status" data-spark-status role="status" aria-live="polite">Waiting for the character catalogue...</p>
+        <a className="spark-start" data-spark-start href="#character-roster" aria-disabled="false"><span>Browse characters</span><ArrowUpRight size={16} aria-hidden="true" /></a>
         <p className="spark-footnote">Opens as a draft. You choose when to send.</p>
       </div>
     </div>

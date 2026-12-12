@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   X,
   History,
@@ -14,6 +14,7 @@ import type { ChatSessionSummary } from '@/types/chat';
 import { api } from '@/lib/api';
 import { formatRelativeTime } from '@/lib/chat-utils';
 import { cn } from '@/lib/utils';
+import { ChatDrawer } from './chat-drawer';
 
 export interface ChatDrawerHistoryProps {
   isOpen: boolean;
@@ -76,28 +77,8 @@ export function ChatDrawerHistory({
   };
 
 
-  const dialogRef = useRef<HTMLDialogElement>(null);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (isOpen && !dialog.open) dialog.showModal();
-    if (!isOpen && dialog.open) dialog.close();
-    return () => {
-      if (dialog.open) dialog.close();
-    };
-  }, [isOpen]);
-
   return (
-      <dialog
-        ref={dialogRef}
-        aria-labelledby="chat-history-title"
-        onCancel={event => {
-          event.preventDefault();
-          onClose();
-        }}
-        className="atlas-chat-dialog"
-      >
+      <ChatDrawer open={isOpen} onClose={onClose} aria-labelledby="chat-history-title">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-border-hairline p-4">
           <div className="flex items-center gap-2">
@@ -157,7 +138,7 @@ export function ChatDrawerHistory({
                 <div
                   key={sess.id}
                   className={cn(
-                    'group rounded-xl border p-3.5 transition-all text-xs space-y-2',
+                    'rounded-xl border p-3.5 transition-colors text-xs space-y-2',
                     isActive
                       ? 'border-accent bg-accent/10 shadow-sm'
                       : 'border-border-hairline bg-white/[0.02] hover:border-border-subtle hover:bg-white/[0.04]'
@@ -172,8 +153,8 @@ export function ChatDrawerHistory({
                       type="button"
                       disabled={pending}
                       onClick={(e) => handleDelete(e, sess.id)}
-                      className="opacity-0 group-hover:opacity-100 text-text-muted hover:text-rose-400 p-0.5 transition-opacity"
-                      aria-label="Delete chat"
+                      className="atlas-drawer-action text-text-muted hover:text-rose-400"
+                      aria-label={`Delete ${sess.title || 'conversation'}`}
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -198,6 +179,6 @@ export function ChatDrawerHistory({
             })
           )}
         </div>
-      </dialog>
+      </ChatDrawer>
   );
 }

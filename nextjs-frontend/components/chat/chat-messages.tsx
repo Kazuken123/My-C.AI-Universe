@@ -18,6 +18,7 @@ import { getInitials, stripStreamingRelState } from '@/lib/chat-utils';
 import type { StreamingBufferStore } from '@/lib/streaming-buffer-store';
 import { resolveCharacterExpressionAvatar } from '../../../shared/domain/character-expressions.js';
 import { cn } from '@/lib/utils';
+import { ReplyTake } from '@/components/chat/reply-take';
 
 export interface ChatMessagesProps {
   character: Character;
@@ -266,7 +267,9 @@ export const ChatMessageRow = React.memo(function ChatMessageRow({
           </div>
         ) : (
           <div className="relative rounded-2xl border border-ai-bubble-border bg-ai-bubble px-4 py-3 text-text-primary shadow-sm">
-            <FormattedRoleplayText text={displayContent} />
+            <ReplyTake index={variantIndex}>
+              <FormattedRoleplayText text={displayContent} />
+            </ReplyTake>
           </div>
         )}
 

@@ -183,7 +183,7 @@ export const StorySlashBar = React.memo(function StorySlashBar({
             data-mode={value.trim() ? 'send' : 'continue'}
             title={value.trim() ? 'Send Action' : 'Continue Scene'}
           >
-            <span>{isStreaming ? 'Streaming...' : value.trim() ? 'Send' : 'Continue'}</span>
+            <span key={value.trim() ? 'send' : 'continue'}>{isStreaming ? 'Streaming...' : value.trim() ? 'Send' : 'Continue'}</span>
           </button>
         </form>
       </div>

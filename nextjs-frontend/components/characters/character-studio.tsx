@@ -407,7 +407,7 @@ export function CharacterStudio() {
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 items-start">
-        <form id="studio-fields" onSubmit={handleSubmit} className="lg:col-span-2 space-y-6">
+        <form id="studio-fields" tabIndex={-1} aria-label="Character editor" onSubmit={handleSubmit} className="lg:col-span-2 space-y-6">
           <DoubleBezel coreClassName="p-6 space-y-4">
             <h2 className="font-display text-base font-bold text-text-primary border-b border-border-hairline pb-2">
               Identity

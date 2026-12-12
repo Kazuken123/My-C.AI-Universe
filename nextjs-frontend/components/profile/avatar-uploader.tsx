@@ -24,6 +24,14 @@ export function AvatarUploader({
   className,
 }: AvatarUploaderProps) {
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const cropDialog = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const dialog = cropDialog.current;
+    if (!isModalOpen || !dialog) return;
+    dialog.showModal();
+    return () => dialog.close();
+  }, [isModalOpen]);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
 
@@ -330,7 +338,7 @@ export function AvatarUploader({
         <span className="font-mono text-[11px] uppercase tracking-wider text-text-muted">
           Quick Preset Avatars
         </span>
-        <div className="flex flex-wrap gap-2 pt-1">
+        <div className="grid grid-cols-4 gap-2 pt-1 sm:grid-cols-8">
           {PRESET_AVATARS.map((emoji) => {
             const isSelected = currentAvatar === emoji;
             return (
@@ -340,7 +348,7 @@ export function AvatarUploader({
                 onClick={() => onAvatarChange(emoji)}
                 disabled={disabled}
                 className={cn(
-                  'flex h-10 w-10 items-center justify-center rounded-xl border text-xl transition-all duration-200 cursor-pointer',
+                  'flex h-10 w-full items-center justify-center rounded-xl border text-xl motion-safe:transition-[transform,background-color,border-color,box-shadow] motion-safe:duration-150 cursor-pointer',
                   isSelected
                     ? 'border-accent bg-accent/20 scale-105 shadow-accent-glow'
                     : 'border-border-hairline bg-core hover:border-border-subtle hover:bg-white/5 hover:scale-105'
@@ -356,10 +364,15 @@ export function AvatarUploader({
 
       {/* Interactive Cropper Modal */}
       {isModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4 transition-opacity animate-in fade-in"
-          role="dialog"
-          aria-modal="true"
+        <dialog
+          ref={cropDialog}
+          aria-label="Adjust Avatar Framing"
+          className="m-auto w-full max-w-lg max-h-[94dvh] overflow-y-auto bg-transparent p-3 text-text-primary backdrop:bg-black/80 backdrop:backdrop-blur-md"
+          onCancel={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            handleCloseModal();
+          }}
         >
           <div className="w-full max-w-lg">
             <DoubleBezel coreClassName="p-6 space-y-5">
@@ -542,7 +555,7 @@ export function AvatarUploader({
               </div>
             </DoubleBezel>
           </div>
-        </div>
+        </dialog>
       )}
     </div>
   );

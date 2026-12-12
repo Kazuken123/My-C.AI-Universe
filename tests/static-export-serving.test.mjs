@@ -58,6 +58,7 @@ test('Express serves a Next.js static export with clean URLs, aliases, 404 page,
     assert.match(home.csp, /https:\/\/cdn\.fontshare\.com/);
 
     assert.equal((await page('/stories')).body, '<html>Stories Page</html>');
+    assert.equal((await page('/story')).body, '<html>Stories Page</html>');
     assert.equal((await page('/stories?id=oshi-no-ko')).body, '<html>Stories Page</html>');
     assert.equal((await page('/stories/create')).body, '<html>Story Create Page</html>');
     assert.equal((await page('/chat?id=kana')).body, '<html>Chat Page</html>');

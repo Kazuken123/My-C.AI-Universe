@@ -63,3 +63,16 @@
     width: min(40%, 235px);
   }
 }
+
+/* Keep the disk visible beyond the copy, including in the poster fallback. */
+.universe-hero .orbit-hero-copy::before {
+  content: '';
+  position: absolute;
+  inset: -8% -24% -14% -25%;
+  z-index: -1;
+  pointer-events: none;
+  background: radial-gradient(ellipse 50% 50%, #050610d9 22%, #050610b8 59%, transparent);
+}
+.universe-hero .orbit-description,
+.universe-hero .universe-hero-note { color: #d7ddf0; }
+.universe-hero .btn-ghost { color: #f4f1ff; }

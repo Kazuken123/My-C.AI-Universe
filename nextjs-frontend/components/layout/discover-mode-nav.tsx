@@ -149,14 +149,8 @@ export function DiscoverModeNav({ active }: { active: DiscoverMode }) {
     target: DiscoverMode,
     href: string
   ) => {
-    if (target === active) {
-      event.preventDefault();
-      return;
-    }
-    recordDiscoverTransition(active, target);
-    setDisplayMode(target);
-
     if (
+      event.defaultPrevented ||
       event.metaKey ||
       event.ctrlKey ||
       event.shiftKey ||
@@ -167,6 +161,10 @@ export function DiscoverModeNav({ active }: { active: DiscoverMode }) {
     }
 
     event.preventDefault();
+    if (target === active) return;
+
+    recordDiscoverTransition(active, target);
+    setDisplayMode(target);
     const container = navRef.current?.closest('.content-container');
     if (container) {
       container.setAttribute('data-leave-dir', target === 'stories' ? 'to-left' : 'to-right');

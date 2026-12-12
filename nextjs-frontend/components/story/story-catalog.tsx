@@ -32,6 +32,7 @@ export function StoryCatalog() {
   const requestId = useRef(0);
 
   const [stories, setStories] = useState<StorySummaryWithLike[]>([]);
+  const [result, setResult] = useState<{ id: number; filtered: boolean } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
@@ -57,8 +58,10 @@ export function StoryCatalog() {
       });
       if (req !== requestId.current) return;
       setStories(Array.isArray(res?.stories) ? res.stories : []);
+      setResult({ id: req, filtered: Boolean(search.trim() || originFilter !== 'all') });
     } catch (err: unknown) {
       if (req !== requestId.current) return;
+      setResult(null);
       setError(err instanceof Error ? err.message : 'Could not load story worlds.');
     } finally {
       if (req === requestId.current) setLoading(false);
@@ -122,9 +125,11 @@ export function StoryCatalog() {
     }
   };
 
-  const hasFilters = Boolean(search.trim() || originFilter !== 'all');
+  // Keep the last settled layout through debounce and in-flight searches.
+  const hasFilters = result?.filtered ?? Boolean(search.trim() || originFilter !== 'all');
+  const showFeature = !hasFilters && sort === 'popular' && !error;
 
-  const featured = !hasFilters && sort === 'popular' && !loading && !error
+  const featured = showFeature
     ? stories.find(story => story.id === 'oshi-no-ko')
     : undefined;
   const gridStories = sortStoryCatalog(stories, sort);
@@ -152,7 +157,7 @@ export function StoryCatalog() {
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               aria-label="Search stories"
-              placeholder="Search wiki universes, original worlds, cast..."
+              placeholder="Search worlds and cast…"
               autoComplete="off"
             />
             <kbd className="search-kbd">/</kbd>
@@ -171,6 +176,15 @@ export function StoryCatalog() {
         </div>
       </header>
 
+      {showFeature && loading && !result && (
+        <div className="story-feature story-feature-placeholder" aria-hidden="true">
+          <div className="story-feature-copy">
+            <span className="atlas-skeleton" />
+            <span className="atlas-skeleton" />
+            <span className="atlas-skeleton" />
+          </div>
+        </div>
+      )}
       {featured && (
         <Link href={storyLobbyHref(featured.id)} className="story-feature">
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -189,7 +203,7 @@ export function StoryCatalog() {
               Interactive Ensemble Story Worlds
             </h1>
             <p className="view-subtitle" role="status" style={{ margin: 0 }}>
-              {loading
+              {loading && !result
                 ? 'Loading story worlds...'
                 : error
                   ? 'Story directory temporarily unavailable.'
@@ -236,7 +250,7 @@ export function StoryCatalog() {
           </div>
         </div>
 
-        {loading ? (
+        {loading && !result ? (
           <div className="bento-character-grid">
             {Array.from({ length: 6 }, (_, idx) => (
               <div className="bento-cell" key={idx}>
@@ -265,7 +279,7 @@ export function StoryCatalog() {
             </button>
           </div>
         ) : stories.length === 0 ? (
-          <div className="orbit-state">
+          <div className="orbit-state story-results" key={result?.id} aria-busy={loading}>
             <h3>{hasFilters ? 'No matching story worlds found.' : 'Be the first to author a Story World.'}</h3>
             <p>
               {hasFilters
@@ -292,7 +306,7 @@ export function StoryCatalog() {
             </div>
           </div>
         ) : (
-          <div className="bento-character-grid">
+          <div className="bento-character-grid story-results" key={result?.id} aria-busy={loading}>
             {gridStories.map((story) => {
               const isWiki = story.originType === 'wiki';
               const safeCover = safeImageSrc(story.coverImage, '/favicon.svg');

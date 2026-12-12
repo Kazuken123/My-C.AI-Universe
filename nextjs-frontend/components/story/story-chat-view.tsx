@@ -39,6 +39,7 @@ import { StoryHud } from './story-hud';
 import { MultiSpeakerContent } from './multi-speaker-content';
 import { StorySlashBar } from './story-slash-bar';
 import { StoryDrawer } from './story-drawer';
+import { ReplyTake } from '@/components/chat/reply-take';
 import { safeStoryImgSrc } from './story-studio-editors';
 
 export interface StoryChatViewProps {
@@ -97,7 +98,7 @@ export const StoryMessageRow = React.memo(function StoryMessageRow({
 
   if (isUser) {
     return (
-      <div className="flex justify-end gap-3 group">
+      <div data-turn-id={msg.id} className="flex justify-end gap-3 group">
         <div className="flex flex-col items-end max-w-xl space-y-1">
           <span className="font-mono text-[11px] text-text-muted px-1">{userPersonaName}</span>
           {isEditing ? (
@@ -189,12 +190,14 @@ export const StoryMessageRow = React.memo(function StoryMessageRow({
           </div>
         ) : (
           <div className="relative rounded-2xl border border-ai-bubble-border bg-ai-bubble px-4 py-3 text-text-primary shadow-sm w-full">
-            <MultiSpeakerContent
-              text={displayText}
-              story={story}
-              directorBeat={msg.metadata?.directorBeat || null}
-              storyState={storyState}
-            />
+            <ReplyTake index={variantIndex}>
+              <MultiSpeakerContent
+                text={displayText}
+                story={story}
+                directorBeat={msg.metadata?.directorBeat || null}
+                storyState={storyState}
+              />
+            </ReplyTake>
           </div>
         )}
 

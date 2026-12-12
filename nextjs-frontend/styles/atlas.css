@@ -204,30 +204,30 @@
     transform: translate3d(36px, 0, 0) scale(0.988);
   }
 }
-.content-container[data-enter-dir="from-right"] > :not(nav.atlas-discover-mode-toggle) {
+.content-container[data-enter-dir="from-right"] > :not(nav.atlas-discover-mode-toggle, .discover-spark-dock) {
   animation: discoverEnterFromRight 380ms cubic-bezier(0.22, 1, 0.36, 1) backwards !important;
   animation-timeline: auto !important;
 }
-.content-container[data-enter-dir="from-left"] > :not(nav.atlas-discover-mode-toggle) {
+.content-container[data-enter-dir="from-left"] > :not(nav.atlas-discover-mode-toggle, .discover-spark-dock) {
   animation: discoverEnterFromLeft 380ms cubic-bezier(0.22, 1, 0.36, 1) backwards !important;
   animation-timeline: auto !important;
 }
-.content-container[data-leave-dir="to-left"] > :not(nav.atlas-discover-mode-toggle) {
+.content-container[data-leave-dir="to-left"] > :not(nav.atlas-discover-mode-toggle, .discover-spark-dock) {
   animation: discoverLeaveToLeft 170ms cubic-bezier(0.22, 1, 0.36, 1) forwards !important;
   animation-timeline: auto !important;
   pointer-events: none;
 }
-.content-container[data-leave-dir="to-right"] > :not(nav.atlas-discover-mode-toggle) {
+.content-container[data-leave-dir="to-right"] > :not(nav.atlas-discover-mode-toggle, .discover-spark-dock) {
   animation: discoverLeaveToRight 170ms cubic-bezier(0.22, 1, 0.36, 1) forwards !important;
   animation-timeline: auto !important;
   pointer-events: none;
 }
-.content-container[data-enter-dir="from-right"] > :not(nav.atlas-discover-mode-toggle):nth-child(3),
-.content-container[data-enter-dir="from-left"] > :not(nav.atlas-discover-mode-toggle):nth-child(3) {
+.content-container[data-enter-dir="from-right"] > :not(nav.atlas-discover-mode-toggle, .discover-spark-dock):nth-child(3),
+.content-container[data-enter-dir="from-left"] > :not(nav.atlas-discover-mode-toggle, .discover-spark-dock):nth-child(3) {
   animation-delay: 45ms;
 }
-.content-container[data-enter-dir="from-right"] > :not(nav.atlas-discover-mode-toggle):nth-child(4),
-.content-container[data-enter-dir="from-left"] > :not(nav.atlas-discover-mode-toggle):nth-child(4) {
+.content-container[data-enter-dir="from-right"] > :not(nav.atlas-discover-mode-toggle, .discover-spark-dock):nth-child(4),
+.content-container[data-enter-dir="from-left"] > :not(nav.atlas-discover-mode-toggle, .discover-spark-dock):nth-child(4) {
   animation-delay: 90ms;
 }
 .discover-create-story-btn {
@@ -647,35 +647,45 @@
 .settings-modal-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 1200;
+  margin: 0;
+  border: 0;
+  width: 100%;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
   background: rgba(5, 7, 16, 0.76);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
-  display: flex;
   align-items: center;
   justify-content: center;
   padding: 20px;
-  animation: settingsFadeIn 160ms ease-out;
+  opacity: 0;
+  transition: opacity var(--atlas-press) var(--atlas-ease),
+    display var(--atlas-press) allow-discrete, overlay var(--atlas-press) allow-discrete;
 }
 
-.settings-modal-backdrop[hidden] {
-  display: none !important;
+.settings-modal-backdrop[open] {
+  display: flex;
+  opacity: 1;
+}
+
+.settings-modal-backdrop::backdrop {
+  background: transparent;
+}
+
+html:has(.settings-modal-backdrop[open]) {
+  overflow: hidden;
+}
+
+@starting-style {
+  .settings-modal-backdrop[open] {
+    opacity: 0;
+  }
 }
 
 @keyframes settingsFadeIn {
   from { opacity: 0; }
   to { opacity: 1; }
-}
-
-@keyframes settingsDialogIn {
-  from {
-    opacity: 0;
-    transform: translateY(10px) scale(0.98);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
 }
 
 .settings-modal-dialog {
@@ -689,7 +699,37 @@
   box-shadow: 0 28px 80px rgba(0, 0, 0, 0.75), inset 0 1px 0 rgba(255, 255, 255, 0.08);
   overflow: hidden;
   color: var(--text-primary, #f5f3ff);
-  animation: settingsDialogIn 180ms var(--atlas-ease, cubic-bezier(0.22, 0.75, 0.22, 1));
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .settings-modal-dialog {
+    transition: transform var(--atlas-press) var(--atlas-ease);
+  }
+
+  .settings-modal-backdrop:not([open]) .settings-modal-dialog {
+    transform: translateY(10px) scale(.98);
+  }
+
+  @starting-style {
+    .settings-modal-backdrop[open] .settings-modal-dialog {
+      transform: translateY(10px) scale(.98);
+    }
+  }
+
+  .settings-modal-panel {
+    animation: settingsFadeIn var(--atlas-press) var(--atlas-ease);
+  }
+}
+
+.settings-modal-dialog > form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.settings-modal-dialog :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .settings-modal-header {
@@ -795,6 +835,8 @@
 .settings-modal-body {
   padding: 18px 20px;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  min-height: 0;
   flex: 1 1 auto;
   display: flex;
   flex-direction: column;
@@ -863,34 +905,6 @@
   min-width: 0;
   display: flex;
   gap: 8px;
-}
-
-.settings-modal-presets {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 8px;
-}
-
-.settings-modal-preset-btn {
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.045);
-  border: 1px solid var(--border-hairline);
-  color: var(--text-primary);
-  font-size: 1rem;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
-}
-
-.settings-modal-preset-btn:hover {
-  background: rgba(255, 255, 255, 0.12);
-  border-color: rgba(255, 255, 255, 0.28);
-  transform: scale(1.06);
 }
 
 .settings-modal-grid {
@@ -997,12 +1011,20 @@
 
 @media (max-width: 640px) {
   .settings-modal-backdrop {
-    padding: 10px;
+    padding: max(10px, var(--safe-top)) 10px max(10px, var(--safe-bottom));
     align-items: flex-end;
   }
   .settings-modal-dialog {
-    max-height: 90dvh;
+    max-height: min(90dvh, 100%);
     border-radius: 16px 16px 12px 12px;
+  }
+  .settings-modal-tabs,
+  .settings-modal-body,
+  .settings-modal-footer {
+    padding-inline: 14px;
+  }
+  .settings-modal-tab {
+    padding-inline: 8px;
   }
   .settings-modal-grid {
     grid-template-columns: 1fr;
@@ -1016,6 +1038,17 @@
   }
   .settings-modal-footer-actions {
     justify-content: flex-end;
+  }
+}
+
+@media (max-height: 480px) {
+  .settings-modal-dialog {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .settings-modal-dialog > form,
+  .settings-modal-body {
+    flex-shrink: 0;
   }
 }
 

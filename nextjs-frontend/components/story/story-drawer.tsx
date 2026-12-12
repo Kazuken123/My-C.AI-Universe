@@ -7,6 +7,7 @@ import type { ChatSession } from '@/types/chat';
 import { api } from '@/lib/api';
 import { storyLobbyHref } from '@/lib/routes';
 import { useAuth } from '@/context/auth-context';
+import { ChatDrawer } from '../chat/chat-drawer';
 import { safeStoryImgSrc } from './story-studio-editors';
 
 export interface StoryDrawerProps {
@@ -34,8 +35,8 @@ export function StoryDrawer({
   const [loadingMemories, setLoadingMemories] = useState(false);
 
   useEffect(() => {
-    setTab(initialTab);
-  }, [initialTab]);
+    if (open) setTab(initialTab);
+  }, [open, initialTab]);
 
   useEffect(() => {
     if (!open || !session?.id) return;
@@ -56,8 +57,6 @@ export function StoryDrawer({
       active = false;
     };
   }, [open, session?.id, session?.messages?.length]);
-
-  if (!open) return null;
 
   const st: Partial<StoryNarrativeState> = storyState || session?.narrativeState?.story || {};
   const cast = Array.isArray(story.cast) ? story.cast : [];
@@ -95,15 +94,10 @@ export function StoryDrawer({
     .reverse();
 
   return (
-    <div
-      style={{ position: 'fixed', inset: 0, zIndex: 50, background: 'rgb(4 7 15 / 55%)' }}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <aside
-        className="atlas-chat-dialog"
-        style={{ display: 'flex', flexDirection: 'column', height: '100dvh', padding: '1rem' }}
+      <ChatDrawer
+        open={open}
+        onClose={onClose}
+        className="story-inspector-drawer"
         aria-label="Story World Inspector"
       >
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '.85rem' }}>
@@ -365,7 +359,6 @@ export function StoryDrawer({
             </div>
           )}
         </div>
-      </aside>
-    </div>
+      </ChatDrawer>
   );
 }

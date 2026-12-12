@@ -20,11 +20,7 @@ export function OrbitHero() {
         <div className="orbit-art universe-art" aria-hidden="true">
           <div ref={sceneRef} className="universe-scene">
             <div className="universe-fallback">
-              <span className="universe-fallback-nebula" />
-              <span className="universe-fallback-galaxy" />
-              <span className="universe-fallback-core" />
-              <span className="universe-fallback-world" />
-              <span className="universe-fallback-horizon" />
+              <video muted loop playsInline preload="none" />
             </div>
             <canvas className="universe-canvas" aria-hidden="true" />
           </div>

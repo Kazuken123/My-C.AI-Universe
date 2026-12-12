@@ -3,6 +3,37 @@
    Double-Bezel Chassis, Concentric Monograms & Two-Column Studio Layout
    ============================================================================ */
 
+.persona-notification {
+  bottom: max(24px, calc(var(--mobile-bottom-nav-height) + 14px));
+  right: max(16px, var(--safe-right));
+  max-width: min(26rem, calc(100% - 32px - var(--safe-left) - var(--safe-right)));
+  overflow-wrap: anywhere;
+}
+
+.persona-notification:not([hidden]) {
+  display: flex;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .persona-notification {
+    transition: opacity var(--atlas-panel) ease, transform var(--atlas-panel) var(--atlas-ease),
+      display var(--atlas-panel) allow-discrete;
+  }
+
+  .persona-notification[hidden] {
+    opacity: 0;
+    transform: translateY(8px);
+    pointer-events: none;
+  }
+
+  @starting-style {
+    .persona-notification:not([hidden]) {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+  }
+}
+
 .personas-grid-layout {
   display: grid;
   grid-template-columns: 1.15fr 0.85fr;

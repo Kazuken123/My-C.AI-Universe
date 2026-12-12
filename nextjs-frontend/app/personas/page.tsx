@@ -25,18 +25,22 @@ export default function PersonasPage() {
   const [loadError, setLoadError] = useState(false);
   const [updatingDefaultId, setUpdatingDefaultId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+  const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string; visible: boolean } | null>(null);
 
   const showToast = useCallback((message: string, type: 'success' | 'error' = 'success') => {
-    setToast({ message, type });
+    setToast({ message, type, visible: true });
+  }, []);
+
+  const dismissToast = useCallback(() => {
+    setToast(current => current && { ...current, visible: false });
   }, []);
 
   // Auto-dismiss toast after 4s
   useEffect(() => {
-    if (!toast) return;
-    const timer = setTimeout(() => setToast(null), 4000);
+    if (!toast?.visible) return;
+    const timer = setTimeout(dismissToast, 4000);
     return () => clearTimeout(timer);
-  }, [toast]);
+  }, [toast, dismissToast]);
 
   const loadPersonas = useCallback(async (silent = false) => {
     const request = ++requestVersion.current;
@@ -109,12 +113,13 @@ export default function PersonasPage() {
   const activePersona = personas.find((p) => p.isDefault);
 
   return (
-    <div className="content-container atlas-workspace space-y-8">
+    <div className="content-container atlas-workspace flex flex-col gap-8">
       {/* Toast Notification Banner */}
       {toast && (
         <div
           role="status"
-          className="fixed bottom-6 right-6 z-50 flex items-center gap-3 rounded-xl border border-border-hairline bg-core-elevated p-4 shadow-2xl backdrop-blur-xl animate-in slide-in-from-bottom-5 duration-200"
+          hidden={!toast.visible}
+          className="persona-notification fixed z-50 items-center gap-3 rounded-xl border border-border-hairline bg-core-elevated pl-4 pr-2 py-2 shadow-2xl backdrop-blur-xl"
         >
           {toast.type === 'success' ? (
             <CheckCircle2 className="h-5 w-5 text-emerald-400 shrink-0" />
@@ -126,8 +131,8 @@ export default function PersonasPage() {
           </span>
           <button
             type="button"
-            onClick={() => setToast(null)}
-            className="text-text-muted hover:text-text-primary transition-colors cursor-pointer"
+            onClick={dismissToast}
+            className="grid h-10 w-10 shrink-0 place-items-center text-text-muted hover:text-text-primary transition-colors cursor-pointer"
             aria-label="Close notification"
           >
             <X className="h-4 w-4" />

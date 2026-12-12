@@ -8,6 +8,7 @@ import {
   VolumeX,
   BookOpen,
   History,
+  Heart,
   Cpu,
   UserCheck,
   Mic,
@@ -103,10 +104,10 @@ export const ChatHeader = React.memo(function ChatHeader({
   const portraitSrc = resolveAvatarUrl(resolveCharacterExpressionAvatar(character, mood) || character.avatar, character.name);
 
   return (
-    <header className="sticky top-0 z-30 border-b border-border-hairline bg-rail/90 backdrop-blur-xl px-4 py-2.5">
+    <header className="atlas-character-header sticky top-0 z-30 border-b border-border-hairline bg-rail/90 backdrop-blur-xl px-4 py-2.5">
       <div className="flex items-center justify-between gap-3">
         {/* Left: Back & Avatar & Info */}
-        <div className="flex items-center gap-3 min-w-0">
+        <div className="flex flex-1 items-center gap-3 min-w-0">
           <Link
             href="/"
             className="icon-btn h-8 w-8 text-text-muted hover:text-text-primary shrink-0"
@@ -152,10 +153,12 @@ export const ChatHeader = React.memo(function ChatHeader({
           <button
             type="button"
             onClick={onOpenRelationshipModal}
-            className="group flex items-center gap-2 rounded-full border border-border-subtle bg-white/[0.04] px-3 py-1.5 text-xs transition-colors hover:border-accent/40 hover:bg-white/[0.08] cursor-pointer"
+            className="atlas-relationship-trigger group flex items-center gap-2 rounded-full border border-border-subtle bg-white/[0.04] px-3 py-1.5 text-xs transition-colors hover:border-accent/40 hover:bg-white/[0.08] cursor-pointer"
+            aria-label={`Relationship: ${stage}, affinity ${affinityVal}, mood ${mood}`}
             title="Psychological Relationship Dynamics (Click to Direct / Inspect)"
           >
-            <span className="font-mono font-bold text-accent text-[11px]">
+            <Heart className="atlas-relationship-icon" size={16} aria-hidden="true" />
+            <span className="atlas-relationship-stage font-mono font-bold text-accent text-[11px]">
               {stage}
             </span>
             <span className="rounded-full bg-accent/15 px-1.5 py-0.5 font-mono text-[10px] text-accent">

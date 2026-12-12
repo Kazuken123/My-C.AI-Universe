@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
+import { DynamicIsland } from '@/components/layout/dynamic-island';
 import { DiscoverModeNav } from '@/components/layout/discover-mode-nav';
 import {
   consumeDiscoverTransition,
@@ -22,7 +23,7 @@ function transitionCatalog(update: () => void) {
   else update();
 }
 
-export function CharacterCatalog() {
+export function CharacterCatalog({ showSceneSpark = false }: { showSceneSpark?: boolean }) {
   const searchInputRef = useRef<HTMLInputElement>(null);
   const requestId = useRef(0);
   const [characters, setCharacters] = useState<Character[]>([]);
@@ -94,11 +95,12 @@ export function CharacterCatalog() {
         <div className="search-controls" style={{ gap: '10px', flexWrap: 'wrap' }}>
           <div className="search-box">
             <i className="ph-light ph-magnifying-glass search-icon" aria-hidden="true" />
-            <input ref={searchInputRef} type="search" id="discoverSearch" value={search} onChange={event => setSearch(event.target.value)} aria-label="Search characters" placeholder="Search characters, worlds, stories..." autoComplete="off" />
+            <input ref={searchInputRef} type="search" id="discoverSearch" value={search} onChange={event => setSearch(event.target.value)} aria-label="Search characters" placeholder="Search characters…" autoComplete="off" />
             <kbd className="search-kbd">/</kbd>
           </div>
         </div>
       </header>
+      {showSceneSpark && <div className="island-dock discover-spark-dock"><DynamicIsland /></div>}
       {!hasFilters && <OrbitHero />}
       <section className="section-block orbit-roster" id="character-roster" aria-labelledby="roster-heading">
         <div className="orbit-section-heading">

@@ -832,7 +832,8 @@ test('Slice 5: HTTP /api/stories* CRUD, draft privacy/RBAC, likes, session creat
     const anonAdminRes = await originalFetch(`${baseUrl}/admin`, { redirect: 'manual' });
     assert.equal(anonAdminRes.status, 302);
     assert.equal(anonAdminRes.headers.get('location'), '/');
-    const missingRouteRes = await originalFetch(`${baseUrl}/story`);
+    // /story is a catalog alias when a static export is installed.
+    const missingRouteRes = await originalFetch(`${baseUrl}/missing-story-page`);
     assert.equal(missingRouteRes.status, 404);
   } finally {
     globalThis.fetch = originalFetch;

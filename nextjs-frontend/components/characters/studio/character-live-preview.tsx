@@ -38,7 +38,7 @@ export function CharacterLivePreview({
   relationshipDynamic,
 }: CharacterLivePreviewProps) {
   return (
-    <div id="studio-preview" tabIndex={-1} className="lg:sticky top-6 space-y-4">
+    <div id="studio-preview" tabIndex={-1} role="region" aria-label="Character preview" className="lg:sticky top-6 space-y-4">
       <div className="flex items-center justify-between px-1">
         <span className="font-mono text-xs font-semibold uppercase tracking-wider text-text-muted">
           Character preview

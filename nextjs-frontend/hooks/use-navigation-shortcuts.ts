@@ -18,7 +18,7 @@ export function useNavigationShortcuts({ onToggleSidebar }: NavigationShortcutsO
         activeEl instanceof HTMLTextAreaElement ||
         (activeEl as HTMLElement)?.isContentEditable;
 
-      if (isInputFocused) return;
+      if (isInputFocused || activeEl?.closest('dialog[open]')) return;
 
       if (e.key === '1') {
         e.preventDefault();

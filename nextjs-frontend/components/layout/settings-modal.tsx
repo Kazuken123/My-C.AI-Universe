@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useAuth } from '@/context/auth-context';
@@ -8,8 +8,6 @@ import { api } from '@/lib/api';
 import { AvatarUploader } from '@/components/profile/avatar-uploader';
 import { cn } from '@/lib/utils';
 import type { UserPersona } from '@/types/persona';
-
-const AVATAR_PRESETS = ['👤', '🚀', '🌟', '🛡️', '⚔️', '🎭', '🧙', '🐺'];
 
 export interface SettingsModalProps {
   isOpen: boolean;
@@ -20,6 +18,7 @@ export interface SettingsModalProps {
 export function SettingsModal({ isOpen, onClose, onSaved }: SettingsModalProps) {
   const pathname = usePathname();
   const { user, updateProfile, refreshUser } = useAuth();
+  const dialogRef = useRef<HTMLDialogElement>(null);
 
   const [activeTab, setActiveTab] = useState<'account' | 'persona'>('account');
   const [displayName, setDisplayName] = useState('');
@@ -72,18 +71,11 @@ export function SettingsModal({ isOpen, onClose, onSaved }: SettingsModalProps) 
   }, [isOpen, user]);
 
   useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, onClose]);
-
-  if (!isOpen) return null;
+    const dialog = dialogRef.current;
+    if (!isOpen || !dialog) return;
+    dialog.showModal();
+    return () => dialog.close();
+  }, [isOpen]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -151,20 +143,22 @@ export function SettingsModal({ isOpen, onClose, onSaved }: SettingsModalProps) 
   };
 
   return (
-    <div
+    <dialog
+      ref={dialogRef}
       id="globalSettingsModal"
       className="settings-modal-backdrop"
-      role="presentation"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="settingsModalTitle"
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div
-        className="settings-modal-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="settingsModalTitle"
-      >
+      <div className="settings-modal-dialog">
         <header className="settings-modal-header">
           <div className="settings-modal-title-group">
             <span className="settings-modal-icon" aria-hidden="true">
@@ -207,11 +201,27 @@ export function SettingsModal({ isOpen, onClose, onSaved }: SettingsModalProps) 
           </div>
         ) : (
           <>
-            <div className="settings-modal-tabs" role="tablist" aria-label="Settings sections">
+            <div
+              className="settings-modal-tabs"
+              role="tablist"
+              aria-label="Settings sections"
+              onKeyDown={(event) => {
+                if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+                event.preventDefault();
+                const tabs = event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+                const first = event.key === 'Home' || (event.key !== 'End' && activeTab === 'persona');
+                const next = tabs[first ? 0 : 1];
+                next.focus();
+                next.click();
+              }}
+            >
               <button
                 type="button"
+                id="settingsAccountTab"
                 className={cn('settings-modal-tab', activeTab === 'account' && 'active')}
                 role="tab"
+                aria-controls="settingsPanel"
+                tabIndex={activeTab === 'account' ? 0 : -1}
                 aria-selected={activeTab === 'account'}
                 onClick={() => setActiveTab('account')}
               >
@@ -220,8 +230,11 @@ export function SettingsModal({ isOpen, onClose, onSaved }: SettingsModalProps) 
               </button>
               <button
                 type="button"
+                id="settingsPersonaTab"
                 className={cn('settings-modal-tab', activeTab === 'persona' && 'active')}
                 role="tab"
+                aria-controls="settingsPanel"
+                tabIndex={activeTab === 'persona' ? 0 : -1}
                 aria-selected={activeTab === 'persona'}
                 onClick={() => setActiveTab('persona')}
               >
@@ -231,7 +244,13 @@ export function SettingsModal({ isOpen, onClose, onSaved }: SettingsModalProps) 
             </div>
 
             <form onSubmit={handleSubmit} noValidate>
-              <div className="settings-modal-body">
+              <div
+                className="settings-modal-body"
+                key={activeTab}
+                id="settingsPanel"
+                role="tabpanel"
+                aria-labelledby={activeTab === 'account' ? 'settingsAccountTab' : 'settingsPersonaTab'}
+              >
                 {alertMsg && (
                   <div className={cn('settings-modal-alert', alertType)} role="alert">
                     {alertMsg}
@@ -247,18 +266,6 @@ export function SettingsModal({ isOpen, onClose, onSaved }: SettingsModalProps) 
                         onAvatarChange={setAvatar}
                         disabled={isSaving}
                       />
-                      <div className="settings-modal-presets">
-                        {AVATAR_PRESETS.map((emoji) => (
-                          <button
-                            key={emoji}
-                            type="button"
-                            className="settings-modal-preset-btn"
-                            onClick={() => setAvatar(emoji)}
-                          >
-                            {emoji}
-                          </button>
-                        ))}
-                      </div>
                     </div>
 
                     <div className="settings-modal-grid">
@@ -373,6 +380,6 @@ export function SettingsModal({ isOpen, onClose, onSaved }: SettingsModalProps) 
           </>
         )}
       </div>
-    </div>
+    </dialog>
   );
 }

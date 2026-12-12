@@ -37,6 +37,57 @@
   opacity: 1;
 }
 
+.atlas-turn-actions {
+  flex-wrap: wrap;
+}
+
+.atlas-chat-transcript .group > div:has(.atlas-turn-actions) {
+  min-width: 0;
+}
+
+.atlas-relationship-icon {
+  display: none;
+}
+
+.atlas-relationship-stage {
+  max-width: 11rem;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 640px) {
+  .atlas-character-header {
+    padding-inline: 10px;
+  }
+
+  .atlas-character-header > div,
+  .atlas-character-header > div > div {
+    gap: 6px;
+  }
+
+  .atlas-relationship-trigger {
+    padding-inline: 8px;
+    min-height: 34px;
+    gap: 4px;
+  }
+
+  .atlas-relationship-trigger > :is(.atlas-relationship-stage, .sm\:inline, .sm\:block) {
+    display: none;
+  }
+
+  .atlas-relationship-icon {
+    display: block;
+    color: var(--accent);
+  }
+}
+
+@media (max-width: 360px) {
+  .atlas-relationship-trigger > span {
+    display: none;
+  }
+}
+
 .atlas-chat-load-header,
 .atlas-chat-load-composer,
 .atlas-chat-load-turn {
@@ -268,6 +319,11 @@
   .atlas-chat-reader .atlas-turn-actions {
     opacity: 1;
   }
+  .atlas-turn-actions button {
+    min-height: 32px;
+    min-width: 28px;
+    justify-content: center;
+  }
 }
 
 @media (max-width: 540px) {
@@ -305,6 +361,101 @@
   background: rgb(4 7 15 / 55%);
 }
 
+.story-inspector-drawer {
+  padding: 1rem;
+}
+
+.atlas-drawer-action {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: .5rem;
+}
+
+.atlas-drawer-action:is(:hover, :focus-visible) {
+  background: rgb(255 255 255 / 7%);
+}
+
+.atlas-take {
+  position: relative;
+  overflow: clip;
+}
+
+.atlas-take-outgoing {
+  display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .atlas-chat-dialog,
+  .atlas-chat-dialog::backdrop {
+    opacity: 0;
+    transition: opacity var(--atlas-panel) ease, transform var(--atlas-panel) var(--atlas-ease),
+      display var(--atlas-panel) allow-discrete, overlay var(--atlas-panel) allow-discrete;
+  }
+
+  .atlas-chat-dialog:not([open]) {
+    transform: translateX(28px);
+    pointer-events: none;
+  }
+
+  .atlas-chat-dialog[open],
+  .atlas-chat-dialog[open]::backdrop {
+    opacity: 1;
+  }
+
+  @starting-style {
+    .atlas-chat-dialog[open] {
+      transform: translateX(28px);
+      opacity: 0;
+    }
+    .atlas-chat-dialog[open]::backdrop {
+      opacity: 0;
+    }
+  }
+
+  .atlas-chat-transcript [data-turn-id^="temp_user_"] {
+    animation: atlas-send-in 180ms var(--atlas-ease);
+  }
+
+  .atlas-take[data-direction="next"] { --take-offset: 8px; }
+  .atlas-take[data-direction="previous"] { --take-offset: -8px; }
+
+  .atlas-take-outgoing {
+    display: block;
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    animation: atlas-take-out var(--atlas-press) ease both;
+  }
+
+  .atlas-take[data-direction] .atlas-take-current {
+    animation: atlas-take-in var(--atlas-press) var(--atlas-ease);
+  }
+
+  .atlas-composer-submit {
+    transition: color var(--atlas-press) ease, background-color var(--atlas-press) ease,
+      border-color var(--atlas-press) ease;
+  }
+
+  .atlas-composer-submit > span:first-of-type {
+    animation: atlas-send-in var(--atlas-press) var(--atlas-ease);
+  }
+}
+
+@keyframes atlas-send-in {
+  from { opacity: 0; transform: translateY(5px); }
+}
+
+@keyframes atlas-take-in {
+  from { opacity: 0; transform: translateX(var(--take-offset)); }
+}
+
+@keyframes atlas-take-out {
+  to { opacity: 0; transform: translateX(calc(-1 * var(--take-offset))); }
+}
+
 .atlas-older-turns {
   display: flex;
   justify-content: center;
@@ -324,7 +475,7 @@
   height: 100%;
 }
 
-@media (max-width: 768px) {
+@media (max-width: 1024px) {
   body:has(.main-workspace > .atlas-chat-reader) .mobile-header,
   body:has(.main-workspace > .atlas-chat-reader) .mobile-bottom-nav {
     display: none !important;

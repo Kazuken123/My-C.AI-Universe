@@ -8,8 +8,21 @@ import { SettingsModal } from '@/components/layout/settings-modal';
 import { useNavigationShortcuts } from '@/hooks/use-navigation-shortcuts';
 import { cn } from '@/lib/utils';
 
+const mobileDestinations = [
+  { page: 'discover', label: 'Discover', href: '/', icon: 'ph-compass' },
+  { page: 'create', label: 'Studio', href: '/create', icon: 'ph-sparkle' },
+  { page: 'chats', label: 'Chats', href: '/chats', icon: 'ph-chats-circle' },
+  { page: 'personas', label: 'Personas', href: '/personas', icon: 'ph-identification-card' },
+];
+
 export function ShellLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const activeDestination = mobileDestinations.findIndex(({ href }) => {
+    if (href === '/create') return ['/create', '/characters/create', '/stories/create'].includes(pathname);
+    if (href === '/') return ['/', '/characters', '/stories'].includes(pathname) ||
+      (pathname.startsWith('/stories/') && pathname !== '/stories/create');
+    return pathname === href;
+  });
   const isStandaloneAuth =
     pathname?.startsWith('/auth') ||
     pathname?.startsWith('/reset-password') ||
@@ -156,22 +169,23 @@ export function ShellLayout({ children }: { children: React.ReactNode }) {
 
       {/* Mobile Bottom Navigation Dock */}
       <nav className="mobile-bottom-nav" aria-label="Mobile Navigation">
-        <Link href="/" className={cn('mobile-nav-tab', pathname === '/' && 'active')} data-page="discover">
-          <i className="ph-light ph-compass" />
-          <span>Discover</span>
-        </Link>
-        <Link href="/create" className={cn('mobile-nav-tab', pathname.startsWith('/create') && 'active')} data-page="create">
-          <i className="ph-light ph-sparkle" />
-          <span>Studio</span>
-        </Link>
-        <Link href="/chats" className={cn('mobile-nav-tab', pathname.startsWith('/chats') && 'active')} data-page="chats">
-          <i className="ph-light ph-chats-circle" />
-          <span>Chats</span>
-        </Link>
-        <Link href="/personas" className={cn('mobile-nav-tab', pathname.startsWith('/personas') && 'active')} data-page="personas">
-          <i className="ph-light ph-identification-card" />
-          <span>Personas</span>
-        </Link>
+        <span
+          className="mobile-nav-indicator"
+          aria-hidden="true"
+          style={{ transform: `translateX(${Math.max(0, activeDestination) * 100}%)`, opacity: activeDestination < 0 ? 0 : 1 }}
+        />
+        {mobileDestinations.map(({ page, label, href, icon }, index) => (
+          <Link
+            key={page}
+            href={href}
+            className={cn('mobile-nav-tab', activeDestination === index && 'active')}
+            aria-current={activeDestination === index ? 'page' : undefined}
+            data-page={page}
+          >
+            <i className={cn('ph-light', icon)} aria-hidden="true" />
+            <span>{label}</span>
+          </Link>
+        ))}
         <button
           type="button"
           className="mobile-nav-tab"
