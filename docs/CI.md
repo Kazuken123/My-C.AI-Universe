@@ -99,23 +99,50 @@ After deployment, check that `/robots.txt` points to the same origin as
 
 
 Only a push to main can request deployment, after all backend and frontend
-checks pass. The existing RENDER_DEPLOY_HOOK repository secret is used;
-no live AI, email, or database secrets are required by the test jobs.
+checks pass. Render hosting settings are codified in the root `render.yaml`
+Blueprint (`buildCommand: npm ci && npm run build:web`, `startCommand: npm start`,
+`healthCheckPath: /healthz`, and `autoDeploy: false`), replacing the legacy
+implicit `postinstall` build hook.
 
-If the hook is absent, the workflow explicitly records that no deployment was
-requested. It does not infer Render dashboard settings or claim auto-deployment.
-The job checks that main has not advanced and sends the tested commit SHA as
-Render's ref parameter. Requests are serialized. A successful hook response
-means Render accepted the request; the workflow does not poll runtime health
-or certify a successful rollout.
+The existing `RENDER_DEPLOY_HOOK` repository secret triggers the rollout without
+requiring broad Render account credentials (such as `RENDER_API_KEY`); no live
+AI, email, or database secrets are required by the test jobs.
+
+If `RENDER_DEPLOY_HOOK` is absent, the workflow explicitly records that no
+deployment was requested. It does not infer Render dashboard settings or claim
+auto-deployment. When configured, the job verifies that `main` has not advanced,
+sends the tested commit SHA as Render's `ref` parameter (with requests
+serialized under the `render-production` concurrency group), and then runs
+post-deploy HTTP smoke probes against the `RENDER_PUBLIC_URL` repository
+variable:
+
+- Poll `GET /healthz` (zero-DB liveness probe) until it returns HTTP `200` with
+  `commit` equal to `GITHUB_SHA` (read from `RENDER_GIT_COMMIT` on Render).
+- Verify `GET /api/health` returns HTTP `200` with `"status": "healthy"`.
+- Verify `GET /` returns HTTP `200` with a `text/html` `Content-Type` header so
+  missing static exports fail the deploy job immediately.
+
+If the `RENDER_PUBLIC_URL` repository variable is unset, the workflow skips the
+post-deploy HTTP probes cleanly and records a notice in the job summary.
 
 Render documents that deploying a specific commit via a hook disables its
-automatic deploys. With the hook configured, this workflow becomes the deploy
-trigger. See https://render.com/docs/deploys and
-https://render.com/docs/deploy-hooks before configuring the hook.
+automatic deploys. With `autoDeploy: false` in `render.yaml` and the hook
+configured, this workflow becomes the single deploy trigger. See
+https://render.com/docs/deploys and https://render.com/docs/deploy-hooks before
+configuring the hook.
 
-GitHub Actions are pinned to verified release commit SHAs. The current versions
-are noted beside each action for intentional future updates.
+## Workflow supply-chain security
+
+- GitHub Actions are pinned to verified release commit SHAs. The current
+  versions are noted beside each action for intentional future updates.
+- All `actions/checkout` steps across workflows (including
+  `.github/workflows/strix-security.yml`) set `persist-credentials: false` so
+  workflow tokens are not persisted in `.git/config`.
+- Third-party CLI binaries installed in CI must never be piped directly from
+  unverified remote URLs into a shell (`curl ... | bash`). Release artifacts
+  (such as Strix in `.github/workflows/strix-security.yml`) must be pinned to an
+  exact version and verified against a committed SHA-256 checksum
+  (`sha256sum --check --strict`) before extraction or execution.
 
 GitHub-managed CodeQL runs appear separately in Actions. They are security
 analysis, not duplicate application test jobs, and this workflow does not

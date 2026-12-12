@@ -262,12 +262,51 @@ test('Express serves discovery endpoints (robots.txt, sitemap.xml, llms.txt, llm
   }
 });
 
-test('Render postinstall builds the static frontend only on Render and can be skipped', async () => {
-  const { shouldBuildFrontend } = await import('../scripts/render-postinstall.mjs');
-  assert.equal(shouldBuildFrontend({}), false);
-  assert.equal(shouldBuildFrontend({ CI: 'true' }), false);
-  assert.equal(shouldBuildFrontend({ RENDER: 'true' }), true);
-  assert.equal(shouldBuildFrontend({ RENDER: 'true', SKIP_FRONTEND_BUILD: '1' }), false);
+test('GET /healthz returns RENDER_GIT_COMMIT when set or null when unset', async () => {
+  const { createApp } = await import('../backend/app.js');
+  const prevCommit = process.env.RENDER_GIT_COMMIT;
+  const appServer = createApp({ staticWebDir: null });
+  const srv = appServer.start(0);
+  try {
+    if (!srv.listening) await once(srv, 'listening');
+    const base = `http://127.0.0.1:${srv.address().port}`;
+
+    delete process.env.RENDER_GIT_COMMIT;
+    const unsetRes = await fetch(`${base}/healthz`);
+    assert.equal(unsetRes.status, 200);
+    const unsetBody = await unsetRes.json();
+    assert.equal(unsetBody.status, 'ok');
+    assert.equal(unsetBody.commit, null);
+
+    process.env.RENDER_GIT_COMMIT = '0123456789abcdef0123456789abcdef01234567';
+    const setRes = await fetch(`${base}/healthz`);
+    assert.equal(setRes.status, 200);
+    const setBody = await setRes.json();
+    assert.equal(setBody.status, 'ok');
+    assert.equal(setBody.commit, '0123456789abcdef0123456789abcdef01234567');
+  } finally {
+    if (prevCommit === undefined) {
+      delete process.env.RENDER_GIT_COMMIT;
+    } else {
+      process.env.RENDER_GIT_COMMIT = prevCommit;
+    }
+    srv.closeAllConnections?.();
+    await appServer.stop();
+  }
+});
+
+test('Render Blueprint and root package.json use explicit build:web instead of postinstall', () => {
+  const rootDir = path.resolve(import.meta.dirname, '..');
+  const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8'));
+  assert.equal(pkg.scripts.postinstall, undefined);
+  assert.match(pkg.scripts['build:web'] || '', /npm --prefix nextjs-frontend ci --include=dev && npm --prefix nextjs-frontend run build:app/);
+  assert.equal(fs.existsSync(path.join(rootDir, 'scripts', 'render-postinstall.mjs')), false);
+
+  const renderYaml = fs.readFileSync(path.join(rootDir, 'render.yaml'), 'utf8');
+  assert.match(renderYaml, /buildCommand:\s*npm ci && npm run build:web/);
+  assert.match(renderYaml, /startCommand:\s*npm start/);
+  assert.match(renderYaml, /healthCheckPath:\s*\/healthz/);
+  assert.match(renderYaml, /autoDeploy:\s*false/);
 });
 
 function walkFiles(dir, predicate, results = []) {

@@ -6,8 +6,7 @@
   "type": "module",
   "scripts": {
     "start": "node server.js",
-    "postinstall": "node scripts/render-postinstall.mjs",
-    "build:web": "npm --prefix nextjs-frontend ci && npm --prefix nextjs-frontend run build:app",
+    "build:web": "npm --prefix nextjs-frontend ci --include=dev && npm --prefix nextjs-frontend run build:app",
     "test": "node scripts/run-tests.js",
     "db:init": "node scripts/init-database.js",
     "db:turso:push": "node scripts/migrate-to-turso.js",
