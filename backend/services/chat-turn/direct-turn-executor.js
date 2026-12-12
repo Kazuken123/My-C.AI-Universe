@@ -3,8 +3,8 @@ import { enforceProviderAccess } from '../../ai/index.js';
 import { resolveStoredProviderName, resolveProviderForCharacter } from '../../ai/providerSelection.js';
 import { ValidationError, NotFoundError } from '../../core/errors.js';
 import { backgroundTaskRegistry } from '../../core/background-tasks.js';
+import { createStreamSanitizer, extractAndStripStateTag } from '../../core/llm-state-tags.js';
 import { withSpan, OpenInferenceSpanKind, SemanticConventions } from '../../core/tracing.js';
-import { createStreamSanitizer } from '../relationship.service.js';
 import { snapshot } from '../../models/ChatSession.js';
 import { tryHandleCharacterSlashCommand } from './slash-commands.js';
 import {
@@ -137,7 +137,7 @@ ${existingVariants.length > 0 ? `- Do NOT repeat previous takes:\n${existingVari
     reply = await pipeline.ai.chat(character.toJSON(), precedingUserMsg, historyBeforeLastModel, regenOptions);
   }
 
-  const { cleanText } = pipeline.relationshipService.extractAndStripStateTag(reply);
+  const { cleanText } = extractAndStripStateTag(reply);
   if (!cleanText.trim()) throw new Error('Empty character response');
 
   const newVar = targetModelMsg.addVariant(cleanText);
@@ -397,7 +397,7 @@ Rules:
 - Do not repeat your previous words. Only speak and act as ${character.name}.`;
 
     const rawReply = await pipeline.ai.chat(character.toJSON(), continuationPrompt, effectiveHistory, aiOptions);
-    const { cleanText, thought } = pipeline.relationshipService.extractAndStripStateTag(rawReply);
+    const { cleanText, thought } = extractAndStripStateTag(rawReply);
 
     if (!cleanText.trim()) throw new Error('Empty character response');
 
@@ -467,14 +467,14 @@ Rules:
       console.warn('[CHAT PIPELINE] Streaming fallback:', streamErr.message);
       if (fullReply) throw streamErr;
       fullReply = await pipeline.ai.chat(character.toJSON(), trimmedMessage, effectiveHistory, aiOptions);
-      const { cleanText: fallbackClean } = pipeline.relationshipService.extractAndStripStateTag(fullReply);
+      const { cleanText: fallbackClean } = extractAndStripStateTag(fullReply);
       onToken?.(fallbackClean);
     }
   } else {
     fullReply = await pipeline.ai.chat(character.toJSON(), trimmedMessage, effectiveHistory, aiOptions);
   }
 
-  const { cleanText, thought } = pipeline.relationshipService.extractAndStripStateTag(fullReply);
+  const { cleanText, thought } = extractAndStripStateTag(fullReply);
   if (!cleanText.trim()) throw new Error('Empty character response');
 
   const userMsgObj = session.addMessage({ role: 'user', content: trimmedMessage });

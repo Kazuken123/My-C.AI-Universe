@@ -3,11 +3,13 @@ import {
   RelationshipService,
   STAGE_GATES,
   PERSONA_RECEPTIVITY,
-  computeContextualAffinityDelta,
   computeContextualProgression,
-  isPassiveOrMaintenanceTurn,
-  createStreamTailFilter
+  isPassiveOrMaintenanceTurn
 } from '../backend/services/relationship.service.js';
+import {
+  createStreamTailFilter,
+  extractAndStripStateTag
+} from '../backend/core/llm-state-tags.js';
 import { stripStreamingRelState } from '../shared/domain/text-sanitize.js';
 import { ChatSession } from '../backend/models/ChatSession.js';
 import { Character } from '../backend/models/Character.js';
@@ -46,7 +48,7 @@ const gojoChar = new Character({
 Kana Arima: "Idiot..."
 [[REL_STATE: {"intent": "stage_maintenance", "userEffort": "none", "contextStakes": "mundane", "affinityDelta": 3, "trustDelta": 2, "strainDelta": 0, "mood": "Flustered"}]]`;
 
-  const { cleanText, llmState } = relService.extractAndStripStateTag(rawOutput);
+  const { cleanText, llmState } = extractAndStripStateTag(rawOutput);
   assert.ok(!cleanText.includes('[[REL_STATE'), 'Clean text must have state tag stripped');
   assert.equal(llmState.intent, 'stage_maintenance', 'Must extract intent');
   assert.equal(llmState.userEffort, 'none', 'Must extract userEffort');
@@ -60,7 +62,7 @@ Kana Arima: "Idiot..."
 // =========================================================================
 {
   // User says passive small talk while Kana takes care of them
-  const delta = computeContextualAffinityDelta({
+  const { affinityDelta: delta } = computeContextualProgression({
     characterId: kanaChar.id,
     currentAffinity: 65,
     relState: {
@@ -81,7 +83,7 @@ Kana Arima: "Idiot..."
 // =========================================================================
 {
   // Passive 3-word message with low effort
-  const passiveDelta = computeContextualAffinityDelta({
+  const { affinityDelta: passiveDelta } = computeContextualProgression({
     characterId: kanaChar.id,
     currentAffinity: 62,
     relState: {
@@ -95,7 +97,7 @@ Kana Arima: "Idiot..."
   assert.equal(passiveDelta, 0, 'Passive short small-talk without asterisks must yield 0 delta');
 
   // Short 4-word message with meaningful physical action
-  const actionDelta = computeContextualAffinityDelta({
+  const { affinityDelta: actionDelta } = computeContextualProgression({
     characterId: kanaChar.id,
     currentAffinity: 62,
     relState: {
@@ -115,7 +117,7 @@ Kana Arima: "Idiot..."
 // =========================================================================
 {
   // At Crush +72, normal meaningful gesture cannot exceed ceiling of +73
-  const deltaAt72 = computeContextualAffinityDelta({
+  const { affinityDelta: deltaAt72 } = computeContextualProgression({
     characterId: kanaChar.id,
     currentAffinity: 72,
     relState: {
@@ -129,7 +131,7 @@ Kana Arima: "Idiot..."
   assert.equal(deltaAt72, 1, 'At affinity 72, delta must clamp to +1 to not exceed ceiling of 73');
 
   // At Crush +73, non-milestone gesture yields 0
-  const deltaAt73 = computeContextualAffinityDelta({
+  const { affinityDelta: deltaAt73 } = computeContextualProgression({
     characterId: kanaChar.id,
     currentAffinity: 73,
     relState: {
@@ -149,7 +151,7 @@ Kana Arima: "Idiot..."
 // =========================================================================
 {
   // Milestone breakthrough (explicit earnest confession at high intimacy)
-  const milestoneDelta = computeContextualAffinityDelta({
+  const { affinityDelta: milestoneDelta } = computeContextualProgression({
     characterId: kanaChar.id,
     currentAffinity: 73,
     relState: {
@@ -167,7 +169,7 @@ Kana Arima: "Idiot..."
 }
 
 // =========================================================================
-// Test 6: evaluateTurn Integration with Anti-Inflation
+// Test 6: evaluateAppraisal Integration with Anti-Inflation
 // =========================================================================
 {
   const session = new ChatSession({
@@ -181,12 +183,11 @@ Kana Arima: "Idiot..."
   });
 
   // Turn: Kana buys buns, user says "Thanks"
-  const turnResult = relService.evaluateTurn({
+  const turnResult = relService.evaluateAppraisal({
     userText: 'Thanks, Kana.',
-    aiText: '*Kana hands you a warm bun with a shy smile.* Kana Arima: "Eat up, idiot."',
     session,
     character: kanaChar,
-    llmState: {
+    appraisal: {
       intent: 'stage_maintenance',
       userEffort: 'none',
       contextStakes: 'shared_moment',
@@ -200,7 +201,7 @@ Kana Arima: "Idiot..."
   assert.equal(turnResult.affinity, 65, 'Affinity must remain 65 (0 gain on maintenance turn)');
   assert.equal(turnResult.relationshipStage, 'Crush / Infatuated', 'Stage must remain Crush / Infatuated');
   assert.equal(turnResult.relationshipMood, 'Flustered', 'Mood updates to Flustered');
-  console.log('✅ 6. evaluateTurn Integration: Convenience store scene preserves Crush 65 without inflating');
+  console.log('✅ 6. evaluateAppraisal Integration: Convenience store scene preserves Crush 65 without inflating');
 }
 
 // =========================================================================
@@ -265,7 +266,7 @@ Kana Arima: "Idiot..."
 // Test 9: Deadlock Fix: Stranger (14) -> Acquaintance (15) with low effort
 // =========================================================================
 {
-  const strangerDelta = computeContextualAffinityDelta({
+  const { affinityDelta: strangerDelta } = computeContextualProgression({
     characterId: kanaChar.id,
     currentAffinity: 14,
     currentTrust: 14,
@@ -401,7 +402,7 @@ Kana Arima: "Idiot..."
 }
 
 // =========================================================================
-// Test 14: evaluateTurn Bug 4 Fix: Trust delta preserved when affinity capped
+// Test 14: evaluateAppraisal Bug 4 Fix: Trust delta preserved when affinity capped
 // =========================================================================
 {
   const ceilingSession = new ChatSession({
@@ -414,12 +415,11 @@ Kana Arima: "Idiot..."
     relationshipMood: 'Warm'
   });
 
-  const turn = relService.evaluateTurn({
+  const turn = relService.evaluateAppraisal({
     userText: 'I will stand by your side and support your rehearsal tonight, Kana.',
-    aiText: '*Kana smiles softly, blushing.* Kana Arima: "Thank you... you really mean that, do you not?"',
     session: ceilingSession,
     character: kanaChar,
-    llmState: {
+    appraisal: {
       intent: 'affection_or_support',
       userEffort: 'meaningful',
       contextStakes: 'shared_moment',
@@ -432,7 +432,7 @@ Kana Arima: "Idiot..."
 
   assert.equal(turn.affinity, 73, 'Affinity capped at 73 without milestone breakthrough');
   assert.ok(turn.trust > ceilingSession.trust, 'Trust must NOT be zeroed out when affinity is capped at ceiling');
-  console.log('✅ 14. evaluateTurn Bug 4 Fix: Trust delta preserved when affinity is capped by ceiling');
+  console.log('✅ 14. evaluateAppraisal Bug 4 Fix: Trust delta preserved when affinity is capped by ceiling');
 }
 
 // =========================================================================
@@ -489,12 +489,11 @@ Kana Arima: "Idiot..."
     relationshipMood: 'Calm'
   });
 
-  const insultTurn = relService.evaluateTurn({
+  const insultTurn = relService.evaluateAppraisal({
     userText: 'I hate you.',
-    aiText: 'Kana Arima: "What is wrong with you?!"',
     session: insultSession,
     character: kanaChar,
-    llmState: {
+    appraisal: {
       intent: 'hostile_or_betrayal',
       userEffort: 'low',
       contextStakes: 'shared_moment',

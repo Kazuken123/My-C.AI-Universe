@@ -1,5 +1,5 @@
 import { aiGateway } from '../ai/index.js';
-import { relationshipService } from './relationship.service.js';
+import { extractAndStripStateTag } from '../core/llm-state-tags.js';
 import { mergeCanonOverrides, formatCanonOverrideLine } from '../ai/prompt/ensemble-prompt.js';
 import { withSpan, OpenInferenceSpanKind, SemanticConventions } from '../core/tracing.js';
 
@@ -884,7 +884,7 @@ export class StoryDirectorService {
     const rosterByName = new Map(npcRoster.map(c => [String(c.name).toLowerCase().trim(), c]));
     const loreById = new Map((Array.isArray(story?.lorebooks) ? story.lorebooks : []).map(l => [String(l.id), l]));
 
-    const { cleanText, storyState: parsedState, thought } = relationshipService.extractAndStripStateTag(rawReply);
+    const { cleanText, storyState: parsedState, thought } = extractAndStripStateTag(rawReply);
 
     if (parsedState && typeof parsedState === 'object') {
       if (typeof parsedState.location === 'string' && parsedState.location.trim()) {

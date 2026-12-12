@@ -16,7 +16,7 @@ import {
   buildVariationNote
 } from './prompt/characterPrompt.js';
 import { compileStorySystemPrompt, buildStoryDepth0Anchor } from './prompt/ensemble-prompt.js';
-import { findBalancedJsonEnd, stripStateTags } from '../services/relationship.service.js';
+import { findBalancedJsonEnd, stripStateTags } from '../core/llm-state-tags.js';
 import { buildResponseAlternativesNote } from './prompt/responseAlternatives.js';
 import {
   withSpan,
