@@ -1,3 +1,5 @@
+import '@/app/dashboard.css';
+import '@/app/atlas-scene.css';
 import './loading.css';
 
 export default function DiscoverLoading() {

@@ -427,8 +427,11 @@
   font-size: 0.9rem;
 }
 
-.admin-empty-state i {
+.admin-empty-state i,
+.admin-empty-state svg {
   font-size: 2.2rem;
   margin-bottom: 0.5rem;
   display: block;
+  margin-left: auto;
+  margin-right: auto;
 }

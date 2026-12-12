@@ -3,6 +3,22 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import {
+  PanelLeft,
+  X,
+  ArrowUpRight,
+  Compass,
+  BookOpen,
+  Sparkles,
+  MessagesSquare,
+  Contact2,
+  ShieldCheck,
+  Search,
+  ChevronsUpDown,
+  LogOut,
+  UserCircle,
+  Settings,
+} from 'lucide-react';
 import { DynamicIsland } from './dynamic-island';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/context/auth-context';
@@ -115,7 +131,7 @@ export function Sidebar({
               title={isCollapsed ? 'Expand Sidebar ([)' : 'Collapse Sidebar ([)'}
               onClick={onToggleCollapse}
             >
-              <i className="ph-light ph-sidebar-simple" />
+              <PanelLeft size="1em" strokeWidth={1.6} aria-hidden="true" />
             </button>
             <button
               className="icon-btn mobile-sidebar-close"
@@ -124,7 +140,7 @@ export function Sidebar({
               aria-label="Close Navigation Menu"
               onClick={onMobileClose}
             >
-              <i className="ph-light ph-x" />
+              <X size="1em" strokeWidth={1.6} aria-hidden="true" />
             </button>
           </div>
         </div>
@@ -141,7 +157,7 @@ export function Sidebar({
         <Link href="/create" onClick={onMobileClose} className="btn-island btn-island-full" aria-label="Create a character">
           <span>New Character</span>
           <span className="btn-island-icon" aria-hidden="true">
-            <i className="ph-light ph-arrow-up-right" />
+            <ArrowUpRight size="1em" strokeWidth={1.6} />
           </span>
         </Link>
       </div>
@@ -162,7 +178,7 @@ export function Sidebar({
           aria-current={pathname === '/' ? 'page' : undefined}
           data-page="discover"
         >
-          <i className="ph-light ph-compass" />
+          <Compass size="1em" strokeWidth={1.6} aria-hidden="true" />
           <span>Discover</span>
           <kbd className="nav-kbd">1</kbd>
         </Link>
@@ -180,7 +196,7 @@ export function Sidebar({
           aria-current={pathname.startsWith('/stories') ? 'page' : undefined}
           data-page="stories"
         >
-          <i className="ph-light ph-book-open-text" />
+          <BookOpen size="1em" strokeWidth={1.6} aria-hidden="true" />
           <span>Stories</span>
         </Link>
         <Link
@@ -191,7 +207,7 @@ export function Sidebar({
           aria-label="Studio"
           data-page="create"
         >
-          <i className="ph-light ph-sparkle" />
+          <Sparkles size="1em" strokeWidth={1.6} aria-hidden="true" />
           <span>Studio</span>
           <kbd className="nav-kbd">2</kbd>
         </Link>
@@ -203,7 +219,7 @@ export function Sidebar({
           aria-label="Chats"
           data-page="chats"
         >
-          <i className="ph-light ph-chats-circle" />
+          <MessagesSquare size="1em" strokeWidth={1.6} aria-hidden="true" />
           <span>Chats</span>
           <kbd className="nav-kbd">3</kbd>
         </Link>
@@ -215,7 +231,7 @@ export function Sidebar({
           aria-label="Personas"
           data-page="personas"
         >
-          <i className="ph-light ph-identification-card" />
+          <Contact2 size="1em" strokeWidth={1.6} aria-hidden="true" />
           <span>Personas</span>
           <kbd className="nav-kbd">4</kbd>
         </Link>
@@ -228,7 +244,7 @@ export function Sidebar({
             aria-label="Admin SOC"
             data-page="admin"
           >
-            <i className="ph-light ph-shield-check" />
+            <ShieldCheck size="1em" strokeWidth={1.6} aria-hidden="true" />
             <span>Admin SOC</span>
           </Link>
         )}
@@ -251,7 +267,7 @@ export function Sidebar({
 
       {user && sessions.length > 0 && (
         <div className="sidebar-storylines-search" id="sidebar-storylines-search">
-          <i className="ph-light ph-magnifying-glass sidebar-storylines-search-icon" aria-hidden="true" />
+          <Search className="sidebar-storylines-search-icon" size="1em" strokeWidth={1.6} aria-hidden="true" />
           <input
             type="search"
             id="sidebar-storylines-filter"
@@ -274,7 +290,7 @@ export function Sidebar({
               aria-label="Clear filter"
               onClick={() => setStorylineFilter('')}
             >
-              <i className="ph-light ph-x" />
+              <X size="1em" strokeWidth={1.6} aria-hidden="true" />
             </button>
           )}
         </div>
@@ -424,7 +440,7 @@ export function Sidebar({
                       @{user.username}
                     </span>
                   </div>
-                  <i className="ph-light ph-caret-up-down persona-caret" aria-hidden="true" />
+                  <ChevronsUpDown className="persona-caret" size="1em" strokeWidth={1.6} aria-hidden="true" />
                 </Link>
                 <button
                   className="icon-btn auth-signout-btn"
@@ -434,7 +450,7 @@ export function Sidebar({
                   aria-label="Sign out"
                   onClick={() => logout()}
                 >
-                  <i className="ph-light ph-sign-out" />
+                  <LogOut size="1em" strokeWidth={1.6} aria-hidden="true" />
                 </button>
               </div>
             </div>
@@ -448,7 +464,7 @@ export function Sidebar({
               >
                 <span>Sign In / Register</span>
                 <span className="btn-island-icon" aria-hidden="true">
-                  <i className="ph-light ph-user-circle" />
+                  <UserCircle size="1em" strokeWidth={1.6} />
                 </span>
               </Link>
             </div>
@@ -466,7 +482,7 @@ export function Sidebar({
               onOpenSettings?.();
             }}
           >
-            <i className="ph-light ph-gear" />
+            <Settings size="1em" strokeWidth={1.6} aria-hidden="true" />
             <span>Settings</span>
           </button>
         </div>

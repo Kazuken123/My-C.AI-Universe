@@ -2,6 +2,8 @@
 
 import React, { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
+import { Search, ListFilter } from 'lucide-react';
+import '@/app/dashboard.css';
 import { DiscoverModeNav } from '@/components/layout/discover-mode-nav';
 import {
   consumeDiscoverTransition,
@@ -93,7 +95,7 @@ export function CharacterCatalog() {
         <div className="topbar-title-group"><span className="topbar-index">YOUR UNIVERSE</span><span className="topbar-heading">Discover</span></div>
         <div className="search-controls" style={{ gap: '10px', flexWrap: 'wrap' }}>
           <div className="search-box">
-            <i className="ph-light ph-magnifying-glass search-icon" aria-hidden="true" />
+            <Search className="search-icon" size="1em" strokeWidth={1.6} aria-hidden="true" />
             <input ref={searchInputRef} type="search" id="discoverSearch" value={search} onChange={event => setSearch(event.target.value)} aria-label="Search characters" placeholder="Search characters, worlds, stories..." autoComplete="off" />
             <kbd className="search-kbd">/</kbd>
           </div>
@@ -104,7 +106,7 @@ export function CharacterCatalog() {
         <div className="orbit-section-heading">
           <div><h2 id="roster-heading">{hasFilters ? 'Find your kind of story' : 'Discover your next connection'}</h2><p role="status">{loading ? 'Finding your next connection…' : error ? 'Your universe will be right back.' : characters.length + ' characters. Endless ways to begin.'}</p></div>
           <div className="select-wrap">
-            <i className="ph-light ph-funnel-simple select-icon" aria-hidden="true" />
+            <ListFilter className="select-icon" size="1em" strokeWidth={1.6} aria-hidden="true" />
             <select className="select-control" id="discoverSort" value={sort} onChange={event => { const value = event.target.value as CharacterSortOption; transitionCatalog(() => setSort(value)); }} aria-label="Sort characters">
               <option value="popular">Most interactions</option><option value="likes">Most loved</option><option value="newest">New arrivals</option><option value="name">Name A–Z</option>
             </select>

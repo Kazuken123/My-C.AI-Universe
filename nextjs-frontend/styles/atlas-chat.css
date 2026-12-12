@@ -411,7 +411,8 @@
   text-overflow: ellipsis;
 }
 
-.story-hud-context i {
+.story-hud-context i,
+.story-hud-context svg {
   color: var(--accent);
   flex-shrink: 0;
 }
@@ -1004,4 +1005,25 @@
     transition: none;
     animation: none;
   }
+}
+
+.story-origin-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 9999px;
+  font: 600 .7rem var(--font-mono);
+  letter-spacing: .04em;
+  border: 1px solid var(--border-subtle);
+}
+.story-origin-badge.is-wiki {
+  background: rgba(121, 201, 239, 0.14);
+  border-color: rgba(121, 201, 239, 0.35);
+  color: var(--accent-secondary, #79c9ef);
+}
+.story-origin-badge.is-original {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent);
 }

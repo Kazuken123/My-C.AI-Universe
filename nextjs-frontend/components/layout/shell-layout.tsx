@@ -3,6 +3,15 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import {
+  Menu,
+  Settings,
+  Compass,
+  Sparkles,
+  MessagesSquare,
+  Contact2,
+  LayoutGrid,
+} from 'lucide-react';
 import { Sidebar } from '@/components/layout/sidebar';
 import { SettingsModal } from '@/components/layout/settings-modal';
 import { useNavigationShortcuts } from '@/hooks/use-navigation-shortcuts';
@@ -102,7 +111,7 @@ export function ShellLayout({ children }: { children: React.ReactNode }) {
           aria-label="Open Navigation Menu"
           onClick={() => setIsMobileOpen(true)}
         >
-          <i className="ph-light ph-list" />
+          <Menu size="1em" strokeWidth={1.6} aria-hidden="true" />
         </button>
         <Link href="/" className="mobile-brand">
           <span className="brand-mark" aria-hidden="true">
@@ -119,7 +128,7 @@ export function ShellLayout({ children }: { children: React.ReactNode }) {
             title="Settings"
             onClick={() => setIsSettingsOpen(true)}
           >
-            <i className="ph-light ph-gear" />
+            <Settings size="1em" strokeWidth={1.6} aria-hidden="true" />
           </button>
         </div>
       </header>
@@ -157,19 +166,19 @@ export function ShellLayout({ children }: { children: React.ReactNode }) {
       {/* Mobile Bottom Navigation Dock */}
       <nav className="mobile-bottom-nav" aria-label="Mobile Navigation">
         <Link href="/" className={cn('mobile-nav-tab', pathname === '/' && 'active')} data-page="discover">
-          <i className="ph-light ph-compass" />
+          <Compass size="1em" strokeWidth={1.6} aria-hidden="true" />
           <span>Discover</span>
         </Link>
         <Link href="/create" className={cn('mobile-nav-tab', pathname.startsWith('/create') && 'active')} data-page="create">
-          <i className="ph-light ph-sparkle" />
+          <Sparkles size="1em" strokeWidth={1.6} aria-hidden="true" />
           <span>Studio</span>
         </Link>
         <Link href="/chats" className={cn('mobile-nav-tab', pathname.startsWith('/chats') && 'active')} data-page="chats">
-          <i className="ph-light ph-chats-circle" />
+          <MessagesSquare size="1em" strokeWidth={1.6} aria-hidden="true" />
           <span>Chats</span>
         </Link>
         <Link href="/personas" className={cn('mobile-nav-tab', pathname.startsWith('/personas') && 'active')} data-page="personas">
-          <i className="ph-light ph-identification-card" />
+          <Contact2 size="1em" strokeWidth={1.6} aria-hidden="true" />
           <span>Personas</span>
         </Link>
         <button
@@ -179,7 +188,7 @@ export function ShellLayout({ children }: { children: React.ReactNode }) {
           aria-label="Open Workspace Menu"
           onClick={() => setIsMobileOpen((prev) => !prev)}
         >
-          <i className="ph-light ph-squares-four" />
+          <LayoutGrid size="1em" strokeWidth={1.6} aria-hidden="true" />
           <span>Menu</span>
         </button>
       </nav>

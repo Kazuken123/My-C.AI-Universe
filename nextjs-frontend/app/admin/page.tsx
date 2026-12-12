@@ -2,6 +2,19 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
+import {
+  ShieldAlert,
+  ShieldCheck,
+  RefreshCw,
+  Home,
+  Users,
+  Drama,
+  Cpu,
+  Zap,
+  Unplug,
+  Save,
+  Gauge,
+} from 'lucide-react';
 import '@/app/admin.css';
 import { api } from '@/lib/api';
 import { useAuth } from '@/context/auth-context';
@@ -152,7 +165,7 @@ export default function AdminPage() {
       <div className="admin-layout">
         <div className="admin-container">
           <div className="admin-denied-card">
-            <i className="ph-light ph-shield-warning admin-denied-icon" />
+            <ShieldAlert className="admin-denied-icon" size="1em" strokeWidth={1.6} aria-hidden="true" />
             <h2 className="admin-denied-title">Restricted Admin Area</h2>
             <p className="admin-denied-text">
               Access to the Security Operations Center &amp; Colab G4 Engine Controls requires an authenticated administrator account.
@@ -196,7 +209,7 @@ export default function AdminPage() {
         <header className="admin-header">
           <div className="admin-header-left">
             <div className="admin-shield-icon">
-              <i className="ph-light ph-shield-check" />
+              <ShieldCheck size="1em" strokeWidth={1.6} aria-hidden="true" />
             </div>
             <div className="admin-title-wrap">
               <h1>Workspace operations</h1>
@@ -205,10 +218,10 @@ export default function AdminPage() {
           </div>
           <div className="admin-header-actions">
             <button type="button" className="btn-admin-action" onClick={loadAll} disabled={refreshing}>
-              <i className={`ph-light ph-arrows-clockwise ${refreshing ? 'ph-spin' : ''}`} /> Refresh
+              <RefreshCw size="1em" strokeWidth={1.6} className={refreshing ? 'animate-spin' : undefined} aria-hidden="true" /> Refresh
             </button>
             <Link href="/" className="btn-admin-action">
-              <i className="ph-light ph-house" /> Universe Home
+              <Home size="1em" strokeWidth={1.6} aria-hidden="true" /> Universe Home
             </Link>
           </div>
         </header>
@@ -221,16 +234,16 @@ export default function AdminPage() {
 
         <div className="admin-tabs" role="tablist">
           <button type="button" className={`admin-tab-btn ${activeTab === 'security' ? 'active' : ''}`} onClick={() => setActiveTab('security')}>
-            <i className="ph-light ph-shield-check" /> Security &amp; Colab G4
+            <ShieldCheck size="1em" strokeWidth={1.6} aria-hidden="true" /> Security &amp; Colab G4
           </button>
           <button type="button" className={`admin-tab-btn ${activeTab === 'users' ? 'active' : ''}`} onClick={() => setActiveTab('users')}>
-            <i className="ph-light ph-users" /> Users &amp; Roles
+            <Users size="1em" strokeWidth={1.6} aria-hidden="true" /> Users &amp; Roles
           </button>
           <button type="button" className={`admin-tab-btn ${activeTab === 'characters' ? 'active' : ''}`} onClick={() => setActiveTab('characters')}>
-            <i className="ph-light ph-mask-happy" /> Character Moderation
+            <Drama size="1em" strokeWidth={1.6} aria-hidden="true" /> Character Moderation
           </button>
           <button type="button" className={`admin-tab-btn ${activeTab === 'system' ? 'active' : ''}`} onClick={() => setActiveTab('system')}>
-            <i className="ph-light ph-cpu" /> System Telemetry
+            <Cpu size="1em" strokeWidth={1.6} aria-hidden="true" /> System Telemetry
           </button>
         </div>
 
@@ -264,7 +277,7 @@ export default function AdminPage() {
               <div className="admin-section-header" style={{ flexWrap: 'wrap', gap: '0.75rem' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
                   <h3 className="admin-section-title" style={{ margin: 0 }}>
-                    <i className="ph-light ph-lightning" /> Colab G4 · GLM-5.3-Flash Cloud Engine
+                    <Zap size="1em" strokeWidth={1.6} aria-hidden="true" /> Colab G4 · GLM-5.3-Flash Cloud Engine
                   </h3>
                   <span className={`badge-pill ${glmStatus?.online ? 'badge-pass' : 'badge-warn'}`}>
                     {glmStatus?.online
@@ -276,10 +289,10 @@ export default function AdminPage() {
                 </div>
                 <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
                   <button type="button" className="btn-admin-action" onClick={() => loadGlm(true)}>
-                    <i className="ph-light ph-arrows-clockwise" /> Test Connection
+                    <RefreshCw size="1em" strokeWidth={1.6} aria-hidden="true" /> Test Connection
                   </button>
                   <button type="button" className="btn-admin-action btn-admin-danger" onClick={handleClearGlm}>
-                    <i className="ph-light ph-plugs" /> Disconnect / Clear
+                    <Unplug size="1em" strokeWidth={1.6} aria-hidden="true" /> Disconnect / Clear
                   </button>
                 </div>
               </div>
@@ -334,7 +347,7 @@ export default function AdminPage() {
                   onChange={(e) => setContextInput(e.target.value)}
                 />
                 <button type="submit" className="btn-admin-action btn-admin-success">
-                  <i className="ph-light ph-floppy-disk" /> Save Endpoint
+                  <Save size="1em" strokeWidth={1.6} aria-hidden="true" /> Save Endpoint
                 </button>
               </form>
             </div>
@@ -357,7 +370,7 @@ export default function AdminPage() {
             <div className="admin-section">
               <div className="admin-section-header">
                 <h3 className="admin-section-title">
-                  <i className="ph-light ph-gauge" /> Live Rate Limiter Sentinels &amp; Throttled Clients
+                  <Gauge size="1em" strokeWidth={1.6} aria-hidden="true" /> Live Rate Limiter Sentinels &amp; Throttled Clients
                 </h3>
               </div>
               <div className="admin-table-container">

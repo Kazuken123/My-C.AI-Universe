@@ -2,6 +2,17 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
+import {
+  X,
+  Compass,
+  SlidersHorizontal,
+  Zap,
+  GitBranch,
+  Route,
+  Pin,
+  Clapperboard,
+  Database,
+} from 'lucide-react';
 import type { StoryMemoryItem, StoryNarrativeState, StoryNpcRelationState, StoryWithLike } from '@/types/story';
 import type { ChatSession } from '@/types/chat';
 import { api } from '@/lib/api';
@@ -122,18 +133,18 @@ export function StoryDrawer({
             </div>
           </div>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Close inspector">
-            <i className="ph-light ph-x" />
+            <X size="1em" strokeWidth={1.6} aria-hidden="true" />
           </button>
         </div>
 
         <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '.75rem' }}>
           <Link href={storyLobbyHref(story.id)} className="btn-secondary btn-sm">
-            <i className="ph-light ph-compass" />
+            <Compass size="1em" strokeWidth={1.6} aria-hidden="true" />
             <span>Pre-Play Lobby</span>
           </Link>
           {canEdit && (
             <Link href={`/stories/create?id=${encodeURIComponent(story.id)}`} className="btn-secondary btn-sm">
-              <i className="ph-light ph-sliders" />
+              <SlidersHorizontal size="1em" strokeWidth={1.6} aria-hidden="true" />
               <span>Edit Universe</span>
             </Link>
           )}
@@ -238,7 +249,7 @@ export function StoryDrawer({
           {tab === 'events' && (
             <div>
               <div className="story-drawer-section-label">
-                <i className="ph-light ph-lightning" />
+                <Zap size="1em" strokeWidth={1.6} aria-hidden="true" />
                 <span>Active Scene Events</span>
               </div>
               {activeEvents.length === 0 ? (
@@ -258,7 +269,7 @@ export function StoryDrawer({
               )}
 
               <div className="story-drawer-section-label">
-                <i className="ph-light ph-git-branch" />
+                <GitBranch size="1em" strokeWidth={1.6} aria-hidden="true" />
                 <span>Canon &amp; Session Overrides ({allOverrides.length})</span>
               </div>
               {allOverrides.length === 0 ? (
@@ -279,7 +290,7 @@ export function StoryDrawer({
               {story.originType === 'wiki' && activeArc && (
                 <>
                   <div className="story-drawer-section-label">
-                    <i className="ph-light ph-path" />
+                    <Route size="1em" strokeWidth={1.6} aria-hidden="true" />
                     <span>Arc Timeline · {activeArc.title}</span>
                   </div>
                   {(activeArc.canonMilestones || []).map((ms, idx) => {
@@ -311,7 +322,7 @@ export function StoryDrawer({
           {tab === 'memories' && (
             <div>
               <div className="story-drawer-section-label">
-                <i className="ph-light ph-push-pin" />
+                <Pin size="1em" strokeWidth={1.6} aria-hidden="true" />
                 <span>Pinned Context ({pinnedMsgs.length})</span>
               </div>
               {pinnedMsgs.length === 0 ? (
@@ -328,7 +339,7 @@ export function StoryDrawer({
               )}
 
               <div className="story-drawer-section-label">
-                <i className="ph-light ph-film-slate" />
+                <Clapperboard size="1em" strokeWidth={1.6} aria-hidden="true" />
                 <span>Director Beats</span>
               </div>
               {directorBeats.length === 0 ? (
@@ -347,7 +358,7 @@ export function StoryDrawer({
               )}
 
               <div className="story-drawer-section-label">
-                <i className="ph-light ph-database" />
+                <Database size="1em" strokeWidth={1.6} aria-hidden="true" />
                 <span>Recorded Story Memories</span>
               </div>
               {loadingMemories ? (

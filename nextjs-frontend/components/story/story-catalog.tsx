@@ -2,6 +2,17 @@
 
 import React, { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
+import {
+  Search,
+  Globe,
+  Plus,
+  ListFilter,
+  Heart,
+  Pencil,
+  Trash2,
+  BookOpen,
+} from 'lucide-react';
+import '@/app/dashboard.css';
 import { sortStoryCatalog } from '../../../shared/domain/story-catalog.js';
 import { DiscoverModeNav } from '@/components/layout/discover-mode-nav';
 import {
@@ -144,7 +155,7 @@ export function StoryCatalog() {
 
         <div className="search-controls" style={{ flexWrap: 'wrap', gap: '10px' }}>
           <div className="search-box">
-            <i className="ph-light ph-magnifying-glass search-icon" aria-hidden="true" />
+            <Search className="search-icon" size="1em" strokeWidth={1.6} aria-hidden="true" />
             <input
               ref={searchInputRef}
               type="search"
@@ -159,13 +170,13 @@ export function StoryCatalog() {
           </div>
 
           <Link href="/stories/create?mode=wiki" className="btn-secondary btn-sm">
-            <i className="ph-light ph-globe-hemisphere-west" aria-hidden="true" />
+            <Globe size="1em" strokeWidth={1.6} aria-hidden="true" />
             <span>Import Wiki</span>
           </Link>
           <Link href="/stories/create?mode=original" className="btn-island btn-sm">
             <span>Create Story</span>
             <span className="btn-island-icon" aria-hidden="true">
-              <i className="ph-light ph-plus" />
+              <Plus size="1em" strokeWidth={1.6} />
             </span>
           </Link>
         </div>
@@ -198,7 +209,7 @@ export function StoryCatalog() {
           </div>
 
           <div className="select-wrap">
-            <i className="ph-light ph-funnel-simple select-icon" aria-hidden="true" />
+            <ListFilter className="select-icon" size="1em" strokeWidth={1.6} aria-hidden="true" />
             <select
               className="select-control"
               id="storiesSort"
@@ -409,7 +420,7 @@ export function StoryCatalog() {
                             aria-label={`${story.isLiked ? 'Unlike' : 'Like'} ${story.title}`}
                             aria-pressed={Boolean(story.isLiked)}
                           >
-                            <i className={story.isLiked ? 'ph-fill ph-heart' : 'ph-light ph-heart'} />
+                            <Heart size="1em" strokeWidth={1.6} fill={story.isLiked ? 'currentColor' : 'none'} aria-hidden="true" />
                             <span>{formatCount(story.likes || 0)}</span>
                           </button>
                           <span className="mono-tag">{formatCount(story.interactions || 0)} plays</span>
@@ -424,7 +435,7 @@ export function StoryCatalog() {
                                 title="Edit story"
                                 aria-label={`Edit ${story.title}`}
                               >
-                                <i className="ph-light ph-pencil-simple" />
+                                <Pencil size="1em" strokeWidth={1.6} aria-hidden="true" />
                               </Link>
                               <button
                                 type="button"
@@ -434,7 +445,7 @@ export function StoryCatalog() {
                                 disabled={deletingId === story.id}
                                 onClick={() => handleDeleteStory(story)}
                               >
-                                <i className="ph-light ph-trash" />
+                                <Trash2 size="1em" strokeWidth={1.6} aria-hidden="true" />
                               </button>
                             </>
                           )}
@@ -442,7 +453,7 @@ export function StoryCatalog() {
                             href={storyLobbyHref(story.id)}
                             className="btn-secondary btn-sm"
                           >
-                            <i className="ph-light ph-book-open-text" aria-hidden="true" />
+                            <BookOpen size="1em" strokeWidth={1.6} aria-hidden="true" />
                             <span>Enter Story</span>
                           </Link>
                         </div>

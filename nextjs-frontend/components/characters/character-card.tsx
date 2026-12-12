@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { Heart, Pencil, MessageCircle } from 'lucide-react';
 import type { Character } from '@/types/character';
 import { formatCount, resolveAvatarUrl } from '@/lib/character-utils';
 import { api } from '@/lib/api';
@@ -126,7 +127,7 @@ export function CharacterCard({
                 aria-pressed={isLiked}
                 disabled={isLiking}
               >
-                <i className={isLiked ? 'ph-fill ph-heart' : 'ph-light ph-heart'} />
+                <Heart size="1em" strokeWidth={1.6} fill={isLiked ? 'currentColor' : 'none'} aria-hidden="true" />
                 <span>{formatCount(likes)}</span>
               </button>
               <span className="mono-tag">
@@ -141,7 +142,7 @@ export function CharacterCard({
                 aria-label={`Edit ${character.name}`}
                 onClick={(e) => e.stopPropagation()}
               >
-                <i className="ph-light ph-pencil-simple" />
+                <Pencil size="1em" strokeWidth={1.6} aria-hidden="true" />
               </Link>
               <Link
                 href={characterChatHref(character.id)}
@@ -150,7 +151,7 @@ export function CharacterCard({
                 title={`Open chat with ${character.name}`}
                 onClick={(e) => e.stopPropagation()}
               >
-                <i className="ph-light ph-chat-circle-dots" />
+                <MessageCircle size="1em" strokeWidth={1.6} aria-hidden="true" />
                 <span>Open chat</span>
               </Link>
             </div>
