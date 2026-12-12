@@ -224,6 +224,9 @@ export class CharacterController extends BaseController {
 
   async toggleLikeCharacter(req, res) {
     try {
+      if (!req.user?.id) {
+        return this.sendError(res, 'Authentication required to like a character', 401);
+      }
       const result = await this.repository.toggleLikeAtomic(req.params.id);
       if (!result) {
         throw new NotFoundError('Character not found');

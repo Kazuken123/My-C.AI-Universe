@@ -32,6 +32,6 @@ router.put('/character/:id', requireAuth, updateCharacter);
 router.put('/characters/:id', requireAuth, updateCharacter);
 router.delete('/character/:id', requireAuth, deleteCharacter);
 router.delete('/characters/:id', requireAuth, deleteCharacter);
-router.post('/character/:id/like', toggleLikeCharacter);
+router.post('/character/:id/like', requireAuth, toggleLikeCharacter);
 
 export default router;
