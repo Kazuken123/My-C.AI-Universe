@@ -117,7 +117,18 @@ export class ResponseLabService {
       const reasoningLevel = normalizeReasoningLevel(c.reasoningLevel);
       if (!trial.prepared) {
         const query = trial.message.length < 30 ? `${c.history.at(-1)?.content?.slice(-200) || ''} ${trial.message}` : trial.message;
-        const memories = [...c.memories].sort((a, b) => this.memories.computeSimilarity(query, b.content) - this.memories.computeSimilarity(query, a.content)).slice(0, 4);
+        const canPrepare = typeof this.memories?.prepareQuery === 'function' && typeof this.memories?.computeSimilarityPrepared === 'function';
+        const preparedQuery = canPrepare && c.memories.length > 0 ? this.memories.prepareQuery(query) : null;
+        const memories = c.memories
+          .map(memory => ({
+            memory,
+            score: canPrepare
+              ? this.memories.computeSimilarityPrepared(preparedQuery, memory.content)
+              : this.memories.computeSimilarity(query, memory.content)
+          }))
+          .sort((a, b) => b.score - a.score)
+          .slice(0, 4)
+          .map(entry => entry.memory);
         const prepared = await this.prepare({ character: c.character, session: { ...c.state, provider: effectiveProviderName },
           message: trial.message, query, history: c.history, persona: c.persona, pinnedMessages: c.pinnedMessages,
           memories, storySummary: c.storySummary, provider: effectiveProviderName, reasoningLevel });
