@@ -3,9 +3,9 @@ import type { Metadata } from 'next';
 import { StoryLobby } from '@/components/story/story-lobby';
 
 interface StoryLobbyPageProps {
-  params: {
+  params: Promise<{
     storyId: string;
-  };
+  }>;
 }
 
 export function generateStaticParams() {
@@ -18,6 +18,7 @@ export const metadata: Metadata = {
     'Configure starting canon arc, identity, canon strictness, opening scenario hook, and playthrough overrides before entering the ensemble story.',
 };
 
-export default function StoryLobbyPage({ params }: StoryLobbyPageProps) {
-  return <StoryLobby storyId={decodeURIComponent(params.storyId)} />;
+export default async function StoryLobbyPage({ params }: StoryLobbyPageProps) {
+  const { storyId } = await params;
+  return <StoryLobby storyId={decodeURIComponent(storyId)} />;
 }

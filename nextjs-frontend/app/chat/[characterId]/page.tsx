@@ -4,9 +4,9 @@ import { DynamicChatClient } from './client-entry';
 import ChatLoading from './loading';
 
 interface ChatPageProps {
-  params: {
+  params: Promise<{
     characterId: string;
-  };
+  }>;
 }
 
 export function generateStaticParams() {
@@ -20,10 +20,11 @@ export function generateMetadata(): Metadata {
   };
 }
 
-export default function ChatPage({ params }: ChatPageProps) {
+export default async function ChatPage({ params }: ChatPageProps) {
+  const { characterId } = await params;
   return (
     <Suspense fallback={<ChatLoading />}>
-      <DynamicChatClient characterId={decodeURIComponent(params.characterId)} />
+      <DynamicChatClient characterId={decodeURIComponent(characterId)} />
     </Suspense>
   );
 }
