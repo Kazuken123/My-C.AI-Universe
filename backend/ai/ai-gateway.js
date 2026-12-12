@@ -170,7 +170,17 @@ export function buildNormalizedTurns({ character = {}, userMsg = '', memory = nu
       const targetName = safeOptions.persona?.name || 'User';
       stageNote = [
         safeOptions.relationship && safeOptions.labPromptVersion !== 'character-v1'
-          ? buildRecencyStageNote(safeOptions.relationship, character, targetName, safeOptions.appraisalManaged)
+          ? buildRecencyStageNote(
+            safeOptions.relationship,
+            character,
+            targetName,
+            safeOptions.appraisalManaged,
+            {
+              characterAgenda: safeOptions.appraisal?.characterAgenda || safeOptions.narrativeContext?.characterAgenda || null,
+              nextBeat: safeOptions.appraisal?.nextBeat || null,
+              turningPoint: safeOptions.appraisal?.turningPoint || null
+            }
+          )
           : '',
         buildVariationNote(memory, character?.name),
         buildResponseAlternativesNote(safeOptions)
