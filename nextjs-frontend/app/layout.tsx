@@ -22,8 +22,19 @@ import {
   buildWebApplicationJsonLd,
   buildWebSiteJsonLd,
 } from '@/lib/seo';
+import { resolveSiteOrigin } from '../../shared/site-origin.js';
 
-export const metadata: Metadata = buildRootMetadata();
+const siteOrigin = resolveSiteOrigin(
+  process.env.PUBLIC_BASE_URL,
+  process.env.NEXT_PUBLIC_SITE_URL,
+  process.env.RENDER_EXTERNAL_URL,
+);
+
+export const metadata: Metadata = {
+  ...buildRootMetadata(siteOrigin),
+  verification: { google: 'S1pYsR8abbu0k_LLGCiy3OBaROyg3qHZ2jylM-LTqJw' },
+  metadataBase: new URL(siteOrigin),
+};
 
 export const viewport: Viewport = {
   themeColor: '#090b18',
@@ -43,8 +54,8 @@ export default function RootLayout({
       <head>
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <JsonLd data={buildWebSiteJsonLd()} />
-        <JsonLd data={buildWebApplicationJsonLd()} />
+        <JsonLd data={buildWebSiteJsonLd(siteOrigin)} />
+        <JsonLd data={buildWebApplicationJsonLd(siteOrigin)} />
       </head>
       <body>
         <UniverseRuntime />

@@ -13,12 +13,23 @@ export function generateStaticParams() {
   return [{ storyId: '_shell' }];
 }
 
-export const metadata: Metadata = buildPageMetadata({
-  title: 'Interactive Story Scene',
-  description:
-    'Play through a real-time multi-character interactive story where your choices shape the unfolding scene.',
-  path: '/chat/story',
-});
+export function generateMetadata({ params }: StoryChatPageProps): Metadata {
+  const storyId = decodeURIComponent(params.storyId);
+  const canonical =
+    storyId === '_shell' ? '/chat/story' : `/chat/story/${encodeURIComponent(storyId)}`;
+
+  return {
+    ...buildPageMetadata({
+      title: 'Interactive Story Scene',
+      description:
+        'Play through a real-time multi-character interactive story where your choices shape the unfolding scene.',
+      path: canonical,
+    }),
+    alternates: {
+      canonical,
+    },
+  };
+}
 
 export default function StoryChatPage({ params }: StoryChatPageProps) {
   return (

@@ -13,12 +13,23 @@ export function generateStaticParams() {
   return [{ storyId: '_shell' }];
 }
 
-export const metadata: Metadata = buildPageMetadata({
-  title: 'Story Lobby',
-  description:
-    'Choose your role, starting chapter, and story settings before stepping into an interactive AI story world.',
-  path: '/stories',
-});
+export function generateMetadata({ params }: StoryLobbyPageProps): Metadata {
+  const storyId = decodeURIComponent(params.storyId);
+  const canonical =
+    storyId === '_shell' ? '/stories' : `/stories/${encodeURIComponent(storyId)}`;
+
+  return {
+    ...buildPageMetadata({
+      title: 'Story Lobby',
+      description:
+        'Choose your role, starting chapter, and story settings before stepping into an interactive AI story world.',
+      path: canonical,
+    }),
+    alternates: {
+      canonical,
+    },
+  };
+}
 
 export default function StoryLobbyPage({ params }: StoryLobbyPageProps) {
   return <StoryLobby storyId={decodeURIComponent(params.storyId)} />;

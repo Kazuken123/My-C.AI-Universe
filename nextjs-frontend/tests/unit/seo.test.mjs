@@ -192,6 +192,7 @@ test('all private, auth, and admin routes configure noIndex: true', () => {
     'app/reset-password/layout.tsx',
     'app/profile/layout.tsx',
     'app/profile-setup/page.tsx',
+    'app/personas/layout.tsx',
     'app/chats/page.tsx',
     'app/admin/layout.tsx',
     'app/response-lab/page.tsx',

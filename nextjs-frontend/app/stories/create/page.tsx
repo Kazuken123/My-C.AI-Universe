@@ -3,12 +3,17 @@ import type { Metadata } from 'next';
 import { StoryStudio } from '@/components/story/story-studio';
 import { buildPageMetadata } from '@/lib/seo';
 
-export const metadata: Metadata = buildPageMetadata({
-  title: 'Create a Story World',
-  description:
-    'Build an interactive fandom or original story world with custom characters, settings, and branching story arcs.',
-  path: '/stories/create',
-});
+export const metadata: Metadata = {
+  ...buildPageMetadata({
+    title: 'Create a Story World',
+    description:
+      'Build an interactive fandom or original story world with custom characters, settings, and branching story arcs.',
+    path: '/stories/create',
+  }),
+  alternates: {
+    canonical: '/stories/create',
+  },
+};
 
 export default function CreateStoryPage() {
   return (

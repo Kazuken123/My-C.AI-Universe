@@ -4,12 +4,17 @@ import { CharacterStudio } from '@/components/characters/character-studio';
 import StudioLoading from './loading';
 import { buildPageMetadata } from '@/lib/seo';
 
-export const metadata: Metadata = buildPageMetadata({
-  title: 'Create an AI Character',
-  description:
-    'Design custom AI characters with unique personalities, backstories, and opening greetings for interactive roleplay.',
-  path: '/characters/create',
-});
+export const metadata: Metadata = {
+  ...buildPageMetadata({
+    title: 'Create an AI Character',
+    description:
+      'Design custom AI characters with unique personalities, backstories, and opening greetings for interactive roleplay.',
+    path: '/create',
+  }),
+  alternates: {
+    canonical: '/create',
+  },
+};
 
 
 export default function CreateCharacterPage() {

@@ -7,16 +7,21 @@ import { buildCollectionPageJsonLd, buildPageMetadata } from '@/lib/seo';
 const CHARACTERS_DESCRIPTION =
   'Browse and chat with AI characters across anime, fantasy, sci-fi, and original worlds in My C.AI Universe.';
 
-export const metadata: Metadata = buildPageMetadata({
-  title: 'AI Character Catalog',
-  description: CHARACTERS_DESCRIPTION,
-  path: '/characters',
-});
+export const metadata: Metadata = {
+  ...buildPageMetadata({
+    title: 'AI Character Catalog',
+    description: CHARACTERS_DESCRIPTION,
+    path: '/',
+  }),
+  alternates: {
+    canonical: '/',
+  },
+};
 
 const charactersCollectionJsonLd = buildCollectionPageJsonLd({
   name: 'AI Character Catalog · My C.AI Universe',
   description: CHARACTERS_DESCRIPTION,
-  path: '/characters',
+  path: '/',
 });
 
 export default function CharactersPage() {

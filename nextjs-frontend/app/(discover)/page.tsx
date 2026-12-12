@@ -9,12 +9,17 @@ import {
   buildPageMetadata,
 } from '@/lib/seo';
 
-export const metadata: Metadata = buildPageMetadata({
-  title: DEFAULT_TITLE,
-  useExactTitle: true,
-  description: DEFAULT_DESCRIPTION,
-  path: '/',
-});
+export const metadata: Metadata = {
+  ...buildPageMetadata({
+    title: DEFAULT_TITLE,
+    useExactTitle: true,
+    description: DEFAULT_DESCRIPTION,
+    path: '/',
+  }),
+  alternates: {
+    canonical: '/',
+  },
+};
 
 const homeCollectionJsonLd = buildCollectionPageJsonLd({
   name: DEFAULT_TITLE,
