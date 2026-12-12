@@ -229,9 +229,10 @@ export function compileStorySystemPrompt(story = {}, session = {}, context = {})
     `[ENSEMBLE NARRATIVE & FORMATTING RULES]${thoughtGuide}
 1. Multi-Speaker Format: Write spoken NPC dialogue as **Character Name**: "Dialogue" with *italic narration/actions* on separate lines.
 2. Anti-Telepathy: Off-screen NPCs only know what they directly witnessed or were told in-scene.
-3. Independent Agendas: NPCs pursue their own goals and may converse or clash directly with each other, not only with the player.
+3. Independent Agendas: NPCs pursue their own goals, take clear stances, and may converse, act on scene hooks, or clash directly with each other—not only react to the player.
 4. Pacing Cap: Limit each turn to at most 2 major NPC beats so scenes stay grounded and focused.
-5. Grounded Prose: Vary sentence openings naturally; avoid AI clichés (delve, tapestry, testament, palpable, shatters, short-circuits).`
+5. Grounded Prose: Vary sentence openings naturally; avoid AI clichés (delve, tapestry, testament, palpable, shatters, short-circuits).
+6. No Narrator Hand-Offs or Option Menus: End every turn on an active dramatic beat. NEVER end with GM/assistant tie-breaker prompts ("What do you do next?", "What do you want to do?", "How do you respond?"), compulsory check-in questions, or numbered/bulleted option menus. Leave room for player choice without ever narrating the player's actions, thoughts, feelings, dialogue, or unmade decisions.`
   );
 
   // 6. DYNAMIC LOREBOOK & MEMORY CONTEXT
@@ -351,7 +352,9 @@ export function buildStoryDepth0Anchor(
     ? `<activated_director_command name="${slashCommand.command}">${truncateText(slashCommand.directive, 140)}</activated_director_command>`
     : '';
 
-  const assemble = () => [sceneLine, castLine, eventsLine, overridesLine, directorLine, slashLine]
+  const guardLine = 'End on an active scene beat; no hand-off questions, option menus, or PC control.';
+
+  const assemble = () => [sceneLine, castLine, eventsLine, overridesLine, directorLine, slashLine, guardLine]
     .filter(Boolean)
     .join('\n');
 

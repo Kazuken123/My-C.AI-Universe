@@ -6,6 +6,13 @@ const boundedText = (value, limit) => typeof value === 'string' ? value.slice(0,
 const sourcedText = (source, value, limit) => ({
     source, content: boundedText(value, limit), truncated: typeof value === 'string' && value.length > limit
 });
+const USER_ACTION_INVENTION_RE = /\b(?:the user|user|you)\s+(?:feel|feels|realize|realizes|blush|blushes|smile|smiles|nod|nods|lean|leans|take|takes|decide|decides|agree|agrees|accept|accepts|refuse|refuses|leave|leaves|left|walk|walks|walked|stand|stands|stood|sit|sits|sat|reach|reaches|look|looks|laugh|laughs|sigh|sighs|say|says|said|reply|replies|replied|confess|confesses|hug|hugs|kiss|kisses|promise|promises|step|steps|turn|turns|head|heads|move|moves|exit|exits)\b/i;
+const sanitizeAgendaField = (value, limit = 180) => {
+    if (typeof value !== 'string') return null;
+    const cleaned = value.replace(/\s+/g, ' ').trim();
+    if (!cleaned || cleaned.length > limit || USER_ACTION_INVENTION_RE.test(cleaned)) return null;
+    return cleaned;
+};
 export const APPRAISAL_SCHEMA = {
     type: 'object', required: ['intent', 'userEffort', 'contextStakes', 'evidence', 'reason', 'mood', 'intensity', 'affinityDelta', 'trustDelta', 'strainDelta'],
     properties: {
@@ -14,7 +21,10 @@ export const APPRAISAL_SCHEMA = {
         evidence: { type: 'string' }, reason: { type: 'string' }, mood: { type: 'string', enum: RELATIONSHIP_MOODS }, intensity: { type: 'number' },
         affinityDelta: { type: 'integer' }, trustDelta: { type: 'integer' }, strainDelta: { type: 'integer' },
         memories: { type: 'array', items: { type: 'object', required: ['kind', 'content', 'evidence'], properties: { kind: { type: 'string', enum: ['fact', 'episode', 'promise', 'belief'] }, content: { type: 'string' }, evidence: { type: 'string' }, replaces: { type: 'string' } } } },
-        scene: { type: 'object', required: ['location', 'goal', 'unresolved', 'evidence'], properties: { location: { type: 'string' }, goal: { type: 'string' }, unresolved: { type: 'string' }, evidence: { type: 'string' } } }
+        scene: { type: 'object', required: ['location', 'goal', 'unresolved', 'evidence'], properties: { location: { type: 'string' }, goal: { type: 'string' }, unresolved: { type: 'string' }, evidence: { type: 'string' } } },
+        characterAgenda: { type: 'string' },
+        nextBeat: { type: 'string' },
+        turningPoint: { type: 'string' }
     }
 };
 export function validateAppraisal(value, userText, existingMemories = []) {
@@ -38,6 +48,9 @@ export function validateAppraisal(value, userText, existingMemories = []) {
     result.scene = value.scene && ['location', 'goal', 'unresolved', 'evidence'].every(k => typeof value.scene[k] === 'string' && value.scene[k].length <= 250) && value.scene.evidence.trim() && userText.includes(value.scene.evidence) ? Object.fromEntries(['location','goal','unresolved','evidence'].map(key=>[key,value.scene[key]])) : null;
     result.memories = userText.length <= 250 ? result.memories.map(m => ({ ...m, content: userText, evidence: userText })) : [];
     if (result.scene && !['location', 'goal', 'unresolved'].every(k => !result.scene[k] || result.scene.evidence.includes(result.scene[k]))) result.scene = null;
+    result.characterAgenda = sanitizeAgendaField(value.characterAgenda, 180);
+    result.nextBeat = sanitizeAgendaField(value.nextBeat, 180);
+    result.turningPoint = sanitizeAgendaField(value.turningPoint, 180);
     return result;
 }
 export class AppraisalService {
@@ -65,6 +78,7 @@ export class AppraisalService {
             persona: persona ? { source: 'active_user_persona', name: boundedText(persona.name, 100), description: boundedText(persona.description, 2000) } : null,
             relationship: { affinity: session.affinity, trust: session.trust, strain: session.strain, stage: session.relationshipStage, mood: session.relationshipMood },
             scene: session.narrativeState?.scene,
+            characterAgenda: session.narrativeState?.characterAgenda || null,
             history: history.slice(-10),
             memories: memories.slice(0, 8).map(memory => ({ ...memory, source: 'quoted_session_memory' })),
             pinnedMessages: pinnedMessages.slice(-8).map(message => ({
@@ -88,6 +102,10 @@ Return integer deltas: affinity -8..6, trust -8..8, strain -35..20. Evidence mus
 Reason: one short user-facing event explanation, no hidden reasoning. Intensity: 0..1.
 Extract only memories supported by exact quotes from latestUserText. Memory content is stored as the user's full statement to preserve qualifications and intentions, not as an inferred fact. Distinguish beliefs from facts. When the user explicitly corrects a retrieved memory, set replaces to that memory's key; otherwise omit replaces. Do not preserve both the old and corrected fact.
 Scene is optional; omit it unless the latest message explicitly establishes the scene. Do not invent locations or user actions.
+Optional character-agency fields (strictly about the CHARACTER; never invent or narrate user actions, feelings, or decisions):
+- characterAgenda: the character's current concrete goal or priority in this scene (carry forward or update DATA.characterAgenda; <= 180 chars).
+- nextBeat: one grounded proactive action, stance, or in-scene move the character can take next—especially on brief/low-effort user turns—without assistant tie-breaker questions (<= 180 chars).
+- turningPoint: optional grounded shift, revelation, or complication the character introduces if the scene is stalling (<= 180 chars; omit if unnecessary).
 DATA: ${JSON.stringify(data)}`;
         try {
             let parsed;

@@ -42,6 +42,9 @@ export function prepareNarrativeState(session, appraisal, message) {
   if (appraisal.scene) {
     state.scene = { ...appraisal.scene, ...evidence };
   }
+  if (appraisal.characterAgenda) {
+    state.characterAgenda = appraisal.characterAgenda;
+  }
   return state;
 }
 
@@ -52,6 +55,7 @@ export function narrativeContext(session, query = '') {
   return {
     scene: state.scene || null,
     emotion: state.emotion || null,
+    characterAgenda: state.characterAgenda || null,
     memories: [...activeMemories(state)]
       .sort((a, b) => score(b) - score(a) || String(b.createdAt).localeCompare(String(a.createdAt)))
       .slice(0, 8)
@@ -132,7 +136,11 @@ export async function prepareResponseContext({
     aiOptions: {
       requireComplete: true,
       appraisalManaged: true,
-      narrativeContext: { ...context, scene: appraisal?.scene || context.scene },
+      narrativeContext: {
+        ...context,
+        scene: appraisal?.scene || context.scene,
+        characterAgenda: appraisal?.characterAgenda || context.characterAgenda || null
+      },
       appraisal,
       provider,
       reasoningLevel: normalizeReasoningLevel(reasoningLevel),
