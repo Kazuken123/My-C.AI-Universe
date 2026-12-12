@@ -1,13 +1,19 @@
 'use client';
 
-import React, { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
+import React, { Suspense, useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { sortStoryCatalog } from '../../../shared/domain/story-catalog.js';
 import { DiscoverModeNav } from '@/components/layout/discover-mode-nav';
 import {
   consumeDiscoverTransition,
   type DiscoverEnterDirection,
 } from '@/lib/discover-transition';
+import {
+  STORY_ORIGIN_TABS,
+  resolveStoryOriginFilter,
+  type PublicStoryOriginFilter,
+} from '@/lib/catalog-filters';
 import type { StorySummaryWithLike } from '@/types/story';
 import { api } from '@/lib/api';
 import { formatCount } from '@/lib/character-utils';
@@ -16,7 +22,18 @@ import { useAuth } from '@/context/auth-context';
 import { cn } from '@/lib/utils';
 import { LikeButton } from '@/components/ui/like-button';
 
-type OriginFilter = 'all' | 'wiki' | 'original' | 'mine';
+type OriginFilter = PublicStoryOriginFilter | 'mine';
+
+function OriginParamSync({ onSync }: { onSync: (origin: PublicStoryOriginFilter) => void }) {
+  const searchParams = useSearchParams();
+  const rawOrigin = searchParams.get('origin');
+
+  useEffect(() => {
+    onSync(resolveStoryOriginFilter(rawOrigin));
+  }, [rawOrigin, onSync]);
+
+  return null;
+}
 
 function safeImageSrc(src?: string | null, fallback = '/favicon.svg'): string {
   const val = String(src || '').trim();
@@ -28,10 +45,12 @@ function safeImageSrc(src?: string | null, fallback = '/favicon.svg'): string {
 }
 
 export function StoryCatalog() {
+  const router = useRouter();
   const { user } = useAuth();
   const searchInputRef = useRef<HTMLInputElement>(null);
   const requestId = useRef(0);
 
+  const [hydrated, setHydrated] = useState(false);
   const [stories, setStories] = useState<StorySummaryWithLike[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -40,6 +59,14 @@ export function StoryCatalog() {
   const [sort, setSort] = useState<'popular' | 'likes' | 'newest'>('popular');
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [enterDir, setEnterDir] = useState<DiscoverEnterDirection>('none');
+
+  useEffect(() => {
+    setHydrated(true);
+  }, []);
+
+  const handleSyncOrigin = useCallback((nextOrigin: PublicStoryOriginFilter) => {
+    setOriginFilter((prev) => (prev === nextOrigin ? prev : nextOrigin));
+  }, []);
 
   useLayoutEffect(() => {
     const dir = consumeDiscoverTransition('stories');
@@ -136,6 +163,11 @@ export function StoryCatalog() {
       data-discover-mode="stories"
       data-enter-dir={enterDir}
     >
+      {hydrated && (
+        <Suspense fallback={null}>
+          <OriginParamSync onSync={handleSyncOrigin} />
+        </Suspense>
+      )}
       <DiscoverModeNav active="stories" />
       <header className="discover-topbar universe-searchbar">
         <div className="topbar-title-group">
@@ -216,24 +248,28 @@ export function StoryCatalog() {
 
         <div className="roster-filter-bar" style={{ marginBottom: '1.25rem' }}>
           <div className="category-pills" role="group" aria-label="Story Origin Filters">
-            {(
-              [
-                { id: 'all', label: 'All Worlds' },
-                { id: 'wiki', label: 'Wiki Universes' },
-                { id: 'original', label: 'Original Worlds' },
-                ...(user ? [{ id: 'mine', label: 'My Worlds & Drafts' }] : []),
-              ] as Array<{ id: OriginFilter; label: string }>
-            ).map((tab) => (
-              <button
+            {STORY_ORIGIN_TABS.map((tab) => (
+              <Link
                 key={tab.id}
-                type="button"
+                href={tab.href}
+                scroll={false}
                 onClick={() => setOriginFilter(tab.id)}
                 className={cn('category-pill', originFilter === tab.id && 'active')}
-                aria-pressed={originFilter === tab.id}
+                aria-current={originFilter === tab.id ? 'page' : undefined}
               >
                 {tab.label}
-              </button>
+              </Link>
             ))}
+            {user && (
+              <button
+                type="button"
+                onClick={() => setOriginFilter('mine')}
+                className={cn('category-pill', originFilter === 'mine' && 'active')}
+                aria-pressed={originFilter === 'mine'}
+              >
+                My Worlds &amp; Drafts
+              </button>
+            )}
           </div>
         </div>
 
@@ -281,6 +317,7 @@ export function StoryCatalog() {
                   onClick={() => {
                     setSearch('');
                     setOriginFilter('all');
+                    router.push('/stories', { scroll: false });
                   }}
                 >
                   Clear filters
@@ -346,11 +383,11 @@ export function StoryCatalog() {
                               <span className="lobby-arc-override-tag">{overrideCount} AU edits</span>
                             )}
                           </div>
-                          <div className="cai-card-name">
+                          <h3 className="cai-card-name">
                             <Link href={storyLobbyHref(story.id)} style={{ color: 'inherit', textDecoration: 'none' }}>
                               {story.title || 'Untitled Story'}
                             </Link>
-                          </div>
+                          </h3>
                           <div className="cai-card-creator">
                             By {story.creator || '@community'}
                             {story.visibility === 'draft' ? ' · Draft' : ''}
