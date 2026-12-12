@@ -11,11 +11,21 @@ const profilePageSource = fs.readFileSync(
   'utf8'
 );
 
-// 1. Kiểm tra hàm sanitizeReturnUrl có mặt trong auth/page.tsx
+// 1. Kiểm tra auth/page.tsx import và sử dụng hàm sanitizeReturnUrl dùng chung từ shared/domain/ui-helpers.js
+assert.match(
+  authPageSource,
+  /import\s+\{[^}]*\bsanitizeReturnUrl\b[^}]*\}\s+from\s+['"]\.\.\/\.\.\/\.\.\/shared\/domain\/ui-helpers\.js['"]/,
+  'auth/page.tsx phải import hàm sanitizeReturnUrl dùng chung từ shared/domain/ui-helpers.js để chặn Open Redirect'
+);
 assert.equal(
   authPageSource.includes('function sanitizeReturnUrl('),
+  false,
+  'auth/page.tsx không được định nghĩa lại bản sao cục bộ của sanitizeReturnUrl'
+);
+assert.equal(
+  authPageSource.includes('sanitizeReturnUrl('),
   true,
-  'auth/page.tsx phải định nghĩa và sử dụng hàm sanitizeReturnUrl để chặn Open Redirect'
+  'auth/page.tsx phải gọi hàm sanitizeReturnUrl để làm sạch tham số return'
 );
 
 // 2. Kiểm tra regex isSafeImageUrl chặn // và chặn SVG data URI trong cả 2 trang
