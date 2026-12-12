@@ -112,21 +112,6 @@ export class PersonaRepository extends BaseRepository {
 
     return persona;
   }
-
-  async saveAll(personas) {
-    return await this.runInTransaction(async (db) => {
-      const keepIds = personas.map(p => p.id);
-      if (keepIds.length === 0) {
-        await db.prepare('DELETE FROM user_personas').run();
-        return;
-      }
-      const placeholders = keepIds.map(() => '?').join(',');
-      await db.prepare(`DELETE FROM user_personas WHERE id NOT IN (${placeholders})`).run(...keepIds);
-      for (const p of personas) {
-        await this.save(p, p.userId, db);
-      }
-    });
-  }
 }
 
 export const personaRepository = new PersonaRepository();

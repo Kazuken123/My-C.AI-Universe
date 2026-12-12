@@ -417,10 +417,13 @@ export class StoryRepository extends BaseRepository {
     return res.changes || 0;
   }
 
-  async deleteStoryMemoriesAfter(sessionId, cutoffIso, targetDb = null) {
+  async deleteStoryMemoriesAfter(sessionId, cutoffIso, targetDb = null, { exclusive = false } = {}) {
     if (!sessionId || !cutoffIso) return 0;
     const conn = targetDb || this.db;
-    const res = await conn.prepare('DELETE FROM story_memories WHERE session_id = ? AND created_at >= ?').run(sessionId, cutoffIso);
+    const op = exclusive ? '>' : '>=';
+    const res = await conn
+      .prepare(`DELETE FROM story_memories WHERE session_id = ? AND created_at ${op} ?`)
+      .run(sessionId, cutoffIso);
     return res.changes || 0;
   }
 }

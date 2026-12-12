@@ -257,25 +257,6 @@ export class CharacterRepository extends BaseRepository {
     }
     return null;
   }
-
-  /**
-   * Bulk synchronize character collection inside a transaction
-   * @param {Character[]} chars
-   */
-  async saveAll(chars) {
-    return await this.runInTransaction(async (db) => {
-      const keepIds = chars.map(c => c.id);
-      if (keepIds.length === 0) {
-        await db.prepare('DELETE FROM characters').run();
-        return;
-      }
-      const placeholders = keepIds.map(() => '?').join(',');
-      await db.prepare(`DELETE FROM characters WHERE id NOT IN (${placeholders})`).run(...keepIds);
-      for (const c of chars) {
-        await this.save(c, db);
-      }
-    });
-  }
 }
 
 export const characterRepository = new CharacterRepository();
