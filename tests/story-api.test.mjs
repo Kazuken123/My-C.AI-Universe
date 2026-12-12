@@ -382,4 +382,119 @@ describe('Story Mode API Integration (CRUD, Pipeline, Director, Memory & 1:1 Iso
     assert.equal(charTurn.events.some(e => e.director), false);
     assert.ok(charTurn.events.find(e => e.done)?.relationship);
   });
+
+  test('POST /api/chat enforces draft story ownership for JSON and SSE requests', async () => {
+    resetLimiters();
+    const db = getDatabase();
+
+    // Register an admin user
+    const adminReg = await jsonReq('/api/auth/register', {
+      method: 'POST',
+      body: { username: `st_admin_${Date.now()}`, password: 'Password123!', displayName: 'Story Admin' }
+    });
+    assert.equal(adminReg.status, 201);
+    const adminToken = adminReg.data.token;
+    await db.prepare("UPDATE users SET role = 'admin' WHERE id = ?").run(adminReg.data.user.id);
+
+    // Owner creates a private draft story with canary text
+    const canary = 'DRAFT_CANARY_TEXT_9F3A';
+    const draftCreate = await jsonReq('/api/stories', {
+      method: 'POST',
+      token: ownerToken,
+      body: {
+        title: 'Private Draft Story',
+        visibility: 'draft',
+        originType: 'original',
+        worldPremise: `Secret: ${canary}`
+      }
+    });
+    assert.equal(draftCreate.status, 201);
+    const draftStoryId = draftCreate.data.story.id;
+    assert.equal(draftCreate.data.story.visibility, 'draft');
+
+    // 1. Non-owner attempting JSON POST /api/chat with draft storyId -> 403 and no session created
+    const nonOwnerJson = await jsonReq('/api/chat', {
+      method: 'POST',
+      token: otherToken,
+      body: { storyId: draftStoryId, message: '/recap' }
+    });
+    assert.equal(nonOwnerJson.status, 403);
+    assert.equal(nonOwnerJson.data?.sessionId, undefined);
+    assert.ok(!JSON.stringify(nonOwnerJson.data).includes(canary), 'Draft canary must not leak in 403 response');
+
+    // 2. Non-owner attempting SSE POST /api/chat?stream=true with draft storyId -> 403 before streaming starts
+    const nonOwnerSse = await readSse('/api/chat?stream=true', {
+      token: otherToken,
+      body: { storyId: draftStoryId, message: '/recap' }
+    });
+    assert.equal(nonOwnerSse.status, 403);
+    assert.equal(nonOwnerSse.events.length, 0);
+
+    const leakedSessions = await db.prepare('SELECT COUNT(*) AS c FROM chat_sessions WHERE story_id = ?').get(draftStoryId);
+    assert.equal(Number(leakedSessions.c), 0, 'No ChatSession should be created for rejected draft access');
+
+    // 3. Story owner playing their own draft story -> 200
+    const ownerPlay = await jsonReq('/api/chat', {
+      method: 'POST',
+      token: ownerToken,
+      body: { storyId: draftStoryId, message: 'Begin my draft scene.' }
+    });
+    assert.equal(ownerPlay.status, 200);
+    assert.ok(ownerPlay.data.sessionId);
+
+    // 4. Admin playing another user's draft story -> 200
+    const adminPlay = await jsonReq('/api/chat', {
+      method: 'POST',
+      token: adminToken,
+      body: { storyId: draftStoryId, message: 'Admin review turn.' }
+    });
+    assert.equal(adminPlay.status, 200);
+    assert.ok(adminPlay.data.sessionId);
+
+    // 5. Non-owner attempting to continue an existing session after a public story is reverted to draft -> 403
+    const publicCreate = await jsonReq('/api/stories', {
+      method: 'POST',
+      token: ownerToken,
+      body: {
+        title: 'Soon To Be Draft',
+        visibility: 'public',
+        originType: 'original',
+        worldPremise: 'Publicly visible at launch.'
+      }
+    });
+    assert.equal(publicCreate.status, 201);
+    const revertStoryId = publicCreate.data.story.id;
+
+    const otherSessionRes = await jsonReq(`/api/stories/${revertStoryId}/sessions`, {
+      method: 'POST',
+      token: otherToken,
+      body: { playerRoleType: 'oc' }
+    });
+    assert.equal(otherSessionRes.status, 201);
+    const otherSessionId = otherSessionRes.data.session.id;
+
+    // Owner reverts the story back to draft
+    const revertRes = await jsonReq(`/api/stories/${revertStoryId}`, {
+      method: 'PUT',
+      token: ownerToken,
+      body: { visibility: 'draft' }
+    });
+    assert.equal(revertRes.status, 200);
+    assert.equal(revertRes.data.story.visibility, 'draft');
+
+    // Non-owner trying to continue existing session via JSON or SSE must now get 403
+    const continueJson = await jsonReq('/api/chat', {
+      method: 'POST',
+      token: otherToken,
+      body: { sessionId: otherSessionId, message: 'Continue playing after revert.' }
+    });
+    assert.equal(continueJson.status, 403);
+
+    const continueSse = await readSse('/api/chat?stream=true', {
+      token: otherToken,
+      body: { sessionId: otherSessionId, message: 'Continue streaming after revert.' }
+    });
+    assert.equal(continueSse.status, 403);
+    assert.equal(continueSse.events.length, 0);
+  });
 });
