@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { config, validateEnvironment } from './config/index.js';
 import apiRoutes from './routes/index.js';
+import discoveryRoutes from './routes/discovery.routes.js';
 import { mediaAssetStore } from './services/media-asset.store.js';
 import { DatabaseConnection } from './db/database.js';
 import {
@@ -263,6 +264,8 @@ export class ApplicationServer {
         'Response Lab'
       );
     });
+
+    this.app.use(discoveryRoutes);
 
     if (this.staticWebDir && fs.existsSync(this.staticWebDir)) {
       this.app.use((req, res, next) => {
