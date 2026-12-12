@@ -3,16 +3,18 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const defaultRoot = fileURLToPath(new URL('../', import.meta.url));
-const JS_EXT_RE = /\.(?:js|mjs|cjs)$/i;
+const CODE_EXT_RE = /\.(?:js|mjs|cjs|ts|tsx)$/i;
+const SKIP_DIRS = new Set(['node_modules', '.next', 'out']);
+const RESOLVE_EXTENSIONS = ['.ts', '.tsx', '.js', '.mjs', '.cjs', '.d.ts', '.json'];
 
-function walkJsFiles(dir, out = []) {
+function walkCodeFiles(dir, out = []) {
   if (!fs.existsSync(dir)) return out;
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (entry.name === 'node_modules') continue;
+    if (SKIP_DIRS.has(entry.name)) continue;
     const fullPath = path.join(dir, entry.name);
     if (entry.isDirectory()) {
-      walkJsFiles(fullPath, out);
-    } else if (JS_EXT_RE.test(entry.name)) {
+      walkCodeFiles(fullPath, out);
+    } else if (CODE_EXT_RE.test(entry.name)) {
       out.push(fullPath);
     }
   }
@@ -23,10 +25,62 @@ function toPosixRel(root, absPath) {
   return path.relative(root, absPath).replace(/\\/g, '/');
 }
 
-function extractLocalSpecifiers(source) {
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function loadFrontendPathAliases(root) {
+  const frontendRoot = path.join(root, 'nextjs-frontend');
+  const tsconfigPath = path.join(frontendRoot, 'tsconfig.json');
+  let baseUrl = frontendRoot;
+  let paths = { '@/*': ['./*'] };
+
+  if (fs.existsSync(tsconfigPath)) {
+    const raw = fs.readFileSync(tsconfigPath, 'utf8');
+    const parsed = JSON.parse(raw);
+    const compilerOptions = parsed?.compilerOptions || {};
+    if (typeof compilerOptions.baseUrl === 'string' && compilerOptions.baseUrl.trim()) {
+      baseUrl = path.resolve(frontendRoot, compilerOptions.baseUrl);
+    }
+    if (compilerOptions.paths && typeof compilerOptions.paths === 'object') {
+      paths = compilerOptions.paths;
+    }
+  }
+
+  const aliases = [];
+  for (const [pattern, targets] of Object.entries(paths)) {
+    if (!Array.isArray(targets) || targets.length === 0) continue;
+    if (pattern.endsWith('/*')) {
+      const prefix = pattern.slice(0, -1);
+      aliases.push({
+        kind: 'prefix',
+        prefix,
+        targets: targets.map((target) =>
+          path.resolve(baseUrl, target.endsWith('/*') ? target.slice(0, -1) : target)
+        )
+      });
+    } else {
+      aliases.push({
+        kind: 'exact',
+        pattern,
+        targets: targets.map((target) => path.resolve(baseUrl, target))
+      });
+    }
+  }
+  return aliases;
+}
+
+function extractLocalSpecifiers(source, aliasPrefixes = ['@/']) {
   const specs = [];
-  const staticImportRe = /(?:import|export)\s+(?:[^'"]*?\s+from\s+)?['"](\.[^'"]+)['"]/g;
-  const dynamicImportRe = /import\(\s*['"](\.[^'"]+)['"]\s*\)/g;
+  const prefixAlternation = ['\\.', ...aliasPrefixes.map(escapeRegExp)].join('|');
+  const staticImportRe = new RegExp(
+    `(?:import|export)\\s+(?:[^'"]*?\\s+from\\s+)?['"]((?:${prefixAlternation})[^'"]+)['"]`,
+    'g'
+  );
+  const dynamicImportRe = new RegExp(
+    `import\\(\\s*['"]((?:${prefixAlternation})[^'"]+)['"]\\s*\\)`,
+    'g'
+  );
   for (const match of source.matchAll(staticImportRe)) {
     if (match[1]) specs.push(match[1]);
   }
@@ -34,6 +88,65 @@ function extractLocalSpecifiers(source) {
     if (match[1]) specs.push(match[1]);
   }
   return specs;
+}
+
+function resolveFileCandidate(basePath) {
+  if (fs.existsSync(basePath) && fs.statSync(basePath).isFile()) {
+    return basePath;
+  }
+
+  for (const ext of RESOLVE_EXTENSIONS) {
+    const withExt = basePath + ext;
+    if (fs.existsSync(withExt) && fs.statSync(withExt).isFile()) {
+      return withExt;
+    }
+  }
+
+  if (/\.(?:js|mjs|cjs)$/i.test(basePath)) {
+    const stem = basePath.replace(/\.(?:js|mjs|cjs)$/i, '');
+    for (const ext of ['.ts', '.tsx', '.d.ts']) {
+      const tsCandidate = stem + ext;
+      if (fs.existsSync(tsCandidate) && fs.statSync(tsCandidate).isFile()) {
+        return tsCandidate;
+      }
+    }
+  }
+
+  if (fs.existsSync(basePath) && fs.statSync(basePath).isDirectory()) {
+    for (const ext of RESOLVE_EXTENSIONS) {
+      const indexCandidate = path.join(basePath, 'index' + ext);
+      if (fs.existsSync(indexCandidate) && fs.statSync(indexCandidate).isFile()) {
+        return indexCandidate;
+      }
+    }
+  }
+
+  return null;
+}
+
+function resolveLocalImport(absFile, fromRel, spec, frontendAliases) {
+  if (spec.startsWith('.')) {
+    return resolveFileCandidate(path.resolve(path.dirname(absFile), spec));
+  }
+
+  if (fromRel.startsWith('nextjs-frontend/')) {
+    for (const alias of frontendAliases) {
+      if (alias.kind === 'prefix' && spec.startsWith(alias.prefix)) {
+        const rest = spec.slice(alias.prefix.length);
+        for (const targetBase of alias.targets) {
+          const resolved = resolveFileCandidate(path.resolve(targetBase, rest));
+          if (resolved) return resolved;
+        }
+      } else if (alias.kind === 'exact' && spec === alias.pattern) {
+        for (const targetBase of alias.targets) {
+          const resolved = resolveFileCandidate(targetBase);
+          if (resolved) return resolved;
+        }
+      }
+    }
+  }
+
+  return null;
 }
 
 function findCircularSccs(graph) {
@@ -81,11 +194,10 @@ function findCircularSccs(graph) {
   return sccs;
 }
 
-function classifyNode(relPath) {
+export function classifyNode(relPath) {
   if (relPath.startsWith('shared/domain/')) return 'shared/domain';
   if (relPath.startsWith('shared/client/')) return 'shared/client';
   if (relPath.startsWith('shared/')) return 'shared';
-  if (relPath.startsWith('front' + 'end/')) return 'legacy-ui';
   if (relPath.startsWith('nextjs-frontend/')) return 'nextjs-frontend';
   const match = relPath.match(/^backend\/(core|config|models|repositories|db|middlewares|ai|services|controllers|routes|scripts)\//);
   if (match) return `backend/${match[1]}`;
@@ -93,12 +205,19 @@ function classifyNode(relPath) {
   return 'other';
 }
 
-function isAllowedDependency(fromFile, toFile) {
+export function isAllowedDependency(fromFile, toFile) {
   const fromLayer = classifyNode(fromFile);
   const toLayer = classifyNode(toFile);
 
-  if (toLayer === 'legacy-ui' || toLayer === 'nextjs-frontend') {
-    return `${fromFile} imports forbidden UI path ${toFile}`;
+  if (fromLayer !== 'nextjs-frontend' && toLayer === 'nextjs-frontend') {
+    return `${fromFile} (${fromLayer}) must not import ${toFile} (nextjs-frontend)`;
+  }
+
+  if (fromLayer === 'nextjs-frontend') {
+    if (toLayer === 'app' || toLayer.startsWith('backend/') || toFile.startsWith('backend/') || toFile === 'server.js') {
+      return `${fromFile} (nextjs-frontend) must not import ${toFile} (${toLayer})`;
+    }
+    return null;
   }
 
   if (fromLayer === 'shared/domain') {
@@ -108,6 +227,10 @@ function isAllowedDependency(fromFile, toFile) {
   } else if (fromLayer === 'shared/client' || fromLayer === 'shared') {
     if (!toLayer.startsWith('shared')) {
       return `${fromFile} (${fromLayer}) must not import ${toFile} (${toLayer})`;
+    }
+  } else if (fromLayer === 'backend/config') {
+    if (!['backend/config', 'backend/core', 'shared/domain'].includes(toLayer)) {
+      return `${fromFile} (backend/config) must not import ${toFile} (${toLayer})`;
     }
   } else if (fromLayer === 'backend/core') {
     if (!['backend/core', 'backend/config', 'shared/domain'].includes(toLayer)) {
@@ -133,55 +256,159 @@ function isAllowedDependency(fromFile, toFile) {
     if (['backend/controllers', 'backend/routes'].includes(toLayer)) {
       return `${fromFile} (backend/services) has upward import to ${toFile} (${toLayer})`;
     }
+  } else if (fromLayer === 'backend/middlewares') {
+    if (!['backend/middlewares', 'backend/services', 'backend/core', 'backend/config', 'shared/domain'].includes(toLayer)) {
+      return `${fromFile} (backend/middlewares) must not import ${toFile} (${toLayer})`;
+    }
+  } else if (fromLayer === 'backend/controllers') {
+    if (
+      !['backend/controllers', 'backend/services', 'backend/ai', 'backend/models', 'backend/middlewares', 'backend/core', 'backend/config'].includes(toLayer) &&
+      !toLayer.startsWith('shared')
+    ) {
+      return `${fromFile} (backend/controllers) must not import ${toFile} (${toLayer})`;
+    }
+  } else if (fromLayer === 'backend/routes') {
+    if (
+      !['backend/routes', 'backend/controllers', 'backend/middlewares', 'backend/core', 'backend/config'].includes(toLayer) &&
+      !toLayer.startsWith('shared')
+    ) {
+      return `${fromFile} (backend/routes) must not import ${toFile} (${toLayer})`;
+    }
+  } else if (fromLayer === 'backend/scripts') {
+    if (['backend/routes', 'backend/controllers', 'nextjs-frontend'].includes(toLayer)) {
+      return `${fromFile} (backend/scripts) must not import ${toFile} (${toLayer})`;
+    }
+  } else if (fromLayer === 'app') {
+    if (toLayer === 'nextjs-frontend') {
+      return `${fromFile} (app) must not import ${toFile} (${toLayer})`;
+    }
   }
 
   return null;
 }
 
-export function checkArchitecture(root = defaultRoot) {
+function loadBaseline(root, baselinePathOption) {
+  if (baselinePathOption === null) return [];
+  const isExplicit = typeof baselinePathOption === 'string';
+  const baselinePath = isExplicit
+    ? path.resolve(root, baselinePathOption)
+    : path.join(root, 'scripts', 'architecture-baseline.json');
+
+  if (!fs.existsSync(baselinePath)) {
+    if (isExplicit) {
+      throw new Error(`Architecture baseline file not found: ${baselinePath}`);
+    }
+    return [];
+  }
+
+  const parsed = JSON.parse(fs.readFileSync(baselinePath, 'utf8'));
+  const entries = Array.isArray(parsed) ? parsed : parsed?.allowedViolations;
+  if (!Array.isArray(entries)) {
+    throw new Error(`Invalid architecture baseline format in ${baselinePath}`);
+  }
+  return entries.map((entry) => ({
+    from: String(entry.from || '').replace(/\\/g, '/'),
+    to: String(entry.to || '').replace(/\\/g, '/')
+  }));
+}
+
+export function checkArchitecture(root = defaultRoot, options = {}) {
+  const frontendAliases = loadFrontendPathAliases(root);
+  const aliasPrefixes = frontendAliases
+    .filter((alias) => alias.kind === 'prefix')
+    .map((alias) => alias.prefix);
+  const baselineEntries = loadBaseline(root, options.baselinePath);
+
+  const baselineMap = new Map();
+  const staleBaselineEntries = [];
+  for (const entry of baselineEntries) {
+    const key = `${entry.from} -> ${entry.to}`;
+    if (baselineMap.has(key)) {
+      staleBaselineEntries.push(`${key} (duplicate baseline entry)`);
+    } else {
+      baselineMap.set(key, false);
+    }
+  }
+
   const candidates = [
     ...['server.js'].map((f) => path.join(root, f)).filter((p) => fs.existsSync(p)),
-    ...walkJsFiles(path.join(root, 'backend')),
-    ...walkJsFiles(path.join(root, 'shared'))
+    ...walkCodeFiles(path.join(root, 'backend')),
+    ...walkCodeFiles(path.join(root, 'shared')),
+    ...walkCodeFiles(path.join(root, 'nextjs-frontend'))
   ];
 
   const graph = new Map();
   const missingTargets = [];
   const layerViolations = [];
+  const baselinedViolations = [];
 
   for (const absFile of candidates) {
     const fromRel = toPosixRel(root, absFile);
     const source = fs.readFileSync(absFile, 'utf8');
     const deps = [];
-    for (const spec of extractLocalSpecifiers(source)) {
-      const resolved = path.resolve(path.dirname(absFile), spec);
-      if (!fs.existsSync(resolved)) {
+    const seenEdges = new Set();
+    const specifiers = extractLocalSpecifiers(
+      source,
+      fromRel.startsWith('nextjs-frontend/') ? aliasPrefixes : []
+    );
+
+    for (const spec of specifiers) {
+      const resolved = resolveLocalImport(absFile, fromRel, spec, frontendAliases);
+      if (!resolved) {
         missingTargets.push(`${fromRel} -> ${spec} (missing file)`);
         continue;
       }
       const toRel = toPosixRel(root, resolved);
       deps.push(toRel);
+      const edgeKey = `${fromRel} -> ${toRel}`;
+      if (seenEdges.has(edgeKey)) continue;
+      seenEdges.add(edgeKey);
+
       const violation = isAllowedDependency(fromRel, toRel);
-      if (violation) layerViolations.push(violation);
+      if (violation) {
+        if (baselineMap.has(edgeKey)) {
+          baselineMap.set(edgeKey, true);
+          baselinedViolations.push(violation);
+        } else {
+          layerViolations.push(violation);
+        }
+      }
     }
     graph.set(fromRel, [...new Set(deps)]);
   }
 
+  for (const [key, matched] of baselineMap.entries()) {
+    if (!matched) {
+      staleBaselineEntries.push(`${key} (stale baseline entry — remove from scripts/architecture-baseline.json)`);
+    }
+  }
+
   const cycles = findCircularSccs(graph);
-  const ok = cycles.length === 0 && missingTargets.length === 0 && layerViolations.length === 0;
+  const ok =
+    cycles.length === 0 &&
+    missingTargets.length === 0 &&
+    layerViolations.length === 0 &&
+    staleBaselineEntries.length === 0;
+
   return {
     moduleCount: graph.size,
     edgeCount: [...graph.values()].reduce((acc, list) => acc + list.length, 0),
     cycles,
     missingTargets,
     layerViolations,
+    baselinedViolations,
+    staleBaselineEntries,
     ok
   };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const report = checkArchitecture();
-  console.log(`Architecture check: ${report.moduleCount} modules, ${report.edgeCount} local edges.`);
+  const baselineNote =
+    report.baselinedViolations.length > 0
+      ? ` (${report.baselinedViolations.length} baselined legacy violations)`
+      : '';
+  console.log(`Architecture check: ${report.moduleCount} modules, ${report.edgeCount} local edges.${baselineNote}`);
   if (report.cycles.length > 0) {
     console.error(`Circular dependencies (${report.cycles.length}):`);
     for (const cycle of report.cycles) console.error('  - ' + cycle.join(' <-> '));
@@ -193,6 +420,10 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   if (report.layerViolations.length > 0) {
     console.error(`Layer boundary violations (${report.layerViolations.length}):`);
     for (const item of report.layerViolations) console.error('  - ' + item);
+  }
+  if (report.staleBaselineEntries.length > 0) {
+    console.error(`Stale architecture baseline entries (${report.staleBaselineEntries.length}):`);
+    for (const item of report.staleBaselineEntries) console.error('  - ' + item);
   }
   if (!report.ok) process.exitCode = 1;
 }

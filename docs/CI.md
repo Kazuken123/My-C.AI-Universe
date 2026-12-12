@@ -5,11 +5,18 @@ authentication follows auth.route.js -> auth.controller.js -> auth.service.js ->
 UserRepository / PasswordResetRepository -> SQLite or Turso.
 
 This is a strictly enforced layered codebase checked statically on every run of
-`npm run check` (`scripts/check-architecture.mjs`): one-way dependencies run from
-`routes` -> `controllers` -> `services`/`ai` -> `repositories` -> `models` ->
-`core`/`shared`, with zero import cycles and zero cross-boundary imports into
-`nextjs-frontend/`. ESLint rules across `server.js`, `backend/`, `shared/`, and
-`scripts/` are checked separately with `npm run lint`.
+`npm run check` (`scripts/check-architecture.mjs`): one-way backend dependencies
+run from `app` (`server.js`, `backend/app.js`) and `routes` -> `controllers` ->
+`services`/`ai` -> `repositories`/`db` -> `models` -> `core`/`config`/`shared`
+(with explicit outbound rules for `middlewares` and `backend/scripts`), while
+`nextjs-frontend/` (`.ts`, `.tsx`, `.js`, `.mjs`, `.cjs`, including `@/*`
+aliases) may import only `nextjs-frontend/` and `shared/*` and never `backend/*`
+or `server.js`, with zero import cycles and zero backend/shared imports into
+`nextjs-frontend/`. Nine legacy cross-layer bypasses are tracked in the
+shrinking ratchet allowlist at `scripts/architecture-baseline.json`—any new
+violation or stale baseline entry fails CI immediately. ESLint rules across
+`server.js`, `backend/`, `shared/`, and `scripts/` are checked separately with
+`npm run lint`.
 
 ## Required checks
 
