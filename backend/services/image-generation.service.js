@@ -253,8 +253,9 @@ export class ImageGenerationService {
     const safeCharSlug = input.characterId
       ? String(input.characterId).trim().replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 48)
       : '';
+    const randomSuffix = crypto.randomBytes(6).toString('hex');
     const filenamePrefix = safeCharSlug && expression
-      ? `expr_${safeCharSlug}_${expression}_${numericSeed}`
+      ? `expr_${safeCharSlug}_${expression}_${numericSeed}_${randomSuffix}`
       : '';
 
     const saved = await this.mediaStore.saveImage({
