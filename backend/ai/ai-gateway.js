@@ -18,6 +18,14 @@ import {
 import { compileStorySystemPrompt, buildStoryDepth0Anchor } from './prompt/ensemble-prompt.js';
 import { findBalancedJsonEnd, stripStateTags } from '../services/relationship.service.js';
 import { buildResponseAlternativesNote } from './prompt/responseAlternatives.js';
+import {
+  withSpan,
+  withAsyncGeneratorSpan,
+  captureActiveContext,
+  runWithCapturedContext,
+  OpenInferenceSpanKind,
+  SemanticConventions
+} from '../core/tracing.js';
 
 export {
   ALLOWED_PROVIDERS,
@@ -388,7 +396,13 @@ export class AIGateway {
   async chat(character, userMsg, memory = null, options = {}) {
     const allowed = this.providers.size > 0 ? [...this.providers.keys()] : ALLOWED_PROVIDERS;
     const resolvedProvider = resolveProviderForCharacter(character, options?.provider, allowed);
-    const safeOptions = { ...options, provider: normalizeProvider(resolvedProvider, allowed) };
+    const normalizedProvider = normalizeProvider(resolvedProvider, allowed);
+    const safeOptions = { ...options, provider: normalizedProvider };
+    const resolvedModel = resolveModel({
+      provider: normalizedProvider,
+      task: 'chat',
+      modelOverride: safeOptions.modelOverride
+    });
 
     if (this.activeCount >= this.maxConcurrency && this.requestQueue.length >= this.maxQueueSize) {
       throw new ServiceUnavailableError('AI gateway overloaded; please retry shortly');
@@ -397,46 +411,65 @@ export class AIGateway {
     const rawDeadline = options?.deadlineMs ?? this.defaultDeadlineMs;
     const deadlineMs = Number.isFinite(Number(rawDeadline)) ? Math.max(0, Number(rawDeadline)) : this.defaultDeadlineMs;
 
-    return new Promise((resolve, reject) => {
-      const abortController = typeof AbortController !== 'undefined' ? new AbortController() : null;
-      const job = {
-        character,
-        userMsg,
-        memory,
-        options: abortController && !safeOptions.signal
-          ? { ...safeOptions, signal: abortController.signal }
-          : safeOptions,
-        settled: false,
-        timer: null,
-        resolve: (value) => {
-          if (job.settled) return;
-          job.settled = true;
-          if (job.timer) clearTimeout(job.timer);
-          resolve(value);
-        },
-        reject: (err) => {
-          if (job.settled) return;
-          job.settled = true;
-          if (job.timer) clearTimeout(job.timer);
-          reject(err);
+    return await withSpan(
+      'llm.chat',
+      {
+        kind: OpenInferenceSpanKind.LLM,
+        attributes: {
+          [SemanticConventions.LLM_PROVIDER]: normalizedProvider,
+          [SemanticConventions.LLM_MODEL_NAME]: resolvedModel,
+          'llm.streaming': false,
+          'turn.mode': isStoryModeRequest(character, safeOptions) ? 'story' : 'chat'
         }
-      };
+      },
+      async (llmSpan) => {
+        const otelContext = captureActiveContext();
+        const reply = await new Promise((resolve, reject) => {
+          const abortController = typeof AbortController !== 'undefined' ? new AbortController() : null;
+          const job = {
+            character,
+            userMsg,
+            memory,
+            options: abortController && !safeOptions.signal
+              ? { ...safeOptions, signal: abortController.signal }
+              : safeOptions,
+            otelContext,
+            llmSpan,
+            settled: false,
+            timer: null,
+            resolve: (value) => {
+              if (job.settled) return;
+              job.settled = true;
+              if (job.timer) clearTimeout(job.timer);
+              resolve(value);
+            },
+            reject: (err) => {
+              if (job.settled) return;
+              job.settled = true;
+              if (job.timer) clearTimeout(job.timer);
+              reject(err);
+            }
+          };
 
-      if (deadlineMs > 0) {
-        job.timer = setTimeout(() => {
-          if (job.settled) return;
-          const idx = this.requestQueue.indexOf(job);
-          if (idx !== -1) this.requestQueue.splice(idx, 1);
-          try { abortController?.abort(); } catch {}
-          this.isProcessing = this.activeCount > 0 || this.requestQueue.length > 0;
-          job.reject(new AIError('AI request deadline exceeded', 504));
-        }, deadlineMs);
-        job.timer.unref?.();
+          if (deadlineMs > 0) {
+            job.timer = setTimeout(() => {
+              if (job.settled) return;
+              const idx = this.requestQueue.indexOf(job);
+              if (idx !== -1) this.requestQueue.splice(idx, 1);
+              try { abortController?.abort(); } catch {}
+              this.isProcessing = this.activeCount > 0 || this.requestQueue.length > 0;
+              job.reject(new AIError('AI request deadline exceeded', 504));
+            }, deadlineMs);
+            job.timer.unref?.();
+          }
+
+          this.requestQueue.push(job);
+          this.#pumpQueue();
+        });
+        llmSpan.setAttribute('llm.output_chars', typeof reply === 'string' ? reply.length : 0);
+        return reply;
       }
-
-      this.requestQueue.push(job);
-      this.#pumpQueue();
-    });
+    );
   }
 
   async *chatStream(character, userMsg, memory = null, options = {}) {
@@ -446,41 +479,70 @@ export class AIGateway {
     const primaryProvider = this.providers.get(preferredName);
     const fallbackName = this.#fallbackProviderFor(preferredName);
     const fallbackProvider = this.providers.get(fallbackName);
+    const resolvedModel = resolveModel({
+      provider: preferredName,
+      task: 'chat',
+      modelOverride: safeOptions.modelOverride
+    });
+    const self = this;
 
-    const primaryStream = primaryProvider ? invokeChatStream(primaryProvider, character, userMsg, memory, safeOptions) : null;
-    if (primaryStream) {
-      let hasYielded = false;
-      try {
-        for await (const token of primaryStream) {
-          hasYielded = true;
-          yield token;
+    yield* withAsyncGeneratorSpan(
+      'llm.chat_stream',
+      {
+        kind: OpenInferenceSpanKind.LLM,
+        attributes: {
+          [SemanticConventions.LLM_PROVIDER]: preferredName,
+          [SemanticConventions.LLM_MODEL_NAME]: resolvedModel,
+          'llm.streaming': true,
+          'turn.mode': isStoryModeRequest(character, safeOptions) ? 'story' : 'chat'
         }
-        return;
-      } catch (streamErr) {
-        if (hasYielded) {
-          throw streamErr instanceof AIError
-            ? streamErr
-            : new AIError(streamErr?.message || 'Stream interrupted mid-generation', 503, streamErr);
-        }
-        console.warn(`[AI GATEWAY] Primary streaming provider ${preferredName} failed before first token, falling back to ${fallbackName}:`, streamErr?.message);
-        if (!fallbackProvider) throw streamErr;
-        try {
-          const fallbackStream = invokeChatStream(fallbackProvider, character, userMsg, memory, safeOptions);
-          if (fallbackStream) {
-            for await (const token of fallbackStream) {
+      },
+      async function* (llmSpan) {
+        const primaryStream = primaryProvider ? invokeChatStream(primaryProvider, character, userMsg, memory, safeOptions) : null;
+        if (primaryStream) {
+          let hasYielded = false;
+          try {
+            for await (const token of primaryStream) {
+              hasYielded = true;
               yield token;
             }
-          } else {
-            yield await invokeChat(fallbackProvider, character, userMsg, memory, safeOptions);
+            return;
+          } catch (streamErr) {
+            if (hasYielded) {
+              throw streamErr instanceof AIError
+                ? streamErr
+                : new AIError(streamErr?.message || 'Stream interrupted mid-generation', 503, streamErr);
+            }
+            console.warn(`[AI GATEWAY] Primary streaming provider ${preferredName} failed before first token, falling back to ${fallbackName}:`, streamErr?.message);
+            if (!fallbackProvider) throw streamErr;
+            llmSpan.setAttributes({
+              'llm.fallback_used': true,
+              [SemanticConventions.LLM_PROVIDER]: fallbackName,
+              [SemanticConventions.LLM_MODEL_NAME]: resolveModel({
+                provider: fallbackName,
+                task: 'chat',
+                modelOverride: safeOptions.modelOverride
+              })
+            });
+            try {
+              const fallbackStream = invokeChatStream(fallbackProvider, character, userMsg, memory, safeOptions);
+              if (fallbackStream) {
+                for await (const token of fallbackStream) {
+                  yield token;
+                }
+              } else {
+                yield await invokeChat(fallbackProvider, character, userMsg, memory, safeOptions);
+              }
+            } catch (fallbackErr) {
+              throw (streamErr instanceof AIError ? streamErr : fallbackErr);
+            }
           }
-        } catch (fallbackErr) {
-          throw (streamErr instanceof AIError ? streamErr : fallbackErr);
+        } else {
+          const fullReply = await self.chat(character, userMsg, memory, safeOptions);
+          yield fullReply;
         }
       }
-    } else {
-      const fullReply = await this.chat(character, userMsg, memory, safeOptions);
-      yield fullReply;
-    }
+    );
   }
 
   async generateText({
@@ -505,20 +567,36 @@ export class AIGateway {
     }
     const targetModel = model || resolveModel({ provider: targetProvider, task, modelOverride });
     const timeoutMs = timeout || defaultTimeoutFor(targetProvider);
-    const raw = await port.generateRaw({
-      model: targetModel,
-      prompt,
-      contents,
-      systemInstruction,
-      schema,
-      temperature,
-      maxOutputTokens,
-      timeout: timeoutMs,
-      signal,
-      requireComplete,
-      safetySettings: PERMISSIVE_SAFETY_SETTINGS
-    });
-    return typeof raw === 'string' ? raw.trim() : '';
+    return await withSpan(
+      'llm.generate_text',
+      {
+        kind: OpenInferenceSpanKind.LLM,
+        attributes: {
+          [SemanticConventions.LLM_PROVIDER]: targetProvider,
+          [SemanticConventions.LLM_MODEL_NAME]: targetModel,
+          'llm.task': task,
+          [SemanticConventions.LLM_INVOCATION_PARAMETERS]: JSON.stringify({ temperature, maxOutputTokens })
+        }
+      },
+      async (llmSpan) => {
+        const raw = await port.generateRaw({
+          model: targetModel,
+          prompt,
+          contents,
+          systemInstruction,
+          schema,
+          temperature,
+          maxOutputTokens,
+          timeout: timeoutMs,
+          signal,
+          requireComplete,
+          safetySettings: PERMISSIVE_SAFETY_SETTINGS
+        });
+        const trimmed = typeof raw === 'string' ? raw.trim() : '';
+        llmSpan.setAttribute('llm.output_chars', trimmed.length);
+        return trimmed;
+      }
+    );
   }
 
   async generateStructured({
@@ -542,36 +620,51 @@ export class AIGateway {
     }
     const targetModel = model || resolveModel({ provider: targetProvider, task, modelOverride });
     const timeoutMs = timeout || defaultTimeoutFor(targetProvider);
-    const raw = await port.generateRaw({
-      model: targetModel,
-      prompt,
-      contents,
-      systemInstruction,
-      schema,
-      temperature,
-      maxOutputTokens,
-      timeout: timeoutMs,
-      signal,
-      safetySettings: PERMISSIVE_SAFETY_SETTINGS
-    });
-    const rawStr = String(raw || '').trim();
-    const fenced = rawStr.match(/```(?:json)?\s*([\s\S]*?)```/i);
-    const cleaned = (fenced ? fenced[1] : rawStr)
-      .trim()
-      .replace(/^```(?:json)?\s*/i, '')
-      .replace(/\s*```$/, '');
-    try {
-      return JSON.parse(cleaned);
-    } catch (parseErr) {
-      const braceIdx = cleaned.indexOf('{');
-      if (braceIdx !== -1) {
-        const endIdx = findBalancedJsonEnd(cleaned, braceIdx);
-        if (endIdx !== -1) {
-          return JSON.parse(cleaned.slice(braceIdx, endIdx + 1));
+    return await withSpan(
+      'llm.generate_structured',
+      {
+        kind: OpenInferenceSpanKind.LLM,
+        attributes: {
+          [SemanticConventions.LLM_PROVIDER]: targetProvider,
+          [SemanticConventions.LLM_MODEL_NAME]: targetModel,
+          'llm.task': task,
+          [SemanticConventions.LLM_INVOCATION_PARAMETERS]: JSON.stringify({ temperature, maxOutputTokens, structured: true })
+        }
+      },
+      async (llmSpan) => {
+        const raw = await port.generateRaw({
+          model: targetModel,
+          prompt,
+          contents,
+          systemInstruction,
+          schema,
+          temperature,
+          maxOutputTokens,
+          timeout: timeoutMs,
+          signal,
+          safetySettings: PERMISSIVE_SAFETY_SETTINGS
+        });
+        const rawStr = String(raw || '').trim();
+        llmSpan.setAttribute('llm.output_chars', rawStr.length);
+        const fenced = rawStr.match(/```(?:json)?\s*([\s\S]*?)```/i);
+        const cleaned = (fenced ? fenced[1] : rawStr)
+          .trim()
+          .replace(/^```(?:json)?\s*/i, '')
+          .replace(/\s*```$/, '');
+        try {
+          return JSON.parse(cleaned);
+        } catch (parseErr) {
+          const braceIdx = cleaned.indexOf('{');
+          if (braceIdx !== -1) {
+            const endIdx = findBalancedJsonEnd(cleaned, braceIdx);
+            if (endIdx !== -1) {
+              return JSON.parse(cleaned.slice(braceIdx, endIdx + 1));
+            }
+          }
+          throw parseErr;
         }
       }
-      throw parseErr;
-    }
+    );
   }
 
   #pumpQueue() {
@@ -581,7 +674,7 @@ export class AIGateway {
 
       this.activeCount += 1;
       this.isProcessing = true;
-      this.#executeJob(job)
+      runWithCapturedContext(job.otelContext, () => this.#executeJob(job))
         .catch(err => job.reject(err))
         .finally(() => {
           this.activeCount = Math.max(0, this.activeCount - 1);
@@ -593,7 +686,7 @@ export class AIGateway {
   }
 
   async #executeJob(job) {
-    const { character, userMsg, memory, options, resolve, reject } = job;
+    const { character, userMsg, memory, options, llmSpan, resolve, reject } = job;
     try {
       const allowed = this.providers.size > 0 ? [...this.providers.keys()] : ALLOWED_PROVIDERS;
       const preferredName = resolveProviderForCharacter(character, options?.provider, allowed);
@@ -606,6 +699,15 @@ export class AIGateway {
       } catch (primaryErr) {
         if (job.settled) return;
         console.warn(`[AI GATEWAY] Primary provider ${preferredName} failed, trying fallback (${fallbackName}):`, primaryErr?.message);
+        llmSpan?.setAttributes({
+          'llm.fallback_used': true,
+          [SemanticConventions.LLM_PROVIDER]: fallbackName,
+          [SemanticConventions.LLM_MODEL_NAME]: resolveModel({
+            provider: fallbackName,
+            task: 'chat',
+            modelOverride: options?.modelOverride
+          })
+        });
         try {
           if (!fallbackProvider) throw primaryErr;
           response = await invokeChat(fallbackProvider, character, userMsg, memory, options);
@@ -614,6 +716,7 @@ export class AIGateway {
           if (options.requireComplete || options.failOnProviderError) {
             throw (primaryErr instanceof AIError ? primaryErr : fallbackError);
           }
+          llmSpan?.setAttribute('llm.in_character_fallback', true);
           response = this.#buildInCharacterFallback(character, userMsg, options);
         }
       }
