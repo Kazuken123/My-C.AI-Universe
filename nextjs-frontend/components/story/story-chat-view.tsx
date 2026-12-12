@@ -34,6 +34,7 @@ import type { GlmEndpointStatus } from '@/types/api';
 import { ChatSessionModel } from '../../../shared/client/chat-session-model.js';
 import { storyChatHref, storyLobbyHref } from '@/lib/routes';
 import { useAuth } from '@/context/auth-context';
+import { useDocumentTitle } from '@/hooks/use-document-title';
 import { StoryHud } from './story-hud';
 import { MultiSpeakerContent } from './multi-speaker-content';
 import { StorySlashBar } from './story-slash-bar';
@@ -50,6 +51,7 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
   const isAdmin = user?.role === 'admin';
 
   const [story, setStory] = useState<StoryWithLike | null>(null);
+  useDocumentTitle(story?.title, 'Ensemble Story Scene');
   const [session, setSession] = useState<ChatSession | null>(null);
   const [storyState, setStoryState] = useState<StoryNarrativeState | null>(null);
   const [activeDirectorBeat, setActiveDirectorBeat] = useState<StoryTurnDirectorEvent | null>(null);
@@ -182,6 +184,19 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
       if (req === sessionRequestRef.current) setLoading(false);
     }
   }, [storyId, initialSessionId, isAdmin]);
+
+  useEffect(() => {
+    if (authLoading || user || !storyId || storyId === '_shell') return;
+    let cancelled = false;
+    api.getStory(storyId)
+      .then((res) => {
+        if (!cancelled && res?.story?.id) setStory(res.story);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [authLoading, user, storyId]);
 
   useEffect(() => {
     if (!authLoading && user) {

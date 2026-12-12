@@ -5,7 +5,7 @@ import { SavedChatsSkeleton } from '@/components/chat/saved-chats-skeleton';
 import { SavedChatsFrame } from '@/components/chat/saved-chats-frame';
 
 export const metadata: Metadata = {
-  title: 'Narrative Chats · My C.AI Universe',
+  title: 'Narrative Chats',
   description: 'Manage and resume your saved chats across characters.',
   alternates: { canonical: '/chats' },
   robots: {

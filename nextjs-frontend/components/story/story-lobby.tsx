@@ -18,6 +18,7 @@ import {
 } from '@/lib/chat-utils';
 import type { GlmEndpointStatus } from '@/types/api';
 import { useAuth } from '@/context/auth-context';
+import { useDocumentTitle } from '@/hooks/use-document-title';
 
 const STRICTNESS_OPTIONS = [
   {
@@ -56,6 +57,7 @@ export function StoryLobby({ storyId }: { storyId: string }) {
   const isAdmin = user?.role === 'admin';
 
   const [story, setStory] = useState<StoryWithLike | null>(null);
+  useDocumentTitle(story?.title ? `${story.title} · Story Lobby` : null, 'Story Lobby');
   const [personas, setPersonas] = useState<UserPersona[]>([]);
   const [existingSessions, setExistingSessions] = useState<ChatSessionSummary[]>([]);
   const [loading, setLoading] = useState(true);

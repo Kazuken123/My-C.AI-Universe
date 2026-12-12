@@ -299,7 +299,7 @@ test('4. Shared google-auth helper & Express / Next.js /auth pages wire OAuth er
   assert.match(sharedGoogleSrc, /createGoogleOAuthSession/);
   assert.match(sharedGoogleSrc, /error_callback/);
 
-  const nextAuthSrc = readFileSync(path.resolve('nextjs-frontend/app/auth/page.tsx'), 'utf8');
+  const nextAuthSrc = readFileSync(path.resolve('nextjs-frontend/app/auth/client-entry.tsx'), 'utf8');
   assert.equal(nextAuthSrc.includes('Google OAuth client integration initialized'), false, 'Next.js /auth must not retain the stub notice');
   assert.match(nextAuthSrc, /createNextGoogleOAuthSession/);
   assert.match(nextAuthSrc, /handleGoogleTokenRef\.current\(token\)/);

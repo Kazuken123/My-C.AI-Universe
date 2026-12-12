@@ -3,11 +3,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const personasPageSource = fs.readFileSync(
-  path.resolve(process.cwd(), 'nextjs-frontend/app/personas/page.tsx'),
+  path.resolve(process.cwd(), 'nextjs-frontend/app/personas/client-entry.tsx'),
   'utf8'
 );
 const authPageSource = fs.readFileSync(
-  path.resolve(process.cwd(), 'nextjs-frontend/app/auth/page.tsx'),
+  path.resolve(process.cwd(), 'nextjs-frontend/app/auth/client-entry.tsx'),
   'utf8'
 );
 

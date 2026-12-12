@@ -19,7 +19,7 @@ export function generateMetadata({ params }: ChatPageProps): Metadata {
     characterId === '_shell' ? '/chat' : `/chat/${encodeURIComponent(characterId)}`;
 
   return {
-    title: 'Roleplay Scene · My C.AI Universe',
+    title: 'Roleplay Scene',
     description: 'Real-time streaming roleplay chat with autonomous AI persona.',
     alternates: {
       canonical,

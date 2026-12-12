@@ -3,7 +3,7 @@ import type { Metadata } from 'next';
 import { CharacterCatalog } from '@/components/characters/character-catalog';
 
 export const metadata: Metadata = {
-  title: 'Character Catalog · My C.AI Universe',
+  title: 'Character Catalog',
   description: 'Explore autonomous canon characters and personas in My C.AI Universe.',
   alternates: {
     canonical: '/',
