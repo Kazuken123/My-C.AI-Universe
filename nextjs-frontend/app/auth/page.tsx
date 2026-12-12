@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef, useCallback, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
+import '@/app/auth.css';
 import { useAuth } from '@/hooks/use-auth';
 import { DoubleBezel } from '@/components/ui/double-bezel';
 import { LoginForm } from '@/components/auth/login-form';

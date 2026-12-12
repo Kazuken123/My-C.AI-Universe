@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { MapPin, X, Megaphone } from 'lucide-react';
 import type { StoryCastMember, StoryNarrativeState, StoryNpcRelationState, StoryWithLike } from '@/types/story';
 import type { ChatSession } from '@/types/chat';
 import { getInitials } from '@/lib/chat-utils';
@@ -70,7 +71,7 @@ export function StoryHud({
   return (
     <div className="story-hud-bar" role="region" aria-label="Live Story HUD">
       <div className="story-hud-context" title={`${locationText} · ${timeText} · ${arcText}`}>
-        <i className="ph-light ph-map-pin" aria-hidden="true" />
+        <MapPin size="1em" strokeWidth={1.6} aria-hidden="true" />
         <span>
           {locationText} · {timeText} · {arcText}
         </span>
@@ -164,7 +165,7 @@ export function StoryHud({
               onClick={() => setSelectedCast(null)}
               aria-label="Close character popover"
             >
-              <i className="ph-light ph-x" />
+              <X size="1em" strokeWidth={1.6} aria-hidden="true" />
             </button>
           </div>
 
@@ -199,7 +200,7 @@ export function StoryHud({
                 setSelectedCast(null);
               }}
             >
-              <i className="ph-light ph-megaphone" />
+              <Megaphone size="1em" strokeWidth={1.6} aria-hidden="true" />
               <span>Summon into Scene</span>
             </button>
           )}

@@ -1,5 +1,6 @@
 'use client';
 
+import '@/app/studio.css';
 import { EditorSkeleton } from '@/components/ui/editor-skeleton';
 import React, { useState, useEffect, useCallback } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';

@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { GitBranch, Sparkles, Plus } from 'lucide-react';
 import type { CanonOverride } from '@/types/story';
 import { CastRosterEditor, LorebookEditorList, makeStudioId } from '../story-studio-editors';
 import type { StoryDraftState } from './story-studio-types';
@@ -191,7 +192,7 @@ export function WikiAlterStage({
             <div className="canon-ripple-bar">
               <div className="canon-ripple-info">
                 <div className="canon-ripple-title">
-                  <i className="ph-light ph-git-branch" style={{ color: 'var(--accent)' }} />
+                  <GitBranch size="1em" strokeWidth={1.6} style={{ color: 'var(--accent)' }} aria-hidden="true" />
                   <span>AI Ripple-Effect Propagator</span>
                 </div>
                 <div className="canon-ripple-sub">
@@ -206,7 +207,7 @@ export function WikiAlterStage({
               >
                 <span>{isRippleSyncing ? 'Propagating...' : 'Propagate Ripple Effects (AI)'}</span>
                 <span className="btn-island-icon" aria-hidden="true">
-                  <i className="ph-light ph-sparkle" />
+                  <Sparkles size="1em" strokeWidth={1.6} />
                 </span>
               </button>
             </div>
@@ -306,7 +307,7 @@ export function WikiAlterStage({
                           setMilestoneInputs((prev) => ({ ...prev, [arcIdx]: '' }));
                         }}
                       >
-                        <i className="ph-light ph-plus" />
+                        <Plus size="1em" strokeWidth={1.6} aria-hidden="true" />
                         <span>Add Custom Event</span>
                       </button>
                     </div>
@@ -505,7 +506,7 @@ export function WikiAlterStage({
                   }))
                 }
               >
-                <i className="ph-light ph-plus" />
+                <Plus size="1em" strokeWidth={1.6} aria-hidden="true" />
                 <span>Add Cast Member</span>
               </button>
             </div>
@@ -540,7 +541,7 @@ export function WikiAlterStage({
                   }))
                 }
               >
-                <i className="ph-light ph-plus" />
+                <Plus size="1em" strokeWidth={1.6} aria-hidden="true" />
                 <span>Add Lore Entry</span>
               </button>
             </div>

@@ -434,7 +434,8 @@
   font-size: 0.83rem !important;
 }
 
-.sidebar .nav-item i {
+.sidebar .nav-item i,
+.sidebar .nav-item svg {
   font-size: 1.05rem;
 }
 

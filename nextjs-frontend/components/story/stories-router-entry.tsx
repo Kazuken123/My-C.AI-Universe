@@ -1,9 +1,14 @@
 'use client';
 
 import React from 'react';
+import dynamic from 'next/dynamic';
 import { useSearchParams } from 'next/navigation';
 import { StoryCatalog } from '@/components/story/story-catalog';
-import { StoryLobby } from '@/components/story/story-lobby';
+
+const StoryLobby = dynamic(
+  () => import('@/components/story/story-lobby').then((mod) => mod.StoryLobby),
+  { ssr: false }
+);
 
 export function StoriesRouterEntry() {
   const searchParams = useSearchParams();

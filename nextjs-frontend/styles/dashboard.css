@@ -785,7 +785,8 @@
   flex-shrink: 0;
 }
 
-.like-btn i {
+.like-btn i,
+.like-btn svg {
   display: inline-block;
   transition: transform 0.2s var(--ease-spring);
 }
@@ -794,7 +795,8 @@
   color: var(--accent);
 }
 
-.like-btn:hover i {
+.like-btn:hover i,
+.like-btn:hover svg {
   transform: scale(1.18);
 }
 
@@ -802,7 +804,8 @@
   color: var(--accent);
 }
 
-.like-btn:active i {
+.like-btn:active i,
+.like-btn:active svg {
   transform: scale(0.88);
   transition-duration: 0.1s;
 }
@@ -973,4 +976,17 @@
   .bento-cell.bento-half {
     grid-column: span 1 !important;
   }
+}
+
+.lobby-arc-override-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: fit-content;
+  padding: 2px 8px;
+  border-radius: 9999px;
+  background: rgba(251, 191, 36, 0.14);
+  border: 1px solid rgba(251, 191, 36, 0.35);
+  color: var(--warning, #fbbf24);
+  font: 600 .68rem var(--font-mono);
 }

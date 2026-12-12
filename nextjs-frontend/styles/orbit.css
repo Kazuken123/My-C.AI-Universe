@@ -1,10 +1,10 @@
 /* Orbit Studio. Shared by the Express and Next.js interfaces. */
-@import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@1,400;1,500&family=JetBrains+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&family=Newsreader:ital,wght@0,400;0,500;1,400;1,500&display=swap');
 
 :root {
-  --font-display: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --font-display: var(--font-manrope), 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-sans: var(--font-display);
-  --font-serif: 'Newsreader', Georgia, serif;
+  --font-serif: var(--font-newsreader), 'Newsreader', Georgia, serif;
+  --font-mono: var(--font-jetbrains-mono), 'JetBrains Mono', monospace;
   --orbit-ease: cubic-bezier(.16, 1, .3, 1);
   --fluid-ease: cubic-bezier(.16, 1, .3, 1);
   --fluid-ease-soft: cubic-bezier(.25, 1, .5, 1);
@@ -51,7 +51,8 @@
 [data-theme="higgsfield"] .mobile-brand .brand-mark { background: rgba(0, 0, 0, 0.24); border-color: rgba(255, 255, 255, 0.18); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2); }
 [data-theme="higgsfield"] .mobile-brand .brand-mark-img { filter: grayscale(1) contrast(1.15) brightness(1.08); }
 [data-theme="higgsfield"] .mobile-nav-tab.active,
-[data-theme="higgsfield"] .mobile-nav-tab.active i { color: #ffffff; }
+[data-theme="higgsfield"] .mobile-nav-tab.active i,
+[data-theme="higgsfield"] .mobile-nav-tab.active svg { color: #ffffff; }
 .sidebar { width: 240px; padding: 28px 16px 18px; }
 .sidebar .brand-title { font-size: 1rem; letter-spacing: -.055em; }
 .sidebar .brand-version { color: var(--text-muted); font-size: .65rem; letter-spacing: .14em; }
@@ -101,7 +102,8 @@
 .orbit-hero .btn-ghost { font-size: .8rem; padding-left: 0; }
 .orbit-hero-note { display: flex; gap: 18px; margin-top: 32px; color: var(--text-muted); font-size: .66rem; }
 .orbit-hero-note span { display: flex; align-items: center; gap: 6px; }
-.orbit-hero-note i { color: var(--accent); font-size: .9rem; }
+.orbit-hero-note i,
+.orbit-hero-note svg { color: var(--accent); font-size: .9rem; }
 
 /* A perspective star field, spiral galaxies and nebulae, rendered locally. */
 .orbit-art { height: 440px; min-width: 0; position: relative; isolation: isolate; transform: translateY(var(--orbit-parallax, 0px)); }
@@ -119,7 +121,8 @@
 .universe-fallback-galaxy { position: absolute; width: 78%; height: 52%; left: 11%; top: 24%; border-radius: 50%; transform: rotate(-24deg); background: repeating-conic-gradient(from 12deg, #8e81de00 0deg, #8e81de55 18deg, #99c8f08c 35deg, #6855b010 58deg, #8e81de00 90deg); mask-image: radial-gradient(ellipse, transparent 3%, #000 15%, #0008 40%, transparent 70%); filter: blur(3px); }
 .universe-fallback-core { position: absolute; width: 30%; height: 16%; top: 42%; left: 35%; border-radius: 50%; transform: rotate(-24deg); background: radial-gradient(ellipse, #fff8e6 0, #f4dfbbcc 4%, #ddbdf16b 19%, transparent 68%); }
 .orbit-floating-label { position: absolute; z-index: 2; display: flex; align-items: center; gap: 10px; padding: 11px 15px; border: 1px solid #d9d5ff26; border-radius: 12px; background: #17162cb8; backdrop-filter: blur(10px); color: #ebe6ff; box-shadow: 0 14px 34px #0002; font-size: .7rem; animation: orbit-float 7s ease-in-out infinite; pointer-events: none; }
-.orbit-floating-label i { color: #e4e4e7; font-size: 1.2rem; }
+.orbit-floating-label i,
+.orbit-floating-label svg { color: #e4e4e7; font-size: 1.2rem; }
 .orbit-floating-label strong { display: block; font-weight: 500; }
 .orbit-floating-label small { display: block; color: #b7b6ce; font-size: .6rem; margin-top: 3px; }
 .orbit-floating-label.memory { left: 0; top: 21%; }
@@ -128,7 +131,8 @@
 @keyframes orbit-float { 50% { transform: translateY(-10px); } }
 .orbit-strip { display: flex; justify-content: space-between; gap: 20px; padding: 21px 0; border-top: 1px solid var(--border-hairline); border-bottom: 1px solid var(--border-hairline); color: var(--text-secondary); font-size: .72rem; }
 .orbit-strip span { display: flex; align-items: center; gap: 9px; }
-.orbit-strip i { color: rgba(255, 255, 255, 0.78); font-size: 1rem; }
+.orbit-strip i,
+.orbit-strip svg { color: rgba(255, 255, 255, 0.78); font-size: 1rem; }
 .orbit-roster { padding-top: 36px; scroll-margin-top: 110px; }
 .orbit-section-heading { display: flex; justify-content: space-between; align-items: end; gap: 16px; margin-bottom: 23px; }
 .orbit-section-heading h2 { font-size: 1.5rem; font-weight: 500; letter-spacing: -.055em; margin: 0; }
@@ -314,7 +318,9 @@
 .sidebar.collapsed .sidebar-cta-wrap .btn-island { width: 44px; height: 44px; padding: 0; display: inline-flex !important; align-items: center; justify-content: center; border-radius: var(--radius-md); background: var(--accent) !important; }
 .sidebar.collapsed .sidebar-cta-wrap .btn-island .btn-island-icon { width: 100%; height: 100%; display: flex !important; align-items: center; justify-content: center; background: transparent !important; }
 .sidebar.collapsed .sidebar-cta-wrap .btn-island .btn-island-icon i,
-.sidebar.collapsed .sidebar-cta-wrap .btn-island i { color: var(--text-on-accent) !important; font-size: 1.25rem !important; display: inline-block !important; line-height: 1 !important; }
+.sidebar.collapsed .sidebar-cta-wrap .btn-island i,
+.sidebar.collapsed .sidebar-cta-wrap .btn-island .btn-island-icon svg,
+.sidebar.collapsed .sidebar-cta-wrap .btn-island svg { color: var(--text-on-accent) !important; font-size: 1.25rem !important; display: inline-block !important; line-height: 1 !important; }
 
 [data-theme="higgsfield"] .sidebar {
   --accent: #ffffff;
@@ -429,7 +435,8 @@
   color: #ffffff !important;
   transform: none;
 }
-[data-theme="higgsfield"] .sidebar .nav-item:hover i {
+[data-theme="higgsfield"] .sidebar .nav-item:hover i,
+[data-theme="higgsfield"] .sidebar .nav-item:hover svg {
   color: #ffffff;
 }
 [data-theme="higgsfield"] .sidebar .nav-item.active {
@@ -444,7 +451,8 @@
   opacity: 1;
   transform: translateY(-50%) scaleY(1);
 }
-[data-theme="higgsfield"] .sidebar .nav-item.active i {
+[data-theme="higgsfield"] .sidebar .nav-item.active i,
+[data-theme="higgsfield"] .sidebar .nav-item.active svg {
   color: #ffffff;
   filter: none;
 }
@@ -972,7 +980,7 @@ body:has(.orbit-discover) .ambient-grain { opacity: .035; }
 
 /* ERA atmosphere, editorial detail and native motion. */
 .orbit-title .orbit-connector {
-  font-family: 'Cormorant Garamond', var(--font-serif);
+  font-family: var(--font-cormorant), 'Cormorant Garamond', var(--font-serif);
   font-style: italic;
   font-weight: 400;
 }

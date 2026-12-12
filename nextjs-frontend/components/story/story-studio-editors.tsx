@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { X, Check } from 'lucide-react';
 import type { Character } from '@/types/character';
 import type { StoryCastMember, StoryLorebookEntry } from '@/types/story';
 import { api } from '@/lib/api';
@@ -395,7 +396,7 @@ export function ImportCharactersModal({
             Import from My Characters
           </h3>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="Close modal">
-            <i className="ph-light ph-x" />
+            <X size="1em" strokeWidth={1.6} aria-hidden="true" />
           </button>
         </div>
 
@@ -471,7 +472,7 @@ export function ImportCharactersModal({
             <button type="button" className="btn-island btn-sm" onClick={handleConfirm}>
               <span>Add Selected to Cast</span>
               <span className="btn-island-icon" aria-hidden="true">
-                <i className="ph-light ph-check" />
+                <Check size="1em" strokeWidth={1.6} />
               </span>
             </button>
           </div>

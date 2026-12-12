@@ -2,6 +2,8 @@
 
 import { useEffect, useRef } from 'react';
 import Link from 'next/link';
+import { Brain, GitBranch, Infinity as InfinityIcon } from 'lucide-react';
+import '@/app/atlas-scene.css';
 import { mountUniverseScene } from '@/lib/scene/universe-scene';
 
 export function OrbitHero() {
@@ -46,7 +48,7 @@ export function OrbitHero() {
         </div>
         <a className="universe-scroll-cue" href="#character-roster"><span>YOUR NEXT CONNECTION IS OUT THERE</span><span aria-hidden="true">&#8595;</span></a>
       </section>
-      <div className="orbit-strip universe-strip"><span><i className="ph-light ph-brain" aria-hidden="true" />Memories that stay</span><span><i className="ph-light ph-git-branch" aria-hidden="true" />Stories that unfold</span><span><i className="ph-light ph-infinity" aria-hidden="true" />A universe to make your own</span></div>
+      <div className="orbit-strip universe-strip"><span><Brain size="1em" strokeWidth={1.6} aria-hidden="true" />Memories that stay</span><span><GitBranch size="1em" strokeWidth={1.6} aria-hidden="true" />Stories that unfold</span><span><InfinityIcon size="1em" strokeWidth={1.6} aria-hidden="true" />A universe to make your own</span></div>
     </>
   );
 }

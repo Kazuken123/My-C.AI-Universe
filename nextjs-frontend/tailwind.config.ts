@@ -65,10 +65,10 @@ const config: Config = {
         'accent-glow': 'var(--accent-glow)',
       },
       fontFamily: {
-        display: ['var(--font-display)', 'Cabinet Grotesk', '-apple-system', 'sans-serif'],
-        sans: ['var(--font-sans)', 'Satoshi', '-apple-system', 'sans-serif'],
+        display: ['var(--font-display)', 'Manrope', '-apple-system', 'sans-serif'],
+        sans: ['var(--font-sans)', 'Manrope', '-apple-system', 'sans-serif'],
         mono: ['var(--font-mono)', 'JetBrains Mono', 'monospace'],
-        serif: ['var(--font-serif)', 'Instrument Serif', 'Georgia', 'serif'],
+        serif: ['var(--font-serif)', 'Newsreader', 'Georgia', 'serif'],
       },
       transitionTimingFunction: {
         spring: 'cubic-bezier(0.32, 0.72, 0, 1)',

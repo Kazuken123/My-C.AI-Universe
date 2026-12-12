@@ -1,6 +1,15 @@
 'use client';
 
 import React from 'react';
+import {
+  Globe,
+  CheckCircle2,
+  ArrowRight,
+  Sparkles,
+  Search,
+  Link2,
+  Zap,
+} from 'lucide-react';
 import type { WikiDiscoverResponse } from '@/types/story';
 import { safeStoryImgSrc } from '../story-studio-editors';
 import { MAX_WIKI_ARCS, MAX_WIKI_CAST, WIKI_EXAMPLES } from './story-studio-types';
@@ -17,7 +26,7 @@ export function StoryOriginLanding({
       <button type="button" className="story-origin-card" onClick={onSelectWiki}>
         <div>
           <span className="story-origin-eyebrow">
-            <i className="ph-light ph-globe-hemisphere-west" />
+            <Globe size="1em" strokeWidth={1.6} aria-hidden="true" />
             <span>PATH 1 · WIKI UNIVERSE + CANON STUDIO</span>
           </span>
           <h2>Import &amp; Alter a Wiki Universe</h2>
@@ -26,21 +35,21 @@ export function StoryOriginLanding({
             rewrite fates, or insert your own relationship truths.
           </p>
           <ul className="story-origin-points">
-            <li><i className="ph-light ph-check-circle" /><span>2-stage wiki crawl with portrait roster curation</span></li>
-            <li><i className="ph-light ph-check-circle" /><span>Delete/alter canon events &amp; AI Ripple Propagation</span></li>
-            <li><i className="ph-light ph-check-circle" /><span>Pre-Play Arc picker, Canon/OC switch &amp; Butterfly meter</span></li>
+            <li><CheckCircle2 size="1em" strokeWidth={1.6} aria-hidden="true" /><span>2-stage wiki crawl with portrait roster curation</span></li>
+            <li><CheckCircle2 size="1em" strokeWidth={1.6} aria-hidden="true" /><span>Delete/alter canon events &amp; AI Ripple Propagation</span></li>
+            <li><CheckCircle2 size="1em" strokeWidth={1.6} aria-hidden="true" /><span>Pre-Play Arc picker, Canon/OC switch &amp; Butterfly meter</span></li>
           </ul>
         </div>
         <div className="story-origin-footer">
           <span>Start from Wiki Link</span>
-          <i className="ph-light ph-arrow-right" />
+          <ArrowRight size="1em" strokeWidth={1.6} aria-hidden="true" />
         </div>
       </button>
 
       <button type="button" className="story-origin-card" onClick={onSelectOriginal}>
         <div>
           <span className="story-origin-eyebrow">
-            <i className="ph-light ph-sparkle" />
+            <Sparkles size="1em" strokeWidth={1.6} aria-hidden="true" />
             <span>PATH 2 · 4-STEP ORIGINAL ARCHITECT</span>
           </span>
           <h2>Architect an Original Story World</h2>
@@ -49,14 +58,14 @@ export function StoryOriginLanding({
             existing characters, craft lorebooks, and author 1–3 opening hooks.
           </p>
           <ul className="story-origin-points">
-            <li><i className="ph-light ph-check-circle" /><span>4-step guided world, cast, lore &amp; event deck builder</span></li>
-            <li><i className="ph-light ph-check-circle" /><span>Import directly from your existing 1:1 Character library</span></li>
-            <li><i className="ph-light ph-check-circle" /><span>Pre-Play Opening Hooks 1–3 &amp; dynamic Tension Director</span></li>
+            <li><CheckCircle2 size="1em" strokeWidth={1.6} aria-hidden="true" /><span>4-step guided world, cast, lore &amp; event deck builder</span></li>
+            <li><CheckCircle2 size="1em" strokeWidth={1.6} aria-hidden="true" /><span>Import directly from your existing 1:1 Character library</span></li>
+            <li><CheckCircle2 size="1em" strokeWidth={1.6} aria-hidden="true" /><span>Pre-Play Opening Hooks 1–3 &amp; dynamic Tension Director</span></li>
           </ul>
         </div>
         <div className="story-origin-footer">
           <span>Build Original World</span>
-          <i className="ph-light ph-arrow-right" />
+          <ArrowRight size="1em" strokeWidth={1.6} aria-hidden="true" />
         </div>
       </button>
     </div>
@@ -117,7 +126,7 @@ export function WikiDiscoverStage({
             <button type="button" className="btn-island" disabled={isDiscovering} onClick={onDiscover}>
               <span>{isDiscovering ? 'Discovering...' : 'Discover Universe'}</span>
               <span className="btn-island-icon" aria-hidden="true">
-                <i className="ph-light ph-magnifying-glass" />
+                <Search size="1em" strokeWidth={1.6} />
               </span>
             </button>
           </div>
@@ -125,7 +134,7 @@ export function WikiDiscoverStage({
           <div className="story-example-chips">
             {WIKI_EXAMPLES.map((ex) => (
               <button key={ex.url} type="button" className="story-example-chip" onClick={() => onWikiUrlChange(ex.url)}>
-                <i className="ph-light ph-link-simple" />
+                <Link2 size="1em" strokeWidth={1.6} aria-hidden="true" />
                 <span>{ex.label}</span>
               </button>
             ))}
@@ -156,7 +165,7 @@ export function WikiDiscoverStage({
                 <button type="button" className="btn-island" onClick={onCompile}>
                   <span>Compile Universe</span>
                   <span className="btn-island-icon" aria-hidden="true">
-                    <i className="ph-light ph-lightning" />
+                    <Zap size="1em" strokeWidth={1.6} />
                   </span>
                 </button>
               </div>

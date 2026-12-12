@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useRef } from 'react';
+import { Clapperboard } from 'lucide-react';
 import type { StoryWithLike } from '@/types/story';
 import { safeStoryImgSrc } from './story-studio-editors';
 
@@ -148,7 +149,7 @@ export function StorySlashBar({
             title="Let the Story Director advance the ensemble scene automatically"
             onClick={onAutoPlay}
           >
-            <i className="ph-light ph-film-slate" aria-hidden="true" />
+            <Clapperboard size="1em" strokeWidth={1.6} aria-hidden="true" />
             <span>Auto-Play</span>
           </button>
 

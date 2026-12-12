@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { Heart } from 'lucide-react';
 import { formatCount } from '@/lib/character-utils';
 import { cn } from '@/lib/utils';
 
@@ -36,7 +37,7 @@ export function LikeButton({
       aria-pressed={isLiked}
       disabled={disabled}
     >
-      <i className={isLiked ? 'ph-fill ph-heart' : 'ph-light ph-heart'} aria-hidden="true" />
+      <Heart size="1em" strokeWidth={1.6} fill={isLiked ? 'currentColor' : 'none'} aria-hidden="true" />
       <span className="sr-only">{`${actionLabel} ${itemName}, `}</span>
       <span>{formattedCount}</span>
       <span className="sr-only">{` ${countUnit}`}</span>

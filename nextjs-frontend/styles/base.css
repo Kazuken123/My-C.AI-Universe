@@ -48,10 +48,10 @@
   --warning: #fbbf24;
   --danger: #f87171;
 
-  --font-display: 'General Sans', 'Cabinet Grotesk', -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-sans: 'Onest', 'Satoshi', -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-serif: 'Instrument Serif', Georgia, serif;
-  --font-mono: 'JetBrains Mono', monospace;
+  --font-display: var(--font-manrope), 'Manrope', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-sans: var(--font-manrope), 'Manrope', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-serif: var(--font-newsreader), 'Newsreader', Georgia, serif;
+  --font-mono: var(--font-jetbrains-mono), 'JetBrains Mono', monospace;
   --font-heading: var(--font-display);
   --font-body: var(--font-sans);
   --sidebar-backdrop: blur(24px);
@@ -1099,7 +1099,9 @@ textarea::placeholder {
 }
 
 .sidebar.collapsed .sidebar-cta-wrap .btn-island .btn-island-icon i,
-.sidebar.collapsed .sidebar-cta-wrap .btn-island i {
+.sidebar.collapsed .sidebar-cta-wrap .btn-island i,
+.sidebar.collapsed .sidebar-cta-wrap .btn-island .btn-island-icon svg,
+.sidebar.collapsed .sidebar-cta-wrap .btn-island svg {
   color: var(--text-on-accent) !important;
   font-size: 1.25rem !important;
   line-height: 1 !important;
@@ -1328,7 +1330,8 @@ textarea::placeholder {
   transition: color 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, transform 0.15s var(--ease-spring);
 }
 
-.nav-item i {
+.nav-item i,
+.nav-item svg {
   font-size: 1.15rem;
 }
 
@@ -2236,7 +2239,8 @@ body.mobile-drawer-locked {
   -webkit-tap-highlight-color: transparent;
 }
 
-.mobile-nav-tab i {
+.mobile-nav-tab i,
+.mobile-nav-tab svg {
   font-size: 1.25rem;
   line-height: 1;
   transition: transform 0.2s var(--ease-spring);
@@ -2246,7 +2250,8 @@ body.mobile-drawer-locked {
   color: var(--text-primary);
 }
 
-.mobile-nav-tab.active i {
+.mobile-nav-tab.active i,
+.mobile-nav-tab.active svg {
   color: var(--accent);
   transform: translateY(-1px);
 }

@@ -1,23 +1,54 @@
 import type { Metadata, Viewport } from 'next';
+import {
+  Manrope,
+  Newsreader,
+  Cormorant_Garamond,
+  JetBrains_Mono,
+} from 'next/font/google';
 import './globals.css';
 import './base.css';
-import './dashboard.css';
-import './studio.css';
-import './personas.css';
-import './chat.css';
-import './auth.css';
 import './orbit.css';
 import './atlas.css';
-import './atlas-scene.css';
-import './atlas-chat.css';
-import './story-studio.css';
-import '../public/assets/vendor/phosphor/2.1.1/style.css';
 import { AuthProvider } from '@/context/auth-context';
 import { AmbientCanvas } from '@/components/layout/ambient-canvas';
 import { ShellLayout } from '@/components/layout/shell-layout';
 import { UniverseRuntime } from '@/components/layout/universe-runtime';
-
 import { resolveSiteOrigin } from '../../shared/site-origin.js';
+
+const manrope = Manrope({
+  subsets: ['latin'],
+  variable: '--font-manrope',
+  display: 'swap',
+});
+
+const newsreader = Newsreader({
+  subsets: ['latin'],
+  style: ['normal', 'italic'],
+  variable: '--font-newsreader',
+  display: 'swap',
+  adjustFontFallback: false,
+});
+
+const cormorantGaramond = Cormorant_Garamond({
+  subsets: ['latin'],
+  weight: '400',
+  style: 'italic',
+  variable: '--font-cormorant',
+  display: 'swap',
+});
+
+const jetbrainsMono = JetBrains_Mono({
+  subsets: ['latin'],
+  variable: '--font-jetbrains-mono',
+  display: 'swap',
+});
+
+const fontVariables = [
+  manrope.variable,
+  newsreader.variable,
+  cormorantGaramond.variable,
+  jetbrainsMono.variable,
+].join(' ');
 
 export const metadata: Metadata = {
   verification: { google: 'S1pYsR8abbu0k_LLGCiy3OBaROyg3qHZ2jylM-LTqJw' },
@@ -50,11 +81,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" data-theme="higgsfield">
-      <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-      </head>
+    <html lang="en" data-theme="higgsfield" className={fontVariables}>
       <body>
         <UniverseRuntime />
         <AuthProvider>

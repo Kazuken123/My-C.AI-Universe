@@ -2,6 +2,7 @@
 
 import React, { Suspense } from 'react';
 import Link from 'next/link';
+import '@/app/auth.css';
 import { DoubleBezel } from '@/components/ui/double-bezel';
 import { ResetPasswordFlow } from '@/components/auth/reset-password-flow';
 import { ArrowLeft } from 'lucide-react';
