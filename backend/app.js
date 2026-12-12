@@ -11,6 +11,7 @@ import { DatabaseConnection } from './db/database.js';
 import {
   securityHeadersMiddleware,
   globalRateLimiter,
+  adminWebRateLimiter,
   authRateLimiter,
   sensitiveEndpointLimiter
 } from './middlewares/security.js';
@@ -28,6 +29,59 @@ import {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..');
+
+const PROTECTED_ADMIN_WEB_PATH_RE =
+  /^\/(?:admin(?:\.html|\/.*)?|response-lab(?:\.html|\/.*)?|js\/admin-page\.js|css\/admin\.css)$/i;
+
+function stripTrailingSlashes(value) {
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === 47) {
+    end -= 1;
+  }
+  return end === value.length ? value : value.slice(0, end);
+}
+
+function stripTrailingDotsAndWhitespace(value) {
+  let end = value.length;
+  while (end > 0) {
+    const ch = value[end - 1];
+    if (ch === '.' || ch.trim() === '') {
+      end -= 1;
+    } else {
+      break;
+    }
+  }
+  return end === value.length ? value : value.slice(0, end);
+}
+
+export function canonicalizeWebPath(rawPath) {
+  let decoded;
+  try {
+    decoded = decodeURIComponent(String(rawPath || '/'));
+  } catch {
+    return null;
+  }
+  if (decoded.includes('\0')) {
+    return null;
+  }
+  const posixNormalized = path.posix
+    .normalize(decoded.replace(/\\/g, '/'))
+    .replace(/\/+/g, '/');
+  const ensuredLeadingSlash = posixNormalized.startsWith('/')
+    ? posixNormalized
+    : `/${posixNormalized}`;
+  if (ensuredLeadingSlash === '/') return '/';
+  const stripped = stripTrailingSlashes(
+    stripTrailingDotsAndWhitespace(stripTrailingSlashes(ensuredLeadingSlash))
+  );
+  return stripped || '/';
+}
+
+export function isProtectedAdminWebPath(rawPath) {
+  const canonicalPath = canonicalizeWebPath(rawPath);
+  if (!canonicalPath) return false;
+  return PROTECTED_ADMIN_WEB_PATH_RE.test(canonicalPath);
+}
 
 function resolveDefaultStaticWebDir() {
   if (process.env.STATIC_WEB_DIR) {
@@ -213,7 +267,9 @@ export class ApplicationServer {
     const requireAdminWebAccess = (req, res, next) => {
       optionalAuth(req, res, () => {
         if (!req.user || req.user.role !== 'admin') {
-          if (req.accepts('html') && !req.path.endsWith('.js') && !req.path.endsWith('.css')) {
+          const canonicalPath = canonicalizeWebPath(req.path) || String(req.path || '');
+          const lowerPath = canonicalPath.toLowerCase();
+          if (req.accepts('html') && !lowerPath.endsWith('.js') && !lowerPath.endsWith('.css')) {
             return res.redirect('/');
           }
           return res.status(403).json({ error: { message: 'Forbidden: Admin access required', code: 403 } });
@@ -222,14 +278,15 @@ export class ApplicationServer {
       });
     };
 
-    this.app.use((req, res, next) => {
-      const normalizedPath = path.posix
-        .normalize(String(req.path || '/').replace(/\\/g, '/'))
-        .replace(/\/+/g, '/')
-        .replace(/[.\s]+$/, '');
+    const adminWebRateLimitMiddleware = adminWebRateLimiter.middleware();
 
-      if (/^\/(admin(\.html)?|js\/admin-page\.js|css\/admin\.css|response-lab(\.html)?)$/i.test(normalizedPath)) {
-        return requireAdminWebAccess(req, res, next);
+    this.app.use((req, res, next) => {
+      const canonicalPath = canonicalizeWebPath(req.path);
+      if (canonicalPath === null) {
+        return res.status(400).json({ error: { message: 'Malformed request path', code: 400 } });
+      }
+      if (isProtectedAdminWebPath(canonicalPath)) {
+        return adminWebRateLimitMiddleware(req, res, () => requireAdminWebAccess(req, res, next));
       }
       return next();
     });
@@ -309,14 +366,15 @@ export class ApplicationServer {
 
       this.app.get(/.*/, (req, res, next) => {
         if (req.path.startsWith('/api/')) return next();
-        const normalizedPath = req.path.length > 1 ? req.path.replace(/\/+$/, '') : req.path;
+        const normalizedPath = req.path.length > 1 ? stripTrailingSlashes(req.path) : req.path;
         const aliasTarget = pageAliases.get(normalizedPath);
         if (aliasTarget) {
           const queryIndex = req.originalUrl.indexOf('?');
           const search = queryIndex >= 0 ? req.originalUrl.slice(queryIndex) : '';
           return res.redirect(301, `${aliasTarget}${search}`);
         }
-        const page = this.#resolveStaticPage(req.path);
+        const isAdmin = req.user?.role === 'admin';
+        const page = this.#resolveStaticPage(req.path, { allowAdmin: isAdmin });
         if (page) return res.sendFile(page);
         const redirectTarget = this.#resolveDynamicExportRedirect(req);
         if (redirectTarget) return res.redirect(302, redirectTarget);
@@ -366,16 +424,21 @@ export class ApplicationServer {
     }
   }
 
-  #resolveStaticPage(urlPath) {
+  #resolveStaticPage(urlPath, { allowAdmin = false } = {}) {
+    const canonical = canonicalizeWebPath(urlPath);
+    if (!canonical) return null;
+    if (!allowAdmin && isProtectedAdminWebPath(canonical)) return null;
+
     let decoded;
     try {
       decoded = decodeURIComponent(urlPath);
     } catch {
       return null;
     }
-    const clean = decoded.replace(/\/+$/, '');
+    const clean = stripTrailingSlashes(decoded);
     const candidates = clean ? [`${clean}.html`, `${clean}/index.html`] : ['index.html'];
     for (const rel of candidates) {
+      if (!allowAdmin && isProtectedAdminWebPath(`/${rel.replace(/^\/+/, '')}`)) continue;
       const fullPath = path.resolve(this.staticWebDir, `.${path.posix.sep}${rel.replace(/^\/+/, '')}`);
       if (!fullPath.startsWith(this.staticWebDir + path.sep)) continue;
       if (fs.existsSync(fullPath) && fs.statSync(fullPath).isFile()) return fullPath;
