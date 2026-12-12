@@ -12,7 +12,7 @@ import {
   resolveActivePersona
 } from './turn-context.js';
 
-function scheduleCharacterPostTurn(pipeline, { userText, aiText, character, session }) {
+function scheduleCharacterPostTurn(pipeline, { userText, aiText, character, session, appraisal = null }) {
   character.incrementInteractions();
   backgroundTaskRegistry.track(
     pipeline.charsRepo.incrementInteractions(character.id, character.updatedAt).catch(err => {
@@ -21,10 +21,15 @@ function scheduleCharacterPostTurn(pipeline, { userText, aiText, character, sess
     'character.incrementInteractions'
   );
 
+  const existingMemories = [
+    ...(Array.isArray(appraisal?.memories) ? appraisal.memories : []),
+    ...(Array.isArray(session?.narrativeState?.memories) ? session.narrativeState.memories : [])
+  ];
+
   pipeline.scheduleBackground(() => {
-    if (aiText && !session.narrativeState?.version) {
+    if (aiText && typeof pipeline.memoryService?.detectAndStoreFromTurn === 'function') {
       backgroundTaskRegistry.track(
-        pipeline.memoryService.detectAndStoreFromTurn(userText, aiText, character.id, session.id).catch(err => {
+        pipeline.memoryService.detectAndStoreFromTurn(userText, aiText, character.id, session.id, { existingMemories }).catch(err => {
           console.warn('[CHAT PIPELINE] Background memory extraction warning:', err.message);
         }),
         'memory.detectAndStoreFromTurn'
@@ -451,7 +456,7 @@ Rules:
   const newlyAdded = isNewSession ? session.messages : [userMsgObj, aiMsgObj];
   await pipeline.sessionsRepo.appendMessages(session, newlyAdded, { events, autoAgreeMessageId });
 
-  scheduleCharacterPostTurn(pipeline, { userText: message, aiText: cleanText, character, session });
+  scheduleCharacterPostTurn(pipeline, { userText: message, aiText: cleanText, character, session, appraisal });
 
   return {
     response: cleanText || 'AI did not respond',

@@ -384,6 +384,17 @@ export class StoryRepository extends BaseRepository {
     memory.validate();
     const row = memory.toDatabaseRow();
 
+    const normalizedContent = String(row.content || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    if (row.session_id && normalizedContent) {
+      const recentRows = await conn.prepare(
+        'SELECT content FROM story_memories WHERE session_id = ? ORDER BY created_at DESC LIMIT 20'
+      ).all(row.session_id);
+      const isDuplicate = recentRows.some(
+        r => String(r?.content || '').trim().toLowerCase().replace(/\s+/g, ' ') === normalizedContent
+      );
+      if (isDuplicate) return null;
+    }
+
     await conn.prepare(`
       INSERT INTO story_memories (id, story_id, session_id, kind, content, created_at)
       VALUES (?, ?, ?, ?, ?, ?)
