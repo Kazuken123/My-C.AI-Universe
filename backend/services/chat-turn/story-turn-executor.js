@@ -159,7 +159,12 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
 
   const pinnedMessages = session.getPinnedMessages().map(m => m.toJSON());
   const personaContext = activePersona ? activePersona.toJSON() : null;
-  const storyMemories = await withSpan(
+  const retrievalQuery = trimmedMessage || session.messages
+    .slice(-2)
+    .map(m => (m.variants && m.variants[m.selectedVariantIndex]?.text) || m.content)
+    .filter(Boolean)
+    .join(' ');
+  const [storyMemories, storySummary] = await withSpan(
     'turn.memory_retrieval',
     {
       kind: OpenInferenceSpanKind.RETRIEVER,
@@ -170,12 +175,28 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
       }
     },
     async (memSpan) => {
-      const retrieved = isNewSession ? [] : await pipeline.storiesRepo.findMemoriesBySession(session.id, 10);
+      const [retrieved, chronicle] = isNewSession
+        ? [[], '']
+        : await Promise.all([
+            typeof pipeline.memoryService?.retrieveHybridStoryMemories === 'function'
+              ? pipeline.memoryService.retrieveHybridStoryMemories({
+                  query: retrievalQuery,
+                  storyId: story.id,
+                  sessionId: session.id,
+                  recentLimit: 4,
+                  semanticLimit: 6,
+                  storyRepo: pipeline.storiesRepo
+                })
+              : pipeline.storiesRepo.findMemoriesBySession(session.id, 10),
+            typeof pipeline.memoryService?.getStoryChronicle === 'function'
+              ? pipeline.memoryService.getStoryChronicle(session.id, pipeline.storiesRepo)
+              : Promise.resolve('')
+          ]);
       memSpan.setAttributes({
         'retrieval.documents_count': Array.isArray(retrieved) ? retrieved.length : 0,
         'retrieval.skipped_new_session': isNewSession
       });
-      return retrieved;
+      return [retrieved, chronicle];
     }
   );
   const storySubject = { ...story, name: story.title, mode: 'story' };
@@ -222,6 +243,7 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
       storyConfig: session.storyConfig,
       persona: personaContext,
       pinnedMessages,
+      storySummary,
       storyMemories,
       memories: storyMemories,
       provider: resolvedProvider,
@@ -283,7 +305,7 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
     slashCommand,
     autoPlay: isAutoAdvance,
     provider: resolvedProvider,
-    storySummary: ''
+    storySummary
   });
 
   turnSpan.setAttributes({
@@ -319,6 +341,7 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
     fallbackContinuationPrompt: isAutoAdvance,
     persona: personaContext,
     pinnedMessages,
+    storySummary,
     storyMemories,
     memories: storyMemories,
     userMsg: isAutoAdvance ? '' : trimmedMessage,
@@ -433,6 +456,17 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
     }),
     'story.incrementInteractions'
   );
+
+  if (session.messages.length >= 24 && typeof pipeline.memoryService?.updateRollingStoryChronicle === 'function') {
+    pipeline.scheduleBackground(() => {
+      backgroundTaskRegistry.track(
+        pipeline.memoryService.updateRollingStoryChronicle(session, story, { storyRepo: pipeline.storiesRepo }).catch(err => {
+          console.warn('[CHAT PIPELINE] Background story chronicle warning:', err?.message || err);
+        }),
+        'story.updateRollingChronicle'
+      );
+    });
+  }
 
   turnSpan.setAttributes({
     'turn.latency_ms': Date.now() - turnStartedAt,

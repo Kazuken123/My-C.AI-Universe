@@ -396,18 +396,60 @@ export class StoryRepository extends BaseRepository {
     return await this.addStoryMemory(opts, targetDb);
   }
 
-  async getStoryMemories(sessionId, { kind = null, limit = 50 } = {}, targetDb = null) {
+  async getStoryMemories(sessionId, { kind = null, excludeKinds = null, limit = 50 } = {}, targetDb = null) {
     if (!sessionId) return [];
     const conn = targetDb || this.db;
     const safeLimit = Math.max(1, Math.min(200, Number(limit) || 50));
-    const rows = kind
-      ? await conn.prepare('SELECT * FROM story_memories WHERE session_id = ? AND kind = ? ORDER BY created_at DESC LIMIT ?').all(sessionId, kind, safeLimit)
-      : await conn.prepare('SELECT * FROM story_memories WHERE session_id = ? ORDER BY created_at DESC LIMIT ?').all(sessionId, safeLimit);
+
+    if (kind) {
+      const rows = await conn.prepare(
+        'SELECT * FROM story_memories WHERE session_id = ? AND kind = ? ORDER BY created_at DESC, rowid DESC LIMIT ?'
+      ).all(sessionId, kind, safeLimit);
+      return rows.map(r => StoryMemory.fromDatabaseRow(r));
+    }
+
+    const excluded = Array.isArray(excludeKinds)
+      ? excludeKinds.map(k => String(k || '').trim()).filter(Boolean)
+      : [];
+    if (excluded.length > 0) {
+      const placeholders = excluded.map(() => '?').join(', ');
+      const rows = await conn.prepare(
+        `SELECT * FROM story_memories WHERE session_id = ? AND kind NOT IN (${placeholders}) ORDER BY created_at DESC, rowid DESC LIMIT ?`
+      ).all(sessionId, ...excluded, safeLimit);
+      return rows.map(r => StoryMemory.fromDatabaseRow(r));
+    }
+
+    const rows = await conn.prepare(
+      'SELECT * FROM story_memories WHERE session_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?'
+    ).all(sessionId, safeLimit);
     return rows.map(r => StoryMemory.fromDatabaseRow(r));
   }
 
   async findMemoriesBySession(sessionId, limit = 20, targetDb = null) {
     return await this.getStoryMemories(sessionId, { limit }, targetDb);
+  }
+
+  async findChronicleSummary(sessionId, targetDb = null) {
+    if (!sessionId) return null;
+    const conn = targetDb || this.db;
+    const row = await conn.prepare(
+      "SELECT * FROM story_memories WHERE session_id = ? AND kind = 'chronicle' ORDER BY created_at DESC, rowid DESC LIMIT 1"
+    ).get(sessionId);
+    return StoryMemory.fromDatabaseRow(row);
+  }
+
+  async upsertChronicleSummary(storyId, sessionId, content, targetDb = null) {
+    if (!storyId || !sessionId || !content || !String(content).trim()) return null;
+    const conn = targetDb || this.db;
+    await conn.prepare(
+      "DELETE FROM story_memories WHERE session_id = ? AND kind = 'chronicle'"
+    ).run(sessionId);
+    return await this.addStoryMemory({
+      storyId,
+      sessionId,
+      kind: 'chronicle',
+      content: String(content).trim().slice(0, 2000)
+    }, conn);
   }
 
   async deleteStoryMemoriesBySession(sessionId, targetDb = null) {
