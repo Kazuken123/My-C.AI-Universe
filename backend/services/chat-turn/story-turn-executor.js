@@ -271,7 +271,9 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
     reasoningLevel,
     failOnProviderError: true,
     onLorebookResolved: (res) => {
-      triggeredLoreIds = Array.isArray(res?.triggeredLoreIds) ? res.triggeredLoreIds : [];
+      triggeredLoreIds = Array.isArray(res?.lorebookIds)
+        ? res.lorebookIds
+        : (Array.isArray(res?.triggeredLoreIds) ? res.triggeredLoreIds : []);
     }
   };
 

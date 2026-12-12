@@ -300,6 +300,67 @@ function extractValidatedSpeakers(cleanText = '', npcRoster = []) {
   return speakers;
 }
 
+const MAX_CAST_ADDITIONS_PER_TURN = 2;
+const MAX_CAST_REMOVALS_PER_TURN = 2;
+const MAX_STORY_MEMORIES_PER_TURN = 3;
+const STORY_STATE_BOILERPLATE = new Set([
+  'none', 'n/a', 'na', 'null', 'undefined', 'unknown', 'unchanged', 'no change',
+  'nothing', 'nothing new', 'same', 'same as before', 'neutral', 'normal',
+  'still here', 'present', 'watching', 'listening', 'talking', 'continues',
+  'relation shifted', '-', '--', '...'
+]);
+
+function isPlainObject(value) {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function isValidStoryText(value, minLength = 2) {
+  if (typeof value !== 'string') return false;
+  const cleaned = value.trim();
+  if (cleaned.length < minLength) return false;
+  const normalized = cleaned.toLowerCase().replace(/\s+/g, ' ');
+  return !STORY_STATE_BOILERPLATE.has(normalized);
+}
+
+function isFiniteNumericInput(value) {
+  if (typeof value === 'number') return Number.isFinite(value);
+  if (typeof value === 'string' && value.trim() !== '') return Number.isFinite(Number(value));
+  return false;
+}
+
+function normalizeStoryMemoryText(text) {
+  return String(text || '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function storyMemoryTokens(text) {
+  return new Set((String(text || '').toLowerCase().match(/[\p{L}\p{N}]+/gu) || []).filter(t => t.length >= 2));
+}
+
+function isDuplicateStoryMemory(candidateText, existingNormalizedSet, existingTokenSets) {
+  const norm = normalizeStoryMemoryText(candidateText);
+  if (!norm) return true;
+  if (existingNormalizedSet.has(norm)) return true;
+  const candTokens = storyMemoryTokens(norm);
+  if (candTokens.size === 0) return false;
+  for (const prevTokens of existingTokenSets) {
+    if (prevTokens.size === 0) continue;
+    let overlap = 0;
+    for (const token of candTokens) {
+      if (prevTokens.has(token)) overlap++;
+    }
+    const unionSize = candTokens.size + prevTokens.size - overlap;
+    if (unionSize > 0 && overlap / unionSize >= 0.85) return true;
+  }
+  return false;
+}
+
+function isDistinctNonBoilerplateNote(note, prevNote = '') {
+  if (!isValidStoryText(note, 8)) return false;
+  const norm = normalizeStoryMemoryText(note);
+  const prevNorm = normalizeStoryMemoryText(prevNote);
+  return norm !== prevNorm;
+}
+
 export class StoryDirectorService {
   constructor({ ai = aiGateway, storyRepo = null } = {}) {
     this.ai = ai;
@@ -840,51 +901,92 @@ export class StoryDirectorService {
     const rosterByName = new Map(npcRoster.map(c => [String(c.name).toLowerCase().trim(), c]));
     const loreById = new Map((Array.isArray(story?.lorebooks) ? story.lorebooks : []).map(l => [String(l.id), l]));
 
-    const { cleanText, storyState: parsedState, thought } = relationshipService.extractAndStripStateTag(rawReply);
+    const { cleanText, storyState: rawParsedState, thought } = relationshipService.extractAndStripStateTag(rawReply);
+    const parsedState = isPlainObject(rawParsedState) ? rawParsedState : null;
+    const prevNotesById = new Map();
+    const appliedNpcDeltas = new Map();
 
-    if (parsedState && typeof parsedState === 'object') {
-      if (typeof parsedState.location === 'string' && parsedState.location.trim()) {
+    if (parsedState) {
+      if (isValidStoryText(parsedState.location, 2)) {
         nextState.location = parsedState.location.trim().slice(0, 120);
       }
-      if (typeof parsedState.time === 'string' && parsedState.time.trim()) {
+      if (isValidStoryText(parsedState.time, 2)) {
         nextState.timeLabel = parsedState.time.trim().slice(0, 80);
       }
 
       if (Array.isArray(parsedState.presentCast) && parsedState.presentCast.length > 0) {
-        const resolvedIds = [];
-        const resolvedNames = [];
-        const seen = new Set();
+        const prevIds = (Array.isArray(nextState.presentCastIds) ? nextState.presentCastIds : [])
+          .map(String)
+          .filter(id => rosterById.has(id));
+        const prevSet = new Set(prevIds);
+        const activatedIds = (Array.isArray(directorBeat?.activatedCastIds) ? directorBeat.activatedCastIds : [])
+          .map(String)
+          .filter(id => rosterById.has(id));
+        const activatedSet = new Set(activatedIds);
 
+        const requestedIds = [];
+        const requestedSet = new Set();
         for (const entry of parsedState.presentCast) {
-          const key = String(entry || '').trim();
+          if (typeof entry !== 'string' && typeof entry !== 'number') continue;
+          const key = String(entry).trim();
+          if (!key) continue;
           const member = rosterById.get(key) || rosterByName.get(key.toLowerCase());
-          if (member && !seen.has(String(member.id))) {
-            seen.add(String(member.id));
-            resolvedIds.push(String(member.id));
-            resolvedNames.push(member.name);
+          if (member && !requestedSet.has(String(member.id))) {
+            requestedSet.add(String(member.id));
+            requestedIds.push(String(member.id));
           }
         }
-        // Preserve newly activated cast from this turn's directorBeat
-        for (const cid of (directorBeat?.activatedCastIds || [])) {
-          const member = rosterById.get(String(cid));
-          if (member && !seen.has(String(member.id))) {
-            seen.add(String(member.id));
-            resolvedIds.push(String(member.id));
-            resolvedNames.push(member.name);
+
+        if (requestedIds.length > 0) {
+          const resolvedIds = [];
+          const seen = new Set();
+          let addedCount = 0;
+
+          for (const cid of requestedIds) {
+            if (prevSet.has(cid) || activatedSet.has(cid)) {
+              if (!seen.has(cid)) {
+                seen.add(cid);
+                resolvedIds.push(cid);
+              }
+            } else if (addedCount < MAX_CAST_ADDITIONS_PER_TURN) {
+              seen.add(cid);
+              resolvedIds.push(cid);
+              addedCount++;
+            }
           }
-        }
-        if (resolvedIds.length > 0) {
-          nextState.presentCastIds = resolvedIds;
-          nextState.presentCastNames = resolvedNames;
+
+          // Cap per-turn removals so a sparse presentCast override cannot empty a populated room at once
+          const removedPrev = prevIds.filter(cid => !seen.has(cid) && !activatedSet.has(cid));
+          if (removedPrev.length > MAX_CAST_REMOVALS_PER_TURN) {
+            for (const keptCid of removedPrev.slice(MAX_CAST_REMOVALS_PER_TURN)) {
+              if (!seen.has(keptCid)) {
+                seen.add(keptCid);
+                resolvedIds.push(keptCid);
+              }
+            }
+          }
+
+          // Preserve newly activated cast from this turn's directorBeat
+          for (const cid of activatedIds) {
+            if (!seen.has(cid)) {
+              seen.add(cid);
+              resolvedIds.push(cid);
+            }
+          }
+
+          if (resolvedIds.length > 0) {
+            nextState.presentCastIds = resolvedIds;
+            nextState.presentCastNames = resolvedIds.map(cid => rosterById.get(cid).name);
+          }
         }
       }
 
-      if (parsedState.npcDeltas && typeof parsedState.npcDeltas === 'object') {
-        if (!nextState.npcRelations || typeof nextState.npcRelations !== 'object') {
+      if (isPlainObject(parsedState.npcDeltas)) {
+        if (!isPlainObject(nextState.npcRelations)) {
           nextState.npcRelations = {};
         }
         for (const [key, delta] of Object.entries(parsedState.npcDeltas)) {
-          if (!delta || typeof delta !== 'object') continue;
+          if (!isPlainObject(delta)) continue;
           const member = rosterById.get(String(key)) || rosterByName.get(String(key).toLowerCase().trim());
           if (!member) continue;
           const cid = String(member.id);
@@ -895,21 +997,29 @@ export class StoryDirectorService {
             disposition: 'Neutral',
             note: ''
           };
-          const trustDelta = clampInt(delta.trust ?? 0, -10, 10, 0);
-          const affDelta = clampInt(delta.affinity ?? 0, -10, 10, 0);
+          prevNotesById.set(cid, existing.note || '');
+          const trustDelta = isFiniteNumericInput(delta.trust) ? clampInt(delta.trust, -10, 10, 0) : 0;
+          const affDelta = isFiniteNumericInput(delta.affinity) ? clampInt(delta.affinity, -10, 10, 0) : 0;
           existing.trust = clampInt((existing.trust ?? 0) + trustDelta, -100, 100, 0);
           existing.affinity = clampInt((existing.affinity ?? 0) + affDelta, -100, 100, 0);
-          if (typeof delta.disposition === 'string' && delta.disposition.trim()) {
+          if (isValidStoryText(delta.disposition, 2)) {
             existing.disposition = delta.disposition.trim().slice(0, 60);
           }
-          if (typeof delta.note === 'string' && delta.note.trim()) {
+          if (isValidStoryText(delta.note, 2)) {
             existing.note = delta.note.trim().slice(0, 240);
           }
           nextState.npcRelations[cid] = existing;
+          appliedNpcDeltas.set(cid, {
+            member,
+            trustDelta,
+            affDelta,
+            disposition: isValidStoryText(delta.disposition, 2) ? delta.disposition.trim().slice(0, 60) : '',
+            note: typeof delta.note === 'string' ? delta.note.trim().slice(0, 240) : ''
+          });
         }
       }
 
-      if (typeof parsedState.eventUpdate === 'string' && parsedState.eventUpdate.trim()) {
+      if (isValidStoryText(parsedState.eventUpdate, 3)) {
         const title = parsedState.eventUpdate.trim().slice(0, 120);
         if (!Array.isArray(nextState.activeEvents)) nextState.activeEvents = [];
         if (!nextState.activeEvents.some(e => String(e?.title || e || '').toLowerCase() === title.toLowerCase())) {
@@ -920,11 +1030,11 @@ export class StoryDirectorService {
         }
       }
 
-      if (parsedState.divergenceDelta !== undefined) {
+      if (isFiniteNumericInput(parsedState.divergenceDelta)) {
         const dDelta = clampInt(parsedState.divergenceDelta, -10, 15, 0);
         nextState.canonDivergence = clampInt((nextState.canonDivergence ?? 0) + dDelta, 0, 100, 0);
       }
-      if (parsedState.tensionDelta !== undefined) {
+      if (isFiniteNumericInput(parsedState.tensionDelta)) {
         const tDelta = clampInt(parsedState.tensionDelta, -10, 15, 0);
         nextState.tensionLevel = clampInt((nextState.tensionLevel ?? 25) + tDelta, 0, 100, 25);
       }
@@ -948,32 +1058,35 @@ export class StoryDirectorService {
 
     const speakers = extractValidatedSpeakers(cleanText, npcRoster);
 
-    const memoriesToRecord = [];
+    const candidateMemories = [];
     if (directorBeat?.eventHook?.title) {
-      memoriesToRecord.push({
+      candidateMemories.push({
         storyId: story.id,
         sessionId: session?.id || null,
         kind: directorBeat.beatType === 'butterfly_twist' ? 'divergence' : 'event',
         content: `${directorBeat.eventHook.title}${directorBeat.eventHook.description ? `: ${directorBeat.eventHook.description}` : ''}`
       });
     } else if (directorBeat?.beatType === 'butterfly_twist' && (directorBeat.directorDirective || directorBeat.label)) {
-      memoriesToRecord.push({
+      candidateMemories.push({
         storyId: story.id,
         sessionId: session?.id || null,
         kind: 'divergence',
         content: String(directorBeat.directorDirective || directorBeat.label).slice(0, 240)
       });
-    } else if (parsedState?.divergenceDelta !== undefined && Math.abs(clampInt(parsedState.divergenceDelta, -10, 15, 0)) >= 5) {
-      memoriesToRecord.push({
+    } else if (parsedState && isFiniteNumericInput(parsedState.divergenceDelta) && Math.abs(clampInt(parsedState.divergenceDelta, -10, 15, 0)) >= 5) {
+      const divergenceContent = isValidStoryText(parsedState.eventUpdate, 3)
+        ? parsedState.eventUpdate.trim()
+        : `Canon divergence shifted to ${nextState.canonDivergence}%`;
+      candidateMemories.push({
         storyId: story.id,
         sessionId: session?.id || null,
         kind: 'divergence',
-        content: String(parsedState.eventUpdate || `Canon divergence shifted to ${nextState.canonDivergence}%`).slice(0, 240)
+        content: String(divergenceContent).slice(0, 240)
       });
     }
 
-    if (typeof parsedState?.eventUpdate === 'string' && parsedState.eventUpdate.trim()) {
-      memoriesToRecord.push({
+    if (parsedState && isValidStoryText(parsedState.eventUpdate, 3)) {
+      candidateMemories.push({
         storyId: story.id,
         sessionId: session?.id || null,
         kind: 'event',
@@ -981,25 +1094,53 @@ export class StoryDirectorService {
       });
     }
 
-    if (parsedState?.npcDeltas && typeof parsedState.npcDeltas === 'object') {
-      for (const [key, delta] of Object.entries(parsedState.npcDeltas)) {
-        if (!delta || typeof delta !== 'object') continue;
-        const member = rosterById.get(String(key)) || rosterByName.get(String(key).toLowerCase().trim());
-        if (!member) continue;
-        const t = Math.abs(Number(delta.trust ?? 0));
-        const a = Math.abs(Number(delta.affinity ?? 0));
-        if (t >= 3 || a >= 3 || (typeof delta.note === 'string' && delta.note.trim())) {
-          memoriesToRecord.push({
-            storyId: story.id,
-            sessionId: session?.id || null,
-            kind: 'npc_update',
-            content: `${member.name}: ${delta.note ? delta.note.trim() : `${delta.disposition || 'Relation shifted'} (trust ${delta.trust ?? 0}, affinity ${delta.affinity ?? 0})`}`.slice(0, 240)
-          });
-        }
+    for (const [cid, info] of appliedNpcDeltas.entries()) {
+      const prevNote = prevNotesById.get(cid) || '';
+      const hasMeaningfulDelta = Math.abs(info.trustDelta) >= 3 || Math.abs(info.affDelta) >= 3;
+      const hasDistinctNote = isDistinctNonBoilerplateNote(info.note, prevNote);
+      if (hasMeaningfulDelta || hasDistinctNote) {
+        const detail = hasDistinctNote
+          ? info.note
+          : `${info.disposition || 'Relation shifted'} (trust ${info.trustDelta}, affinity ${info.affDelta})`;
+        candidateMemories.push({
+          storyId: story.id,
+          sessionId: session?.id || null,
+          kind: 'npc_update',
+          content: `${info.member.name}: ${detail}`.slice(0, 240)
+        });
       }
     }
 
     const repo = storyRepo || this.storyRepo;
+    const existingNormalized = new Set();
+    const existingTokenSets = [];
+    if (repo && session?.id && candidateMemories.length > 0) {
+      try {
+        const recent = typeof repo.findMemoriesBySession === 'function'
+          ? await repo.findMemoriesBySession(session.id, 20)
+          : (typeof repo.getStoryMemories === 'function' ? await repo.getStoryMemories(session.id, { limit: 20 }) : []);
+        for (const row of (Array.isArray(recent) ? recent : [])) {
+          const norm = normalizeStoryMemoryText(row?.content);
+          if (norm) {
+            existingNormalized.add(norm);
+            existingTokenSets.push(storyMemoryTokens(norm));
+          }
+        }
+      } catch {
+        // Non-fatal recent memory lookup
+      }
+    }
+
+    const memoriesToRecord = [];
+    for (const mem of candidateMemories) {
+      if (memoriesToRecord.length >= MAX_STORY_MEMORIES_PER_TURN) break;
+      if (isDuplicateStoryMemory(mem.content, existingNormalized, existingTokenSets)) continue;
+      const norm = normalizeStoryMemoryText(mem.content);
+      existingNormalized.add(norm);
+      existingTokenSets.push(storyMemoryTokens(norm));
+      memoriesToRecord.push(mem);
+    }
+
     if (repo && memoriesToRecord.length > 0 && story?.id && session?.id) {
       const saveFn = repo.addMemory?.bind(repo) || repo.saveStoryMemory?.bind(repo);
       if (typeof saveFn === 'function') {
