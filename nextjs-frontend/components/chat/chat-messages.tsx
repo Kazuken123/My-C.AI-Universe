@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useRef, useLayoutEffect, useState } from 'react';
+import React, { useEffect, useRef, useLayoutEffect, useState } from 'react';
 import {
   Pin,
   Edit3,
@@ -19,8 +19,28 @@ import type { ChatMessage } from '@/types/chat';
 import { resolveAvatarUrl } from '@/lib/character-utils';
 import { getInitials, stripStreamingRelState } from '@/lib/chat-utils';
 import { resolveCharacterExpressionAvatar } from '../../../shared/domain/character-expressions.js';
+import { useLiveAnnouncer } from '@/context/live-announcer-context';
 import { cn } from '@/lib/utils';
 import { AccentButton } from '@/components/ui/accent-button';
+
+function getLatestAssistantReply(messages: ChatMessage[]) {
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const msg = messages[i];
+    if (msg.role === 'user') continue;
+    const variants = msg.variants || [];
+    const variantIndex = msg.selectedVariantIndex ?? 0;
+    const rawText =
+      variants.length > 0 && variants[variantIndex]?.text
+        ? variants[variantIndex].text
+        : msg.content;
+    const cleanText = stripStreamingRelState(rawText || '').trim();
+    return {
+      signature: `${msg.id}:${variantIndex}:${cleanText}`,
+      text: cleanText,
+    };
+  }
+  return null;
+}
 
 export interface ChatMessagesProps {
   character: Character;
@@ -116,6 +136,23 @@ export function ChatMessages({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editText, setEditText] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const { announce } = useLiveAnnouncer();
+  const wasStreamingRef = useRef(isStreaming);
+  const streamStartSignatureRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!wasStreamingRef.current && isStreaming) {
+      streamStartSignatureRef.current = getLatestAssistantReply(messages)?.signature ?? null;
+      announce(`${character.name} is replying...`, 'polite');
+    } else if (wasStreamingRef.current && !isStreaming) {
+      const latestReply = getLatestAssistantReply(messages);
+      if (latestReply && latestReply.signature !== streamStartSignatureRef.current && latestReply.text) {
+        announce(`${character.name}: ${latestReply.text}`, 'polite');
+      }
+      streamStartSignatureRef.current = null;
+    }
+    wasStreamingRef.current = isStreaming;
+  }, [isStreaming, messages, character.name, announce]);
 
   useLayoutEffect(() => {
     const container = containerRef.current;
@@ -148,7 +185,14 @@ export function ChatMessages({
   const handleCopy = (id: string, text: string) => {
     navigator.clipboard?.writeText(text);
     setCopiedId(id);
+    announce('Message copied to clipboard', 'polite');
     setTimeout(() => setCopiedId(null), 1500);
+  };
+
+  const handleSelectVariant = (msgId: string, nextIndex: number, totalVariants: number) => {
+    if (nextIndex < 0 || nextIndex >= totalVariants) return;
+    onSelectVariant(msgId, nextIndex);
+    announce(`Take ${nextIndex + 1} of ${totalVariants}`, 'polite');
   };
 
   const handleStartEdit = (msg: ChatMessage) => {
@@ -341,9 +385,10 @@ export function ChatMessages({
                   <button
                     type="button"
                     disabled={variantIndex <= 0}
-                    onClick={() => onSelectVariant(msg.id, variantIndex - 1)}
+                    onClick={() => handleSelectVariant(msg.id, variantIndex - 1, variants.length)}
                     className="icon-btn h-5 w-5 disabled:opacity-30"
                     title="Previous Take"
+                    aria-label="Previous take"
                   >
                     <ChevronLeft className="h-3 w-3" />
                   </button>
@@ -353,9 +398,10 @@ export function ChatMessages({
                   <button
                     type="button"
                     disabled={variantIndex >= variants.length - 1}
-                    onClick={() => onSelectVariant(msg.id, variantIndex + 1)}
+                    onClick={() => handleSelectVariant(msg.id, variantIndex + 1, variants.length)}
                     className="icon-btn h-5 w-5 disabled:opacity-30"
                     title="Next Take"
+                    aria-label="Next take"
                   >
                     <ChevronRight className="h-3 w-3" />
                   </button>

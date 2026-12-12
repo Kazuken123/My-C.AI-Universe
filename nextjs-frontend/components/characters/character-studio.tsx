@@ -18,7 +18,9 @@ import { api } from '@/lib/api';
 import type { CharacterExpressionKey } from '../../../shared/domain/character-expressions.js';
 import { useAuth } from '@/context/auth-context';
 import { DoubleBezel } from '@/components/ui/double-bezel';
+import { StatusBanner } from '@/components/ui/status-banner';
 import { VoicePickerModal } from '@/components/characters/voice-picker-modal';
+import { getFieldA11yProps, getFormErrorId } from '@/lib/form-a11y';
 import { characterChatHref } from '@/lib/routes';
 import {
   RELATIONSHIP_STAGE_PRESETS,
@@ -30,6 +32,8 @@ import { ExpressionPackPanel } from './studio/expression-pack-panel';
 import { CharacterDeepFields } from './studio/character-form-fields';
 import { CharacterLivePreview } from './studio/character-live-preview';
 
+const STUDIO_ERROR_ID = getFormErrorId('character-studio');
+
 export function CharacterStudio() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -40,6 +44,7 @@ export function CharacterStudio() {
   const [editLoadFailed, setEditLoadFailed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [statusMessage, setStatusMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [errorField, setErrorField] = useState<'name' | null>(null);
 
   const [name, setName] = useState('');
   const [tagline, setTagline] = useState('');
@@ -299,11 +304,13 @@ export function CharacterStudio() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) {
+      setErrorField('name');
       setStatusMessage({ type: 'error', text: 'Character name is required.' });
       return;
     }
 
     setSubmitting(true);
+    setErrorField(null);
     setStatusMessage(null);
 
     const parsedCategories = categories.split(',').map((s) => s.trim()).filter(Boolean);
@@ -389,9 +396,11 @@ export function CharacterStudio() {
       />
 
       {statusMessage && (
-        <div
+        <StatusBanner
+          id={statusMessage.type === 'error' ? STUDIO_ERROR_ID : undefined}
+          variant={statusMessage.type === 'success' ? 'success' : 'error'}
           className={cn(
-            'flex items-center gap-2.5 rounded-xl border p-4 text-xs font-medium',
+            'rounded-xl p-4 font-medium',
             statusMessage.type === 'success'
               ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400'
               : 'border-rose-500/30 bg-rose-500/10 text-rose-400'
@@ -403,7 +412,7 @@ export function CharacterStudio() {
             <AlertCircle className="h-4 w-4 shrink-0" />
           )}
           <span>{statusMessage.text}</span>
-        </div>
+        </StatusBanner>
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 items-start">
@@ -415,15 +424,23 @@ export function CharacterStudio() {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-1.5">
-                <label className="font-mono text-xs text-text-secondary">
+                <label htmlFor="character-name" className="font-mono text-xs text-text-secondary">
                   Character Name <span className="text-accent">*</span>
                 </label>
                 <input
+                  id="character-name"
                   type="text"
                   required
                   value={name}
-                  onChange={(e) => setName(e.target.value)}
+                  onChange={(e) => {
+                    setName(e.target.value);
+                    if (errorField === 'name') setErrorField(null);
+                  }}
                   placeholder="e.g. Makise Kurisu"
+                  {...getFieldA11yProps({
+                    invalid: Boolean(statusMessage?.type === 'error' && errorField === 'name'),
+                    errorId: STUDIO_ERROR_ID,
+                  })}
                   className="w-full rounded-lg border border-border-hairline bg-input px-3 py-2 text-sm text-text-primary focus:border-accent focus:outline-none"
                 />
               </div>

@@ -26,6 +26,7 @@ import { ChatDrawerHistory } from './chat-drawer-history';
 import { RelationshipDirectorModal } from './relationship-director-modal';
 import { VoicePickerModal } from '../characters/voice-picker-modal';
 import { DoubleBezel } from '@/components/ui/double-bezel';
+import { StatusBanner } from '@/components/ui/status-banner';
 
 export interface ChatViewProps {
   characterId: string;
@@ -660,7 +661,7 @@ export function ChatView({
 
   if (error || !character) {
     return (
-      <div className="flex min-h-[400px] items-center justify-center p-4">
+      <StatusBanner variant="error" unstyled className="flex min-h-[400px] items-center justify-center p-4">
         <DoubleBezel coreClassName="p-8 text-center space-y-4 max-w-md">
           <AlertCircle className="h-8 w-8 text-rose-400 mx-auto" />
           <h2 className="font-display text-lg font-bold text-text-primary">
@@ -679,7 +680,7 @@ export function ChatView({
             </Link>
           </div>
         </DoubleBezel>
-      </div>
+      </StatusBanner>
     );
   }
 

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import '@/app/response-lab.css';
 import { useAuth } from '@/context/auth-context';
+import { StatusBanner } from '@/components/ui/status-banner';
 import { api } from '@/lib/api';
 import type { Character } from '@/types/character';
 import type { ChatSessionSummary } from '@/types/chat';
@@ -490,16 +491,21 @@ export function ResponseLabView() {
           </div>
 
           {notice && (
-            <div id="notice" className={`notice${notice.success ? ' success' : ''}`} role="status" aria-live="polite">
+            <StatusBanner
+              id="notice"
+              variant={notice.success ? 'success' : 'info'}
+              unstyled
+              className={`notice${notice.success ? ' success' : ''}`}
+            >
               {notice.text}
-            </div>
+            </StatusBanner>
           )}
 
           {authNotice && (
-            <div id="authNotice" className="notice">
+            <StatusBanner id="authNotice" variant="info" unstyled className="notice">
               Sign in with an admin account to create a private lab.{' '}
               <Link href="/auth?return=/response-lab">Sign in →</Link>
-            </div>
+            </StatusBanner>
           )}
 
           <form
@@ -685,7 +691,7 @@ export function ResponseLabView() {
                   <span id="selectionCount">
                     {accepted.size} accepted · {Math.max(0, completeCount - accepted.size)} rejected when saved
                   </span>
-                  <span id="saveStatus" className="hint">
+                  <span id="saveStatus" className="hint" role="status" aria-live="polite">
                     {draftDirty
                       ? 'Draft · not submitted'
                       : currentBatch?.feedback

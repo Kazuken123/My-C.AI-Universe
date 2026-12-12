@@ -3,6 +3,8 @@
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/use-auth';
+import { StatusBanner } from '@/components/ui/status-banner';
+import { getFieldA11yProps, getFormErrorId } from '@/lib/form-a11y';
 import { ApiError } from '@/types/api';
 import { ArrowRight, AlertCircle, Loader2, Check } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -19,6 +21,10 @@ const STARTER_AVATARS = [
   { id: 'kana', label: 'Kana', url: '/assets/avatars/kana-arima.png' },
 ];
 
+type RegisterErrorField = 'displayName' | 'email' | 'username' | 'password' | 'confirmPassword';
+
+const REGISTER_ERROR_ID = getFormErrorId('register-form');
+
 export function RegisterForm({ returnUrl = '/', onSwitchToSignIn }: RegisterFormProps) {
   const router = useRouter();
   const { register } = useAuth();
@@ -32,50 +38,51 @@ export function RegisterForm({ returnUrl = '/', onSwitchToSignIn }: RegisterForm
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorField, setErrorField] = useState<RegisterErrorField | null>(null);
 
-  const validate = (): string | null => {
+  const validate = (): { message: string; field: RegisterErrorField } | null => {
     const trimmedUser = username.trim();
 
     if (!trimmedUser) {
-      return 'Please choose a username.';
+      return { message: 'Please choose a username.', field: 'username' };
     }
 
     if (trimmedUser.length < 3) {
-      return 'Username must be at least 3 characters.';
+      return { message: 'Username must be at least 3 characters.', field: 'username' };
     }
 
     if (trimmedUser.length > 50) {
-      return 'Username must not exceed 50 characters.';
+      return { message: 'Username must not exceed 50 characters.', field: 'username' };
     }
 
     if (!/^[a-zA-Z0-9_]+$/.test(trimmedUser)) {
-      return 'Username may only contain letters, numbers, and underscores.';
+      return { message: 'Username may only contain letters, numbers, and underscores.', field: 'username' };
     }
 
     const lowerUser = trimmedUser.toLowerCase();
     const RESERVED_NAMES = new Set(['admin', 'community', 'system', 'administrator', 'moderator', 'root', 'support', 'kazuken', 'guest', 'you', 'universe']);
     if (RESERVED_NAMES.has(lowerUser)) {
-      return 'This username is reserved. Please choose another.';
+      return { message: 'This username is reserved. Please choose another.', field: 'username' };
     }
 
     if (displayName && displayName.trim().length > 50) {
-      return 'Display name must not exceed 50 characters.';
+      return { message: 'Display name must not exceed 50 characters.', field: 'displayName' };
     }
 
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
-      return 'Please enter a valid email address.';
+      return { message: 'Please enter a valid email address.', field: 'email' };
     }
 
     if (!password) {
-      return 'Please enter a password.';
+      return { message: 'Please enter a password.', field: 'password' };
     }
 
     if (password.length < 6) {
-      return 'Password must contain at least 6 characters.';
+      return { message: 'Password must contain at least 6 characters.', field: 'password' };
     }
 
     if (password !== confirmPassword) {
-      return 'Passwords do not match.';
+      return { message: 'Passwords do not match.', field: 'confirmPassword' };
     }
 
     return null;
@@ -84,10 +91,12 @@ export function RegisterForm({ returnUrl = '/', onSwitchToSignIn }: RegisterForm
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setErrorField(null);
 
     const validationError = validate();
     if (validationError) {
-      setError(validationError);
+      setError(validationError.message);
+      setErrorField(validationError.field);
       return;
     }
 
@@ -107,6 +116,16 @@ export function RegisterForm({ returnUrl = '/', onSwitchToSignIn }: RegisterForm
     } catch (err: unknown) {
       if (err instanceof ApiError) {
         setError(err.message || 'Registration failed. Username may already exist.');
+        if (
+          err.field === 'displayName' ||
+          err.field === 'email' ||
+          err.field === 'username' ||
+          err.field === 'password'
+        ) {
+          setErrorField(err.field);
+        } else {
+          setErrorField('username');
+        }
       } else if (err instanceof Error) {
         setError(err.message);
       } else {
@@ -120,13 +139,10 @@ export function RegisterForm({ returnUrl = '/', onSwitchToSignIn }: RegisterForm
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-3.5" autoComplete="on">
       {error && (
-        <div
-          className="flex items-center gap-2.5 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-300 animate-fadeIn"
-          role="alert"
-        >
+        <StatusBanner id={REGISTER_ERROR_ID} variant="error" className="animate-fadeIn">
           <AlertCircle className="h-4 w-4 shrink-0 text-red-400" />
           <span>{error}</span>
-        </div>
+        </StatusBanner>
       )}
 
       {/* Starter Avatar Picker */}
@@ -175,11 +191,18 @@ export function RegisterForm({ returnUrl = '/', onSwitchToSignIn }: RegisterForm
           id="register-displayname"
           type="text"
           value={displayName}
-          onChange={(e) => setDisplayName(e.target.value)}
+          onChange={(e) => {
+            setDisplayName(e.target.value);
+            if (errorField === 'displayName') setErrorField(null);
+          }}
           placeholder="e.g. Commander Shepard"
           maxLength={50}
           autoComplete="name"
           disabled={loading}
+          {...getFieldA11yProps({
+            invalid: Boolean(error && errorField === 'displayName'),
+            errorId: REGISTER_ERROR_ID,
+          })}
           className="w-full h-11 px-4 rounded-xl bg-input border border-border-hairline text-text-primary placeholder:text-text-muted/60 text-sm focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft focus:bg-input-focus transition-all duration-200 disabled:opacity-50"
         />
         <span className="text-[10px] text-text-muted">
@@ -199,10 +222,17 @@ export function RegisterForm({ returnUrl = '/', onSwitchToSignIn }: RegisterForm
           id="register-email"
           type="email"
           value={email}
-          onChange={(e) => setEmail(e.target.value)}
+          onChange={(e) => {
+            setEmail(e.target.value);
+            if (errorField === 'email') setErrorField(null);
+          }}
           placeholder="e.g. pilot@universe.ai"
           autoComplete="email"
           disabled={loading}
+          {...getFieldA11yProps({
+            invalid: Boolean(error && errorField === 'email'),
+            errorId: REGISTER_ERROR_ID,
+          })}
           className="w-full h-11 px-4 rounded-xl bg-input border border-border-hairline text-text-primary placeholder:text-text-muted/60 text-sm focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft focus:bg-input-focus transition-all duration-200 disabled:opacity-50"
         />
         <span className="text-[10px] text-text-muted">
@@ -222,12 +252,19 @@ export function RegisterForm({ returnUrl = '/', onSwitchToSignIn }: RegisterForm
           id="register-username"
           type="text"
           value={username}
-          onChange={(e) => setUsername(e.target.value)}
+          onChange={(e) => {
+            setUsername(e.target.value);
+            if (errorField === 'username') setErrorField(null);
+          }}
           placeholder="e.g. nova_pilot"
           required
           maxLength={50}
           autoComplete="username"
           disabled={loading}
+          {...getFieldA11yProps({
+            invalid: Boolean(error && errorField === 'username'),
+            errorId: REGISTER_ERROR_ID,
+          })}
           className="w-full h-11 px-4 rounded-xl bg-input border border-border-hairline text-text-primary placeholder:text-text-muted/60 text-sm focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft focus:bg-input-focus transition-all duration-200 disabled:opacity-50 font-mono"
         />
         <span className="text-[10px] text-text-muted">
@@ -248,11 +285,18 @@ export function RegisterForm({ returnUrl = '/', onSwitchToSignIn }: RegisterForm
             id="register-password"
             type="password"
             value={password}
-            onChange={(e) => setPassword(e.target.value)}
+            onChange={(e) => {
+              setPassword(e.target.value);
+              if (errorField === 'password') setErrorField(null);
+            }}
             placeholder="Min 6 chars"
             required
             autoComplete="new-password"
             disabled={loading}
+            {...getFieldA11yProps({
+              invalid: Boolean(error && errorField === 'password'),
+              errorId: REGISTER_ERROR_ID,
+            })}
             className="w-full h-11 px-4 rounded-xl bg-input border border-border-hairline text-text-primary placeholder:text-text-muted/60 text-sm focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft focus:bg-input-focus transition-all duration-200 disabled:opacity-50"
           />
         </div>
@@ -268,11 +312,18 @@ export function RegisterForm({ returnUrl = '/', onSwitchToSignIn }: RegisterForm
             id="register-confirm-password"
             type="password"
             value={confirmPassword}
-            onChange={(e) => setConfirmPassword(e.target.value)}
+            onChange={(e) => {
+              setConfirmPassword(e.target.value);
+              if (errorField === 'confirmPassword') setErrorField(null);
+            }}
             placeholder="Re-enter password"
             required
             autoComplete="new-password"
             disabled={loading}
+            {...getFieldA11yProps({
+              invalid: Boolean(error && errorField === 'confirmPassword'),
+              errorId: REGISTER_ERROR_ID,
+            })}
             className="w-full h-11 px-4 rounded-xl bg-input border border-border-hairline text-text-primary placeholder:text-text-muted/60 text-sm focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft focus:bg-input-focus transition-all duration-200 disabled:opacity-50"
           />
         </div>
