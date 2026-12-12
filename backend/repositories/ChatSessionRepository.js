@@ -3,6 +3,22 @@ import { BaseRepository } from './BaseRepository.js';
 import { ChatSession, ChatMessage, snapshot, activeMemories } from '../models/ChatSession.js';
 import { ConflictError } from '../core/errors.js';
 
+const MAX_UPSERT_BIND_PARAMS = 500;
+
+async function runChunkedUpsert(db, { prefix, suffix, columnsPerRow, params }) {
+  if (params.length === 0) return;
+  const rowsPerChunk = Math.max(1, Math.floor(MAX_UPSERT_BIND_PARAMS / columnsPerRow));
+  const paramsPerChunk = rowsPerChunk * columnsPerRow;
+  const rowPlaceholder = `(${Array(columnsPerRow).fill('?').join(', ')})`;
+
+  for (let offset = 0; offset < params.length; offset += paramsPerChunk) {
+    const chunk = params.slice(offset, offset + paramsPerChunk);
+    const rowCount = chunk.length / columnsPerRow;
+    const valuesSql = Array(rowCount).fill(rowPlaceholder).join(', ');
+    await db.prepare(`${prefix} VALUES ${valuesSql} ${suffix}`).run(chunk);
+  }
+}
+
 /**
  * ChatSessionRepository Class
  * Manages relational SQL persistence across `chat_sessions`, `chat_messages`, and `message_variants`.
@@ -186,6 +202,33 @@ export class ChatSessionRepository extends BaseRepository {
   }
 
   /**
+   * Find the most recently updated chat session for a character and optional userId
+   * @param {string} characterId
+   * @param {string|null} userId
+   * @param {Object} [targetDb]
+   * @returns {Promise<ChatSession|null>}
+   */
+  async findLatestForCharacter(characterId, userId = null, targetDb = null) {
+    if (!characterId) return null;
+    const conn = targetDb || this.db;
+    let query = 'SELECT * FROM chat_sessions WHERE character_id = ?';
+    const params = [characterId];
+
+    if (userId) {
+      query += ' AND user_id = ?';
+      params.push(userId);
+    } else {
+      query += ' AND user_id IS NULL';
+    }
+
+    query += ' ORDER BY updated_at DESC LIMIT 1';
+    const row = await conn.prepare(query).get(...params);
+    if (!row) return null;
+
+    return await this._hydrateSession(row, conn);
+  }
+
+  /**
    * Find all chat sessions (optionally filtered by characterId and userId)
    * @param {string|null} characterId
    * @param {string|null} userId
@@ -219,6 +262,33 @@ export class ChatSessionRepository extends BaseRepository {
     }
 
     return hydratedSessions;
+  }
+
+  /**
+   * Find the most recently updated story session for a given storyId and optional userId
+   * @param {string} storyId
+   * @param {string|null} userId
+   * @param {Object} [targetDb]
+   * @returns {Promise<ChatSession|null>}
+   */
+  async findLatestForStory(storyId, userId = null, targetDb = null) {
+    if (!storyId) return null;
+    const conn = targetDb || this.db;
+    let query = "SELECT * FROM chat_sessions WHERE mode = 'story' AND story_id = ?";
+    const params = [storyId];
+
+    if (userId) {
+      query += ' AND user_id = ?';
+      params.push(userId);
+    } else {
+      query += ' AND user_id IS NULL';
+    }
+
+    query += ' ORDER BY updated_at DESC LIMIT 1';
+    const row = await conn.prepare(query).get(...params);
+    if (!row) return null;
+
+    return await this._hydrateSession(row, conn);
   }
 
   /**
@@ -424,30 +494,12 @@ export class ChatSessionRepository extends BaseRepository {
         await db.prepare('DELETE FROM chat_messages WHERE session_id = ?').run(session.id);
       }
 
-      const upsertMsgStmt = db.prepare(`
-        INSERT INTO chat_messages (
-          id, session_id, role, content, selected_variant_index, is_pinned, rating, position, metadata_json, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(id) DO UPDATE SET
-          role = excluded.role,
-          content = excluded.content,
-          selected_variant_index = excluded.selected_variant_index,
-          is_pinned = excluded.is_pinned,
-          rating = excluded.rating,
-          position = excluded.position,
-          metadata_json = excluded.metadata_json
-      `);
-      const upsertVarStmt = db.prepare(`
-        INSERT INTO message_variants (id, message_id, variant_index, text, created_at)
-        VALUES (?, ?, ?, ?, ?)
-        ON CONFLICT(id) DO UPDATE SET
-          variant_index = excluded.variant_index,
-          text = excluded.text
-      `);
+      const messageParams = [];
+      const variantParams = [];
 
       for (let posIdx = 0; posIdx < session.messages.length; posIdx++) {
         const msg = session.messages[posIdx];
-        await upsertMsgStmt.run(
+        messageParams.push(
           msg.id,
           session.id,
           msg.role,
@@ -463,7 +515,7 @@ export class ChatSessionRepository extends BaseRepository {
         if (Array.isArray(msg.variants)) {
           for (let varIdx = 0; varIdx < msg.variants.length; varIdx++) {
             const v = msg.variants[varIdx];
-            await upsertVarStmt.run(
+            variantParams.push(
               v.id || `${msg.id}_v${varIdx + 1}`,
               msg.id,
               varIdx,
@@ -473,6 +525,31 @@ export class ChatSessionRepository extends BaseRepository {
           }
         }
       }
+
+      await runChunkedUpsert(db, {
+        prefix: `INSERT INTO chat_messages (
+          id, session_id, role, content, selected_variant_index, is_pinned, rating, position, metadata_json, created_at
+        )`,
+        suffix: `ON CONFLICT(id) DO UPDATE SET
+          role = excluded.role,
+          content = excluded.content,
+          selected_variant_index = excluded.selected_variant_index,
+          is_pinned = excluded.is_pinned,
+          rating = excluded.rating,
+          position = excluded.position,
+          metadata_json = excluded.metadata_json`,
+        columnsPerRow: 10,
+        params: messageParams
+      });
+
+      await runChunkedUpsert(db, {
+        prefix: 'INSERT INTO message_variants (id, message_id, variant_index, text, created_at)',
+        suffix: `ON CONFLICT(id) DO UPDATE SET
+          variant_index = excluded.variant_index,
+          text = excluded.text`,
+        columnsPerRow: 5,
+        params: variantParams
+      });
       await this.writeState(db, session, { ...resolvedStateOptions, storyMemoryCutoffAt });
     };
 
