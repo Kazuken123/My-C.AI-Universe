@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { config, validateEnvironment } from './config/index.js';
 import apiRoutes from './routes/index.js';
+import discoveryRoutes from './routes/discovery.routes.js';
 import { mediaAssetStore } from './services/media-asset.store.js';
 import { seoHtmlService } from './services/seo-html.service.js';
 import { DatabaseConnection } from './db/database.js';
@@ -265,10 +266,31 @@ export class ApplicationServer {
       );
     });
 
+    this.app.use(discoveryRoutes);
+
     if (this.staticWebDir && fs.existsSync(this.staticWebDir)) {
       this.app.use((req, res, next) => {
         if (req.path.endsWith('.js') || req.path.endsWith('.css') || req.path.endsWith('.html')) {
           res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+        }
+        next();
+      });
+
+      this.app.use((req, res, next) => {
+        let rawPath = String(req.path || '/');
+        try {
+          rawPath = decodeURIComponent(rawPath);
+        } catch {
+          // Keep rawPath when percent-encoding is malformed.
+        }
+        const normalizedPath = path.posix
+          .normalize(rawPath.replace(/\\/g, '/'))
+          .replace(/\/+/g, '/')
+          .replace(/\/+$/, '')
+          .replace(/[.\s]+$/, '');
+
+        if (/^\/(auth|chats|personas|profile|profile-setup|reset-password|login|setup|forgot-password)(\.html|\/index\.html)?$/i.test(normalizedPath)) {
+          res.setHeader('X-Robots-Tag', 'noindex, nofollow');
         }
         next();
       });
@@ -335,18 +357,25 @@ export class ApplicationServer {
       // so directory redirects are disabled and clean URLs are resolved below.
       this.app.use(express.static(this.staticWebDir, { redirect: false, index: 'index.html' }));
 
-      const pageAliases = {
-        '/dashboard': '/',
-        '/login': '/auth',
-        '/setup': '/profile-setup',
-        '/forgot-password': '/reset-password',
-        '/create-story': '/stories/create',
-        '/story': '/stories'
-      };
+      const pageAliases = new Map([
+        ['/dashboard', '/'],
+        ['/login', '/auth'],
+        ['/setup', '/profile-setup'],
+        ['/forgot-password', '/reset-password'],
+        ['/create-story', '/stories/create'],
+        ['/story', '/stories']
+      ]);
 
       this.app.get(/.*/, (req, res, next) => {
         if (req.path.startsWith('/api/')) return next();
-        const page = this.#resolveStaticPage(pageAliases[req.path] || req.path);
+        const normalizedPath = req.path.length > 1 ? req.path.replace(/\/+$/, '') : req.path;
+        const aliasTarget = pageAliases.get(normalizedPath);
+        if (aliasTarget) {
+          const queryIndex = req.originalUrl.indexOf('?');
+          const search = queryIndex >= 0 ? req.originalUrl.slice(queryIndex) : '';
+          return res.redirect(301, `${aliasTarget}${search}`);
+        }
+        const page = this.#resolveStaticPage(req.path);
         if (page) return res.sendFile(page);
         const redirectTarget = this.#resolveDynamicExportRedirect(req);
         if (redirectTarget) return res.redirect(302, redirectTarget);

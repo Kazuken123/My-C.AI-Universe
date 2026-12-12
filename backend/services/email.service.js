@@ -27,6 +27,9 @@ export class EmailService {
     if (GMAIL_USER && GMAIL_APP_PASS) {
       this.transporter = nodemailer.createTransport({
         service: 'gmail',
+        connectionTimeout: 10000,
+        greetingTimeout: 10000,
+        socketTimeout: 15000,
         auth: {
           user: GMAIL_USER,
           pass: GMAIL_APP_PASS
@@ -40,6 +43,9 @@ export class EmailService {
         host: SMTP_HOST,
         port: Number(SMTP_PORT) || 587,
         secure: Number(SMTP_PORT) === 465,
+        connectionTimeout: 10000,
+        greetingTimeout: 10000,
+        socketTimeout: 15000,
         auth: {
           user: SMTP_USER,
           pass: SMTP_PASS
