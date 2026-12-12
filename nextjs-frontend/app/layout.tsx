@@ -13,6 +13,7 @@ import './atlas-chat.css';
 import './story-studio.css';
 import '../public/assets/vendor/phosphor/2.1.1/style.css';
 import { AuthProvider } from '@/context/auth-context';
+import { MotionPreferenceProvider } from '@/context/motion-preference-context';
 import { AmbientCanvas } from '@/components/layout/ambient-canvas';
 import { ShellLayout } from '@/components/layout/shell-layout';
 import { UniverseRuntime } from '@/components/layout/universe-runtime';
@@ -48,12 +49,14 @@ export default function RootLayout({
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
       </head>
       <body>
-        <UniverseRuntime />
-        <AuthProvider>
-          <AmbientCanvas />
-          <div className="ambient-grain" aria-hidden="true" />
-          <ShellLayout>{children}</ShellLayout>
-        </AuthProvider>
+        <MotionPreferenceProvider>
+          <UniverseRuntime />
+          <AuthProvider>
+            <AmbientCanvas />
+            <div className="ambient-grain" aria-hidden="true" />
+            <ShellLayout>{children}</ShellLayout>
+          </AuthProvider>
+        </MotionPreferenceProvider>
       </body>
     </html>
   );

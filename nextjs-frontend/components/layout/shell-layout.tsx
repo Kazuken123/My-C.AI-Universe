@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Sidebar } from '@/components/layout/sidebar';
 import { SettingsModal } from '@/components/layout/settings-modal';
+import { MotionToggleButton } from '@/components/layout/motion-toggle-button';
 import { useNavigationShortcuts } from '@/hooks/use-navigation-shortcuts';
 import { cn } from '@/lib/utils';
 
@@ -84,6 +85,7 @@ export function ShellLayout({ children }: { children: React.ReactNode }) {
   if (isStandaloneAuth) {
     return (
       <div className="relative min-h-screen w-full flex items-center justify-center p-4 md:p-8 overflow-y-auto">
+        <MotionToggleButton variant="auth" />
         {children}
       </div>
     );
@@ -112,6 +114,7 @@ export function ShellLayout({ children }: { children: React.ReactNode }) {
           <span className="brand-title">C.AI Universe</span>
         </Link>
         <div className="mobile-header-actions">
+          <MotionToggleButton variant="mobile" />
           <button
             type="button"
             className="icon-btn mobile-settings-btn"

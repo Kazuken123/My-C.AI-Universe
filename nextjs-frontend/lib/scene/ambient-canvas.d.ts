@@ -1,6 +1,10 @@
 export class AmbientMotionCanvas {
-  mount(): void;
+  mount(): this;
   destroy(): void;
+  setPaused(paused: boolean): void;
+  renderStaticFrame(): void;
+  pause(): void;
+  resume(): void;
 }
 
 export const ambientCanvas: AmbientMotionCanvas;
