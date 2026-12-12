@@ -1,7 +1,6 @@
 import { config } from '../../config/index.js';
-import { enforceProviderAccess } from '../../ai/index.js';
 import { normalizeReasoningLevel } from '../../ai/providers/colabGlm.js';
-import { normalizeProviderName, resolveStoredProviderName } from '../../ai/providerSelection.js';
+import { resolveStoredProviderName, resolveStageRoute } from '../../ai/providerSelection.js';
 import { ValidationError, NotFoundError, ForbiddenError } from '../../core/errors.js';
 import { backgroundTaskRegistry } from '../../core/background-tasks.js';
 import { withSpan, OpenInferenceSpanKind, SemanticConventions } from '../../core/tracing.js';
@@ -120,7 +119,7 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
       storyConfig,
       personaId: activePersona ? activePersona.id : 'persona_default',
       title: story.title,
-      provider: enforceProviderAccess(requestedProvider ? normalizeProviderName(requestedProvider) : (config.AI_PROVIDER || 'gemini'), user),
+      provider: resolveStageRoute('story_prose', { requestedProvider, sessionProvider: config.AI_PROVIDER || 'gemini', user }).provider,
       narrativeState: { story: initialStoryState }
     });
 
@@ -143,10 +142,12 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
   }
 
   if (personaId && activePersona) session.personaId = activePersona.id;
-  const rawResolvedProvider = requestedProvider
-    ? normalizeProviderName(requestedProvider)
-    : resolveStoredProviderName(session.provider || config.AI_PROVIDER || 'gemini');
-  const resolvedProvider = enforceProviderAccess(rawResolvedProvider, user);
+  const storyRoute = resolveStageRoute('story_prose', {
+    requestedProvider,
+    sessionProvider: resolveStoredProviderName(session.provider || config.AI_PROVIDER || 'gemini'),
+    user
+  });
+  const resolvedProvider = storyRoute.provider;
   session.provider = resolvedProvider;
 
   turnSpan.setAttributes({
@@ -225,6 +226,7 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
       storyMemories,
       memories: storyMemories,
       provider: resolvedProvider,
+      ...(storyRoute.modelOverride ? { modelOverride: storyRoute.modelOverride } : {}),
       reasoningLevel,
       fallbackContinuationPrompt: isAutoOrigin,
       isRegenerate: true,
@@ -323,6 +325,7 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
     memories: storyMemories,
     userMsg: isAutoAdvance ? '' : trimmedMessage,
     provider: resolvedProvider,
+    ...(storyRoute.modelOverride ? { modelOverride: storyRoute.modelOverride } : {}),
     reasoningLevel,
     failOnProviderError: true,
     onLorebookResolved: (res) => {

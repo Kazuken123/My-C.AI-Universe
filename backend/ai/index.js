@@ -1,10 +1,20 @@
-import { geminiProvider, ollamaProvider, modalGemmaProvider, colabGlmProvider } from './providers/index.js';
+import {
+  geminiProvider,
+  cloudOssProvider,
+  ollamaProvider,
+  modalGemmaProvider,
+  colabGlmProvider
+} from './providers/index.js';
 import { AIGateway } from './ai-gateway.js';
 
 export {
   AIGateway,
   ALLOWED_PROVIDERS,
+  STAGE_NAMES,
   PERMISSIVE_SAFETY_SETTINGS,
+  resolveCloudOssConfig,
+  isCloudOssConfigured,
+  resolveStageRoute,
   enforceProviderAccess,
   normalizeProvider,
   normalizeProviderName,
@@ -31,6 +41,7 @@ export const AIOrchestrator = AIGateway;
 export const aiGateway = new AIGateway({
   ports: {
     gemini: geminiProvider,
+    cloud_oss: cloudOssProvider,
     ollama: ollamaProvider,
     modal_gemma: modalGemmaProvider,
     colab_glm: colabGlmProvider

@@ -1,4 +1,4 @@
-import { aiGateway } from '../ai/index.js';
+import { aiGateway, resolveStageRoute, isCloudOssConfigured } from '../ai/index.js';
 import { config } from '../config/index.js';
 import { RELATIONSHIP_MOODS } from '../../shared/domain/relationship-contract.js';
 const INTENTS = ['neutral', 'stage_maintenance', 'spar_or_play', 'rupture_repair', 'affection_or_support', 'lovers_quarrel', 'hostile_or_betrayal', 'milestone_breakthrough'];
@@ -53,8 +53,15 @@ export class AppraisalService {
         });
     }
     async appraise({ character, session, userText, history = [], memories = [], persona = null, pinnedMessages = [], storySummary = '', retrievedMemories = [] }) {
-        if (!this.generate && session.provider !== 'ollama' && !process.env.GEMINI_API_KEY)
-            return null;
+        const appraisalRoute = resolveStageRoute('appraisal_json', { sessionProvider: session?.provider });
+        if (!this.generate) {
+            if (appraisalRoute.provider === 'gemini' && !process.env.GEMINI_API_KEY && !isCloudOssConfigured()) {
+                return null;
+            }
+            if (appraisalRoute.provider === 'cloud_oss' && !isCloudOssConfigured() && !process.env.GEMINI_API_KEY) {
+                return null;
+            }
+        }
         const data = {
             character: {
                 source: 'character_profile', name: character.name, personality: character.personality,
@@ -95,14 +102,14 @@ DATA: ${JSON.stringify(data)}`;
                 const response = await this.generate(prompt, APPRAISAL_SCHEMA);
                 parsed = JSON.parse(typeof response === 'string' ? response : response.text);
             } else {
-                const provider = session.provider === 'ollama' ? 'ollama' : 'gemini';
                 parsed = await aiGateway.generateStructured({
-                    provider,
+                    provider: appraisalRoute.provider,
                     task: 'appraisal',
+                    model: appraisalRoute.model,
                     prompt,
                     schema: APPRAISAL_SCHEMA,
                     temperature: 0.1,
-                    timeout: provider === 'ollama' ? 12000 : 6000
+                    timeout: appraisalRoute.timeout
                 });
             }
             return validateAppraisal(parsed, userText, memories);

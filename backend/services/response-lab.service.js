@@ -5,7 +5,7 @@ import { memoryService } from './memory.service.js';
 import { prepareResponseContext, snapshot, prepareNarrativeState } from './chat-turn.pipeline.js';
 import { responsePreferencesService } from './response-preferences.service.js';
 import { ChatMessage } from '../models/ChatSession.js';
-import { geminiProvider, ollamaProvider, colabGlmProvider, normalizeReasoningLevel } from '../ai/providers/index.js';
+import { geminiProvider, cloudOssProvider, ollamaProvider, colabGlmProvider, normalizeReasoningLevel } from '../ai/providers/index.js';
 import { parseLabCandidates } from './response-lab-candidates.js';
 import { responseTournamentScreening, screenInitialCandidates } from './response-tournament-screening.js';
 import { withRequestDeadline, labFailure } from '../ai/request-deadline.js';
@@ -28,7 +28,7 @@ function requireIdle(trial) { if (trial.status === 'generating') throw new Confl
 export class ResponseLabService {
   constructor({ repo = responseLabRepository, chars = characterRepository, personas = personaRepository,
     sessions = chatSessionRepository, users = userRepository, memories = memoryService, prepare = prepareResponseContext,
-    providers = { gemini: geminiProvider, ollama: ollamaProvider, modal_gemma: aiGateway.providers.get('modal_gemma'), colab_glm: colabGlmProvider }, preferences = responsePreferencesService,
+    providers = { gemini: geminiProvider, cloud_oss: cloudOssProvider, ollama: ollamaProvider, modal_gemma: aiGateway.providers.get('modal_gemma'), colab_glm: colabGlmProvider }, preferences = responsePreferencesService,
     screening = responseTournamentScreening, generationTimeoutMs = 45000 } = {}) {
     Object.assign(this, { repo, chars, personas, sessions, users, memories, prepare, providers, preferences, screening, generationTimeoutMs });
     this.jobs = new Map();
