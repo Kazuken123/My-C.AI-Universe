@@ -2,6 +2,63 @@ import { AIError } from '../errors.js';
 import { config } from '../../config/index.js';
 import { responseAlternativesSchema } from '../prompt/responseAlternatives.js';
 import { buildFullPrompt, fetchWithTimeout, defaultTimeoutFor } from '../ai-gateway.js';
+import { clampSamplingParams, resolveSamplingProfile } from '../sampling-profiles.js';
+
+/**
+ * Translate normalized stage sampling parameters into Ollama's `options` object.
+ * Maps presence/frequency penalties onto Ollama's `repeat_penalty` in [1.0, 1.5].
+ */
+export function buildOllamaOptions(sampling = {}) {
+  const safe = sampling || {};
+  const normalized = clampSamplingParams(safe);
+  const options = {};
+
+  if (typeof normalized.temperature === 'number') {
+    options.temperature = normalized.temperature;
+  }
+  if (typeof normalized.topP === 'number') {
+    options.top_p = normalized.topP;
+  }
+  if (typeof normalized.topK === 'number') {
+    options.top_k = normalized.topK;
+  }
+
+  const explicitRepeat = Number(safe.repeat_penalty ?? safe.repeatPenalty);
+  if (Number.isFinite(explicitRepeat) && explicitRepeat > 0) {
+    options.repeat_penalty = Math.round(Math.min(2.0, Math.max(0.5, explicitRepeat)) * 100) / 100;
+  } else if (typeof normalized.presencePenalty === 'number' || typeof normalized.frequencyPenalty === 'number') {
+    const p = Math.max(0, normalized.presencePenalty || 0);
+    const f = Math.max(0, normalized.frequencyPenalty || 0);
+    const derived = Math.min(1.5, Math.max(1.0, 1.0 + p * 0.25 + f * 0.25));
+    options.repeat_penalty = Math.round(derived * 100) / 100;
+  }
+
+  if (typeof normalized.maxOutputTokens === 'number') {
+    options.num_predict = normalized.maxOutputTokens;
+  }
+
+  return options;
+}
+
+function resolveOllamaChatSampling(character, options = {}) {
+  const safeOptions = options || {};
+  if (safeOptions._samplingResolved && safeOptions.sampling) {
+    return safeOptions.sampling;
+  }
+  const isStory = Boolean(
+    safeOptions.storyMode ||
+    safeOptions.story ||
+    safeOptions.mode === 'story' ||
+    character?.mode === 'story'
+  );
+  return resolveSamplingProfile({
+    profile: safeOptions.profile || safeOptions.samplingProfile,
+    isStory,
+    isRegenerate: Boolean(safeOptions.isRegenerate),
+    reasoningLevel: safeOptions.reasoningLevel,
+    overrides: safeOptions
+  });
+}
 
 /**
  * Slim Ollama ProviderPort adapter.
@@ -23,13 +80,54 @@ export class OllamaPort {
     model,
     prompt,
     schema,
-    temperature = 0.1,
+    sampling,
+    profile,
+    samplingProfile,
+    temperature,
+    topP,
+    topK,
+    presencePenalty,
+    frequencyPenalty,
+    repeatPenalty,
+    maxOutputTokens,
+    reasoningLevel,
+    isRegenerate = false,
     timeout,
     signal
   } = {}) {
     try {
       const timeoutMs = timeout || defaultTimeoutFor('ollama');
-      const res = await fetchWithTimeout(`${config.OLLAMA_URL}/api/generate`, {
+      const explicitProfile = profile || samplingProfile;
+      const resolvedSampling = sampling && typeof sampling === 'object'
+        ? sampling
+        : explicitProfile
+          ? resolveSamplingProfile({
+              profile: explicitProfile,
+              isRegenerate: Boolean(isRegenerate),
+              reasoningLevel,
+              overrides: {
+                temperature,
+                topP,
+                topK,
+                presencePenalty,
+                frequencyPenalty,
+                maxOutputTokens
+              }
+            })
+          : {
+              temperature: temperature ?? 0.1,
+              topP,
+              topK,
+              presencePenalty,
+              frequencyPenalty,
+              repeatPenalty,
+              maxOutputTokens
+            };
+      const ollamaOptions = buildOllamaOptions(
+        repeatPenalty !== undefined ? { ...resolvedSampling, repeatPenalty } : resolvedSampling
+      );
+
+      const res = await this.fetchWithTimeout(`${config.OLLAMA_URL}/api/generate`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -37,7 +135,7 @@ export class OllamaPort {
           prompt,
           ...(schema ? { format: schema } : {}),
           stream: false,
-          options: { temperature }
+          options: ollamaOptions
         }),
         signal,
         timeout: timeoutMs
@@ -76,6 +174,12 @@ export class OllamaPort {
     try {
       const prompt = this.buildFullPrompt(character, userMsg, memory, options);
       const timeoutMs = defaultTimeoutFor('ollama', options);
+      const resolvedSampling = resolveOllamaChatSampling(character, options);
+      const ollamaOptions = buildOllamaOptions(
+        options?.repeat_penalty !== undefined || options?.repeatPenalty !== undefined
+          ? { ...resolvedSampling, repeat_penalty: options.repeat_penalty, repeatPenalty: options.repeatPenalty }
+          : resolvedSampling
+      );
 
       const res = await this.fetchWithTimeout(`${config.OLLAMA_URL}/api/generate`, {
         method: 'POST',
@@ -84,6 +188,7 @@ export class OllamaPort {
           model: options?.modelOverride || config.OLLAMA_MODEL || 'qwen2.5:1.5b',
           prompt,
           stream: false,
+          options: ollamaOptions,
           ...(options?.labAlternatives ? { format: responseAlternativesSchema(options) } : {})
         }),
         signal: options?.signal,

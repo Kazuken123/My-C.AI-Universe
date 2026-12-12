@@ -23,7 +23,14 @@ export {
   buildFullPrompt,
   fetchWithTimeout,
   withRequestDeadline,
-  labFailure
+  labFailure,
+  STAGE_PROFILE_NAMES,
+  STAGE_SAMPLING_PROFILES,
+  REGENERATE_DELTAS,
+  REASONING_TO_THINKING,
+  SAMPLING_BOUNDS,
+  clampSamplingParams,
+  resolveSamplingProfile
 } from './ai-gateway.js';
 
 export const AIOrchestrator = AIGateway;

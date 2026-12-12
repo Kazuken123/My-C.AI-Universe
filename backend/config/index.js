@@ -89,6 +89,9 @@ export const config = {
   WIKI_TIMEOUT: 15000, // 15 seconds
   AI_TIMEOUT: 30000,   // 30 seconds
 
+  // Optional AI Stage Sampling Profile Overrides (env-configurable)
+  AI_SAMPLING_PROFILES_JSON: process.env.AI_SAMPLING_PROFILES_JSON || '',
+
   // Administrator Configuration (configured strictly via environment variables)
   ADMIN_USERNAMES: (process.env.ADMIN_USERNAMES || '')
     .split(',')
@@ -155,3 +158,50 @@ export function validateEnvironment() {
 
   return warnings.length === 0;
 }
+
+const SAMPLING_ENV_FIELDS = Object.freeze([
+  ['TEMPERATURE', 'temperature'],
+  ['TOP_P', 'topP'],
+  ['TOP_K', 'topK'],
+  ['PRESENCE_PENALTY', 'presencePenalty'],
+  ['FREQUENCY_PENALTY', 'frequencyPenalty'],
+  ['MAX_OUTPUT_TOKENS', 'maxOutputTokens'],
+  ['THINKING_LEVEL', 'thinkingLevel'],
+  ['THINKING_BUDGET', 'thinkingBudget']
+]);
+
+/**
+ * Read optional environment overrides for a named stage sampling profile.
+ * Supports both AI_SAMPLING_PROFILES_JSON and per-field env vars such as:
+ *   AI_PROFILE_CHAT_PROSE_TEMPERATURE=0.95
+ *   AI_PROFILE_DIRECTOR_JSON_MAX_OUTPUT_TOKENS=700
+ */
+export function getSamplingProfileEnvOverrides(profileName, env = process.env) {
+  if (!profileName || typeof profileName !== 'string' || !env) return {};
+  const overrides = {};
+
+  const rawJson = typeof env.AI_SAMPLING_PROFILES_JSON === 'string'
+    ? env.AI_SAMPLING_PROFILES_JSON.trim()
+    : '';
+  if (rawJson) {
+    try {
+      const parsed = JSON.parse(rawJson);
+      if (parsed && typeof parsed === 'object' && parsed[profileName] && typeof parsed[profileName] === 'object') {
+        Object.assign(overrides, parsed[profileName]);
+      }
+    } catch {
+      // Ignore malformed JSON env override so generation stays resilient
+    }
+  }
+
+  const prefix = `AI_PROFILE_${profileName.toUpperCase()}_`;
+  for (const [suffix, field] of SAMPLING_ENV_FIELDS) {
+    const raw = env[`${prefix}${suffix}`];
+    if (raw !== undefined && raw !== null && String(raw).trim() !== '') {
+      overrides[field] = String(raw).trim();
+    }
+  }
+
+  return overrides;
+}
+
