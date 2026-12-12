@@ -91,6 +91,8 @@ export function CharacterCard({
                 className="cai-avatar"
                 src={avatarSrc}
                 alt={character.name}
+                width={104}
+                height={104}
                 loading="lazy"
                 decoding="async"
                 onError={() => {
