@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import '@/app/response-lab.css';
+import '@/styles/response-lab.css';
 import { useAuth } from '@/context/auth-context';
 import { api } from '@/lib/api';
 import type { Character } from '@/types/character';

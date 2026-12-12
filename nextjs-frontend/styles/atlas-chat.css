@@ -3,7 +3,6 @@
   --atlas-chat-surface: var(--bg-core, var(--rail));
 }
 
-.atlas-chat-reader .chat-stream-inner,
 .atlas-chat-transcript > div {
   width: min(100%, var(--atlas-reading-width));
   margin-inline: auto;
@@ -20,7 +19,6 @@
   scrollbar-gutter: stable;
 }
 
-.atlas-chat-reader .msg-bubble,
 .atlas-chat-transcript .atlas-turn-copy {
   overflow-wrap: anywhere;
   font-size: clamp(.95rem, 1.5vw, 1.07rem);
@@ -32,7 +30,6 @@
   line-height: inherit;
 }
 
-.atlas-chat-reader .msg-row:focus-within .msg-action-btns,
 .atlas-chat-reader .group:focus-within .atlas-turn-actions {
   opacity: 1;
 }
@@ -264,7 +261,6 @@
 }
 
 @media (hover: none) {
-  .atlas-chat-reader .msg-action-btns,
   .atlas-chat-reader .atlas-turn-actions {
     opacity: 1;
   }
@@ -879,14 +875,6 @@
   font-size: .78rem;
   line-height: 1.5;
   color: var(--text-secondary);
-}
-
-.story-intro-pills {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: .4rem;
-  margin-top: .65rem;
 }
 
 .story-slash-item-avatar {
