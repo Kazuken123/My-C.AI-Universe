@@ -21,6 +21,7 @@ export function generateMetadata({ params }: StoryChatPageProps): Metadata {
     title: 'Ensemble Story Scene · My C.AI Universe',
     description:
       'Real-time multi-character interactive story powered by the Hybrid Two-Tier Story Director and live World State HUD.',
+    robots: { index: false, follow: false },
     alternates: {
       canonical,
     },

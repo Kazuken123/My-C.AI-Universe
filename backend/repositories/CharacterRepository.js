@@ -105,6 +105,19 @@ export class CharacterRepository extends BaseRepository {
   }
 
   /**
+   * Lightweight existence check for a character by ID without loading heavy prompt/wiki columns.
+   * @param {string} id
+   * @param {Object} [targetDb]
+   * @returns {Promise<boolean>}
+   */
+  async existsById(id, targetDb = null) {
+    if (typeof id !== 'string' || !id.trim()) return false;
+    const conn = targetDb || this.db;
+    const row = await conn.prepare('SELECT 1 AS hit FROM characters WHERE id = ? LIMIT 1').get(id);
+    return Boolean(row);
+  }
+
+  /**
    * Find a single character by ID
    * @param {string} id
    * @param {Object} [targetDb]

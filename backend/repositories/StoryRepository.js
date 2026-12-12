@@ -92,6 +92,39 @@ export class StoryRepository extends BaseRepository {
     return stories;
   }
 
+  /**
+   * Lightweight existence check for a story by ID without loading cast or lorebooks.
+   * @param {string} id
+   * @param {Object} [targetDb]
+   * @returns {Promise<boolean>}
+   */
+  async existsById(id, targetDb = null) {
+    if (typeof id !== 'string' || !id.trim()) return false;
+    const conn = targetDb || this.db;
+    const row = await conn.prepare('SELECT 1 AS hit FROM stories WHERE id = ? LIMIT 1').get(id);
+    return Boolean(row);
+  }
+
+  /**
+   * Lightweight access metadata lookup for a story by ID without loading cast or lorebooks.
+   * @param {string} id
+   * @param {Object} [targetDb]
+   * @returns {Promise<{ visibility: string, ownerUserId: string|null, creator: string }|null>}
+   */
+  async findAccessInfoById(id, targetDb = null) {
+    if (typeof id !== 'string' || !id.trim()) return null;
+    const conn = targetDb || this.db;
+    const row = await conn
+      .prepare('SELECT visibility, owner_user_id, creator FROM stories WHERE id = ? LIMIT 1')
+      .get(id);
+    if (!row) return null;
+    return {
+      visibility: String(row.visibility || 'public').trim() || 'public',
+      ownerUserId: row.owner_user_id ? String(row.owner_user_id).trim() : null,
+      creator: String(row.creator || '').trim()
+    };
+  }
+
   async findById(id, targetDb = null) {
     if (!id) return null;
     const conn = targetDb || this.db;
