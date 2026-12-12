@@ -21,6 +21,7 @@ import { getInitials, stripStreamingRelState } from '@/lib/chat-utils';
 import { resolveCharacterExpressionAvatar } from '../../../shared/domain/character-expressions.js';
 import { useLiveAnnouncer } from '@/context/live-announcer-context';
 import { cn } from '@/lib/utils';
+import { AccentButton } from '@/components/ui/accent-button';
 
 function getLatestAssistantReply(messages: ChatMessage[]) {
   for (let i = messages.length - 1; i >= 0; i -= 1) {
@@ -275,13 +276,13 @@ export function ChatMessages({
                       >
                         Cancel
                       </button>
-                      <button
+                      <AccentButton
                         type="button"
                         onClick={() => handleSaveEdit(msg.id)}
-                        className="rounded bg-accent px-3 py-1 text-[11px] font-semibold text-white"
+                        className="rounded px-3 py-1 text-[11px] font-semibold"
                       >
                         Save
-                      </button>
+                      </AccentButton>
                     </div>
                   </div>
                 ) : (
@@ -363,13 +364,13 @@ export function ChatMessages({
                     >
                       Cancel
                     </button>
-                    <button
+                    <AccentButton
                       type="button"
                       onClick={() => handleSaveEdit(msg.id)}
-                      className="rounded bg-accent px-3 py-1 text-[11px] font-semibold text-white"
+                      className="rounded px-3 py-1 text-[11px] font-semibold"
                     >
                       Save Turn
-                    </button>
+                    </AccentButton>
                   </div>
                 </div>
               ) : (

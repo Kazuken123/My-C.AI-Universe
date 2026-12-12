@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { Globe, Loader2, Sparkles } from 'lucide-react';
+import { AccentButton } from '@/components/ui/accent-button';
 import { DoubleBezel } from '@/components/ui/double-bezel';
 
 export interface SynthesisAcceleratorsProps {
@@ -49,15 +50,15 @@ export function SynthesisAccelerators({
               }
             }}
           />
-          <button
+          <AccentButton
             type="button"
             onClick={onGenerateAI}
             disabled={isGeneratingAI}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-50 shrink-0"
+            className="gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold shrink-0"
           >
             {isGeneratingAI ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
             <span>{isGeneratingAI ? 'Synthesizing...' : 'Generate'}</span>
-          </button>
+          </AccentButton>
         </div>
       </DoubleBezel>
 

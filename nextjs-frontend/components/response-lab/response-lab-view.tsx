@@ -572,7 +572,6 @@ export function ResponseLabView() {
                   History{' '}
                   <select
                     id="batchSelect"
-                    aria-label="Choose round or earlier batch"
                     disabled={busy || generating}
                     value={String(batchIndex)}
                     onChange={(e) => controllerRef.current?.selectBatch(Number(e.target.value))}
@@ -649,7 +648,7 @@ export function ResponseLabView() {
                             aria-pressed={isFavorite}
                             onClick={() => controllerRef.current?.toggleFavorite(c.id)}
                           >
-                            ★
+                            <span aria-hidden="true">★</span>
                           </button>
                         </div>
                         <div className="answer-text">{renderItalicizedText(c.text || '')}</div>
@@ -659,10 +658,10 @@ export function ResponseLabView() {
                               type="checkbox"
                               disabled={busy || generating || feedbackLocked}
                               checked={isSelected}
-                              aria-label={`Accept option ${letter}`}
                               onChange={(e) => controllerRef.current?.toggleAccept(c.id, e.target.checked)}
                             />
                             {currentBatch?.tournament ? 'Keep for next round' : 'Would accept'}
+                            <span className="sr-only"> for option {letter}</span>
                           </label>
                           <button
                             className="continue-button"
