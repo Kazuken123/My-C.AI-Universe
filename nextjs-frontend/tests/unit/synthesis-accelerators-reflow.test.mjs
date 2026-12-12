@@ -33,13 +33,23 @@ test('SynthesisAccelerators stacks rows below sm and shrinks inputs without clip
     assert.match(classes, /\bw-full\b/);
   }
 
-  const buttonClassMatches = [...source.matchAll(/<button[\s\S]*?className="([^"]+)"/g)].map((m) => m[1]);
-  assert.equal(buttonClassMatches.length, 2, 'expected two synthesis action buttons');
-  for (const classes of buttonClassMatches) {
+  const actionButtonMatches = [
+    ...source.matchAll(/<(AccentButton|button)\b[\s\S]*?className="([^"]+)"/g),
+  ];
+  assert.equal(actionButtonMatches.length, 2, 'expected two synthesis action buttons');
+  const accentButtonSource = fs.readFileSync(
+    path.resolve(__dirname, '../../components/ui/accent-button.tsx'),
+    'utf8'
+  );
+  for (const [, tagName, classes] of actionButtonMatches) {
     assert.match(classes, /\bshrink-0\b/);
     assert.match(classes, /\bw-full\b/);
     assert.match(classes, /\bsm:w-auto\b/);
-    assert.match(classes, /\bjustify-center\b/);
+    if (tagName === 'AccentButton') {
+      assert.match(accentButtonSource, /\bjustify-center\b/);
+    } else {
+      assert.match(classes, /\bjustify-center\b/);
+    }
   }
 
   assert.doesNotMatch(
