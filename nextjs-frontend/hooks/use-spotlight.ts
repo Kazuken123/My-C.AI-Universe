@@ -1,6 +1,7 @@
 'use client';
 
 import { useRef, useCallback, useEffect } from 'react';
+import { applySpotlightCoordinates, prefersReducedMotion } from '@/lib/spotlight';
 
 interface UseSpotlightOptions {
   disabled?: boolean;
@@ -11,12 +12,7 @@ export function useSpotlight<T extends HTMLElement = HTMLDivElement>(options: Us
   const disabled = options.disabled ?? false;
 
   const updateCoordinates = useCallback((clientX: number, clientY: number) => {
-    if (disabled || !ref.current) return;
-    const rect = ref.current.getBoundingClientRect();
-    const x = clientX - rect.left;
-    const y = clientY - rect.top;
-    ref.current.style.setProperty('--mouse-x', `${x}px`);
-    ref.current.style.setProperty('--mouse-y', `${y}px`);
+    applySpotlightCoordinates(ref.current, clientX, clientY, disabled);
   }, [disabled]);
 
   const handlePointerMove = useCallback((e: React.PointerEvent<T>) => {
@@ -27,16 +23,12 @@ export function useSpotlight<T extends HTMLElement = HTMLDivElement>(options: Us
     const el = ref.current;
     if (!el || disabled) return;
 
-    if (typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (typeof window !== 'undefined' && prefersReducedMotion(window)) {
       return;
     }
 
     const onPointerMove = (e: PointerEvent) => {
-      const rect = el.getBoundingClientRect();
-      const x = e.clientX - rect.left;
-      const y = e.clientY - rect.top;
-      el.style.setProperty('--mouse-x', `${x}px`);
-      el.style.setProperty('--mouse-y', `${y}px`);
+      applySpotlightCoordinates(el, e.clientX, e.clientY, disabled);
     };
 
     el.addEventListener('pointermove', onPointerMove, { passive: true });

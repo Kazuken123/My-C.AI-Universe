@@ -7,26 +7,13 @@ import { DoubleBezel } from '@/components/ui/double-bezel';
 import { AvatarUploader } from '@/components/profile/avatar-uploader';
 import { ApiError } from '@/types/api';
 import { cn } from '@/lib/utils';
+import { validateProfileFields } from '@/lib/auth-validation';
 import type { User } from '@/types/auth';
 
 export interface ProfileEditorProps {
   user: User;
   onProfileUpdated?: (user: User) => void;
 }
-
-const RESERVED_HANDLES = new Set([
-  'community',
-  'system',
-  'admin',
-  'administrator',
-  'moderator',
-  'root',
-  'support',
-  'universe',
-  'kazuken',
-  'guest',
-  'you'
-]);
 
 export function ProfileEditor({ user, onProfileUpdated }: ProfileEditorProps) {
   const { updateProfile, refreshUser } = useAuth();
@@ -72,32 +59,14 @@ export function ProfileEditor({ user, onProfileUpdated }: ProfileEditorProps) {
     const cleanUsername = username.trim().toLowerCase();
     const cleanAvatar = avatar.trim() || '👤';
 
-    // 1. Validate Display Name
-    if (!cleanDisplayName) {
-      setErrorMessage('Display name is required (between 1 and 50 characters).');
-      setErrorField('displayName');
-      return;
-    }
-    if (cleanDisplayName.length > 50) {
-      setErrorMessage('Display name must not exceed 50 characters.');
-      setErrorField('displayName');
-      return;
-    }
-
-    // 2. Validate Username
-    if (!cleanUsername) {
-      setErrorMessage('Username is required.');
-      setErrorField('username');
-      return;
-    }
-    if (!/^[a-zA-Z0-9_]{3,25}$/.test(cleanUsername)) {
-      setErrorMessage('Username must be 3 to 25 characters and contain only letters, numbers, and underscores.');
-      setErrorField('username');
-      return;
-    }
-    if (RESERVED_HANDLES.has(cleanUsername) && user.role !== 'admin') {
-      setErrorMessage(`Username handle "${cleanUsername}" is reserved.`);
-      setErrorField('username');
+    const validationError = validateProfileFields({
+      displayName,
+      username,
+      role: user.role,
+    });
+    if (validationError) {
+      setErrorMessage(validationError.message);
+      setErrorField(validationError.field);
       return;
     }
 

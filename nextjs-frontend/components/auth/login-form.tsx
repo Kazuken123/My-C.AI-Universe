@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useAuth } from '@/hooks/use-auth';
 import { ApiError } from '@/types/api';
+import { validateLoginFields } from '@/lib/auth-validation';
 import { ArrowRight, AlertCircle, Loader2 } from 'lucide-react';
 
 export interface LoginFormProps {
@@ -25,16 +26,13 @@ export function LoginForm({ returnUrl = '/', onSwitchToSignUp }: LoginFormProps)
     e.preventDefault();
     setError(null);
 
-    const trimmedUsername = username.trim();
-    if (!trimmedUsername) {
-      setError('Please enter your username.');
+    const validationError = validateLoginFields({ username, password });
+    if (validationError) {
+      setError(validationError);
       return;
     }
 
-    if (!password) {
-      setError('Please enter your password.');
-      return;
-    }
+    const trimmedUsername = username.trim();
 
     setLoading(true);
 

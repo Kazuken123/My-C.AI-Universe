@@ -4,6 +4,7 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { Camera, Upload, RotateCw, RotateCcw, ZoomIn, ZoomOut, X, Check, Image as ImageIcon } from 'lucide-react';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { computeAvatarCropMetrics, isImageUrl } from '@/lib/avatar-cropper';
 import { DoubleBezel } from '@/components/ui/double-bezel';
 
 export interface AvatarUploaderProps {
@@ -38,8 +39,6 @@ export function AvatarUploader({
   const [isDragging, setIsDragging] = useState(false);
   const dragStartRef = useRef({ x: 0, y: 0 });
   const [isDragOverDropzone, setIsDragOverDropzone] = useState(false);
-
-  const isImageUrl = (val: string) => /^(https?:\/\/|\/|data:image\/)/i.test(val?.trim() || '');
 
   // Reset cropper state
   const resetCropper = useCallback(() => {
@@ -101,16 +100,15 @@ export function AvatarUploader({
     const h = canvas.height;
     const cx = w / 2;
     const cy = h / 2;
-    const cropRadius = (w / 2) * 0.84;
+    const { cropRadius, baseScale } = computeAvatarCropMetrics(
+      w,
+      400,
+      imgElement.width,
+      imgElement.height,
+      rotation
+    );
 
     ctx.clearRect(0, 0, w, h);
-
-    // Calculate base scale to fully cover crop circle
-    const isRotated = rotation === 90 || rotation === 270;
-    const imgW = isRotated ? imgElement.height : imgElement.width;
-    const imgH = isRotated ? imgElement.width : imgElement.height;
-    const minSide = cropRadius * 2;
-    const baseScale = Math.max(minSide / imgW, minSide / imgH);
 
     // 1. Draw transformed image
     ctx.save();
@@ -221,14 +219,13 @@ export function AvatarUploader({
       if (!offCtx) throw new Error('Could not access canvas rendering context');
 
       const canvasW = canvasRef.current.width;
-      const cropRadius = (canvasW / 2) * 0.84;
-      const scaleToTarget = targetSize / (cropRadius * 2);
-
-      const isRotated = rotation === 90 || rotation === 270;
-      const imgW = isRotated ? imgElement.height : imgElement.width;
-      const imgH = isRotated ? imgElement.width : imgElement.height;
-      const minSide = cropRadius * 2;
-      const baseScale = Math.max(minSide / imgW, minSide / imgH);
+      const { scaleToTarget, baseScale } = computeAvatarCropMetrics(
+        canvasW,
+        targetSize,
+        imgElement.width,
+        imgElement.height,
+        rotation
+      );
 
       offCtx.save();
       offCtx.translate(targetSize / 2, targetSize / 2);

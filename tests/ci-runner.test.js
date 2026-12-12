@@ -107,3 +107,35 @@ test('EBAP-03: scripts/check-syntax.js skips gitignored scripts/eval/results art
     false
   );
 });
+
+test('frontend unit test runner dynamically discovers all nextjs-frontend/tests/unit/*.test.mjs files', async t => {
+  const { readdirSync } = await import('node:fs');
+  const { fileURLToPath } = await import('node:url');
+  const { discoverFrontendUnitTests } = await import('../nextjs-frontend/scripts/run-unit-tests.mjs');
+  const repoRoot = fileURLToPath(new URL('../', import.meta.url));
+  const frontendRoot = path.join(repoRoot, 'nextjs-frontend');
+
+  // 1. Verify package.json delegates to dynamic discovery runner instead of hardcoding test files
+  const frontendPkg = JSON.parse(readFileSync(path.join(frontendRoot, 'package.json'), 'utf8'));
+  assert.equal(frontendPkg.scripts.test, 'node scripts/run-unit-tests.mjs');
+
+  // 2. Verify every *.test.mjs file in nextjs-frontend/tests/unit/ is discovered
+  const actualFiles = readdirSync(path.join(frontendRoot, 'tests', 'unit'))
+    .filter(name => /\.test\.mjs$/.test(name))
+    .sort()
+    .map(name => path.join('tests', 'unit', name));
+  assert.ok(actualFiles.length > 0, 'Expected at least one frontend unit test file');
+  assert.deepEqual(discoverFrontendUnitTests(frontendRoot), actualFiles);
+
+  // 3. Verify adding a new *.test.mjs file in a fixture directory is discovered automatically
+  const tempFrontend = fixture(t);
+  const tempUnitDir = path.join(tempFrontend, 'tests', 'unit');
+  mkdirSync(tempUnitDir, { recursive: true });
+  writeFileSync(path.join(tempUnitDir, 'existing.test.mjs'), '');
+  writeFileSync(path.join(tempUnitDir, 'newly-added.test.mjs'), '');
+  writeFileSync(path.join(tempUnitDir, 'helper.mjs'), '');
+  assert.deepEqual(discoverFrontendUnitTests(tempFrontend), [
+    path.join('tests', 'unit', 'existing.test.mjs'),
+    path.join('tests', 'unit', 'newly-added.test.mjs'),
+  ]);
+});
