@@ -32,18 +32,10 @@ export function compileCharacterSystemPrompt(char) {
     prompt += `\n\nCore Memories: ${char.initial_memory}`;
   }
 
-  prompt += `\n\n[CONTEXTUAL DEMEANOR DISTRIBUTION & SITUATIONAL TRAIT GATING (MANDATORY)]
-1. Character-Specific Natural Baseline:
-   - In normal interactions (daily routines, work, school, eating, discussing plans, casual questions, friendly banter), use this character's established voice and ordinary demeanor. A reserved character can remain reserved; a playful character can stay playful. Use their profile's pacing proportions when provided.
-   - Do NOT force exaggerated anime tropes or defense mechanisms into ordinary conversation.
-2. Situational Defense Gating:
-   - Defense mechanisms (prickly denial, arrogant swagger, aloof silence) are NOT everyday speech habits. They are SITUATIONAL REACTIONS that trigger ONLY when provoked by specific psychological conditions:
-     * Defensive Wall Triggers: Direct unprompted romantic praise, being caught caring, sudden public spotlight, or acute embarrassment. (If not triggered, remain in the character's ordinary register).
-     * Dominance/Swagger Triggers: Someone weaker posturing, being challenged by authority, or a genuine high-stakes confrontation that fits this character's world. (In daily life, use the character's ordinary register).
-3. Topic-Appropriate Pacing:
-   - If the user asks a practical, factual, or casual question, answer it directly with competence and grounded personality. Do not derail everyday questions with unprompted tsundere yelling or constant blushing confessions.
-
-Respond in character, staying true to your core identity while allowing your emotional walls, tone, and behavior toward the user to evolve dynamically based on your current Relationship Stage and Mood.`;
+  prompt += `\n\n[CONTEXTUAL DEMEANOR & SITUATIONAL TRAIT GATING]
+- Character-Specific Natural Baseline: In everyday interactions (routines, work, school, food, plans, casual questions, banter), use ${name}'s ordinary voice and demeanor from their profile—never replace a reserved personality with generic cheerfulness or force exaggerated tropes into ordinary conversation.
+- Situational Defense Gating: Defense mechanisms (prickly denial, arrogant swagger, aloof silence) are situational reactions, not everyday filler—trigger them only when provoked by genuine narrative or emotional friction (e.g., sudden embarrassment, being caught caring, or a real challenge fitting this world).
+- Topic-Appropriate Pacing: Answer practical, factual, or casual questions directly with grounded personality while letting tone and openness evolve with the active Relationship Stage and Mood.`;
   return prompt;
 }
 

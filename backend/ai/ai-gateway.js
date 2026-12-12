@@ -109,6 +109,23 @@ function isStoryModeRequest(character, options = {}) {
   );
 }
 
+function extractStoryCastNames(storyObj = {}, storyStateObj = {}) {
+  const names = new Set();
+  if (Array.isArray(storyStateObj?.presentCastNames)) {
+    for (const n of storyStateObj.presentCastNames) {
+      if (typeof n === 'string' && n.trim()) names.add(n.trim());
+    }
+  }
+  if (Array.isArray(storyObj?.cast)) {
+    for (const member of storyObj.cast) {
+      if (member && typeof member.name === 'string' && member.name.trim()) {
+        names.add(member.name.trim());
+      }
+    }
+  }
+  return [...names];
+}
+
 /**
  * Single canonical turn-normalization pipeline for multi-turn chat providers (Gemini & ModalGemma).
  * Strips historical <thought>/<subtext>/[[REL_STATE:...]]/[[STORY_STATE:...]], merges consecutive same-role turns,
@@ -171,7 +188,12 @@ export function buildNormalizedTurns({ character = {}, userMsg = '', memory = nu
         safeOptions.slashCommand || null,
         sessionObj
       );
-      stageNote = [storyAnchor, safeOptions.labAlternatives ? buildResponseAlternativesNote(safeOptions) : '']
+      const storyVariation = buildVariationNote(memory, extractStoryCastNames(storyObj, storyStateObj), { maxChars: 350 });
+      stageNote = [
+        storyAnchor,
+        storyVariation,
+        safeOptions.labAlternatives ? buildResponseAlternativesNote(safeOptions) : ''
+      ]
         .filter(Boolean)
         .join('\n');
     } else {
@@ -259,6 +281,7 @@ export function buildFullPrompt(character, userMsg, memory = null, options = {})
       safeOptions.slashCommand || null,
       sessionObj
     );
+    const storyVariation = buildVariationNote(memory, extractStoryCastNames(storyObj, storyStateObj), { maxChars: 350 });
     const trimmedUserMsg = userMsg ? String(userMsg).trim() : '';
 
     return [
@@ -266,6 +289,7 @@ export function buildFullPrompt(character, userMsg, memory = null, options = {})
       storyHistory,
       trimmedUserMsg ? `${userName}: ${trimmedUserMsg}` : '',
       storyAnchor,
+      storyVariation,
       'Narrator / Cast:'
     ].filter(Boolean).join('\n\n');
   }

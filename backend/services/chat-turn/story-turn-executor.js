@@ -6,6 +6,7 @@ import { ValidationError, NotFoundError, ForbiddenError } from '../../core/error
 import { backgroundTaskRegistry } from '../../core/background-tasks.js';
 import { withSpan, OpenInferenceSpanKind, SemanticConventions } from '../../core/tracing.js';
 import { createStreamSanitizer } from '../relationship.service.js';
+import { responsePreferencesService } from '../response-preferences.service.js';
 import { ChatSession, ChatMessage, snapshot } from '../../models/ChatSession.js';
 import { resolveActivePersona } from './turn-context.js';
 
@@ -179,6 +180,15 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
     }
   );
   const storySubject = { ...story, name: story.title, mode: 'story' };
+  const prefsService = pipeline.preferencesService || responsePreferencesService;
+  const loadStoryPreferences = async (queryText) => {
+    if (!userId || !prefsService || typeof prefsService.forUser !== 'function') return null;
+    return prefsService.forUser({
+      userId,
+      message: queryText || '',
+      setup: story.worldPremise || ''
+    });
+  };
 
   if (regenerate) {
     const sessionMsgs = session.messages;
@@ -213,6 +223,7 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
     const existingVariants = rawVariants.filter(t => t && typeof t === 'string').slice(-3);
 
     const currentStoryState = session.narrativeState?.story || pipeline.storyDirector.initStoryState(story, session.storyConfig);
+    const writingPreferences = await loadStoryPreferences(promptInput);
     const regenAiOptions = {
       mode: 'story',
       storyMode: true,
@@ -224,6 +235,7 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
       pinnedMessages,
       storyMemories,
       memories: storyMemories,
+      writingPreferences,
       provider: resolvedProvider,
       reasoningLevel,
       fallbackContinuationPrompt: isAutoOrigin,
@@ -305,6 +317,7 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
     : null;
 
   let triggeredLoreIds = [];
+  const writingPreferences = await loadStoryPreferences(isAutoAdvance ? '' : trimmedMessage);
   const aiOptions = {
     mode: 'story',
     storyMode: true,
@@ -321,6 +334,7 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
     pinnedMessages,
     storyMemories,
     memories: storyMemories,
+    writingPreferences,
     userMsg: isAutoAdvance ? '' : trimmedMessage,
     provider: resolvedProvider,
     reasoningLevel,

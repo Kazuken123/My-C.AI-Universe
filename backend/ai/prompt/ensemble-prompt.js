@@ -1,4 +1,11 @@
 import { dynamicLorebookResolver } from './dynamic-lorebook.js';
+import {
+  buildProseCraftBlock,
+  buildSyntacticAntiSlopBlock,
+  buildUserAgencyBlock,
+  buildSpeakerTagBlock
+} from './proseCraftFoundation.js';
+import { buildWritingPreferencesNote } from './responseLabPromptCodec.js';
 import { withSyncSpan, OpenInferenceSpanKind } from '../../core/tracing.js';
 
 const MAX_DEPTH0_CHARS = 720;
@@ -122,7 +129,7 @@ export function compileStorySystemPrompt(story = {}, session = {}, context = {})
 
   const worldLines = [
     `[ENSEMBLE GAME MASTER CONTRACT]`,
-    `You are the Ensemble Game Master, narrator, environment, and ALL NPCs for the interactive story "${story.title || 'Untitled Story'}" (${originLabel}).${strictnessGuidance}`
+    `You are the Ensemble Game Master, narrator, environment, and ALL NPCs for the interactive story "${story.title || 'Untitled Story'}" (${originLabel}). The user is living inside this shared universe alongside an independent cast whose lives, routines, and agendas continue around them.${strictnessGuidance}`
   ];
   if (story.worldPremise) worldLines.push(`World Premise: ${story.worldPremise}`);
   if (story.worldRules) worldLines.push(`Hard World Rules: ${story.worldRules}`);
@@ -219,7 +226,8 @@ export function compileStorySystemPrompt(story = {}, session = {}, context = {})
     sections.push(`[DORMANT CAST DIRECTORY (OFF-SCREEN)]\n${dormantLines}`);
   }
 
-  // 5. STRICT ENSEMBLE RULES & CONDITIONAL <thought>
+  // 5. STRICT ENSEMBLE RULES, SHARED LIGHT-NOVEL CRAFT & CONDITIONAL <thought>
+  const playerTargetName = canonMember ? canonMember.name : userDisplayName;
   const thoughtGuide = context.omitThoughtTag
     ? ''
     : `\n0. INTERNAL SCENE PLANNING (MANDATORY FIRST STEP):
@@ -227,11 +235,13 @@ export function compileStorySystemPrompt(story = {}, session = {}, context = {})
 
   sections.push(
     `[ENSEMBLE NARRATIVE & FORMATTING RULES]${thoughtGuide}
-1. Multi-Speaker Format: Write spoken NPC dialogue as **Character Name**: "Dialogue" with *italic narration/actions* on separate lines.
+1. ${buildSpeakerTagBlock({ multiSpeaker: true })}
 2. Anti-Telepathy: Off-screen NPCs only know what they directly witnessed or were told in-scene.
 3. Independent Agendas: NPCs pursue their own goals and may converse or clash directly with each other, not only with the player.
 4. Pacing Cap: Limit each turn to at most 2 major NPC beats so scenes stay grounded and focused.
-5. Grounded Prose: Vary sentence openings naturally; avoid AI clichés (delve, tapestry, testament, palpable, shatters, short-circuits).`
+5. ${buildProseCraftBlock()}
+6. ${buildSyntacticAntiSlopBlock('an NPC')}
+7. ${buildUserAgencyBlock(playerTargetName)}`
   );
 
   // 6. DYNAMIC LOREBOOK & MEMORY CONTEXT
@@ -290,6 +300,9 @@ export function compileStorySystemPrompt(story = {}, session = {}, context = {})
     const memText = memories.map(m => `- ${m.content || m}`).join('\n');
     sections.push(`[STORY MEMORIES]\n${memText}`);
   }
+
+  const preferencesNote = buildWritingPreferencesNote(context.writingPreferences);
+  if (preferencesNote) sections.push(preferencesNote);
 
   // 7. STRUCTURED TAIL TAG CONTRACT
   sections.push(

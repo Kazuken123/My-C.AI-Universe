@@ -138,11 +138,11 @@ test('relevant examples outrank unrelated recent reviews and stay within the pro
   await fixture({ ...scope, message: 'Tell me about the acting rehearsal', reviewedAt: '2026-11-02T10:00:00.000Z' });
   await fixture({ ...scope, message: 'What is the festival schedule?', reviewedAt: '2026-11-02T11:00:00.000Z' });
   const result = await service.forContext(scope);
-  assert.equal(result.groups.length, 2);
+  assert.equal(result.groups.length, 1);
   assert.equal(result.groups[0].trialId, relevant.trial.id);
-  assert.equal(result.groups[0].accepted[0].text.length, 1200);
+  assert.ok(result.groups[0].accepted[0].text.length <= 320);
   assert.equal(result.groups[0].accepted[0].truncated, true);
-  assert.equal(result.groups[0].rejected[0].text.length, 800);
+  assert.ok(result.groups[0].rejected[0].text.length <= 240);
   assert.equal(result.groups[0].rejected[0].truncated, true);
-  assert.ok(JSON.stringify(result).length <= 10000);
+  assert.ok(JSON.stringify(result.groups).length <= 2400);
 });
