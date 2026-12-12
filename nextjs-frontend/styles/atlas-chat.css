@@ -330,6 +330,11 @@
     display: none !important;
   }
 
+  html:has(.main-workspace > .atlas-chat-reader) {
+    scroll-padding-top: 0;
+    scroll-padding-bottom: 0;
+  }
+
   .main-workspace:has(> .atlas-chat-reader) {
     height: 100dvh;
     min-height: 0;
