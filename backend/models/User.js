@@ -1,5 +1,8 @@
 import crypto from 'node:crypto';
+import { promisify } from 'node:util';
 import { ValidationError } from '../core/errors.js';
+
+const scryptAsync = promisify(crypto.scrypt);
 
 /**
  * User Entity Model Class (OOP Encapsulation for Authentication & User Profile)
@@ -56,30 +59,40 @@ export class User {
   /**
    * Cryptographically hash a plaintext password with a random salt (scrypt)
    * @param {string} password
-   * @returns {string} salt:hash format
+   * @returns {Promise<string>} salt:hash format
    */
-  static hashPassword(password) {
+  static async hashPassword(password) {
     if (!password || typeof password !== 'string' || password.length < 6) {
       throw new ValidationError('Password must be at least 6 characters long', 'password');
     }
     const salt = crypto.randomBytes(16).toString('hex');
-    const derivedKey = crypto.scryptSync(password, salt, 64);
+    const derivedKey = await scryptAsync(password, salt, 64);
     return `${salt}:${derivedKey.toString('hex')}`;
   }
 
   /**
    * Verify plaintext password against the stored salt:hash in timing-safe manner
    * @param {string} password
-   * @returns {boolean}
+   * @returns {Promise<boolean>}
    */
-  verifyPassword(password) {
-    if (!password || !this.passwordHash || !this.passwordHash.includes(':')) {
+  async verifyPassword(password) {
+    if (!password || typeof password !== 'string' || !this.passwordHash || !this.passwordHash.includes(':')) {
       return false;
     }
     try {
-      const [salt, originalHash] = this.passwordHash.split(':');
-      const testKey = crypto.scryptSync(password, salt, 64);
+      const parts = this.passwordHash.split(':');
+      if (parts.length !== 2) {
+        return false;
+      }
+      const [salt, originalHash] = parts;
+      if (!salt || !originalHash) {
+        return false;
+      }
+      const testKey = await scryptAsync(password, salt, 64);
       const originalKeyBuf = Buffer.from(originalHash, 'hex');
+      if (originalKeyBuf.length !== testKey.length) {
+        return false;
+      }
       return crypto.timingSafeEqual(originalKeyBuf, testKey);
     } catch {
       return false;

@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import type { ChatMessage } from '@/types/chat';
 import { cn } from '@/lib/utils';
+import { AccentButton } from '@/components/ui/accent-button';
 
 export interface ChatMessageItemProps {
   message: ChatMessage;
@@ -113,13 +114,13 @@ export function ChatMessageItem({
                 >
                   Cancel
                 </button>
-                <button
+                <AccentButton
                   type="button"
                   onClick={() => onSaveEdit(msg.id)}
-                  className="rounded bg-accent px-3 py-1 text-[11px] font-semibold text-white"
+                  className="rounded px-3 py-1 text-[11px] font-semibold"
                 >
                   Save
-                </button>
+                </AccentButton>
               </div>
             </div>
           ) : (
@@ -222,13 +223,13 @@ export function ChatMessageItem({
               >
                 Cancel
               </button>
-              <button
+              <AccentButton
                 type="button"
                 onClick={() => onSaveEdit(msg.id)}
-                className="rounded bg-accent px-3 py-1 text-[11px] font-semibold text-white"
+                className="rounded px-3 py-1 text-[11px] font-semibold"
               >
                 Save Turn
-              </button>
+              </AccentButton>
             </div>
           </div>
         ) : (
