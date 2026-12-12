@@ -1,17 +1,9 @@
-import { execSync, execFileSync } from 'child_process';
+import { execFileSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
+import { fileURLToPath } from 'url';
 
-const projectRoot = process.cwd();
-const repomixConfigFile = path.join(projectRoot, '.repomixignore');
-const repomixOutputFile = path.join(projectRoot, 'repomix-output.xml');
-const promptOutputFile = path.join(projectRoot, 'AUDIT_PROMPT.md');
-
-console.log('--- Buoc 1: Dong goi ma nguon bang Repomix ---');
-
-if (!fs.existsSync(repomixConfigFile)) {
-  console.log('Tao file .repomixignore mac dinh...');
-  const defaultIgnore = `node_modules/
+export const DEFAULT_REPOMIX_IGNORE = `node_modules/
 dist/
 build/
 target/
@@ -37,28 +29,8 @@ assets/avatars/
 repomix-output.xml
 repomix-output_*.xml
 `;
-  fs.writeFileSync(repomixConfigFile, defaultIgnore, 'utf8');
-}
 
-try {
-  execSync('npx --yes repomix', { stdio: 'inherit', cwd: projectRoot });
-} catch (error) {
-  console.error('Loi khi chay repomix:', error.message);
-  process.exit(1);
-}
-
-if (!fs.existsSync(repomixOutputFile)) {
-  console.error('Khong tim thay file repomix-output.xml sau khi dong goi.');
-  process.exit(1);
-}
-
-const stats = fs.statSync(repomixOutputFile);
-const sizeMB = (stats.size / (1024 * 1024)).toFixed(2);
-console.log(`Dong goi thanh cong: ${repomixOutputFile} (${sizeMB} MB)`);
-
-console.log('--- Buoc 2: Tao cau lenh kiem tra theo Evidence-Based Audit Protocol (EBAP) ---');
-
-const argonSecurityPrompt = `Ban la Chuyen gia Kiem tra An toan Thong tin va Kien truc Phan mem cap cao, van hanh theo giao thuc Evidence-Based Audit Protocol (EBAP).
+export const ARGON_SECURITY_PROMPT = `Ban la Chuyen gia Kiem tra An toan Thong tin va Kien truc Phan mem cap cao, van hanh theo giao thuc Evidence-Based Audit Protocol (EBAP).
 Toi gui kem file ma nguon toan bo he thong repomix-output.xml.
 
 ## 1. Dinh nghia Thanh cong & Nguyen tac Dung (Zero-Finding Standard)
@@ -116,28 +88,90 @@ Xuat ra file Markdown \`PLAN.md\` voi danh sach dau viec TDD ro rang de Agent th
 \`\`\`
 `;
 
-fs.writeFileSync(promptOutputFile, argonSecurityPrompt, 'utf8');
-console.log(`Da tao file cau lenh tai: ${promptOutputFile}`);
-
-console.log('--- Buoc 3: Sao chep cau lenh vao Clipboard ---');
-try {
-  if (process.platform === 'win32') {
-    execFileSync(
-      'powershell',
-      ['-NoProfile', '-Command', 'Get-Content -Raw -Encoding UTF8 -LiteralPath $env:AUDIT_PROMPT_FILE | Set-Clipboard'],
-      { env: { ...process.env, AUDIT_PROMPT_FILE: promptOutputFile } }
-    );
-    console.log('Da sao chep toan bo noi dung cau lenh vao Clipboard Windows.');
-  } else {
-    console.log(`Doc file ${promptOutputFile} de lay noi dung prompt.`);
+export function copyPromptToClipboard(
+  promptOutputFile,
+  {
+    platform = process.platform,
+    env = process.env,
+    execFileSyncImpl = execFileSync,
+    logger = console
+  } = {}
+) {
+  try {
+    if (platform === 'win32') {
+      execFileSyncImpl(
+        'powershell',
+        ['-NoProfile', '-Command', 'Get-Content -Raw -Encoding UTF8 -LiteralPath $env:AUDIT_PROMPT_FILE | Set-Clipboard'],
+        { env: { ...env, AUDIT_PROMPT_FILE: promptOutputFile } }
+      );
+      logger.log('Da sao chep toan bo noi dung cau lenh vao Clipboard Windows.');
+      return true;
+    }
+    logger.log(`Doc file ${promptOutputFile} de lay noi dung prompt.`);
+    return false;
+  } catch {
+    logger.log(`Chua tu dong copy duoc vao clipboard, mo file ${promptOutputFile} de copy thu cong.`);
+    return false;
   }
-} catch {
-  console.log(`Chua tu dong copy duoc vao clipboard, mo file ${promptOutputFile} de copy thu cong.`);
 }
 
-console.log('\n=== HUONG DAN SU DUNG TIEP THEO ===');
-console.log('1. Mo Gemini Web Argon tren trinh duyet.');
-console.log('2. Keo tha file repomix-output.xml vao o chat.');
-console.log('3. Nhan Ctrl + V de dan cau lenh (da luu san trong Clipboard) va gui.');
-console.log('4. Neu ket qua la "Audit Complete — No Confirmed Findings", ghi nhan vao docs/audit-history.md va DUNG LAI.');
-console.log('5. Neu co phat hien moi da xac minh, luu vao PLAN.md va yeu cau Antigravity thuc thi theo chu trinh TDD.');
+export function prepareAudit({
+  projectRoot = process.cwd(),
+  platform = process.platform,
+  env = process.env,
+  execFileSyncImpl = execFileSync,
+  fsImpl = fs,
+  logger = console
+} = {}) {
+  const repomixConfigFile = path.join(projectRoot, '.repomixignore');
+  const repomixOutputFile = path.join(projectRoot, 'repomix-output.xml');
+  const promptOutputFile = path.join(projectRoot, 'AUDIT_PROMPT.md');
+
+  logger.log('--- Buoc 1: Dong goi ma nguon bang Repomix ---');
+
+  if (!fsImpl.existsSync(repomixConfigFile)) {
+    logger.log('Tao file .repomixignore mac dinh...');
+    fsImpl.writeFileSync(repomixConfigFile, DEFAULT_REPOMIX_IGNORE, 'utf8');
+  }
+
+  const npxCmd = platform === 'win32' ? 'npx.cmd' : 'npx';
+  execFileSyncImpl(npxCmd, ['--yes', 'repomix'], { stdio: 'inherit', cwd: projectRoot });
+
+  if (!fsImpl.existsSync(repomixOutputFile)) {
+    throw new Error('Khong tim thay file repomix-output.xml sau khi dong goi.');
+  }
+
+  const stats = fsImpl.statSync(repomixOutputFile);
+  const sizeMB = (stats.size / (1024 * 1024)).toFixed(2);
+  logger.log(`Dong goi thanh cong: ${repomixOutputFile} (${sizeMB} MB)`);
+
+  logger.log('--- Buoc 2: Tao cau lenh kiem tra theo Evidence-Based Audit Protocol (EBAP) ---');
+  fsImpl.writeFileSync(promptOutputFile, ARGON_SECURITY_PROMPT, 'utf8');
+  logger.log(`Da tao file cau lenh tai: ${promptOutputFile}`);
+
+  logger.log('--- Buoc 3: Sao chep cau lenh vao Clipboard ---');
+  const copied = copyPromptToClipboard(promptOutputFile, {
+    platform,
+    env,
+    execFileSyncImpl,
+    logger
+  });
+
+  logger.log('\n=== HUONG DAN SU DUNG TIEP THEO ===');
+  logger.log('1. Mo Gemini Web Argon tren trinh duyet.');
+  logger.log('2. Keo tha file repomix-output.xml vao o chat.');
+  logger.log('3. Nhan Ctrl + V de dan cau lenh (da luu san trong Clipboard) va gui.');
+  logger.log('4. Neu ket qua la "Audit Complete — No Confirmed Findings", ghi nhan vao docs/audit-history.md va DUNG LAI.');
+  logger.log('5. Neu co phat hien moi da xac minh, luu vao PLAN.md va yeu cau Antigravity thuc thi theo chu trinh TDD.');
+
+  return { repomixConfigFile, repomixOutputFile, promptOutputFile, copied };
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try {
+    prepareAudit();
+  } catch (error) {
+    console.error('Loi khi chay prepare-audit:', error.message);
+    process.exit(1);
+  }
+}

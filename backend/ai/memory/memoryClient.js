@@ -1,13 +1,16 @@
-import { spawn } from 'child_process';
+import { execFile as defaultExecFile, spawn as defaultSpawn } from 'child_process';
 import path from 'path';
 import { config, PROJECT_ROOT } from '../../config/index.js';
 
 const ALLOWED_MEMORY_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 
-class MemoryClient {
-  constructor() {
+export class MemoryClient {
+  constructor({ execFileImpl = defaultExecFile, spawnImpl = defaultSpawn, fetchImpl = fetch, serviceUrl = null } = {}) {
     this.pythonProcess = null;
-    const configuredUrl = config.MEMORY_SERVICE_URL || 'http://localhost:5001';
+    this._execFile = execFileImpl;
+    this._spawn = spawnImpl;
+    this._fetch = fetchImpl;
+    const configuredUrl = serviceUrl || config.MEMORY_SERVICE_URL || 'http://localhost:5001';
     this.serviceUrl = this.isAllowedServiceUrl(configuredUrl) ? configuredUrl.replace(/\/+$/, '') : 'http://localhost:5001';
     this.isRunning = false;
     this.lastHealthCheckFailedAt = 0;
@@ -37,7 +40,7 @@ class MemoryClient {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      return await fetch(`${this.serviceUrl}${endpoint}`, {
+      return await this._fetch(`${this.serviceUrl}${endpoint}`, {
         ...options,
         signal: controller.signal
       });
@@ -71,9 +74,8 @@ class MemoryClient {
   }
 
   async #hasPythonRuntime(pythonPath) {
-    const { execFile } = await import('child_process');
     return new Promise((resolve) => {
-      execFile(pythonPath, ['--version'], { timeout: 2500 }, (error) => {
+      this._execFile(pythonPath, ['--version'], { timeout: 2500 }, (error) => {
         resolve(!error);
       });
     });
@@ -98,7 +100,7 @@ class MemoryClient {
     const servicePath = path.join(serviceDir, 'memory_service.py');
 
     return new Promise((resolve) => {
-      this.pythonProcess = spawn(pythonPath, [servicePath], {
+      this.pythonProcess = this._spawn(pythonPath, [servicePath], {
         cwd: serviceDir,
         stdio: ['ignore', 'pipe', 'pipe']
       });

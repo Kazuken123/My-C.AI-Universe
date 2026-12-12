@@ -19,6 +19,7 @@ import { useAuth } from '@/context/auth-context';
 import { DoubleBezel } from '@/components/ui/double-bezel';
 import { EditorSkeleton } from '@/components/ui/editor-skeleton';
 import { ProfileEditor } from '@/components/profile/profile-editor';
+import { isSafeImageUrl } from '@/lib/url-safety';
 
 export default function ProfilePage() {
   const router = useRouter();
@@ -34,7 +35,6 @@ export default function ProfilePage() {
   // Loading skeleton during authentication check
   if (loading || !user) return <EditorSkeleton label="Loading profile" />;
 
-  const isImageUrl = (val: string) => /^(https?:\/\/|\/(?!\/)|data:image\/(png|jpeg|jpg|webp|gif);base64,)/i.test(val?.trim() || '');
   const memberSince = user.createdAt ? new Date(user.createdAt).toLocaleDateString('en-US', {
     month: 'short',
     day: 'numeric',
@@ -88,7 +88,7 @@ export default function ProfilePage() {
             <div className="flex flex-col items-center text-center space-y-3">
               <div className="relative flex h-24 w-24 items-center justify-center rounded-full border-2 border-accent/40 bg-core p-1 shadow-accent-glow overflow-hidden">
                 <div className="flex h-full w-full items-center justify-center rounded-full bg-shell overflow-hidden">
-                  {isImageUrl(user.avatar) ? (
+                  {isSafeImageUrl(user.avatar) ? (
                     /* eslint-disable-next-line @next/next/no-img-element */
                     <img
                       src={user.avatar}

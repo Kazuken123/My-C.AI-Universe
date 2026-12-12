@@ -15,6 +15,7 @@ import {
 } from '@/lib/google-auth';
 import { AlertCircle, ArrowLeft, ArrowRight, LogOut, Loader2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { sanitizeReturnUrl, isSafeImageUrl } from '@/lib/url-safety';
 
 function AuthPageSkeleton() {
   return (
@@ -23,20 +24,6 @@ function AuthPageSkeleton() {
       <div className="h-[480px] w-full rounded-2xl bg-white/5 border border-border-hairline" />
     </div>
   );
-}
-
-function sanitizeReturnUrl(raw: string | null): string {
-  if (!raw) return '/';
-  const trimmed = raw.trim();
-  if (!trimmed.startsWith('/') || trimmed.startsWith('//') || trimmed.startsWith('/\\')) {
-    return '/';
-  }
-  return trimmed;
-}
-
-function isSafeImageUrl(val?: string | null): boolean {
-  if (!val) return false;
-  return /^(https?:\/\/|\/(?!\/)|data:image\/(png|jpeg|jpg|webp|gif);base64,)/i.test(val.trim());
 }
 
 function AuthContent() {
