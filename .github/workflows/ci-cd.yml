@@ -52,6 +52,8 @@ jobs:
         run: npm test
         env:
           TEST_REPORT_PATH: ${{ runner.temp }}/backend-results.json
+          TEST_COVERAGE: '1'
+          TEST_COVERAGE_LINES: '75'
       - name: Preserve test-file results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -63,6 +65,8 @@ jobs:
       - name: Run frontend unit tests
         working-directory: nextjs-frontend
         run: npm test
+        env:
+          FRONTEND_COVERAGE_LINES: '80'
       - name: Lint frontend
         working-directory: nextjs-frontend
         run: npm run lint

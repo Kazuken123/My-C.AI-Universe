@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createClient } from '@libsql/client';
+import { createDeferred } from './helpers/deterministic.mjs';
 
 if (process.env.NODE_ENV !== 'test' || !process.env.DOTENV_CONFIG_PATH) {
   throw new Error('Run through scripts/run-tests.js to isolate credentials.');
@@ -256,9 +257,16 @@ test('BackgroundTaskRegistry drains active tasks and createApp serves /healthz w
 
   const registry = new BackgroundTaskRegistry();
   let completed = false;
-  registry.track(new Promise((resolve) => setTimeout(() => { completed = true; resolve(); }, 30)));
-  await registry.drain(1000);
+  const task = createDeferred();
+  registry.track(task.promise.then(() => { completed = true; }));
+  const drainPromise = registry.drain(1000);
+  assert.equal(completed, false);
+  assert.equal(registry.activeCount, 1);
+  task.resolve();
+  const drainResult = await drainPromise;
   assert.equal(completed, true);
+  assert.equal(drainResult.drained, true);
+  assert.equal(drainResult.remaining, 0);
 
   const staticDir = fs.mkdtempSync(path.join(process.env.DATA_DIR || os.tmpdir(), 'cai-static-out-'));
   fs.writeFileSync(path.join(staticDir, 'index.html'), '<html><body>Next Static Shell</body></html>');

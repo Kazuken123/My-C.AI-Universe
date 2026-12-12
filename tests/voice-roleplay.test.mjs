@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { installMemoryLocalStorage, stubEnv } from './helpers/deterministic.mjs';
 import { VoiceService, ALLOWED_EMOTION_TAGS } from '../backend/services/voice.service.js';
 import { Character, SAFE_VOICE_ID_REGEX, ALLOWED_VOICE_PROVIDERS } from '../backend/models/Character.js';
 import { CharacterController } from '../backend/controllers/character.controller.js';
@@ -249,7 +250,7 @@ test('CharacterController: createCharacter and updateCharacter persist and clear
   assert.equal(clearRes.out.body.voice_name, '');
 });
 
-test('VoiceService: synthesizeMessageVoice verifies session ownership and returns cached audio', async () => {
+test('VoiceService: synthesizeMessageVoice verifies session ownership and returns cached audio', async (t) => {
   const mockAudioBuffer = Buffer.from('mock-mp3-audio-data');
 
   // In-memory mock repositories and R2 storage
@@ -302,7 +303,7 @@ test('VoiceService: synthesizeMessageVoice verifies session ownership and return
     }
   };
 
-  process.env.FISH_AUDIO_API_KEY = "test_fish_key";
+  stubEnv(t, { FISH_AUDIO_API_KEY: 'test_fish_key' });
   const service = new VoiceService(mockR2, mockSessionRepo, mockCharRepo);
 
   // 1. Cross-user IDOR attempt (User Bob requesting User Alice's session audio)
@@ -316,9 +317,6 @@ test('VoiceService: synthesizeMessageVoice verifies session ownership and return
   );
 
   // 2. Legitimate owner (User Alice) -> Hits R2 cache without calling external APIs
-  // Ensure FISH_AUDIO_API_KEY is present for configuration gate
-  process.env.FISH_AUDIO_API_KEY = 'test_fish_key';
-
   const result = await service.synthesizeMessageVoice({
     userId: 'user_alice',
     sessionId: 'session_test_1',
@@ -330,20 +328,12 @@ test('VoiceService: synthesizeMessageVoice verifies session ownership and return
   assert.equal(result.mimeType, 'audio/mpeg');
 });
 
-test('Express Frontend: ApiClient, VoicePickerModal, Studio, and Chat wire Fish Audio voice roleplay end-to-end', async () => {
+test('Express Frontend: ApiClient, VoicePickerModal, Studio, and Chat wire Fish Audio voice roleplay end-to-end', async (t) => {
   const fs = await import('node:fs');
   const path = await import('node:path');
 
-  // Provide minimal localStorage stub for UniverseClient in Node test runner
-  if (typeof globalThis.localStorage === 'undefined') {
-    const map = new Map();
-    globalThis.localStorage = {
-      getItem: (k) => (map.has(k) ? map.get(k) : null),
-      setItem: (k, v) => map.set(k, String(v)),
-      removeItem: (k) => map.delete(k)
-    };
-  }
-  globalThis.localStorage.setItem('cai_auth_token', 'test_jwt_token');
+  // Provide isolated localStorage stub for UniverseClient in Node test runner (restored via t.after)
+  installMemoryLocalStorage(t, { cai_auth_token: 'test_jwt_token' });
 
   const { UniverseClient } = await import('../shared/client/universe-client.js');
   const client = new UniverseClient({

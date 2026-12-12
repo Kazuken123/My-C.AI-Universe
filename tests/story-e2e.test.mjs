@@ -21,6 +21,7 @@ import { once } from 'node:events';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as cheerio from 'cheerio';
+import { stubEnv } from './helpers/deterministic.mjs';
 
 // ---------------------------------------------------------------------------
 // 1. Test Runner & Isolated SQLite Pre-Creation Guard (Before server.js import)
@@ -871,11 +872,13 @@ function buildGeminiStreamSafe(systemInstructionText, contentsText) {
 await new Promise((resolve) => mockGeminiServer.listen(0, '127.0.0.1', resolve));
 const MOCK_GEMINI_PORT = mockGeminiServer.address().port;
 
-// Wire GoogleGenAI HTTP base URL & key BEFORE importing server.js
-process.env.GOOGLE_GEMINI_BASE_URL = `http://127.0.0.1:${MOCK_GEMINI_PORT}`;
-process.env.GEMINI_API_KEY = 'e2e-mock-gemini-key';
-process.env.AI_PROVIDER = 'gemini';
-process.env.PORT = '0';
+// Wire GoogleGenAI HTTP base URL & key BEFORE importing server.js (restored in after() hook)
+const restoreStoryE2eEnv = stubEnv(null, {
+  GOOGLE_GEMINI_BASE_URL: `http://127.0.0.1:${MOCK_GEMINI_PORT}`,
+  GEMINI_API_KEY: 'e2e-mock-gemini-key',
+  AI_PROVIDER: 'gemini',
+  PORT: '0',
+});
 
 // ---------------------------------------------------------------------------
 // 3. Ephemeral Mock MediaWiki HTTP Server + Scoped Fetch Origin Rewriter
@@ -1437,11 +1440,15 @@ test('E2E Bootstrap: health check, migrations & shared test accounts', async () 
 });
 
 after(async () => {
-  globalThis.fetch = originalGlobalFetch;
-  serverInstance.httpServer?.closeAllConnections?.();
-  await serverInstance.stop();
-  await new Promise((resolve) => mockGeminiServer.close(resolve));
-  await new Promise((resolve) => mockWikiServer.close(resolve));
+  try {
+    globalThis.fetch = originalGlobalFetch;
+    serverInstance.httpServer?.closeAllConnections?.();
+    await serverInstance.stop();
+    await new Promise((resolve) => mockGeminiServer.close(resolve));
+    await new Promise((resolve) => mockWikiServer.close(resolve));
+  } finally {
+    restoreStoryE2eEnv();
+  }
 });
 
 // ===========================================================================
