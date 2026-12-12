@@ -1,4 +1,5 @@
 import { spawn } from 'child_process';
+import fs from 'fs';
 import path from 'path';
 import { config, PROJECT_ROOT } from '../../config/index.js';
 
@@ -80,6 +81,19 @@ class MemoryClient {
   }
 
   /**
+   * Resolve the Python executable for the memory microservice, preferring memory-service/.venv when present.
+   */
+  resolvePythonPath(serviceDir = path.join(PROJECT_ROOT, 'memory-service'), platform = process.platform) {
+    const venvPython = platform === 'win32'
+      ? path.join(serviceDir, '.venv', 'Scripts', 'python.exe')
+      : path.join(serviceDir, '.venv', 'bin', 'python');
+    if (fs.existsSync(venvPython)) {
+      return venvPython;
+    }
+    return platform === 'win32' ? 'python' : 'python3';
+  }
+
+  /**
    * Start the Python memory service without blocking the Node.js Event Loop
    */
   async startService() {
@@ -88,13 +102,13 @@ class MemoryClient {
       return;
     }
 
-    const pythonPath = process.platform === 'win32' ? 'python' : 'python3';
+    const serviceDir = path.join(PROJECT_ROOT, 'memory-service');
+    const pythonPath = this.resolvePythonPath(serviceDir);
     if (!(await this.#hasPythonRuntime(pythonPath))) {
       console.log('[MEMORY] Python not found, using built-in Node.js semantic memory engine');
       return;
     }
 
-    const serviceDir = path.join(PROJECT_ROOT, 'memory-service');
     const servicePath = path.join(serviceDir, 'memory_service.py');
 
     return new Promise((resolve) => {
