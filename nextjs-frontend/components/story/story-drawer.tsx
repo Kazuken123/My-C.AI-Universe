@@ -1,12 +1,13 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useId } from 'react';
 import Link from 'next/link';
 import type { StoryMemoryItem, StoryNarrativeState, StoryNpcRelationState, StoryWithLike } from '@/types/story';
 import type { ChatSession } from '@/types/chat';
 import { api } from '@/lib/api';
 import { storyLobbyHref } from '@/lib/routes';
 import { useAuth } from '@/context/auth-context';
+import { ModalDialog } from '@/components/ui/modal-dialog';
 import { safeStoryImgSrc } from './story-studio-editors';
 
 export interface StoryDrawerProps {
@@ -28,6 +29,7 @@ export function StoryDrawer({
   onClose,
   onPrefillSummon,
 }: StoryDrawerProps) {
+  const titleId = useId();
   const { user } = useAuth();
   const [tab, setTab] = useState<'cast' | 'events' | 'memories'>(initialTab);
   const [memories, setMemories] = useState<StoryMemoryItem[]>([]);
@@ -57,9 +59,7 @@ export function StoryDrawer({
     };
   }, [open, session?.id, session?.messages?.length]);
 
-  if (!open) return null;
-
-  const st: Partial<StoryNarrativeState> = storyState || session?.narrativeState?.story || {};
+  const st: Partial<StoryNarrativeState> = open ? (storyState || session?.narrativeState?.story || {}) : {};
   const cast = Array.isArray(story.cast) ? story.cast : [];
   const presentIds = Array.isArray(st.presentCastIds) ? st.presentCastIds : [];
   const presentNames = Array.isArray(st.presentCastNames) ? st.presentCastNames : [];
@@ -95,36 +95,32 @@ export function StoryDrawer({
     .reverse();
 
   return (
-    <div
-      style={{ position: 'fixed', inset: 0, zIndex: 50, background: 'rgb(4 7 15 / 55%)' }}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+    <ModalDialog
+      isOpen={open}
+      onClose={onClose}
+      variant="drawer"
+      labelledBy={titleId}
+      style={{ padding: '1rem' }}
     >
-      <aside
-        className="atlas-chat-dialog"
-        style={{ display: 'flex', flexDirection: 'column', height: '100dvh', padding: '1rem' }}
-        aria-label="Story World Inspector"
-      >
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '.85rem' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '.65rem', minWidth: 0 }}>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={safeStoryImgSrc(story.coverImage)}
-              alt={story.title}
-              style={{ width: '40px', height: '40px', borderRadius: '.5rem', objectFit: 'cover' }}
-            />
-            <div style={{ minWidth: 0 }}>
-              <h2 style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-                {story.title}
-              </h2>
-              <span className="mono-tag">By {story.creator || '@community'}</span>
-            </div>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '.85rem' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '.65rem', minWidth: 0 }}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={safeStoryImgSrc(story.coverImage)}
+            alt={story.title}
+            style={{ width: '40px', height: '40px', borderRadius: '.5rem', objectFit: 'cover' }}
+          />
+          <div style={{ minWidth: 0 }}>
+            <h2 id={titleId} style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+              {story.title}
+            </h2>
+            <span className="mono-tag">By {story.creator || '@community'}</span>
           </div>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close inspector">
-            <i className="ph-light ph-x" />
-          </button>
         </div>
+        <button type="button" className="icon-btn" onClick={onClose} aria-label="Close inspector">
+          <i className="ph-light ph-x" />
+        </button>
+      </div>
 
         <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '.75rem' }}>
           <Link href={storyLobbyHref(story.id)} className="btn-secondary btn-sm">
@@ -365,7 +361,6 @@ export function StoryDrawer({
             </div>
           )}
         </div>
-      </aside>
-    </div>
+    </ModalDialog>
   );
 }

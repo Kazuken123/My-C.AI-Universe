@@ -242,3 +242,40 @@ body {
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(255, 255, 255, 0.24);
 }
+
+/* ============================================================================
+   SHARED NATIVE <dialog> MODAL & DRAWER PRIMITIVE
+   ============================================================================ */
+dialog.ui-modal-dialog:not([open]) {
+  display: none !important;
+}
+
+dialog.ui-modal-dialog--modal {
+  margin: auto;
+}
+
+:where(dialog.ui-modal-dialog--modal) {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  max-width: calc(100vw - 2rem);
+  max-height: calc(100dvh - 2rem);
+  overflow: visible;
+}
+
+:where(dialog.ui-modal-dialog--modal[open]) {
+  display: flex;
+  flex-direction: column;
+}
+
+dialog.ui-modal-dialog--modal::backdrop {
+  background: rgba(5, 7, 16, 0.78);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+dialog.ui-modal-dialog:focus {
+  outline: none;
+}
+

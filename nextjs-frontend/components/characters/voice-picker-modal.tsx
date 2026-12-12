@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useId } from 'react';
 import {
   Search,
   Volume2,
@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { ModalDialog } from '@/components/ui/modal-dialog';
 
 export interface VoiceItem {
   id: string;
@@ -55,6 +56,7 @@ export function VoicePickerModal({
   authorDefaultVoiceName = '',
   characterName = '',
 }: VoicePickerModalProps) {
+  const titleId = useId();
   const [activeTab, setActiveTab] = useState<'search' | 'upload'>('search');
   const [searchQuery, setSearchQuery] = useState(characterName || authorDefaultVoiceName || 'Kana Arima');
   const [language, setLanguage] = useState<string>('ja');
@@ -198,34 +200,39 @@ export function VoicePickerModal({
     }
   };
 
-  if (!isOpen) return null;
-
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="relative w-full max-w-3xl max-h-[85vh] flex flex-col bg-[#0f1117] border border-white/10 rounded-2xl shadow-2xl overflow-hidden double-bezel">
-        {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-white/10 bg-white/[0.02]">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-purple-500/10 border border-purple-500/20 flex items-center justify-center text-purple-400">
-              <Mic className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="text-lg font-semibold text-white tracking-tight">{title}</h2>
-              <p className="text-xs text-white/50">
-                {subtitle ||
-                  (authorDefaultVoiceName
-                    ? `Author Default: ${authorDefaultVoiceName} · Custom voice for ${characterName || 'this character'}`
-                    : 'Fish Audio Seiyuu & Character Voice Engine')}
-              </p>
-            </div>
+    <ModalDialog
+      isOpen={isOpen}
+      onClose={onClose}
+      variant="modal"
+      labelledBy={titleId}
+      className="relative w-full max-w-3xl max-h-[85vh] bg-[#0f1117] border border-white/10 rounded-2xl shadow-2xl overflow-hidden double-bezel"
+    >
+      {/* Header */}
+      <div className="flex items-center justify-between px-6 py-4 border-b border-white/10 bg-white/[0.02]">
+        <div className="flex items-center gap-3">
+          <div className="w-9 h-9 rounded-xl bg-purple-500/10 border border-purple-500/20 flex items-center justify-center text-purple-400">
+            <Mic className="w-5 h-5" />
           </div>
-          <button
-            onClick={onClose}
-            className="w-8 h-8 rounded-lg flex items-center justify-center text-white/50 hover:text-white hover:bg-white/5 transition-colors"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div>
+            <h2 id={titleId} className="text-lg font-semibold text-white tracking-tight">{title}</h2>
+            <p className="text-xs text-white/50">
+              {subtitle ||
+                (authorDefaultVoiceName
+                  ? `Author Default: ${authorDefaultVoiceName} · Custom voice for ${characterName || 'this character'}`
+                  : 'Fish Audio Seiyuu & Character Voice Engine')}
+            </p>
+          </div>
         </div>
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close voice picker"
+          className="w-8 h-8 rounded-lg flex items-center justify-center text-white/50 hover:text-white hover:bg-white/5 transition-colors"
+        >
+          <X className="w-5 h-5" />
+        </button>
+      </div>
 
         {/* Tab switch */}
         <div className="flex border-b border-white/10 px-6 bg-white/[0.01]">
@@ -271,7 +278,9 @@ export function VoicePickerModal({
                 />
                 {searchQuery && (
                   <button
+                    type="button"
                     onClick={() => setSearchQuery('')}
+                    aria-label="Clear search"
                     className="absolute right-3 top-1/2 -translate-y-1/2 text-white/40 hover:text-white"
                   >
                     <X className="w-4 h-4" />
@@ -483,12 +492,12 @@ export function VoicePickerModal({
               <label className="block text-xs font-medium text-white/70 mb-1.5">
                 Reference Audio Sample * (WAV / MP3, 10–30s clean speech, &le; 4MB)
               </label>
-              <div className="border-2 border-dashed border-white/10 hover:border-purple-500/40 rounded-xl p-6 text-center transition-colors cursor-pointer bg-white/[0.01]">
+              <div className="relative border-2 border-dashed border-white/10 hover:border-purple-500/40 focus-within:border-purple-400 focus-within:ring-2 focus-within:ring-purple-500/70 focus-within:ring-offset-2 focus-within:ring-offset-[#0f1117] rounded-xl p-6 text-center transition-colors cursor-pointer bg-white/[0.01]">
                 <input
                   type="file"
                   accept="audio/wav,audio/mp3,audio/mpeg,audio/ogg,audio/webm"
                   onChange={handleFileChange}
-                  className="hidden"
+                  className="sr-only"
                   id="voice-file-upload"
                 />
                 <label htmlFor="voice-file-upload" className="cursor-pointer block space-y-2">
@@ -536,7 +545,6 @@ export function VoicePickerModal({
             </div>
           </form>
         )}
-      </div>
-    </div>
+    </ModalDialog>
   );
 }

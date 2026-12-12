@@ -1,10 +1,11 @@
 'use client';
 
-import React, { useState, useRef, useEffect, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useCallback, useId } from 'react';
 import { Camera, Upload, RotateCw, RotateCcw, ZoomIn, ZoomOut, X, Check, Image as ImageIcon } from 'lucide-react';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { DoubleBezel } from '@/components/ui/double-bezel';
+import { ModalDialog } from '@/components/ui/modal-dialog';
 
 export interface AvatarUploaderProps {
   currentAvatar: string;
@@ -23,6 +24,7 @@ export function AvatarUploader({
   disabled = false,
   className,
 }: AvatarUploaderProps) {
+  const titleId = useId();
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -355,34 +357,34 @@ export function AvatarUploader({
       </div>
 
       {/* Interactive Cropper Modal */}
-      {isModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4 transition-opacity animate-in fade-in"
-          role="dialog"
-          aria-modal="true"
-        >
-          <div className="w-full max-w-lg">
-            <DoubleBezel coreClassName="p-6 space-y-5">
-              {/* Header */}
-              <div className="flex items-center justify-between border-b border-border-hairline pb-4">
-                <div className="flex items-center gap-2.5">
-                  <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent/15 text-accent">
-                    <Camera className="h-4 w-4" />
-                  </div>
-                  <div>
-                    <h3 className="font-display text-base font-bold text-text-primary">Adjust Avatar Framing</h3>
-                    <p className="text-xs text-text-muted">Drag to position, wheel or slider to zoom</p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleCloseModal}
-                  className="icon-btn h-8 w-8 text-text-muted hover:text-text-primary"
-                  aria-label="Close modal"
-                >
-                  <X className="h-4 w-4" />
-                </button>
+      <ModalDialog
+        isOpen={isModalOpen}
+        onClose={handleCloseModal}
+        variant="modal"
+        labelledBy={titleId}
+        className="w-full max-w-lg"
+      >
+        <DoubleBezel coreClassName="p-6 space-y-5">
+          {/* Header */}
+          <div className="flex items-center justify-between border-b border-border-hairline pb-4">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent/15 text-accent">
+                <Camera className="h-4 w-4" />
               </div>
+              <div>
+                <h3 id={titleId} className="font-display text-base font-bold text-text-primary">Adjust Avatar Framing</h3>
+                <p className="text-xs text-text-muted">Drag to position, wheel or slider to zoom</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleCloseModal}
+              className="icon-btn h-8 w-8 text-text-muted hover:text-text-primary"
+              aria-label="Close modal"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
 
               {/* Error notice */}
               {uploadError && (
@@ -540,10 +542,8 @@ export function AvatarUploader({
                   </span>
                 </button>
               </div>
-            </DoubleBezel>
-          </div>
-        </div>
-      )}
+        </DoubleBezel>
+      </ModalDialog>
     </div>
   );
 }
