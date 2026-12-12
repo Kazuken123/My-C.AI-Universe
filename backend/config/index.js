@@ -142,6 +142,12 @@ export const config = {
   R2_BUCKET_NAME: process.env.R2_BUCKET_NAME || 'cai-universe-avatars',
   R2_PUBLIC_URL: process.env.R2_PUBLIC_URL || '',
 
+  // Arize AX OpenTelemetry / OpenInference Tracing (optional; safely no-ops when credentials are unset)
+  ARIZE_SPACE_ID: process.env.ARIZE_SPACE_ID || '',
+  ARIZE_API_KEY: process.env.ARIZE_API_KEY || '',
+  ARIZE_PROJECT_NAME: process.env.ARIZE_PROJECT_NAME || 'my-cai-universe',
+  ARIZE_OTLP_ENDPOINT: process.env.ARIZE_OTLP_ENDPOINT || 'https://otlp.arize.com/v1/traces',
+
   // Security: Allowed wiki domains for scraping
   ALLOWED_DOMAINS: [
     'wikipedia.org',

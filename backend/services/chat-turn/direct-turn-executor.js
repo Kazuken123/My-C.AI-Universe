@@ -2,6 +2,7 @@ import { config } from '../../config/index.js';
 import { resolveStoredProviderName, resolveStageRoute } from '../../ai/providerSelection.js';
 import { ValidationError, NotFoundError } from '../../core/errors.js';
 import { backgroundTaskRegistry } from '../../core/background-tasks.js';
+import { withSpan, OpenInferenceSpanKind, SemanticConventions } from '../../core/tracing.js';
 import { createStreamSanitizer } from '../relationship.service.js';
 import { snapshot } from '../../models/ChatSession.js';
 import { tryHandleCharacterSlashCommand } from './slash-commands.js';
@@ -179,6 +180,23 @@ export async function executeCharacterTurn(pipeline, input, { sessionById = null
     stream = false
   } = input;
 
+  const turnKind = regenerate ? 'regenerate' : (isContinue ? 'continue' : 'standard');
+  const turnStartedAt = Date.now();
+
+  return await withSpan(
+    'turn.chat',
+    {
+      kind: OpenInferenceSpanKind.CHAIN,
+      attributes: {
+        'turn.mode': 'chat',
+        'turn.kind': turnKind,
+        'turn.streaming': Boolean(stream),
+        'character.id': typeof charId === 'string' ? charId : undefined,
+        [SemanticConventions.SESSION_ID]: sessionId || undefined,
+        [SemanticConventions.USER_ID]: userId || undefined
+      }
+    },
+    async (turnSpan) => {
   if (!charId || typeof charId !== 'string') {
     throw new ValidationError('Character ID is required', 'charId');
   }
@@ -203,7 +221,7 @@ export async function executeCharacterTurn(pipeline, input, { sessionById = null
     pipeline.charsRepo.findById(charId),
     sessionId
       ? Promise.resolve(sessionById)
-      : (userId ? pipeline.sessionsRepo.findAll(charId, userId).then(arr => arr[0] || null) : Promise.resolve(null)),
+      : (userId ? pipeline.sessionsRepo.findLatestForCharacter(charId, userId) : Promise.resolve(null)),
     personaId ? pipeline.personasRepo.findById(personaId, userId) : Promise.resolve(null)
   ]);
 
@@ -218,6 +236,11 @@ export async function executeCharacterTurn(pipeline, input, { sessionById = null
     charsRepo: pipeline.charsRepo
   });
   if (slashResult) {
+    turnSpan.setAttributes({
+      'turn.kind': 'slash_command',
+      'character.name': character.name,
+      'turn.latency_ms': Date.now() - turnStartedAt
+    });
     return slashResult;
   }
 
@@ -265,6 +288,13 @@ export async function executeCharacterTurn(pipeline, input, { sessionById = null
   const effectiveProvider = chatRoute.provider;
   session.provider = effectiveProvider;
 
+  turnSpan.setAttributes({
+    [SemanticConventions.SESSION_ID]: session.id,
+    'turn.provider': effectiveProvider,
+    'turn.is_new_session': isNewSession,
+    'character.name': character.name
+  });
+
   if (stream && !regenerate && !isContinue && typeof onReady === 'function') {
     await onReady();
   }
@@ -287,10 +317,28 @@ export async function executeCharacterTurn(pipeline, input, { sessionById = null
     ? `${lastHistoryText.slice(-200)} ${rawQueryText}`
     : (rawQueryText || lastHistoryText.slice(-200) || character.name);
 
-  const [relevantMemories, storySummary] = await Promise.all([
-    pipeline.memoryService.retrieveRelevantMemories(queryForMemory, charId, 4, session.id),
-    pipeline.memoryService.getSessionStorySummary(session.id)
-  ]);
+  const [relevantMemories, storySummary] = await withSpan(
+    'turn.memory_retrieval',
+    {
+      kind: OpenInferenceSpanKind.RETRIEVER,
+      attributes: {
+        'retrieval.mode': 'chat',
+        'character.id': charId,
+        [SemanticConventions.SESSION_ID]: session.id
+      }
+    },
+    async (memSpan) => {
+      const [memoriesResult, summaryResult] = await Promise.all([
+        pipeline.memoryService.retrieveRelevantMemories(queryForMemory, charId, 4, session.id),
+        pipeline.memoryService.getSessionStorySummary(session.id)
+      ]);
+      memSpan.setAttributes({
+        'retrieval.documents_count': Array.isArray(memoriesResult) ? memoriesResult.length : 0,
+        'retrieval.has_story_summary': Boolean(summaryResult && String(summaryResult).trim())
+      });
+      return [memoriesResult, summaryResult];
+    }
+  );
 
   const beforeState = snapshot(session);
   const personaContext = activePersona ? activePersona.toJSON() : null;
@@ -314,7 +362,7 @@ export async function executeCharacterTurn(pipeline, input, { sessionById = null
   }
 
   if (regenerate) {
-    return await executeRegenerateTurn(pipeline, {
+    const regenResult = await executeRegenerateTurn(pipeline, {
       character,
       session,
       messageId,
@@ -326,6 +374,12 @@ export async function executeCharacterTurn(pipeline, input, { sessionById = null
       effectiveHistory,
       aiOptions
     });
+    turnSpan.setAttributes({
+      'turn.latency_ms': Date.now() - turnStartedAt,
+      'turn.output_chars': typeof regenResult?.response === 'string' ? regenResult.response.length : 0,
+      'turn.regenerated': true
+    });
+    return regenResult;
   }
 
   const prevModelMsg = Array.isArray(session.messages)
@@ -379,6 +433,12 @@ Rules:
     });
 
     scheduleCharacterPostTurn(pipeline, { userText: '', aiText: cleanText, character, session });
+
+    turnSpan.setAttributes({
+      'turn.latency_ms': Date.now() - turnStartedAt,
+      'turn.output_chars': cleanText.length,
+      'turn.continuation': true
+    });
 
     return {
       response: cleanText || 'AI did not respond',
@@ -464,12 +524,22 @@ Rules:
 
   scheduleCharacterPostTurn(pipeline, { userText: message, aiText: cleanText, character, session });
 
+  const memoriesUsed = relevantMemories.length + context.memories.length;
+  turnSpan.setAttributes({
+    'turn.latency_ms': Date.now() - turnStartedAt,
+    'turn.output_chars': cleanText.length,
+    'turn.memories_used': memoriesUsed,
+    'turn.appraisal_status': appraisal ? 'verified' : 'unavailable'
+  });
+
   return {
     response: cleanText || 'AI did not respond',
     sessionId: session.id,
     userMessage: userMsgObj.toJSON(),
     aiMessage: aiMsgObj.toJSON(),
-    memoriesUsed: relevantMemories.length + context.memories.length,
+    memoriesUsed,
     relationship: newRelState
   };
+    }
+  );
 }
