@@ -418,7 +418,6 @@ test('single-mode higgsfield theme removes extra theme rules and toggle buttons'
     'nextjs-frontend/app/layout.tsx',
     'nextjs-frontend/components/layout/shell-layout.tsx',
     'nextjs-frontend/components/layout/sidebar.tsx',
-    'nextjs-frontend/components/layout/mobile-header.tsx',
   ]) {
     const src = fs.readFileSync(new URL('../' + html, import.meta.url), 'utf8');
     assert.doesNotMatch(src, /themeToggleBtn|mobileThemeBtn|handleCycleTheme|onCycleTheme/, `${html} must not contain theme toggle buttons`);

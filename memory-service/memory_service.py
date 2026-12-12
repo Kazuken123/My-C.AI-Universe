@@ -11,7 +11,6 @@ from typing import List, Dict, Any
 import numpy as np
 from flask import Flask, request, jsonify
 from sentence_transformers import SentenceTransformer
-from sklearn.metrics.pairwise import cosine_similarity
 import logging
 
 # Configure logging
@@ -174,31 +173,6 @@ class MemoryService:
         logger.info(f"Retrieved {len(relevant_memories)} relevant memories for query: {query[:50]}...")
         return relevant_memories
 
-    def get_all_memories(self, character_id: str = None, session_id: str = None) -> List[Dict[str, Any]]:
-        """Get memories without the heavy 384-float embedding vector, strictly enforcing session boundaries."""
-        source_list = (
-            [m for m in self.memories if m.get('character_id') == character_id]
-            if character_id else self.memories
-        )
-        source_list = [
-            m for m in source_list
-            if (m.get('source') or m.get('metadata', {}).get('source')) != 'story_summary'
-        ]
-        if session_id:
-            source_list = [
-                m for m in source_list
-                if (m.get('session_id') if 'session_id' in m else m.get('metadata', {}).get('sessionId')) in (None, session_id)
-            ]
-        else:
-            source_list = [
-                m for m in source_list
-                if (m.get('session_id') if 'session_id' in m else m.get('metadata', {}).get('sessionId')) is None
-            ]
-        return [
-            {k: v for k, v in m.items() if k != 'embedding'}
-            for m in source_list
-        ]
-
     def delete_memory(self, memory_id: str) -> bool:
         """Delete a memory by ID."""
         initial_count = len(self.memories)
@@ -304,26 +278,6 @@ def retrieve_memories():
     except Exception as e:
         logger.error(f"Error retrieving memories: {e}")
         return jsonify({'error': 'Internal memory retrieval error'}), 500
-
-@app.route('/memories', methods=['GET'])
-def get_memories():
-    """Get memories strictly scoped by character_id and optional session_id."""
-    try:
-        character_id = request.args.get('character_id')
-        if not character_id:
-            return jsonify({'error': 'character_id is required'}), 400
-
-        session_id = request.args.get('session_id')
-        memories = memory_service.get_all_memories(character_id, session_id=session_id)
-
-        return jsonify({
-            'memories': memories,
-            'count': len(memories)
-        })
-
-    except Exception as e:
-        logger.error(f"Error getting memories: {e}")
-        return jsonify({'error': 'Internal memory query error'}), 500
 
 @app.route('/memories/<memory_id>', methods=['DELETE'])
 def delete_memory(memory_id):
