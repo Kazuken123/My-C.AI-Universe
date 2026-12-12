@@ -59,7 +59,11 @@ npm test
 # Smaller selections:
 npm run test:unit
 npm run test:api
+npm test -- tests/ai-gateway.test.mjs
+npm test -- tests/ai-gateway.test.mjs tests/batch1-memory-migration.test.mjs
+node scripts/run-tests.js --filter response-lab
 node scripts/run-tests.js --list
+node scripts/run-tests.js --list --filter memory
 ```
 
 test:unit includes existing source/structure regressions and direct SQLite

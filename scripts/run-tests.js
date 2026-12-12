@@ -74,11 +74,94 @@ export function runTestFile(file, { root = projectRoot, timeout = DEFAULT_TIMEOU
   }
 }
 
-export function runTests({ root = projectRoot, group = 'all', reportPath = '', quiet = false } = {}) {
-  const files = discoverTests(root, group);
-  if (files.length === 0) throw new Error('No tests found for group: ' + group);
+const USAGE = 'Usage: node scripts/run-tests.js [--unit|--api] [--list] [--filter <pattern>] [test-file ...]';
+
+function normalizeTestPath(inputPath, root = projectRoot) {
+  const cleaned = String(inputPath || '').trim();
+  if (!cleaned) return '';
+  const resolved = path.isAbsolute(cleaned) ? path.relative(root, cleaned) : cleaned;
+  return path.normalize(resolved).replace(/^\.[\\/]/, '');
+}
+
+export function parseArgs(argv = []) {
+  let group = 'all';
+  let groupSet = false;
+  let list = false;
+  let filter = '';
+  const files = [];
+
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--unit' || arg === '--api') {
+      const nextGroup = arg === '--unit' ? 'unit' : 'api';
+      if (groupSet && group !== nextGroup) {
+        throw new Error(`Cannot combine --unit and --api. ${USAGE}`);
+      }
+      group = nextGroup;
+      groupSet = true;
+    } else if (arg === '--list') {
+      list = true;
+    } else if (arg === '--filter') {
+      const value = argv[i + 1];
+      if (!value || value.startsWith('-')) {
+        throw new Error(`--filter requires a pattern argument. ${USAGE}`);
+      }
+      filter = value;
+      i += 1;
+    } else if (arg.startsWith('--filter=')) {
+      const value = arg.slice('--filter='.length);
+      if (!value) {
+        throw new Error(`--filter requires a pattern argument. ${USAGE}`);
+      }
+      filter = value;
+    } else if (arg.startsWith('-')) {
+      throw new Error(`Unknown option: ${arg}\n${USAGE}`);
+    } else {
+      files.push(arg);
+    }
+  }
+
+  return { group, list, filter, files };
+}
+
+export function selectTests({ root = projectRoot, group = 'all', files = [], filter = '' } = {}) {
+  const discovered = discoverTests(root, group);
+  const discoveredByNorm = new Map(discovered.map(file => [normalizeTestPath(file, root), file]));
+  let selected = discovered;
+
+  if (files.length > 0) {
+    const matched = [];
+    const seen = new Set();
+    for (const rawFile of files) {
+      const norm = normalizeTestPath(rawFile, root);
+      const canonical = discoveredByNorm.get(norm);
+      if (!canonical) {
+        throw new Error(`Unknown or undiscovered test file: ${rawFile}`);
+      }
+      if (!seen.has(canonical)) {
+        seen.add(canonical);
+        matched.push(canonical);
+      }
+    }
+    selected = matched;
+  }
+
+  if (filter) {
+    const needle = String(filter).toLowerCase();
+    selected = selected.filter(file => file.toLowerCase().includes(needle));
+  }
+
+  return selected;
+}
+
+export function runTests({ root = projectRoot, group = 'all', files = [], filter = '', reportPath = '', quiet = false } = {}) {
+  const selectedFiles = selectTests({ root, group, files, filter });
+  if (selectedFiles.length === 0) {
+    const qualifier = filter ? ` matching filter "${filter}"` : '';
+    throw new Error(`No tests found for group: ${group}${qualifier}`);
+  }
   const results = [];
-  for (const file of files) {
+  for (const file of selectedFiles) {
     if (!quiet) console.log('\n--- ' + file + ' ---');
     const result = runTestFile(file, { root });
     results.push(result);
@@ -106,15 +189,17 @@ export function runTests({ root = projectRoot, group = 'all', reportPath = '', q
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    const args = process.argv.slice(2);
-    if (args.length > 1 || args.some(arg => !['--unit', '--api', '--list'].includes(arg))) {
-      throw new Error('Usage: node scripts/run-tests.js [--unit|--api|--list]');
-    }
-    const group = args[0] === '--unit' ? 'unit' : args[0] === '--api' ? 'api' : 'all';
-    if (args[0] === '--list') {
-      console.log(discoverTests().join('\n'));
+    const parsed = parseArgs(process.argv.slice(2));
+    if (parsed.list) {
+      const selected = selectTests({ group: parsed.group, files: parsed.files, filter: parsed.filter });
+      console.log(selected.join('\n'));
     } else {
-      const summary = runTests({ group, reportPath: process.env.TEST_REPORT_PATH || '' });
+      const summary = runTests({
+        group: parsed.group,
+        files: parsed.files,
+        filter: parsed.filter,
+        reportPath: process.env.TEST_REPORT_PATH || ''
+      });
       process.exitCode = summary.failed ? 1 : 0;
     }
   } catch (error) {

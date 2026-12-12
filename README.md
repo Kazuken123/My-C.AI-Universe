@@ -76,15 +76,15 @@ My C.AI Universe/
    npm --prefix nextjs-frontend install
    ```
 
-2. **Initialize / Inspect the SQL Database**:
+2. **Initialize local `.env` and SQL Database**:
    ```bash
-   npm run db:init
+   npm run dev:setup
    ```
+   This creates `.env` from `.env.example` (if absent) with `NODE_ENV=development` and initializes local SQLite via `scripts/init-database.js`.
 
-3. **Run the API backend & unified Next.js frontend**:
+3. **Run the API backend (`:3000`) & unified Next.js frontend (`:3001`)**:
    ```bash
-   npm start
-   npm --prefix nextjs-frontend run dev
+   npm run dev
    ```
 
 4. **Verify all automated checks & builds**:
