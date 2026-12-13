@@ -406,6 +406,60 @@ export class ColabGlmPort {
     }
   }
 
+  async generateRaw({
+    model,
+    prompt,
+    systemInstruction,
+    temperature = 0.3,
+    maxOutputTokens,
+    timeout,
+    signal
+  } = {}) {
+    try {
+      const active = await this.#resolveActiveConfig();
+      const targetModel = model || active.modelName;
+      const url = `${active.endpointUrl}/v1/chat/completions`;
+      const timeoutMs = timeout || defaultTimeoutFor('colab_glm');
+      const reasoning = buildReasoningPayload('off', maxOutputTokens || 512);
+      const messages = [
+        ...(systemInstruction ? [{ role: 'system', content: String(systemInstruction) }] : []),
+        { role: 'user', content: String(prompt || '') }
+      ];
+
+      const res = await fetchWithTimeout(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(active.apiKey ? { Authorization: `Bearer ${active.apiKey}` } : {})
+        },
+        redirect: 'error',
+        body: JSON.stringify({
+          model: targetModel,
+          messages,
+          temperature,
+          ...reasoning,
+          stream: false
+        }),
+        signal,
+        timeout: timeoutMs
+      }, timeoutMs);
+
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '');
+        throw new AIError(`Colab GLM upstream returned HTTP ${res.status}: ${errText.slice(0, 200)}`, res.status >= 500 ? 503 : res.status);
+      }
+
+      const data = await res.json();
+      const cleaned = stripThinkingTags(data?.choices?.[0]?.message?.content || '');
+      if (!cleaned) {
+        throw new AIError('Empty response from Colab GLM server', 503);
+      }
+      return cleaned;
+    } catch (error) {
+      throw this.#mapError(error, { signal });
+    }
+  }
+
   async generateReply(character, userMsg, memory = null, options = {}) {
     return this.generateChat(character, userMsg, memory, options);
   }

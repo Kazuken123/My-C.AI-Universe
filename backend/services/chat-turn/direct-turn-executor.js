@@ -1,6 +1,7 @@
 import { config } from '../../config/index.js';
 import { enforceProviderAccess } from '../../ai/index.js';
 import { resolveStoredProviderName, resolveProviderForCharacter } from '../../ai/providerSelection.js';
+import { buildTurnContextWindow, getMessageText } from '../../ai/prompt/context-budget.js';
 import { ValidationError, NotFoundError } from '../../core/errors.js';
 import { backgroundTaskRegistry } from '../../core/background-tasks.js';
 import { withSpan, OpenInferenceSpanKind, SemanticConventions } from '../../core/tracing.js';
@@ -32,7 +33,7 @@ function scheduleCharacterPostTurn(pipeline, { userText, aiText, character, sess
       );
     }
 
-    if (session.messages.length >= 24) {
+    if (session.messages.length >= config.SUMMARY_MIN_MESSAGES) {
       backgroundTaskRegistry.track(
         pipeline.memoryService.updateRollingStorySummary(session, character).catch(err => {
           console.warn('[CHAT PIPELINE] Background rolling summary warning:', err.message);
@@ -53,6 +54,9 @@ async function executeRegenerateTurn(pipeline, {
   excludeVariants,
   isContinuation,
   effectiveHistory,
+  rawPinnedMessages,
+  storySummary,
+  summaryCheckpoint,
   aiOptions
 }) {
   const sessionMsgs = session.messages;
@@ -95,18 +99,17 @@ async function executeRegenerateTurn(pipeline, {
   let reply;
   if (isContinuationTurn) {
     const anchorMsg = targetModelIdx > 0
-      ? ((sessionMsgs[targetModelIdx - 1].variants &&
-          sessionMsgs[targetModelIdx - 1].variants[sessionMsgs[targetModelIdx - 1].selectedVariantIndex]?.text) ||
-         sessionMsgs[targetModelIdx - 1].content)
+      ? getMessageText(sessionMsgs[targetModelIdx - 1])
       : (lastMessage || '');
 
-    const historyBeforeContinuation = sessionMsgs
-      .slice(0, targetModelIdx)
-      .slice(-config.MAX_MEMORY_MESSAGES)
-      .map(m => ({
-        role: m.role,
-        content: (m.variants && m.variants[m.selectedVariantIndex]?.text) || m.content
-      }));
+    const contWindow = buildTurnContextWindow({
+      messages: sessionMsgs,
+      pinnedMessages: rawPinnedMessages,
+      storySummary,
+      summaryCheckpoint,
+      sliceEndIndex: targetModelIdx
+    });
+    const historyBeforeContinuation = contWindow.history;
 
     const regeneratePrompt = `Continue the scene naturally from your perspective as ${character.name}.
 Advance the moment forward from your previous message below with a fresh, distinct action, movement, quiet reflection, or spoken line:
@@ -119,22 +122,35 @@ Rules:
 ${existingVariants.length > 0 ? `- Do NOT repeat previous takes:\n${existingVariants.map(v => `  * "${v.slice(0, 100)}"`).join('\n')}` : ''}
 - Only speak and act as ${character.name}.`;
 
-    reply = await pipeline.ai.chat(character.toJSON(), regeneratePrompt, historyBeforeContinuation, regenOptions);
+    reply = await pipeline.ai.chat(character.toJSON(), regeneratePrompt, historyBeforeContinuation, {
+      ...regenOptions,
+      pinnedMessages: contWindow.pinnedMessages,
+      storySummary: contWindow.storySummary
+    });
   } else {
     const precedingUserMsg = targetModelIdx > 0 && sessionMsgs[targetModelIdx - 1].role === 'user'
-      ? ((sessionMsgs[targetModelIdx - 1].variants &&
-          sessionMsgs[targetModelIdx - 1].variants[sessionMsgs[targetModelIdx - 1].selectedVariantIndex]?.text) ||
-         sessionMsgs[targetModelIdx - 1].content)
+      ? getMessageText(sessionMsgs[targetModelIdx - 1])
       : (message || 'Continue roleplay');
 
-    const historyBeforeLastModel = targetModelIdx > 0
-      ? sessionMsgs.slice(0, targetModelIdx - 1).slice(-config.MAX_MEMORY_MESSAGES).map(m => ({
-          role: m.role,
-          content: (m.variants && m.variants[m.selectedVariantIndex]?.text) || m.content
-        }))
-      : effectiveHistory.slice(0, -1);
+    const regenWindow = targetModelIdx > 0
+      ? buildTurnContextWindow({
+          messages: sessionMsgs,
+          pinnedMessages: rawPinnedMessages,
+          storySummary,
+          summaryCheckpoint,
+          sliceEndIndex: targetModelIdx - 1
+        })
+      : {
+          history: effectiveHistory.slice(0, -1),
+          pinnedMessages: regenOptions.pinnedMessages,
+          storySummary: regenOptions.storySummary
+        };
 
-    reply = await pipeline.ai.chat(character.toJSON(), precedingUserMsg, historyBeforeLastModel, regenOptions);
+    reply = await pipeline.ai.chat(character.toJSON(), precedingUserMsg, regenWindow.history, {
+      ...regenOptions,
+      pinnedMessages: regenWindow.pinnedMessages,
+      storySummary: regenWindow.storySummary
+    });
   }
 
   const { cleanText } = pipeline.relationshipService.extractAndStripStateTag(reply);
@@ -291,25 +307,17 @@ export async function executeCharacterTurn(pipeline, input, { sessionById = null
     await onReady();
   }
 
-  const pinnedMessages = session.getPinnedMessages().map(m => m.toJSON());
-  const effectiveHistory = isNewSession && Array.isArray(clientMemory) && clientMemory.length > 0
-    ? clientMemory.slice(-config.MAX_MEMORY_MESSAGES)
-    : session.messages
-        .slice(-config.MAX_MEMORY_MESSAGES)
-        .map(m => ({
-          role: m.role,
-          content: (m.variants && m.variants[m.selectedVariantIndex]?.text) || m.content
-        }));
-
-  const lastHistoryText = effectiveHistory.length > 0
-    ? effectiveHistory[effectiveHistory.length - 1].content || ''
-    : '';
+  const rawPinnedMessages = session.getPinnedMessages().map(m => m.toJSON());
+  const rawLastMsg = isNewSession && Array.isArray(clientMemory) && clientMemory.length > 0
+    ? clientMemory[clientMemory.length - 1]
+    : (session.messages.length > 0 ? session.messages[session.messages.length - 1] : null);
+  const lastHistoryText = rawLastMsg ? getMessageText(rawLastMsg) : '';
   const rawQueryText = (message || lastMessage || '').trim();
   const queryForMemory = (rawQueryText.length > 0 && rawQueryText.length < 30 && lastHistoryText)
     ? `${lastHistoryText.slice(-200)} ${rawQueryText}`
     : (rawQueryText || lastHistoryText.slice(-200) || character.name);
 
-  const [relevantMemories, storySummary] = await withSpan(
+  const [relevantMemories, rawStorySummary, summaryCheckpoint] = await withSpan(
     'turn.memory_retrieval',
     {
       kind: OpenInferenceSpanKind.RETRIEVER,
@@ -320,17 +328,32 @@ export async function executeCharacterTurn(pipeline, input, { sessionById = null
       }
     },
     async (memSpan) => {
-      const [memoriesResult, summaryResult] = await Promise.all([
+      const [memoriesResult, summaryResult, checkpointResult] = await Promise.all([
         pipeline.memoryService.retrieveRelevantMemories(queryForMemory, charId, 4, session.id),
-        pipeline.memoryService.getSessionStorySummary(session.id)
+        pipeline.memoryService.getSessionStorySummary(session.id),
+        (!isNewSession && typeof pipeline.sessionsRepo?.getSummaryCheckpoint === 'function')
+          ? pipeline.sessionsRepo.getSummaryCheckpoint(session.id).catch(() => null)
+          : Promise.resolve(null)
       ]);
       memSpan.setAttributes({
         'retrieval.documents_count': Array.isArray(memoriesResult) ? memoriesResult.length : 0,
         'retrieval.has_story_summary': Boolean(summaryResult && String(summaryResult).trim())
       });
-      return [memoriesResult, summaryResult];
+      return [memoriesResult, summaryResult, checkpointResult];
     }
   );
+
+  const contextWindow = buildTurnContextWindow({
+    messages: session.messages,
+    clientMemory,
+    isNewSession,
+    pinnedMessages: rawPinnedMessages,
+    storySummary: rawStorySummary,
+    summaryCheckpoint
+  });
+  const effectiveHistory = contextWindow.history;
+  const pinnedMessages = contextWindow.pinnedMessages;
+  const storySummary = contextWindow.storySummary;
 
   const beforeState = snapshot(session);
   const personaContext = activePersona ? activePersona.toJSON() : null;
@@ -361,6 +384,9 @@ export async function executeCharacterTurn(pipeline, input, { sessionById = null
       excludeVariants,
       isContinuation,
       effectiveHistory,
+      rawPinnedMessages,
+      storySummary: rawStorySummary,
+      summaryCheckpoint,
       aiOptions
     });
     turnSpan.setAttributes({

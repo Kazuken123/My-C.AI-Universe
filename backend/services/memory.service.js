@@ -2,6 +2,8 @@ import { memoryRepository, chatSessionRepository } from '../repositories/index.j
 import { CharacterMemory } from '../models/CharacterMemory.js';
 import { memoryClient } from '../ai/memory/memoryClient.js';
 import { aiGateway } from '../ai/index.js';
+import { normalizeProviderName } from '../ai/providerSelection.js';
+import { capSummaryText, getMessageText } from '../ai/prompt/context-budget.js';
 import { config } from '../config/index.js';
 
 /**
@@ -21,10 +23,11 @@ export class SemanticMemoryService {
     'tôi', 'mình', 'bạn', 'là'
   ]);
 
-  constructor(repository = memoryRepository, pyClient = memoryClient, sessionRepo = chatSessionRepository) {
+  constructor(repository = memoryRepository, pyClient = memoryClient, sessionRepo = chatSessionRepository, gateway = aiGateway) {
     this.repository = repository;
     this.pyClient = pyClient;
     this.sessionRepo = sessionRepo;
+    this.gateway = gateway;
     this.activeSummaryLocks = new Set();
   }
 
@@ -229,23 +232,43 @@ export class SemanticMemoryService {
   }
 
   /**
-   * Retrieve rolling narrative story summary for a session via O(1) query
+   * Retrieve rolling narrative story summary for a session via O(1) query.
+   * Prefers mode-agnostic `chat_summary_checkpoints.summary_text` (works for both Chat and Story modes),
+   * falling back to legacy `character_memories` rows for pre-migration Character sessions.
    */
   async getSessionStorySummary(sessionId) {
     if (!sessionId) return '';
     try {
-      const summaryMem = await this.repository.findStorySummary(sessionId);
-      return summaryMem ? summaryMem.content : '';
+      if (this.sessionRepo && typeof this.sessionRepo.getSummaryCheckpoint === 'function') {
+        const checkpoint = await this.sessionRepo.getSummaryCheckpoint(sessionId);
+        if (checkpoint && typeof checkpoint.summary_text === 'string' && checkpoint.summary_text.trim()) {
+          return checkpoint.summary_text.trim();
+        }
+      }
+      if (this.repository && typeof this.repository.findStorySummary === 'function') {
+        const summaryMem = await this.repository.findStorySummary(sessionId);
+        return summaryMem ? summaryMem.content : '';
+      }
+      return '';
     } catch {
       return '';
     }
   }
 
   /**
-   * Automatically generate a rolling story checkpoint summarizing earlier conversation turns
+   * Automatically generate an incremental rolling story checkpoint summarizing newly eligible turns
+   * after the prior checkpoint cursor and merging them with the existing summary.
+   * Supports both Chat Mode (character) and Story Mode (mode === 'story', character_id === null)
+   * and routes generation through the active session provider via `aiGateway.generateText`.
    */
-  async updateRollingStorySummary(session, character, apiKey = process.env.GEMINI_API_KEY, generate = null) {
-    if (!session || !session.messages || session.messages.length < 24) return null;
+  async updateRollingStorySummary(session, subject = null, _apiKey = null, generate = null) {
+    const minMessages = config.SUMMARY_MIN_MESSAGES || 24;
+    const stepMessages = config.SUMMARY_STEP_MESSAGES || 12;
+    const tailMessages = config.CONTEXT_UNSUMMARIZED_TAIL_MESSAGES || 10;
+    const maxDeltaChars = config.SUMMARY_MAX_DELTA_CHARS || 15000;
+    const maxMsgChars = config.SUMMARY_MAX_MSG_CHARS || 350;
+
+    if (!session || !Array.isArray(session.messages) || session.messages.length < minMessages) return null;
     if (this.activeSummaryLocks.has(session.id)) return null;
 
     const totalMsgs = session.messages.length;
@@ -253,61 +276,126 @@ export class SemanticMemoryService {
     try {
       // Checkpoints work for greeting + paired turns (25, 37, ...) as well as even histories.
       const checkpoint = await this.sessionRepo.getSummaryCheckpoint(session.id);
-      if (checkpoint && totalMsgs - Number(checkpoint.message_count) < 12) return null;
+      const checkpointMsgCount = Number(checkpoint?.message_count ?? 0);
+      const checkpointIsStale = Boolean(checkpoint && checkpointMsgCount > totalMsgs);
+      const hasValidCheckpoint = Boolean(checkpoint && !checkpointIsStale && checkpointMsgCount > 0);
 
-      const existingSummary = await this.getSessionStorySummary(session.id);
-      const olderMsgs = session.messages.slice(0, totalMsgs - 10);
-      if (olderMsgs.length < 8) return null;
+      if (hasValidCheckpoint && totalMsgs - checkpointMsgCount < stepMessages) return null;
 
-      const conversationSnippet = olderMsgs.map(m => {
-        const text = (m.variants && m.variants[m.selectedVariantIndex]?.text) || m.content;
-        const speaker = m.role === 'user' ? 'User' : character.name;
-        return `${speaker}: ${text.slice(0, 300)}`;
+      let startIdx = 0;
+      if (hasValidCheckpoint) {
+        const storedCursor = Number(checkpoint.summarized_count ?? 0);
+        startIdx = Number.isFinite(storedCursor) && storedCursor > 0
+          ? Math.min(totalMsgs, Math.floor(storedCursor))
+          : Math.max(0, Math.floor(checkpointMsgCount) - tailMessages);
+      }
+
+      const endIdx = Math.max(startIdx, totalMsgs - tailMessages);
+      const deltaMsgs = session.messages.slice(startIdx, endIdx);
+      if (deltaMsgs.length === 0 || (startIdx === 0 && deltaMsgs.length < 8)) return null;
+
+      const existingSummary = hasValidCheckpoint
+        ? capSummaryText(
+            (typeof checkpoint?.summary_text === 'string' && checkpoint.summary_text.trim())
+              ? checkpoint.summary_text
+              : await this.getSessionStorySummary(session.id)
+          )
+        : '';
+
+      const isStoryMode = session.mode === 'story' || (!session.characterId && Boolean(session.storyId));
+      const subjectName = isStoryMode
+        ? (subject?.title || subject?.name || session.title || 'the story')
+        : (subject?.name || 'Character');
+
+      const formattedDelta = deltaMsgs.map(m => {
+        const text = getMessageText(m);
+        const speaker = isStoryMode
+          ? (m.role === 'user' ? 'Player' : 'Narrator / Cast')
+          : (m.role === 'user' ? 'User' : subjectName);
+        return `${speaker}: ${text.slice(0, maxMsgChars)}`;
       }).join('\n');
 
-      if (!apiKey && !generate) return null;
+      // Cap from the newest end of the delta if a single checkpoint delta exceeds the model input limit
+      const conversationSnippet = formattedDelta.length > maxDeltaChars
+        ? formattedDelta.slice(-maxDeltaChars)
+        : formattedDelta;
 
-      const summaryPrompt = `You are a story chronicler for an ongoing roleplay narrative. Summarize the following earlier events between User and ${character.name} into a cohesive narrative recap (3-5 sentences).
+      const narrativeScope = isStoryMode
+        ? `the interactive story "${subjectName}"`
+        : `User and ${subjectName}`;
+
+      const summaryPrompt = `You are a story chronicler for an ongoing roleplay narrative. ${
+        existingSummary
+          ? `Merge the Previous Story Arc Summary with the Newly Occurred Turns for ${narrativeScope} into a single updated, cohesive narrative recap (4-6 sentences).`
+          : `Summarize the following earlier events for ${narrativeScope} into a cohesive narrative recap (3-5 sentences).`
+      }
 Preserve:
-1. Key places visited and battles/events that occurred
-2. Promises, confessions, shared secrets, and agreements
-3. The current dynamic and emotional bond between the characters
+1. Key places visited, plot developments, and major events that occurred
+2. Promises, confessions, shared secrets, agreements, and unresolved threads
+3. The current dynamic, alliances, and emotional bonds between the characters
 
-Earlier Conversation:
-${conversationSnippet.slice(0, 15000)}
-
-${existingSummary ? `Previous Story Arc Summary:\n${existingSummary}\n` : ''}
+${existingSummary ? `Previous Story Arc Summary:\n${existingSummary}\n\n` : ''}Newly Occurred Turns:
+${conversationSnippet}
 
 Output ONLY the distilled narrative summary text:`;
 
-      const modelsToTry = [...new Set([
-        config.GEMINI_MODEL,
-        config.GEMINI_FALLBACK_MODEL,
-        'gemini-2.5-flash',
-        'gemini-2.0-flash'
-      ].filter(Boolean))];
+      const sessionProvider = normalizeProviderName(session.provider || config.AI_PROVIDER || 'gemini');
 
       let summaryText = '';
-      for (const modelName of modelsToTry) {
-        try {
-          const res = generate
-            ? await generate(summaryPrompt)
-            : await aiGateway.generateText({ provider: 'gemini', model: modelName, prompt: summaryPrompt });
-          summaryText = (typeof res === 'string' ? res : res?.text || '').trim();
-          if (summaryText) break;
-        } catch {
-          // Continue to next fallback model
+      if (typeof generate === 'function') {
+        const res = await generate(summaryPrompt);
+        summaryText = (typeof res === 'string' ? res : res?.text || '').trim();
+      } else if (sessionProvider === 'gemini') {
+        const modelsToTry = [...new Set([
+          config.GEMINI_MODEL,
+          config.GEMINI_FALLBACK_MODEL,
+          'gemini-2.5-flash',
+          'gemini-2.0-flash'
+        ].filter(Boolean))];
+
+        for (const modelName of modelsToTry) {
+          try {
+            const res = await this.gateway.generateText({
+              provider: 'gemini',
+              model: modelName,
+              task: 'summary',
+              prompt: summaryPrompt
+            });
+            summaryText = (typeof res === 'string' ? res : res?.text || '').trim();
+            if (summaryText) break;
+          } catch {
+            // Continue to next fallback model
+          }
         }
+      } else {
+        const res = await this.gateway.generateText({
+          provider: sessionProvider,
+          task: 'summary',
+          prompt: summaryPrompt
+        });
+        summaryText = (typeof res === 'string' ? res : res?.text || '').trim();
       }
 
       if (!summaryText) return null;
+
+      const cappedSummaryText = capSummaryText(summaryText);
+      const characterId = !isStoryMode ? (session.characterId || subject?.id || null) : null;
+      const upsertCharacterMemoryFn = (characterId && this.repository && typeof this.repository.upsertStorySummary === 'function')
+        ? (db) => this.repository.upsertStorySummary(characterId, session.id, cappedSummaryText, db)
+        : null;
+
       const saved = await this.sessionRepo.commitSummaryCheckpoint(
         session.id,
         totalMsgs,
         session.revision,
-        (db) => this.repository.upsertStorySummary(character.id, session.id, summaryText, db)
+        upsertCharacterMemoryFn,
+        {
+          summarizedCount: endIdx,
+          summaryText: cappedSummaryText
+        }
       );
-      return saved ? saved.toJSON() : null;
+      if (!saved) return null;
+      return typeof saved.toJSON === 'function' ? saved.toJSON() : saved;
     } catch (err) {
       console.warn('[MEMORY SERVICE] Rolling summary warning:', err.message);
       return null;

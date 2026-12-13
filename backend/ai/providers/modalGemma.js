@@ -211,6 +211,56 @@ export class ModalGemmaPort {
     }
   }
 
+  async generateRaw({
+    model,
+    prompt,
+    systemInstruction,
+    temperature = 0.3,
+    maxOutputTokens,
+    timeout,
+    signal
+  } = {}) {
+    try {
+      const url = `${this.endpointUrl}/v1/chat/completions`;
+      const timeoutMs = timeout || defaultTimeoutFor('modal_gemma');
+      const messages = [
+        ...(systemInstruction ? [{ role: 'system', content: String(systemInstruction) }] : []),
+        { role: 'user', content: String(prompt || '') }
+      ];
+
+      const res = await fetchWithTimeout(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${this.apiKey}`
+        },
+        body: JSON.stringify({
+          model: model || this.modelName,
+          messages,
+          temperature,
+          max_tokens: maxOutputTokens || 512,
+          stream: false
+        }),
+        signal,
+        timeout: timeoutMs
+      }, timeoutMs);
+
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '');
+        throw new AIError(`Modal Gemma upstream returned HTTP ${res.status}: ${errText.slice(0, 200)}`, res.status >= 500 ? 503 : res.status);
+      }
+
+      const data = await res.json();
+      const rawResponse = (data?.choices?.[0]?.message?.content || '').trim();
+      if (!rawResponse) {
+        throw new AIError('Empty response from Modal Gemma server', 503);
+      }
+      return rawResponse;
+    } catch (error) {
+      throw this.#mapError(error, { signal });
+    }
+  }
+
   async generateReply(character, userMsg, memory = null, options = {}) {
     return this.generateChat(character, userMsg, memory, options);
   }

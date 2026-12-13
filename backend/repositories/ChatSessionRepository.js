@@ -79,6 +79,12 @@ export class ChatSessionRepository extends BaseRepository {
     } else if (invalidateSummary) {
       await db.prepare("DELETE FROM character_memories WHERE session_id = ? AND source = 'story_summary'").run(session.id);
       await db.prepare('DELETE FROM chat_summary_checkpoints WHERE session_id = ?').run(session.id);
+    } else if (Array.isArray(session.messages)) {
+      const pruned = await db.prepare('DELETE FROM chat_summary_checkpoints WHERE session_id = ? AND message_count > ?')
+        .run(session.id, session.messages.length);
+      if (pruned?.changes > 0) {
+        await db.prepare("DELETE FROM character_memories WHERE session_id = ? AND source = 'story_summary'").run(session.id);
+      }
     }
 
     if (opts.autoAgreeMessageId) {
@@ -135,20 +141,47 @@ export class ChatSessionRepository extends BaseRepository {
   async getSummaryCheckpoint(sessionId) {
     if (!sessionId) return null;
     return await this.db
-      .prepare('SELECT message_count, revision FROM chat_summary_checkpoints WHERE session_id = ?')
+      .prepare('SELECT message_count, summarized_count, revision, summary_text, updated_at FROM chat_summary_checkpoints WHERE session_id = ?')
       .get(sessionId);
   }
 
-  async commitSummaryCheckpoint(sessionId, messageCount, expectedRevision, upsertFn) {
-    if (!sessionId || typeof upsertFn !== 'function') return null;
+  async commitSummaryCheckpoint(sessionId, messageCount, expectedRevision, upsertFnOrOptions = null, checkpointMeta = {}) {
+    if (!sessionId) return null;
+    const isFn = typeof upsertFnOrOptions === 'function';
+    const meta = (isFn || upsertFnOrOptions == null) ? (checkpointMeta || {}) : (upsertFnOrOptions || {});
+    const upsertFn = isFn ? upsertFnOrOptions : (typeof meta.upsertFn === 'function' ? meta.upsertFn : null);
+    const summaryText = typeof meta.summaryText === 'string' ? meta.summaryText.trim() : '';
+    const summarizedCount = Number.isFinite(Number(meta.summarizedCount))
+      ? Math.max(0, Math.floor(Number(meta.summarizedCount)))
+      : 0;
+    const updatedAt = meta.updatedAt || new Date().toISOString();
+
     return await this.runInTransaction(async (db) => {
       const current = await db.prepare('SELECT revision FROM chat_sessions WHERE id = ?').get(sessionId);
       if (!current || Number(current.revision) !== expectedRevision) return null;
-      const result = await upsertFn(db);
-      await db.prepare(
-        'INSERT INTO chat_summary_checkpoints (session_id, message_count, revision) VALUES (?, ?, ?) ON CONFLICT(session_id) DO UPDATE SET message_count = excluded.message_count, revision = excluded.revision'
-      ).run(sessionId, messageCount, expectedRevision);
-      return result;
+      const upsertResult = upsertFn ? await upsertFn(db) : null;
+      const finalSummaryText = summaryText || (typeof upsertResult?.content === 'string' ? upsertResult.content.trim() : '');
+      await db.prepare(`
+        INSERT INTO chat_summary_checkpoints (session_id, message_count, summarized_count, revision, summary_text, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(session_id) DO UPDATE SET
+          message_count = excluded.message_count,
+          summarized_count = excluded.summarized_count,
+          revision = excluded.revision,
+          summary_text = CASE WHEN excluded.summary_text != '' THEN excluded.summary_text ELSE chat_summary_checkpoints.summary_text END,
+          updated_at = excluded.updated_at
+      `).run(sessionId, messageCount, summarizedCount, expectedRevision, finalSummaryText, updatedAt);
+
+      if (upsertResult) return upsertResult;
+      return {
+        sessionId,
+        messageCount,
+        summarizedCount,
+        revision: expectedRevision,
+        content: finalSummaryText,
+        summaryText: finalSummaryText,
+        updatedAt
+      };
     });
   }
 
