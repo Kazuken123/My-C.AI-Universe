@@ -1,5 +1,6 @@
 import express from 'express';
 import cors from 'cors';
+import { rateLimit } from 'express-rate-limit';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -165,6 +166,19 @@ export class ApplicationServer {
     ], authRateLimiter.middleware());
 
     // Apply global rate limiting and sensitive AI limiter
+    const testRateScale = process.env.NODE_ENV === 'test'
+      ? Math.max(1, Math.min(100, Number(process.env.TEST_RATE_LIMIT_MULTIPLIER) || 1))
+      : 1;
+    const apiRateLimiter = rateLimit({
+      windowMs: 60 * 1000,
+      limit: (process.env.NODE_ENV === 'test' ? 10000 : 120) * testRateScale,
+      standardHeaders: 'draft-7',
+      legacyHeaders: false,
+      message: {
+        error: 'API rate limit exceeded. Please wait a moment before sending more requests.'
+      }
+    });
+    this.app.use('/api', apiRateLimiter);
     this.app.use('/api', globalRateLimiter.middleware());
     this.app.use([
       '/api/chat',
@@ -266,7 +280,8 @@ export class ApplicationServer {
     });
 
     const requireAdminWebAccess = (req, res, next) => {
-      optionalAuth(req, res, () => {
+      return optionalAuth(req, res, (err) => {
+        if (err) return next(err);
         if (!req.user || req.user.role !== 'admin') {
           const canonicalPath = canonicalizeWebPath(req.path) || String(req.path || '');
           const lowerPath = canonicalPath.toLowerCase();
@@ -276,10 +291,25 @@ export class ApplicationServer {
           return res.status(403).json({ error: { message: 'Forbidden: Admin access required', code: 403 } });
         }
         return next();
-      });
+      }).catch(next);
     };
 
     const adminWebRateLimitMiddleware = adminWebRateLimiter.middleware();
+
+    const webRateLimiter = rateLimit({
+      windowMs: 60 * 1000,
+      limit: process.env.NODE_ENV === 'test' ? 10000 : 300,
+      standardHeaders: 'draft-7',
+      legacyHeaders: false,
+      message: {
+        error: {
+          message: 'Too many requests. Please wait a moment before trying again.',
+          code: 429
+        }
+      }
+    });
+
+    this.app.use(webRateLimiter);
 
     this.app.use((req, res, next) => {
       const canonicalPath = canonicalizeWebPath(req.path);
@@ -463,13 +493,17 @@ export class ApplicationServer {
       });
     });
 
-    this.app.use((error, req, res, _next) => {
+    this.app.use((error, req, res, next) => {
       logger.error('Unhandled server error', {
         requestId: req.requestId || null,
-        message: error.message,
+        message: error?.message ?? String(error),
         url: req.url,
         method: req.method
       });
+
+      if (res.headersSent) {
+        return next(error);
+      }
 
       const rawCode = error?.statusCode ?? error?.status ?? error?.code;
       const statusCode =
@@ -482,7 +516,7 @@ export class ApplicationServer {
           ? 'Internal server error'
           : (error?.message || 'Internal server error');
 
-      res.status(statusCode).json({
+      return res.status(statusCode).json({
         error: {
           message: safeMessage,
           code: statusCode
