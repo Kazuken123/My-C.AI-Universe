@@ -2,7 +2,8 @@ import { AIError } from '../errors.js';
 import {
   buildNormalizedTurns,
   buildSystemInstruction,
-  fetchWithTimeout
+  fetchWithTimeout,
+  readStreamChunkWithTimeout
 } from '../ai-gateway.js';
 
 /**
@@ -61,11 +62,18 @@ export function buildOpenAICompatibleMessages({
  */
 export function mapOpenAICompatibleError(error, { label, signal, timeoutHint } = {}) {
   const providerLabel = label || 'OpenAI-compatible provider';
+  const suffix = timeoutHint ? ` (${timeoutHint})` : '';
   if (signal?.aborted) {
+    const reason = signal.reason;
+    if (reason instanceof AIError) {
+      return reason;
+    }
+    if (reason?.name === 'TimeoutError' || reason?.status === 504) {
+      return new AIError(`${providerLabel} request timed out${suffix}`, 504, error);
+    }
     return new AIError(`${providerLabel} request cancelled by client`, 499, error);
   }
   if (error?.name === 'AbortError' || error?.name === 'TimeoutError') {
-    const suffix = timeoutHint ? ` (${timeoutHint})` : '';
     return new AIError(`${providerLabel} request timed out${suffix}`, 504, error);
   }
   if (error instanceof AIError) {
@@ -98,7 +106,7 @@ export async function postOpenAICompatibleChat({
 }) {
   try {
     if (signal?.aborted) {
-      throw new AIError(`${label} request cancelled by client`, 499, signal.reason);
+      throw mapOpenAICompatibleError(signal.reason, { label, signal, timeoutHint });
     }
 
     const res = await fetchWithTimeout(url, {
@@ -143,15 +151,22 @@ export async function* streamOpenAICompatibleChat({
   payload,
   signal,
   timeout,
+  idleTimeoutMs,
   label,
   timeoutHint,
   createTokenFilter
 }) {
   let reader = null;
+  let streamFinished = false;
   try {
     if (signal?.aborted) {
-      throw new AIError(`${label} request cancelled by client`, 499, signal.reason);
+      throw mapOpenAICompatibleError(signal.reason, { label, signal, timeoutHint });
     }
+
+    const effectiveIdleTimeoutMs = typeof idleTimeoutMs === 'number' && idleTimeoutMs > 0
+      ? Math.min(idleTimeoutMs, timeout)
+      : timeout;
+    const totalDeadlineAt = Date.now() + timeout;
 
     const res = await fetchWithTimeout(url, {
       method: 'POST',
@@ -211,8 +226,16 @@ export async function* streamOpenAICompatibleChat({
     };
 
     while (!streamDone) {
-      const { done, value } = await reader.read();
+      const remainingTotalMs = totalDeadlineAt - Date.now();
+      if (remainingTotalMs <= 0) {
+        const timeoutErr = new DOMException(`${label} stream total timeout exceeded`, 'TimeoutError');
+        await Promise.resolve(reader.cancel(timeoutErr)).catch(() => {});
+        throw timeoutErr;
+      }
+      const readBudgetMs = Math.min(effectiveIdleTimeoutMs, remainingTotalMs);
+      const { done, value } = await readStreamChunkWithTimeout(reader, readBudgetMs, signal);
       if (done) {
+        streamFinished = true;
         buffer += decoder.decode();
         if (buffer.trim()) {
           for (const finalLine of buffer.split('\n')) {
@@ -238,6 +261,7 @@ export async function* streamOpenAICompatibleChat({
       for (const line of lines) {
         if (processSseLine(line)) {
           streamDone = true;
+          streamFinished = true;
           break;
         }
         while (pendingTokens.length > 0) {
@@ -262,6 +286,9 @@ export async function* streamOpenAICompatibleChat({
     throw mapOpenAICompatibleError(error, { label, signal, timeoutHint });
   } finally {
     if (reader) {
+      if (!streamFinished) {
+        try { await reader.cancel(); } catch { /* ignore */ }
+      }
       try { reader.releaseLock(); } catch { /* ignore */ }
     }
   }

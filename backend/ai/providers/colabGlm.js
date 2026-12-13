@@ -224,7 +224,7 @@ export class ColabGlmPort {
   async *generateChatStream(character, userMsg, memory = null, options = {}) {
     try {
       if (options?.signal?.aborted) {
-        throw new AIError('Colab GLM request cancelled by client', 499, options.signal.reason);
+        throw mapOpenAICompatibleError(options.signal.reason, { label: 'Colab GLM', signal: options?.signal });
       }
 
       const active = await this.#resolveActiveConfig();
@@ -240,6 +240,7 @@ export class ColabGlmPort {
         payload,
         signal: options?.signal,
         timeout,
+        idleTimeoutMs: options?.idleTimeoutMs,
         label: 'Colab GLM',
         createTokenFilter: createThinkTagStreamFilter
       });

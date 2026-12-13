@@ -2,7 +2,7 @@ import { config } from '../../config/index.js';
 import { ValidationError } from '../../core/errors.js';
 import { createStreamSanitizer, extractAndStripStateTag } from '../../core/llm-state-tags.js';
 
-export const NON_RETRYABLE_STREAM_STATUSES = new Set([400, 401, 403, 429]);
+export const NON_RETRYABLE_STREAM_STATUSES = new Set([400, 401, 403, 429, 499]);
 
 const REGEN_BOILERPLATE_MARKERS = [
   'Directive',
@@ -68,10 +68,15 @@ export async function streamOrChatReply({
       }
       sanitizer.flush();
     } catch (streamErr) {
-      if (signal?.aborted) throw streamErr;
       console.warn(logLabel, streamErr?.message || streamErr);
       if (fullReply) throw streamErr;
-      if (NON_RETRYABLE_STREAM_STATUSES.has(streamErr?.status)) throw streamErr;
+      if (
+        signal?.aborted ||
+        streamErr?.name === 'AbortError' ||
+        NON_RETRYABLE_STREAM_STATUSES.has(streamErr?.status ?? streamErr?.statusCode)
+      ) {
+        throw streamErr;
+      }
       fullReply = await ai.chat(subject, userInput, history, aiOptions);
       const { cleanText: fallbackClean } = extractFn(fullReply);
       onToken?.(fallbackClean);

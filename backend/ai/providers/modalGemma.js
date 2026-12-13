@@ -2,6 +2,7 @@ import { AIError } from '../errors.js';
 import { defaultTimeoutFor } from '../ai-gateway.js';
 import {
   buildOpenAICompatibleMessages,
+  mapOpenAICompatibleError,
   postOpenAICompatibleChat,
   streamOpenAICompatibleChat
 } from './openaiCompatibleTransport.js';
@@ -84,7 +85,11 @@ export class ModalGemmaPort {
 
   async *generateChatStream(character, userMsg, memory = null, options = {}) {
     if (options?.signal?.aborted) {
-      throw new AIError('Modal Gemma request cancelled by client', 499, options.signal.reason);
+      throw mapOpenAICompatibleError(options.signal.reason, {
+        label: 'Modal Gemma',
+        signal: options?.signal,
+        timeoutHint: 'cold start or scaling'
+      });
     }
 
     const apiKey = this.apiKey;
@@ -103,6 +108,7 @@ export class ModalGemmaPort {
       payload,
       signal: options?.signal,
       timeout,
+      idleTimeoutMs: options?.idleTimeoutMs,
       label: 'Modal Gemma',
       timeoutHint: 'cold start or scaling'
     });
