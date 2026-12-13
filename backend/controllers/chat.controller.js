@@ -176,14 +176,15 @@ export class ChatController extends BaseController {
 
   async createChatSession(req, res) {
     try {
-      const { characterId, personaId, provider, title } = req.body;
+      const { characterId, personaId, provider, title, directorEffort } = req.body;
       const session = await this.pipeline.createSession({
         user: req.user || null,
         userId: req.user ? req.user.id : null,
         characterId,
         personaId,
         provider,
-        title
+        title,
+        directorEffort
       });
       return this.sendJson(res, session.toJSON(), 201);
     } catch (error) {
@@ -267,6 +268,7 @@ export class ChatController extends BaseController {
         personaId,
         provider,
         reasoningLevel,
+        directorEffort,
         message,
         memory,
         regenerate,
@@ -287,6 +289,7 @@ export class ChatController extends BaseController {
           personaId,
           provider,
           reasoningLevel,
+          directorEffort,
           message,
           memory,
           regenerate,
