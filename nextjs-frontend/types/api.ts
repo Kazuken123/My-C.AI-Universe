@@ -15,7 +15,7 @@ export interface ApiErrorResponse {
 }
 
 /**
- * Strongly typed error thrown by ApiClient (re-exported from shared UniverseClient)
+ * Strongly typed error thrown by UniverseClient
  */
 export { ApiError } from '../../shared/client/universe-client.js';
 
@@ -92,25 +92,7 @@ export interface AdminOverviewResponse {
   };
 }
 
-export interface GlmEndpointStatus {
-  configured: boolean;
-  online: boolean;
-  status: 'online' | 'offline' | 'unconfigured';
-  endpointUrl: string | null;
-  modelName: string;
-  quantTier: string | null;
-  maxContext: number | null;
-  source: string | null;
-  updatedAt: string | null;
-  checkedAt: string;
-  latencyMs: number | null;
-  models: string[];
-  error: string | null;
-}
-
-export interface UpdateGlmEndpointPayload {
-  endpointUrl: string;
-  modelName?: string;
-  quantTier?: string;
-  maxContext?: number;
-}
+export type {
+  GlmEndpointStatus,
+  UpdateGlmEndpointPayload,
+} from '../../shared/client/universe-client.js';

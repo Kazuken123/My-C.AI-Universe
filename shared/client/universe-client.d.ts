@@ -414,6 +414,21 @@ export class UniverseClient {
   createStorySession(
     payload: CreateStorySessionPayload & { storyId: string }
   ): Promise<{ session: any; story: Story }>;
+  getStoryMemories(sessionId: string): Promise<{
+    memories: Array<{
+      id: string;
+      sessionId?: string | null;
+      storyId?: string;
+      kind?: string;
+      source?: string;
+      content: string;
+      evidence?: string;
+      messageId?: string;
+      createdAt: string;
+    }>;
+    count: number;
+    storySummary: string;
+  }>;
 
   getChatSessions(characterId?: string | null): Promise<any>;
   createChatSession(payload: unknown): Promise<any>;

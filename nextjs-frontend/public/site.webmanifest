@@ -1,7 +1,7 @@
 {
-  "name": "My C.AI Universe — Character Roleplay & Narrative Studio",
+  "name": "My C.AI Universe — AI Character Roleplay & Interactive Stories",
   "short_name": "C.AI Universe",
-  "description": "Interactive character roleplay engine backed by relational SQL persistence, semantic vector recall, and multi-variant scene branching.",
+  "description": "Chat with AI characters, explore interactive story worlds, and create custom personas for branching roleplay adventures.",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#0c0b15",

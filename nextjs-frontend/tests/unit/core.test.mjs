@@ -133,6 +133,34 @@ test('M3: resolveAvatarUrl handles relative avatars and Dicebear fallbacks', asy
     resolveAvatarUrl('https://example.com/avatar.jpg'),
     'https://example.com/avatar.jpg'
   );
+  assert.equal(
+    resolveAvatarUrl('javascript:alert(1)', 'Kurisu'),
+    'https://api.dicebear.com/9.x/adventurer/svg?seed=Kurisu'
+  );
+  assert.equal(
+    resolveAvatarUrl('data:text/html,<script>alert(1)</script>', 'Kurisu'),
+    'https://api.dicebear.com/9.x/adventurer/svg?seed=Kurisu'
+  );
+  assert.equal(
+    resolveAvatarUrl('data:image/svg+xml,<svg onload=alert(1)>', 'Kurisu'),
+    'https://api.dicebear.com/9.x/adventurer/svg?seed=Kurisu'
+  );
+  assert.equal(
+    resolveAvatarUrl('//evil.example/avatar.png', 'Kurisu'),
+    'https://api.dicebear.com/9.x/adventurer/svg?seed=Kurisu'
+  );
+  assert.equal(
+    resolveAvatarUrl('data:image/png;base64,iVBORw0KGgo=', 'Kurisu'),
+    'data:image/png;base64,iVBORw0KGgo='
+  );
+  assert.equal(
+    resolveAvatarUrl('data:image/png;base64,<script>alert(1)</script>', 'Kurisu'),
+    'https://api.dicebear.com/9.x/adventurer/svg?seed=Kurisu'
+  );
+  assert.equal(
+    resolveAvatarUrl('/assets/avatars/custom.png?tag=<script>'),
+    '/assets/avatars/custom.png?tag=%3Cscript%3E&v=5'
+  );
 });
 
 test('M4: stripStreamingRelState removes complete and incomplete streaming REL_STATE blocks', async () => {
@@ -212,7 +240,7 @@ test('M4: deduplicateSessionsByCharacter groups sessions by character and counts
 });
 
 test('EBAP-01: saved chats list stores rawSessions and deduplicates on render', async () => {
-  const { removeSessionById, deduplicateSessionsByCharacter } = await import('../../lib/chat-utils.ts');
+  const { removeSessionById } = await import('../../lib/chat-utils.ts');
   const { readFileSync } = await import('node:fs');
   const source = readFileSync(new URL('../../components/chat/saved-chats-list.tsx', import.meta.url), 'utf8');
 
@@ -231,15 +259,13 @@ test('EBAP-01: saved chats list stores rawSessions and deduplicates on render', 
   assert.match(source, /clearActiveSessionForCharacter/);
 });
 
-test('EBAP-02: every Next.js AI_PROVIDERS option is accepted by backend normalizeProviderName and legacy providers normalize safely', async () => {
-  process.env.NODE_ENV ||= 'test';
-  process.env.DOTENV_CONFIG_PATH ||= '__unused__.env';
+test('EBAP-02: every Next.js AI_PROVIDERS option is accepted by shared normalizeProvider and legacy providers normalize safely', async () => {
   const { AI_PROVIDERS, resolveSupportedProvider } = await import('../../lib/chat-utils.ts');
-  const { normalizeProviderName } = await import('../../../backend/ai/providerSelection.js');
+  const { normalizeProvider } = await import('../../../shared/domain/provider-policy.js');
 
   assert.ok(AI_PROVIDERS.length >= 2);
   for (const option of AI_PROVIDERS) {
-    assert.equal(normalizeProviderName(option.id), option.id);
+    assert.equal(normalizeProvider(option.id), option.id);
   }
 
   assert.equal(typeof resolveSupportedProvider, 'function');
@@ -250,47 +276,20 @@ test('EBAP-02: every Next.js AI_PROVIDERS option is accepted by backend normaliz
   assert.equal(resolveSupportedProvider(''), 'gemini');
 });
 
-test('VOICE-01: ApiError.fromResponse and ApiClient.synthesizeMessageVoice extract nested error.message instead of [object Object]', async () => {
+test('VOICE-01: ApiError re-export identity and UniverseClient.synthesizeMessageVoice preserve HTTP 400/429 errors at runtime', async () => {
   const { ApiError } = await import('../../types/api.ts');
-  const { ApiError: SharedApiError, UniverseClient } = await import('../../../shared/client/universe-client.js');
-  const { readFileSync } = await import('node:fs');
-  const path = await import('node:path');
-  const { fileURLToPath } = await import('node:url');
+  const { UniverseClient, ApiError: SharedApiError } = await import('../../../shared/client/universe-client.js');
 
-  assert.strictEqual(
-    ApiError,
-    SharedApiError,
-    'Frontend types/api.ts must re-export the canonical shared ApiError class'
-  );
+  assert.strictEqual(ApiError, SharedApiError, 'types/api.ts must re-export the canonical shared ApiError class');
   assert.equal(typeof ApiError.fromResponse, 'function');
 
-  const structuredErr = ApiError.fromResponse(
-    {
-      error: {
-        message: 'No spoken dialogue found in message (only actions/silent notes)',
-        code: 400,
-        field: 'text',
-      },
-    },
-    400,
-    'Voice synthesis failed'
-  );
-  assert.ok(structuredErr instanceof ApiError);
-  assert.equal(structuredErr.message, 'No spoken dialogue found in message (only actions/silent notes)');
-  assert.equal(structuredErr.status, 400);
-  assert.equal(structuredErr.code, 400);
-  assert.equal(structuredErr.field, 'text');
-
-  const stringErr = ApiError.fromResponse({ error: 'Rate limit exceeded' }, 429, 'Voice synthesis failed');
-  assert.equal(stringErr.message, 'Rate limit exceeded');
-  assert.equal(stringErr.status, 429);
-
-  const voiceClient = new UniverseClient({
-    baseUrl: 'http://127.0.0.1:3000',
-    getToken: () => 'test-token',
+  const client400 = new UniverseClient({
+    baseUrl: 'http://localhost:3000',
+    getToken: () => 'jwt_voice_test',
     fetchImpl: async () => ({
       ok: false,
       status: 400,
+      headers: { get: () => 'application/json' },
       json: async () => ({
         error: {
           message: 'No spoken dialogue found in message (only actions/silent notes)',
@@ -302,9 +301,9 @@ test('VOICE-01: ApiError.fromResponse and ApiClient.synthesizeMessageVoice extra
   });
 
   await assert.rejects(
-    () => voiceClient.synthesizeMessageVoice({ sessionId: 'sess-1', messageId: 'msg-1' }),
+    () => client400.synthesizeMessageVoice({ sessionId: 'sess_1', messageId: 'msg_1' }),
     (err) => {
-      assert.ok(err instanceof ApiError, 'Error thrown by UniverseClient.synthesizeMessageVoice must satisfy instanceof frontend ApiError');
+      assert.ok(err instanceof ApiError, 'HTTP 400 voice error must match instanceof ApiError from types/api.ts');
       assert.equal(err.status, 400);
       assert.equal(err.code, 400);
       assert.equal(err.field, 'text');
@@ -313,16 +312,45 @@ test('VOICE-01: ApiError.fromResponse and ApiClient.synthesizeMessageVoice extra
     }
   );
 
+  const client429 = new UniverseClient({
+    baseUrl: 'http://localhost:3000',
+    getToken: () => 'jwt_voice_test',
+    fetchImpl: async () => ({
+      ok: false,
+      status: 429,
+      headers: { get: () => 'application/json' },
+      json: async () => ({
+        error: {
+          message: 'Rate limit exceeded',
+          code: 429,
+          field: 'voice',
+        },
+      }),
+    }),
+  });
+
+  await assert.rejects(
+    () => client429.synthesizeMessageVoice({ sessionId: 'sess_1', messageId: 'msg_2' }),
+    (err) => {
+      assert.ok(err instanceof ApiError, 'HTTP 429 voice error must match instanceof ApiError from types/api.ts');
+      assert.equal(err.status, 429);
+      assert.equal(err.code, 429);
+      assert.equal(err.field, 'voice');
+      assert.equal(err.message, 'Rate limit exceeded');
+      return true;
+    }
+  );
+
   const networkFailClient = new UniverseClient({
-    baseUrl: 'http://127.0.0.1:3000',
-    getToken: () => 'test-token',
+    baseUrl: 'http://localhost:3000',
+    getToken: () => 'jwt_voice_test',
     fetchImpl: async () => {
       throw new TypeError('Failed to fetch');
     },
   });
 
   await assert.rejects(
-    () => networkFailClient.synthesizeMessageVoice({ sessionId: 'sess-1', messageId: 'msg-1' }),
+    () => networkFailClient.synthesizeMessageVoice({ sessionId: 'sess_1', messageId: 'msg_3' }),
     (err) => {
       assert.equal(err instanceof ApiError, false);
       const wrapped = ApiError.fromResponse(err, 500, 'Voice synthesis failed');
@@ -332,13 +360,6 @@ test('VOICE-01: ApiError.fromResponse and ApiClient.synthesizeMessageVoice extra
       return true;
     }
   );
-
-  const apiSrc = readFileSync(
-    path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../lib/api.ts'),
-    'utf8'
-  );
-  assert.match(apiSrc, /if \(err instanceof ApiError\) throw err;/, 'ApiClient.synthesizeMessageVoice must rethrow ApiError instances');
-  assert.match(apiSrc, /ApiError\.fromResponse\(/, 'ApiClient.synthesizeMessageVoice must construct fallback errors via ApiError.fromResponse');
 });
 
 test('VOICE-02: CharacterStudio renders VoicePickerModal and ChatView autoTTS forwards messageId & variantIndex', async () => {
@@ -389,3 +410,33 @@ test('SharedClientCore: 14-day cookie TTL, VOICE-04 sanitizeTextForSpeech, and C
   assert.match(chatViewSrc, /setActiveSessionForCharacter\(/);
   assert.match(chatViewSrc, /ChatSessionModel/);
 });
+
+test('A11Y-01: FormField primitive wires useId/htmlFor/hint and ESLint enables jsx-a11y label guardrails', async () => {
+  const { readFileSync } = await import('node:fs');
+  const path = await import('node:path');
+  const { fileURLToPath } = await import('node:url');
+  const baseDir = path.dirname(fileURLToPath(import.meta.url));
+
+  const formFieldSrc = readFileSync(
+    path.resolve(baseDir, '../../components/ui/form-field.tsx'),
+    'utf8'
+  );
+  assert.match(formFieldSrc, /useId\(\)/, 'FormField must use React useId() for SSR-safe unique IDs');
+  assert.match(formFieldSrc, /htmlFor=\{controlId\}/, 'FormField must associate <label> via htmlFor');
+  assert.match(formFieldSrc, /srOnlyLabel/, 'FormField must support srOnlyLabel');
+  assert.match(formFieldSrc, /labelExtra/, 'FormField must support labelExtra');
+  assert.match(formFieldSrc, /describedBy:\s*hintId/, 'FormField must wire hint via describedBy');
+
+  const eslintCfg = JSON.parse(
+    readFileSync(path.resolve(baseDir, '../../.eslintrc.json'), 'utf8')
+  );
+  assert.ok(
+    eslintCfg.rules?.['jsx-a11y/label-has-associated-control'],
+    '.eslintrc.json must enable jsx-a11y/label-has-associated-control'
+  );
+  assert.ok(
+    eslintCfg.rules?.['jsx-a11y/control-has-associated-label'],
+    '.eslintrc.json must enable jsx-a11y/control-has-associated-label'
+  );
+});
+
