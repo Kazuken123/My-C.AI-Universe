@@ -1,5 +1,7 @@
 /** A full-width, dependency-free multiscale WebGL cosmos shared by both frontends. */
 
+import { getMotionController } from './motion-preference.js';
+
   const vertexSource = `
     attribute vec3 aPosition;
     attribute vec4 aCenter;
@@ -515,7 +517,9 @@
     function resetSampleWindow() {
       sampleStart = samples = slowSamples = lastDraw = 0;
     }
-    const sceneIsActive = () => visible && !document.hidden;
+    const motion = getMotionController(env);
+    const isMotionPaused = () => motion.isPaused() || document.documentElement?.dataset?.orbitMotion === 'paused';
+    const sceneIsActive = () => visible && !document.hidden && !isMotionPaused();
     const canAnimate = () => !disposed && !lost && sceneIsActive() && !posterOnly;
 
     function release() {
@@ -734,9 +738,21 @@
       sync();
     }
 
+    const unsubscribeMotion = motion.subscribe(() => sync());
     fallbackVideo?.addEventListener('playing', () => { fallbackVideo.dataset.ready = ''; }, { signal });
     fallbackVideo?.addEventListener('error', () => { delete fallbackVideo.dataset.ready; }, { signal });
-    window.matchMedia?.('(max-width: 768px)').addEventListener?.('change', syncFallback, { signal });
+    const narrowMedia = window.matchMedia?.('(max-width: 768px)');
+    let removeNarrowListener = () => {};
+    if (narrowMedia) {
+      if (typeof narrowMedia.addEventListener === 'function') {
+        narrowMedia.addEventListener('change', syncFallback, { signal });
+      } else if (typeof narrowMedia.addListener === 'function') {
+        narrowMedia.addListener(syncFallback);
+        removeNarrowListener = () => {
+          if (typeof narrowMedia.removeListener === 'function') narrowMedia.removeListener(syncFallback);
+        };
+      }
+    }
     const sizeObserver = canvas ? new ResizeObserver(resize) : null;
     sizeObserver?.observe(host);
     const viewObserver = 'IntersectionObserver' in window ? new IntersectionObserver(entries => {
@@ -779,6 +795,8 @@
     const destroy = () => {
       mountedHosts.delete(host);
       disposed = true;
+      unsubscribeMotion();
+      removeNarrowListener();
       if (fallbackVideo && !fallbackVideo.paused) fallbackVideo.pause();
       cancelAnimationFrame(frame);
       controller.abort();

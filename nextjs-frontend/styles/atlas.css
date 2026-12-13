@@ -14,6 +14,16 @@
   animation: atlas-breathe 1.7s ease-in-out infinite alternate;
 }
 @keyframes atlas-breathe { to { opacity: .52; } }
+[data-orbit-motion="paused"] .atlas-skeleton {
+  animation: none;
+  animation-play-state: paused;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-orbit-motion="running"]) .atlas-skeleton {
+    animation: none;
+    animation-play-state: paused;
+  }
+}
 .atlas-workspace :is(.view-title, h1), .atlas-account h1,
 .auth-card-title, .admin-title-wrap h1 {
   font: 400 clamp(2.15rem,4vw,3.9rem)/1.06 var(--font-serif, Georgia, serif);
@@ -601,39 +611,123 @@
 
 .sidebar .sidebar-footer-controls {
   display: flex;
-  align-items: center;
+  align-items: stretch;
   justify-content: space-between;
   gap: 6px;
 }
 
-.sidebar-settings-link {
-  width: 100%;
-  justify-content: flex-start;
-  background: rgba(255, 255, 255, 0.025);
+.sidebar-settings-link,
+.sidebar-motion-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 10px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  white-space: nowrap;
+  border-radius: 9px;
+  color: rgba(255, 255, 255, 0.78);
+  background: rgba(255, 255, 255, 0.035);
   border: 1px solid var(--border-hairline);
   cursor: pointer;
   font-family: var(--font-sans);
+  transition: color 0.18s ease, background-color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
 }
 
-.sidebar-settings-link:hover {
-  background: rgba(255, 255, 255, 0.08);
-  border-color: rgba(255, 255, 255, 0.2);
+.sidebar-settings-link {
+  flex: 0 1 auto;
+  width: auto;
+  justify-content: flex-start;
+}
+
+.sidebar-motion-toggle {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.sidebar-settings-link:hover,
+.sidebar-motion-toggle:hover {
+  background: rgba(255, 255, 255, 0.09);
+  border-color: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+
+.sidebar-motion-toggle[aria-pressed="true"],
+.mobile-motion-btn[aria-pressed="true"],
+.auth-motion-toggle[aria-pressed="true"] {
+  background: linear-gradient(180deg, rgba(129, 140, 248, 0.26) 0%, rgba(99, 102, 241, 0.18) 100%);
+  border-color: rgba(165, 180, 252, 0.65);
+  color: #eef2ff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 0 16px rgba(129, 140, 248, 0.22);
+}
+
+.sidebar-settings-link:focus-visible,
+.sidebar-motion-toggle:focus-visible,
+.mobile-motion-btn:focus-visible,
+.auth-motion-toggle:focus-visible {
+  outline: 2px solid #c7d2fe;
+  outline-offset: 2px;
+}
+
+.mobile-motion-btn {
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 10px;
+  color: rgba(255, 255, 255, 0.86);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--border-hairline);
+}
+
+.auth-motion-toggle {
+  position: fixed;
+  top: 16px;
+  right: 16px;
+  z-index: 40;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 14px;
+  border-radius: 10px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  font-family: var(--font-sans);
+  color: rgba(255, 255, 255, 0.88);
+  background: rgba(12, 16, 32, 0.78);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  cursor: pointer;
+  transition: color 0.18s ease, background-color 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.auth-motion-toggle:hover {
+  background: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.3);
   color: #ffffff;
 }
 
 .sidebar.collapsed .sidebar-storylines-search,
 .sidebar.collapsed .sidebar-section-all-link,
-.sidebar.collapsed .sidebar-settings-link span {
+.sidebar.collapsed .sidebar-settings-link span,
+.sidebar.collapsed .sidebar-motion-toggle span {
   display: none !important;
 }
 
-.sidebar.collapsed .sidebar-settings-link {
+.sidebar.collapsed .sidebar-settings-link,
+.sidebar.collapsed .sidebar-motion-toggle {
   width: 38px;
   height: 38px;
+  min-height: 38px;
   padding: 0;
   margin: 0 auto;
   justify-content: center;
   border-radius: 10px;
+  flex: 0 0 auto;
 }
 
 .sidebar.collapsed .nav-item {

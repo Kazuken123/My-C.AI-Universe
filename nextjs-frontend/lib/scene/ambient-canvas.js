@@ -4,6 +4,8 @@
  * - Higgsfield: Dynamic traveling starfield, undulating chromatic aurora waves & shooting stars
  */
 
+import { getMotionController } from './motion-preference.js';
+
 export class AmbientMotionCanvas {
   constructor() {
     this.canvas = null;
@@ -18,6 +20,7 @@ export class AmbientMotionCanvas {
     this.reducedMotion = false;
     this.controller = null;
     this.destroyed = false;
+    this._unsubscribeMotion = null;
 
     // Simulation states
     this.stars = [];
@@ -26,14 +29,42 @@ export class AmbientMotionCanvas {
     this.auroraPhase = 0;
   }
 
+  #bindMotionSubscription() {
+    if (this._unsubscribeMotion) return;
+    const motion = getMotionController();
+    this._unsubscribeMotion = motion.subscribe((state) => {
+      if (this.destroyed) return;
+      this.setPaused(state.paused);
+    });
+  }
+
+  setPaused(paused) {
+    if (this.destroyed) return;
+    this.reducedMotion = Boolean(paused);
+    if (this.reducedMotion) {
+      this.pause();
+      this.renderStaticFrame();
+    } else {
+      this.resume();
+    }
+  }
+
+  renderStaticFrame() {
+    if (this.destroyed || !this.ctx || !this.canvas) return;
+    if (!this.stars.length) this.#initParticles();
+    this.shootingStars = [];
+    this.#render(0, 0);
+  }
+
   // Compatibility for callers that toggle or force-start ambient motion.
-  toggleMotion() { this.forceStart(); return true; }
+  toggleMotion() {
+    const paused = getMotionController().toggle();
+    return !paused;
+  }
 
   forceStart() {
     if (this.destroyed) return;
-    this.reducedMotion = false;
-    try { localStorage.removeItem('ambient_motion_disabled'); } catch {}
-    this.resume();
+    getMotionController().setPaused(false, { persist: true });
   }
 
   #initDom(signal) {
@@ -300,9 +331,6 @@ export class AmbientMotionCanvas {
       this.controller = null;
     }
     this.destroyed = false;
-    // Keep ambient motion active in browser even when OS animations are turned off.
-    this.reducedMotion = false;
-    try { localStorage.removeItem('ambient_motion_disabled'); } catch {}
 
     this.controller = typeof AbortController === 'function' ? new AbortController() : null;
     const signal = this.controller?.signal;
@@ -315,6 +343,9 @@ export class AmbientMotionCanvas {
       if (this.destroyed) return;
       this.#resize();
       this.#initParticles();
+      if (this.reducedMotion) {
+        this.renderStaticFrame();
+      }
     }, signal ? { passive: true, signal } : { passive: true });
 
     document.addEventListener('visibilitychange', () => {
@@ -327,7 +358,9 @@ export class AmbientMotionCanvas {
     }, signal ? { signal } : undefined);
 
     window.ambientCanvas = this;
-    this.resume();
+    this.#bindMotionSubscription();
+    const paused = getMotionController().syncFromEnvironment().paused;
+    this.setPaused(paused);
     return this;
   }
 
@@ -341,6 +374,10 @@ export class AmbientMotionCanvas {
     if (this.animId !== null && typeof cancelAnimationFrame === 'function') {
       cancelAnimationFrame(this.animId);
       this.animId = null;
+    }
+    if (this._unsubscribeMotion) {
+      this._unsubscribeMotion();
+      this._unsubscribeMotion = null;
     }
     if (typeof window !== 'undefined' && window.ambientCanvas === this) {
       delete window.ambientCanvas;

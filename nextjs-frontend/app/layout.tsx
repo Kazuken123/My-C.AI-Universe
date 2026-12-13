@@ -14,6 +14,7 @@ import './story-studio.css';
 import '../public/assets/vendor/phosphor/2.1.1/style.css';
 import { AuthProvider } from '@/context/auth-context';
 import { LiveAnnouncerProvider } from '@/context/live-announcer-context';
+import { MotionPreferenceProvider } from '@/context/motion-preference-context';
 import { AmbientCanvas } from '@/components/layout/ambient-canvas';
 import { ShellLayout } from '@/components/layout/shell-layout';
 import { UniverseRuntime } from '@/components/layout/universe-runtime';
@@ -59,14 +60,16 @@ export default function RootLayout({
         <JsonLd data={buildWebApplicationJsonLd(siteOrigin)} />
       </head>
       <body>
-        <UniverseRuntime />
-        <LiveAnnouncerProvider>
-          <AuthProvider>
-            <AmbientCanvas />
-            <div className="ambient-grain" aria-hidden="true" />
-            <ShellLayout>{children}</ShellLayout>
-          </AuthProvider>
-        </LiveAnnouncerProvider>
+        <MotionPreferenceProvider>
+          <UniverseRuntime />
+          <LiveAnnouncerProvider>
+            <AuthProvider>
+              <AmbientCanvas />
+              <div className="ambient-grain" aria-hidden="true" />
+              <ShellLayout>{children}</ShellLayout>
+            </AuthProvider>
+          </LiveAnnouncerProvider>
+        </MotionPreferenceProvider>
       </body>
     </html>
   );
