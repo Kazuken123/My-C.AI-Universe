@@ -5,6 +5,8 @@
   "main": "server.js",
   "type": "module",
   "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "dev:setup": "node scripts/dev-setup.mjs",
     "start": "node server.js",
     "postinstall": "node scripts/render-postinstall.mjs",
     "build:web": "npm --prefix nextjs-frontend ci && npm --prefix nextjs-frontend run build:app",
