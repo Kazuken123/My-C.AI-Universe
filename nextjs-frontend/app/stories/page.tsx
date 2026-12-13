@@ -1,21 +1,33 @@
-import React, { Suspense } from 'react';
+import React from 'react';
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
-import { StoryCatalog } from '@/components/story/story-catalog';
 import { StoriesRouterEntry } from '@/components/story/stories-router-entry';
 import { storyLobbyHref } from '@/lib/routes';
 import { fetchPublicStoriesServer } from '@/lib/server-catalog';
+import { JsonLd } from '@/components/seo/json-ld';
+import { buildCollectionPageJsonLd, buildPageMetadata } from '@/lib/seo';
 
 export const dynamic = 'force-dynamic';
 
+const STORIES_DESCRIPTION =
+  'Step into interactive fandom and original story worlds with multi-character AI roleplay and branching choices.';
+
 export const metadata: Metadata = {
-  title: 'Story Worlds · My C.AI Universe',
-  description:
-    'Explore Wiki Universes with custom canon overrides and Original Story worlds powered by an autonomous ensemble Story Director.',
+  ...buildPageMetadata({
+    title: 'Interactive Story Worlds',
+    description: STORIES_DESCRIPTION,
+    path: '/stories',
+  }),
   alternates: {
     canonical: '/stories',
   },
 };
+
+const storiesCollectionJsonLd = buildCollectionPageJsonLd({
+  name: 'Interactive Story Worlds · My C.AI Universe',
+  description: STORIES_DESCRIPTION,
+  path: '/stories',
+});
 
 interface StoriesPageProps {
   searchParams?: {
@@ -32,8 +44,9 @@ export default async function StoriesPage({ searchParams }: StoriesPageProps) {
 
   const { items, error } = await fetchPublicStoriesServer();
   return (
-    <Suspense fallback={<StoryCatalog initialStories={items} initialError={error} />}>
+    <>
+      <JsonLd data={storiesCollectionJsonLd} />
       <StoriesRouterEntry initialStories={items} initialError={error} />
-    </Suspense>
+    </>
   );
 }

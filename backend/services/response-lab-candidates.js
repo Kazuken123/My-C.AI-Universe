@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { relationshipService } from './relationship.service.js';
+import { extractAndStripStateTag } from '../core/llm-state-tags.js';
 import { generateCharacterPrompt } from '../ai/prompt/characterPrompt.js';
 
 // Validate the entire provider result before exposing any rateable candidate.
@@ -19,7 +19,7 @@ export function parseLabCandidates(rawReply, { character, provider, model, optio
           paragraph.sentences.length > 3 || paragraph.sentences.some(s => typeof s !== 'string' || !s.trim()))) throw new Error('Incomplete narration');
       const prose = paragraph.kind === 'narration' && arm !== 'character-v1' ? paragraph.sentences.join(' ') : paragraph.content;
       if (typeof prose !== 'string' || prose.length > 5000) throw new Error('Invalid paragraph');
-      const { cleanText } = relationshipService.extractAndStripStateTag(prose);
+      const { cleanText } = extractAndStripStateTag(prose);
       let content = cleanText.replace(/\s*\n\s*/g, ' ').replace(/^\*+|\*+$/g, '').trim();
       if (paragraph.kind === 'dialogue') {
         if (content.startsWith(`${character.name}:`)) content = content.slice(character.name.length + 1).trim();

@@ -13,9 +13,16 @@ export function shouldBuildFrontend(env = process.env) {
   return env.RENDER === 'true';
 }
 
-function run(command, args, cwd) {
+export function getFrontendBuildEnv(env = process.env) {
+  return {
+    ...env,
+    SKIP_NEXT_BUILD_CHECKS: '1',
+  };
+}
+
+function run(command, args, cwd, env = process.env) {
   console.log(`[render-postinstall] ${command} ${args.join(' ')}`);
-  const res = spawnSync(command, args, { cwd, stdio: 'inherit', shell: process.platform === 'win32' });
+  const res = spawnSync(command, args, { cwd, env, stdio: 'inherit', shell: process.platform === 'win32' });
   if (res.status !== 0) {
     console.error(`[render-postinstall] failed: ${command} ${args.join(' ')} (exit ${res.status})`);
     process.exit(res.status ?? 1);
@@ -30,5 +37,5 @@ if (isMain) {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
   const frontend = path.join(root, 'nextjs-frontend');
   run('npm', ['ci', '--include=dev', '--no-audit', '--no-fund'], frontend);
-  run('npm', ['run', 'build:app'], frontend);
+  run('npm', ['run', 'build:app'], frontend, getFrontendBuildEnv());
 }

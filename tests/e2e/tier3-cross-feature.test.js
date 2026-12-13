@@ -14,7 +14,6 @@ export async function runTier3Tests() {
   const testUser = `spec_xfeat_${testSuffix}`;
   const testEmail = `spec_xfeat_${testSuffix}@universe.ai`;
   let token = null;
-  let userId = null;
   let charId = null;
   let sessionId = null;
   let starterPersonaId = null;
@@ -50,7 +49,6 @@ export async function runTier3Tests() {
     });
     assert(regRes.status === 201, 'Registration failed');
     token = regRes.data.token;
-    userId = regRes.data.user.id;
 
     // Verify starter persona in roster
     const personaRes = await apiRequest('/api/personas', { token });

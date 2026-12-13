@@ -1,8 +1,13 @@
 import type { Metadata } from 'next';
+import { buildPageMetadata } from '@/lib/seo';
 
 export const metadata: Metadata = {
-  title: 'Admin Operations Center · My C.AI Universe',
-  description: 'Administrative security, user, character, and system controls for My C.AI Universe.',
+  ...buildPageMetadata({
+    title: 'Admin Console',
+    description: 'Administrative controls and workspace management for My C.AI Universe.',
+    path: '/admin',
+    noIndex: true,
+  }),
   alternates: {
     canonical: '/admin',
   },
