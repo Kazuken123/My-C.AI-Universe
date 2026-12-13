@@ -1,7 +1,6 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createClient } from '@libsql/client';
 
@@ -668,4 +667,208 @@ test('Slice C: ChatSession & ChatMessage Story persistence, findAllLean, findAll
   assert.equal(remainingMemories[0].content, 'Player knocked on dressing room.');
   const remainingEvents = await chatSessionRepository.listStateEvents(storySession.id);
   assert.equal(remainingEvents.some(e => e.position > t1Model.position), false);
+});
+
+test('StoryRepository.deleteStoryMemoriesAfter exclusive mode and transactional rollback of story_memories on rewind', async () => {
+  const { ChatSession, ChatMessage } = await import('../backend/models/ChatSession.js');
+  const { Story } = await import('../backend/models/Story.js');
+  const { storyRepository, chatSessionRepository } = await import('../backend/repositories/index.js');
+
+  await db.prepare(
+    "INSERT OR IGNORE INTO users (id, username, password_hash, display_name, created_at, updated_at) VALUES ('u_sm_tx', 'sm_tx_u', 'h', 'SmTx', 'now', 'now')"
+  ).run();
+
+  const story = await storyRepository.save(new Story({
+    originType: 'original',
+    title: 'Rollback Story',
+    visibility: 'public',
+    ownerUserId: 'u_sm_tx',
+    creator: '@sm_tx_u'
+  }));
+
+  const session = new ChatSession({
+    userId: 'u_sm_tx',
+    characterId: null,
+    mode: 'story',
+    storyId: story.id,
+    title: 'Rollback Session'
+  });
+  const m0 = session.addMessage(new ChatMessage({ role: 'model', content: 'Opening.', createdAt: '2026-12-02T10:00:00.000Z' }));
+  await chatSessionRepository.save(session);
+
+  // Direct test of deleteStoryMemoriesAfter inclusive (>=) vs exclusive (>)
+  await storyRepository.addStoryMemory({ storyId: story.id, sessionId: session.id, kind: 'event', content: 'At T0', createdAt: '2026-12-02T10:00:00.000Z' });
+  await storyRepository.addStoryMemory({ storyId: story.id, sessionId: session.id, kind: 'event', content: 'At T1', createdAt: '2026-12-02T10:00:01.000Z' });
+  await storyRepository.addStoryMemory({ storyId: story.id, sessionId: session.id, kind: 'event', content: 'At T2', createdAt: '2026-12-02T10:00:02.000Z' });
+
+  const deletedExclusive = await storyRepository.deleteStoryMemoriesAfter(session.id, '2026-12-02T10:00:01.000Z', null, { exclusive: true });
+  assert.equal(deletedExclusive, 1);
+  assert.deepEqual(
+    (await storyRepository.getStoryMemories(session.id)).map(m => m.content).sort(),
+    ['At T0', 'At T1']
+  );
+
+  const deletedInclusive = await storyRepository.deleteStoryMemoriesAfter(session.id, '2026-12-02T10:00:01.000Z');
+  assert.equal(deletedInclusive, 1);
+  assert.deepEqual(
+    (await storyRepository.getStoryMemories(session.id)).map(m => m.content),
+    ['At T0']
+  );
+
+  // Rewind fallback (no events/messages at invalidateEventsFrom) uses exclusive '>' so memory at lastKeptMsg.createdAt survives
+  await storyRepository.addStoryMemory({ storyId: story.id, sessionId: session.id, kind: 'event', content: 'After T0', createdAt: '2026-12-02T10:00:05.000Z' });
+
+  // First, verify a failing transaction rolls back the delegated story_memories deletion
+  const loadedFail = await chatSessionRepository.findById(session.id, 'u_sm_tx');
+  await assert.rejects(
+    chatSessionRepository.save(loadedFail, null, { invalidateEventsFrom: 1, events: [{ kind: null, position: 0 }] })
+  );
+  assert.deepEqual(
+    (await storyRepository.getStoryMemories(session.id)).map(m => m.content).sort(),
+    ['After T0', 'At T0']
+  );
+
+  // Next, verify successful rewind fallback deletes only > m0.createdAt and keeps 'At T0'
+  const loadedOk = await chatSessionRepository.findById(session.id, 'u_sm_tx');
+  assert.equal(loadedOk.messages[0].id, m0.id);
+  await chatSessionRepository.save(loadedOk, null, { invalidateEventsFrom: 1 });
+  assert.deepEqual(
+    (await storyRepository.getStoryMemories(session.id)).map(m => m.content),
+    ['At T0']
+  );
+});
+
+test('Slice D: StoryRepository.findAllFiltered SQL search, wildcard escaping, sorting, pagination, malformed JSON & summary projection', async () => {
+  const { Story, StoryCastMember } = await import('../backend/models/Story.js');
+  const { storyRepository } = await import('../backend/repositories/index.js');
+
+  const s1 = new Story({
+    id: 'story_sql_1',
+    originType: 'wiki',
+    title: 'Alpha 100% Real_World\\Chronicle',
+    tagline: 'A crisp tagline with orbital intrigue',
+    worldPremise: 'Deep space syndicate secrets hidden on Station Nine.',
+    worldRules: 'Never break canon rules.',
+    genreTags: ['Sci-Fi', 'Noir_Mystery'],
+    arcs: [{ id: 'a1', title: 'Arc 1' }, { id: 'a2', title: 'Arc 2' }],
+    startingHooks: [{ id: 'h1', title: 'Hook 1' }],
+    canonOverrides: [{ type: 'add_fact', target: 'Station', replacement: 'Destroyed' }],
+    visibility: 'public',
+    interactions: 500,
+    likes: 20,
+    createdAt: '2026-01-01T00:00:00.000Z',
+    updatedAt: '2026-01-01T00:00:00.000Z'
+  });
+  const s1Cast = Array.from({ length: 6 }, (_, idx) => new StoryCastMember({
+    id: `cast_sql_1_${idx}`,
+    storyId: s1.id,
+    name: `Cast Member ${idx}`,
+    roleTier: idx === 0 ? 'lead' : 'supporting',
+    avatar: `https://cdn.example.com/cast_${idx}.png`,
+    personality: `Secret biography ${idx}`,
+    sortOrder: idx
+  }));
+  await storyRepository.saveStoryWithAssets(s1, s1Cast, []);
+
+  const s2 = new Story({
+    id: 'story_sql_2',
+    originType: 'original',
+    title: 'Beta Fantasy Realm',
+    tagline: 'Dragons and forgotten citadels',
+    worldPremise: 'An ancient guild guards the twilight gate.',
+    genreTags: ['Fantasy', 'Adventure'],
+    arcs: [],
+    startingHooks: [{ id: 'h2a', title: 'Hook A' }, { id: 'h2b', title: 'Hook B' }, { id: 'h2c', title: 'Hook C' }],
+    canonOverrides: [],
+    visibility: 'public',
+    interactions: 250,
+    likes: 90,
+    createdAt: '2026-01-03T00:00:00.000Z',
+    updatedAt: '2026-01-03T00:00:00.000Z'
+  });
+  await storyRepository.saveStoryWithAssets(s2, [], []);
+
+  const s3 = new Story({
+    id: 'story_sql_3',
+    originType: 'original',
+    title: 'Gamma Slice of Life',
+    tagline: 'Coffee shop mornings',
+    worldPremise: 'Quiet neighborhood tales.',
+    genreTags: ['Cozy'],
+    visibility: 'public',
+    interactions: 100,
+    likes: 50,
+    createdAt: '2026-01-02T00:00:00.000Z',
+    updatedAt: '2026-01-02T00:00:00.000Z'
+  });
+  await storyRepository.saveStoryWithAssets(s3, [], []);
+
+  // Corrupt JSON columns on s3 to verify json_valid / json_type guards do not throw
+  await db.prepare(`
+    UPDATE stories
+    SET genre_tags_json = '{not-valid-json',
+        arcs_json = '{"not":"an-array"}',
+        starting_hooks_json = 'broken',
+        canon_overrides_json = '123'
+    WHERE id = ?
+  `).run(s3.id);
+
+  // Summary projection & cast preview window (max 4 previews + accurate castCount)
+  const [summary1] = await storyRepository.findAllFiltered({ q: 'syndicate secrets' });
+  assert.ok(summary1);
+  assert.equal(summary1.id, s1.id);
+  assert.equal(summary1.castCount, 6);
+  assert.equal(summary1.arcCount, 2);
+  assert.equal(summary1.hookCount, 1);
+  assert.equal(summary1.canonOverridesCount, 1);
+  assert.equal(summary1.cast.length, 4);
+  assert.deepEqual(summary1.cast.map(c => c.sortOrder), [0, 1, 2, 3]);
+  assert.equal('worldPremise' in summary1, false);
+  assert.equal('worldRules' in summary1, false);
+  assert.equal('arcs' in summary1, false);
+  assert.equal('eventDeck' in summary1, false);
+  assert.equal('startingHooks' in summary1, false);
+  assert.equal('canonOverrides' in summary1, false);
+  assert.equal('personality' in summary1.cast[0], false);
+  assert.equal(summary1.cast[0].name, 'Cast Member 0');
+  assert.equal(summary1.cast[0].roleTier, 'lead');
+
+  // Search across tagline, world_premise, and genre_tags_json
+  assert.deepEqual((await storyRepository.findAllFiltered({ q: 'orbital intrigue' })).map(s => s.id), [s1.id]);
+  assert.deepEqual((await storyRepository.findAllFiltered({ q: 'twilight gate' })).map(s => s.id), [s2.id]);
+  assert.deepEqual((await storyRepository.findAllFiltered({ q: 'noir_mystery' })).map(s => s.id), [s1.id]);
+
+  // Wildcard escaping: %, _, and \ must match literally, not as SQL wildcards
+  assert.deepEqual((await storyRepository.findAllFiltered({ q: '100%' })).map(s => s.id), [s1.id]);
+  assert.deepEqual((await storyRepository.findAllFiltered({ q: 'real_world\\chronicle' })).map(s => s.id), [s1.id]);
+  assert.equal((await storyRepository.findAllFiltered({ q: 'Beta%Realm' })).length, 0);
+  assert.equal((await storyRepository.findAllFiltered({ q: 'Beta_Fantasy' })).length, 0);
+
+  // Malformed JSON row falls back cleanly to ['Roleplay'] and 0 counts
+  const [summary3] = await storyRepository.findAllFiltered({ q: 'Coffee shop mornings' });
+  assert.ok(summary3);
+  assert.equal(summary3.id, s3.id);
+  assert.deepEqual(summary3.genreTags, ['Roleplay']);
+  assert.equal(summary3.arcCount, 0);
+  assert.equal(summary3.hookCount, 0);
+  assert.equal(summary3.canonOverridesCount, 0);
+  assert.equal(summary3.castCount, 0);
+  assert.deepEqual(summary3.cast, []);
+
+  // Sorting & pagination (scoped to our three stories via common creator '@you' and origin/interactions)
+  const byLikes = (await storyRepository.findAllFiltered({ sort: 'likes', limit: 2, offset: 0 }))
+    .filter(s => s.id.startsWith('story_sql_'));
+  assert.equal(byLikes[0].id, s2.id);
+
+  const page1 = await storyRepository.findAllFiltered({ origin: 'original', sort: 'likes', limit: 1, offset: 0 });
+  const page2 = await storyRepository.findAllFiltered({ origin: 'original', sort: 'likes', limit: 1, offset: 1 });
+  assert.equal(page1.length, 1);
+  assert.equal(page2.length, 1);
+  assert.equal(page1[0].id, s2.id);
+  assert.equal(page2[0].id, s3.id);
+
+  // Invalid limit/offset clamping falls back safely to defaults (200 / 0)
+  const clamped = await storyRepository.findAllFiltered({ origin: 'original', limit: -10, offset: -5 });
+  assert.ok(clamped.some(s => s.id === s2.id));
+  assert.ok(clamped.some(s => s.id === s3.id));
 });

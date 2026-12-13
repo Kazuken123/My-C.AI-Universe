@@ -5,10 +5,18 @@ import { config, PROJECT_ROOT } from '../../config/index.js';
 const ALLOWED_MEMORY_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 
 export class MemoryClient {
-  constructor({ execFileImpl = defaultExecFile, spawnImpl = defaultSpawn, fetchImpl = fetch, serviceUrl = null } = {}) {
+  constructor({
+    execFileImpl = defaultExecFile,
+    spawnImpl = defaultSpawn,
+    spawnFn = null,
+    hasPythonRuntimeFn = null,
+    fetchImpl = fetch,
+    serviceUrl = null
+  } = {}) {
     this.pythonProcess = null;
     this._execFile = execFileImpl;
-    this._spawn = spawnImpl;
+    this._spawn = spawnFn || spawnImpl;
+    this._hasPythonRuntimeFn = hasPythonRuntimeFn;
     this._fetch = fetchImpl;
     const configuredUrl = serviceUrl || config.MEMORY_SERVICE_URL || 'http://localhost:5001';
     this.serviceUrl = this.isAllowedServiceUrl(configuredUrl) ? configuredUrl.replace(/\/+$/, '') : 'http://localhost:5001';
@@ -74,6 +82,9 @@ export class MemoryClient {
   }
 
   async #hasPythonRuntime(pythonPath) {
+    if (typeof this._hasPythonRuntimeFn === 'function') {
+      return await this._hasPythonRuntimeFn(pythonPath);
+    }
     return new Promise((resolve) => {
       this._execFile(pythonPath, ['--version'], { timeout: 2500 }, (error) => {
         resolve(!error);
@@ -100,31 +111,54 @@ export class MemoryClient {
     const servicePath = path.join(serviceDir, 'memory_service.py');
 
     return new Promise((resolve) => {
-      this.pythonProcess = this._spawn(pythonPath, [servicePath], {
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        resolve();
+      };
+
+      const proc = this._spawn(pythonPath, [servicePath], {
         cwd: serviceDir,
         stdio: ['ignore', 'pipe', 'pipe']
       });
+      this.pythonProcess = proc;
 
-      this.pythonProcess.stdout.on('data', (data) => {
+      proc.on('error', (err) => {
+        console.error(`[PY-MEMORY ERR] Failed to start Python memory service: ${err?.message ?? String(err)}`);
+        if (this.pythonProcess === proc) {
+          this.pythonProcess = null;
+        }
+        this.isRunning = false;
+        this.lastHealthCheckFailedAt = Date.now();
+        finish();
+      });
+
+      proc.stdout?.on('data', (data) => {
         console.log(`[PY-MEMORY] ${data.toString().trim()}`);
       });
 
-      this.pythonProcess.stderr.on('data', (data) => {
+      proc.stderr?.on('data', (data) => {
         console.error(`[PY-MEMORY ERR] ${data.toString().trim()}`);
       });
 
-      this.pythonProcess.on('close', () => {
+      proc.on('close', () => {
+        if (this.pythonProcess === proc) {
+          this.pythonProcess = null;
+        }
         this.isRunning = false;
       });
 
       this.waitForService(12, 350).then(() => {
+        if (settled || this.pythonProcess !== proc) return;
         this.isRunning = true;
         this.lastHealthCheckFailedAt = 0;
         console.log('[MEMORY] Python embedding service started');
-        resolve();
+        finish();
       }).catch(() => {
+        this.stopService();
         console.log('[MEMORY] Using built-in Node.js semantic memory engine');
-        resolve();
+        finish();
       });
     });
   }
@@ -132,16 +166,26 @@ export class MemoryClient {
   async waitForService(maxAttempts = 12, intervalMs = 350) {
     for (let i = 0; i < maxAttempts; i++) {
       if (await this.checkHealth(true)) return;
-      await new Promise(resolve => setTimeout(resolve, intervalMs));
+      if (i + 1 < maxAttempts) {
+        await new Promise(resolve => {
+          const timer = setTimeout(resolve, intervalMs);
+          timer.unref?.();
+        });
+      }
     }
     throw new Error('Python memory service timeout');
   }
 
   stopService() {
-    if (this.pythonProcess) {
-      this.pythonProcess.kill();
-      this.pythonProcess = null;
-      this.isRunning = false;
+    const proc = this.pythonProcess;
+    this.pythonProcess = null;
+    this.isRunning = false;
+    if (proc) {
+      try {
+        proc.kill();
+      } catch (err) {
+        console.warn(`[MEMORY] Failed to stop Python memory service cleanly: ${err?.message ?? String(err)}`);
+      }
     }
   }
 

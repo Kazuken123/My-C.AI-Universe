@@ -53,8 +53,8 @@ Satoru Gojo: "Throughout heaven and earth, I alone am the honored one. Did you r
   const compiled = compileCharacterSystemPrompt(mockKana);
   assert.match(
     compiled,
-    /80\/20 Natural Distribution Rule|80\/20 Contextual Distribution|Contextual Demeanor Distribution/i,
-    'compileCharacterSystemPrompt must inject the 80/20 Contextual Demeanor Distribution rule'
+    /Contextual Demeanor & Situational Trait Gating|Contextual Demeanor Distribution|Character-Specific Natural Baseline/i,
+    'compileCharacterSystemPrompt must inject the consolidated Contextual Demeanor & Situational Trait Gating rule'
   );
   assert.match(
     compiled,
@@ -135,7 +135,7 @@ Satoru Gojo: "Throughout heaven and earth, I alone am the honored one. Did you r
 
 // 5. Verify Satoru Gojo Goofy/Playful Baseline vs Gated Arrogance
 {
-  const gojoDirective = buildStageEvolutionDirective(
+  buildStageEvolutionDirective(
     { affinity: 20, trust: 25, strain: 0, stage: 'Acquaintance / Comrade', mood: 'Calm' },
     mockGojo,
     'Yuji'

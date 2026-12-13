@@ -25,7 +25,7 @@ function secretMatches(given, expected) {
  * Forwards a Gemini Developer API request to Google from this function's region.
  * Path comes from the `__path` query param (set by the vercel.json rewrite) or the URL path.
  */
-export async function handleRelay(request, { secret, fetchImpl = fetch, upstream = UPSTREAM_ORIGIN } = {}) {
+export async function handleRelay(request, { secret, fetchImpl = fetch, upstream = UPSTREAM_ORIGIN, timeoutMs = 55000 } = {}) {
   if (!secret) return json(500, 'Relay is not configured (RELAY_SECRET missing)');
   if (!secretMatches(request.headers.get('x-relay-secret'), secret)) return json(401, 'Unauthorized');
   if (!ALLOWED_METHODS.has(request.method)) return json(405, 'Method not allowed');
@@ -47,11 +47,24 @@ export async function handleRelay(request, { secret, fetchImpl = fetch, upstream
     if (value) headers.set(name, value);
   }
 
-  const upstreamResponse = await fetchImpl(target, {
-    method: request.method,
-    headers,
-    body: request.method === 'GET' ? undefined : await request.arrayBuffer()
-  });
+  const effectiveTimeoutMs = Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : 55000;
+  const timeoutSignal = AbortSignal.timeout(effectiveTimeoutMs);
+  const signal = request.signal ? AbortSignal.any([request.signal, timeoutSignal]) : timeoutSignal;
+
+  let upstreamResponse;
+  try {
+    upstreamResponse = await fetchImpl(target, {
+      method: request.method,
+      headers,
+      body: request.method === 'GET' ? undefined : await request.arrayBuffer(),
+      signal
+    });
+  } catch (err) {
+    if (timeoutSignal.aborted || (!request.signal?.aborted && err?.name === 'TimeoutError')) {
+      return json(504, 'Upstream request timed out');
+    }
+    return json(502, 'Upstream request failed');
+  }
 
   const responseHeaders = new Headers();
   upstreamResponse.headers.forEach((value, name) => {

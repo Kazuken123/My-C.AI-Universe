@@ -1,6 +1,7 @@
 export function ChatSkeleton() {
   return (
     <div className="atlas-chat-reader atlas-chat-loading" aria-busy="true">
+      <h1 className="atlas-sr-only">Chat</h1>
       <span className="atlas-sr-only" role="status">Opening chat</span>
       <div className="atlas-chat-load-header" aria-hidden="true">
         <span className="atlas-chat-load-avatar atlas-skeleton" />
