@@ -360,12 +360,7 @@ export class ApplicationServer {
     this.app.use(discoveryRoutes);
 
     if (this.staticWebDir && fs.existsSync(this.staticWebDir)) {
-      this.app.use((req, res, next) => {
-        if (req.path.endsWith('.js') || req.path.endsWith('.css') || req.path.endsWith('.html')) {
-          res.setHeader('Cache-Control', 'no-cache, must-revalidate');
-        }
-        next();
-      });
+      const nextStaticDir = path.resolve(this.staticWebDir, '_next', 'static') + path.sep;
 
       // Block internal Next.js static-export _shell placeholder routes before static serving.
       this.app.use((req, res, next) => {
@@ -414,7 +409,22 @@ export class ApplicationServer {
 
       // Directories such as out/stories/ coexist with out/stories.html in a Next export,
       // so directory redirects are disabled and clean URLs are resolved below.
-      this.app.use(express.static(this.staticWebDir, { redirect: false, index: 'index.html' }));
+      this.app.use(express.static(this.staticWebDir, {
+        redirect: false,
+        index: 'index.html',
+        setHeaders: (res, filePath) => {
+          const resolvedFilePath = path.resolve(filePath);
+          if (resolvedFilePath.startsWith(nextStaticDir)) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          } else if (
+            resolvedFilePath.endsWith('.js')
+            || resolvedFilePath.endsWith('.css')
+            || resolvedFilePath.endsWith('.html')
+          ) {
+            res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+          }
+        }
+      }));
 
       const pageAliases = new Map([
         ['/dashboard', '/'],
@@ -650,6 +660,7 @@ export class ApplicationServer {
   #sendNotFound(req, res) {
     const wantsPage = req.method === 'GET' && !req.path.startsWith('/api/') && req.accepts(['html', 'json']) === 'html';
     if (wantsPage && this.notFoundHtml !== null) {
+      res.setHeader('Cache-Control', 'no-cache, must-revalidate');
       return res.status(404).type('html').send(this.notFoundHtml);
     }
     return res.status(404).json({
