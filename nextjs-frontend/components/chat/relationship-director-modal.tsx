@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useId } from 'react';
 import { X, Sliders, Heart, Shield, AlertTriangle, Sparkles, RefreshCw } from 'lucide-react';
 import type { RelationshipMetrics } from '@/types/chat';
 import { DoubleBezel } from '@/components/ui/double-bezel';
+import { ModalDialog } from '@/components/ui/modal-dialog';
 import { RELATIONSHIP_MOODS } from '@/lib/chat-utils';
 import { RELATIONSHIP_STAGE_PRESETS } from '@/lib/character-utils';
 
@@ -30,6 +31,7 @@ export function RelationshipDirectorModal({
   relationshipDynamic,
   onSaveOverride,
 }: RelationshipDirectorModalProps) {
+  const titleId = useId();
   const [affinity, setAffinity] = useState(relationship.affinity ?? 0);
   const [trust, setTrust] = useState(relationship.trust ?? 0);
   const [strain, setStrain] = useState(relationship.strain ?? 0);
@@ -45,8 +47,6 @@ export function RelationshipDirectorModal({
     setStage(relationship.relationshipStage || 'Stranger / Neutral');
     setMood(relationship.relationshipMood || 'Calm');
   }, [isOpen, relationship.affinity, relationship.trust, relationship.strain, relationship.relationshipStage, relationship.relationshipMood]);
-
-  if (!isOpen) return null;
 
   const handleStagePresetSelect = (presetStage: string) => {
     setStage(presetStage);
@@ -74,25 +74,31 @@ export function RelationshipDirectorModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md">
-      <div className="w-full max-w-lg">
-        <DoubleBezel coreClassName="p-6 space-y-5">
-          {/* Header */}
-          <div className="flex items-center justify-between border-b border-border-hairline pb-3">
-            <div className="flex items-center gap-2 text-accent">
-              <Sliders className="h-4 w-4" />
-              <h2 className="font-display text-base font-bold text-text-primary">
-                Relationship Director: {characterName}
-              </h2>
-            </div>
-            <button
-              type="button"
-              onClick={onClose}
-              className="icon-btn h-7 w-7 text-text-muted hover:text-text-primary"
-            >
-              <X className="h-4 w-4" />
-            </button>
+    <ModalDialog
+      isOpen={isOpen}
+      onClose={onClose}
+      variant="modal"
+      labelledBy={titleId}
+      className="w-full max-w-lg"
+    >
+      <DoubleBezel coreClassName="p-6 space-y-5">
+        {/* Header */}
+        <div className="flex items-center justify-between border-b border-border-hairline pb-3">
+          <div className="flex items-center gap-2 text-accent">
+            <Sliders className="h-4 w-4" />
+            <h2 id={titleId} className="font-display text-base font-bold text-text-primary">
+              Relationship Director: {characterName}
+            </h2>
           </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close Relationship Director"
+            className="icon-btn h-7 w-7 text-text-muted hover:text-text-primary"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
 
           {/* Dynamic Rule Banner if present */}
           {relationshipDynamic && (
@@ -242,7 +248,6 @@ export function RelationshipDirectorModal({
             </button>
           </div>
         </DoubleBezel>
-      </div>
-    </div>
+    </ModalDialog>
   );
 }

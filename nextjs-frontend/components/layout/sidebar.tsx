@@ -17,6 +17,9 @@ const SAFE_AVATAR_URL_RE = /^(https?:\/\/|\/(?!\/)|data:image\/(png|jpeg|jpg|web
 
 interface SidebarProps {
   isMobileOpen: boolean;
+  isMobileModal?: boolean;
+  sidebarRef?: React.RefObject<HTMLElement>;
+  closeButtonRef?: React.RefObject<HTMLButtonElement>;
   onMobileClose: () => void;
   isCollapsed: boolean;
   onToggleCollapse: () => void;
@@ -26,6 +29,9 @@ interface SidebarProps {
 
 export function Sidebar({
   isMobileOpen,
+  isMobileModal = false,
+  sidebarRef,
+  closeButtonRef,
   onMobileClose,
   isCollapsed,
   onToggleCollapse,
@@ -88,7 +94,11 @@ export function Sidebar({
   return (
     <>
     <aside
+      ref={sidebarRef}
       className={cn('sidebar', isCollapsed && 'collapsed', isMobileOpen && 'mobile-open')}
+      role={isMobileModal ? 'dialog' : undefined}
+      aria-modal={isMobileModal ? 'true' : undefined}
+      tabIndex={isMobileModal ? -1 : undefined}
       aria-label="Primary Navigation"
       id="primary-navigation"
     >
@@ -119,6 +129,7 @@ export function Sidebar({
               <i className="ph-light ph-sidebar-simple" aria-hidden="true" />
             </button>
             <button
+              ref={closeButtonRef}
               className="icon-btn mobile-sidebar-close"
               id="mobileSidebarClose"
               type="button"

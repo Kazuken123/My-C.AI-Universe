@@ -1,12 +1,13 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Sidebar } from '@/components/layout/sidebar';
 import { SettingsModal } from '@/components/layout/settings-modal';
 import { MotionToggleButton } from '@/components/layout/motion-toggle-button';
 import { useNavigationShortcuts } from '@/hooks/use-navigation-shortcuts';
+import { useModalFocusTrap } from '@/hooks/use-modal-focus-trap';
 import { cn } from '@/lib/utils';
 
 export function ShellLayout({ children }: { children: React.ReactNode }) {
@@ -22,6 +23,16 @@ export function ShellLayout({ children }: { children: React.ReactNode }) {
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [profileVersion, setProfileVersion] = useState(0);
+
+  const skipLinkRef = useRef<HTMLAnchorElement>(null);
+  const mobileHeaderRef = useRef<HTMLElement>(null);
+  const mainWorkspaceRef = useRef<HTMLElement>(null);
+  const mobileBottomNavRef = useRef<HTMLElement>(null);
+  const sidebarRef = useRef<HTMLElement>(null);
+  const mobileSidebarCloseRef = useRef<HTMLButtonElement>(null);
+  const mobileMenuBtnRef = useRef<HTMLButtonElement>(null);
+
+  const isMobileModalActive = !isDesktop && isMobileOpen;
 
   useEffect(() => {
     let savedCollapsed = false;
@@ -54,16 +65,20 @@ export function ShellLayout({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    document.body.classList.toggle('mobile-drawer-locked', isMobileOpen);
-    const escape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setIsMobileOpen(false);
-    };
-    window.addEventListener('keydown', escape);
+    document.body.classList.toggle('mobile-drawer-locked', isMobileModalActive);
     return () => {
       document.body.classList.remove('mobile-drawer-locked');
-      window.removeEventListener('keydown', escape);
     };
-  }, [isMobileOpen]);
+  }, [isMobileModalActive]);
+
+  useModalFocusTrap({
+    isActive: isMobileModalActive,
+    containerRef: sidebarRef,
+    initialFocusRef: mobileSidebarCloseRef,
+    fallbackFocusRef: mobileMenuBtnRef,
+    inertRefs: [skipLinkRef, mobileHeaderRef, mainWorkspaceRef, mobileBottomNavRef],
+    onEscape: () => setIsMobileOpen(false),
+  });
 
   const handleToggleCollapse = () => {
     setIsCollapsed((prev) => {
@@ -100,15 +115,18 @@ export function ShellLayout({ children }: { children: React.ReactNode }) {
 
   return (
     <>
-      <a href="#main-workspace" className="skip-link">Skip to workspace</a>
+      <a ref={skipLinkRef} href="#main-workspace" className="skip-link">Skip to workspace</a>
 
       {/* Top Mobile App Bar */}
-      <header className="mobile-header" aria-label="Mobile Navigation Bar">
+      <header ref={mobileHeaderRef} className="mobile-header" aria-label="Mobile Navigation Bar">
         <button
+          ref={mobileMenuBtnRef}
           className="mobile-menu-btn"
           id="mobileMenuBtn"
           type="button"
           aria-label="Open Navigation Menu"
+          aria-expanded={isMobileOpen}
+          aria-controls="primary-navigation"
           onClick={() => setIsMobileOpen(true)}
         >
           <i className="ph-light ph-list" aria-hidden="true" />
@@ -138,6 +156,9 @@ export function ShellLayout({ children }: { children: React.ReactNode }) {
       <div className="app-shell">
         <Sidebar
           isMobileOpen={isMobileOpen}
+          isMobileModal={isMobileModalActive}
+          sidebarRef={sidebarRef}
+          closeButtonRef={mobileSidebarCloseRef}
           onMobileClose={() => setIsMobileOpen(false)}
           isCollapsed={isCollapsed && isDesktop}
           onToggleCollapse={isDesktop ? handleToggleCollapse : () => setIsMobileOpen(true)}
@@ -145,7 +166,7 @@ export function ShellLayout({ children }: { children: React.ReactNode }) {
           profileVersion={profileVersion}
         />
 
-        <main className="main-workspace" id="main-workspace" tabIndex={-1}>
+        <main ref={mainWorkspaceRef} className="main-workspace" id="main-workspace" tabIndex={-1}>
           {children}
         </main>
       </div>
@@ -165,7 +186,7 @@ export function ShellLayout({ children }: { children: React.ReactNode }) {
       />
 
       {/* Mobile Bottom Navigation Dock */}
-      <nav className="mobile-bottom-nav" aria-label="Mobile Navigation">
+      <nav ref={mobileBottomNavRef} className="mobile-bottom-nav" aria-label="Mobile Navigation">
         <Link href="/" className={cn('mobile-nav-tab', pathname === '/' && 'active')} aria-current={pathname === '/' ? 'page' : undefined} data-page="discover">
           <i className="ph-light ph-compass" aria-hidden="true" />
           <span>Discover</span>
@@ -187,6 +208,8 @@ export function ShellLayout({ children }: { children: React.ReactNode }) {
           className="mobile-nav-tab"
           id="mobileNavMenuBtn"
           aria-label="Menu, open workspace"
+          aria-expanded={isMobileOpen}
+          aria-controls="primary-navigation"
           onClick={() => setIsMobileOpen((prev) => !prev)}
         >
           <i className="ph-light ph-squares-four" aria-hidden="true" />
