@@ -21,7 +21,26 @@ async function processFrame(frame, callbacks, state) {
     return;
   }
 
-  const parsed = JSON.parse(jsonStr);
+  if (jsonStr === '[DONE]') {
+    const alreadyDone = state.receivedDone;
+    state.receivedDone = true;
+    if (!alreadyDone && typeof callbacks?.onDone === 'function') {
+      await callbacks.onDone({ done: true });
+    }
+    return;
+  }
+
+  let parsed;
+  try {
+    parsed = JSON.parse(jsonStr);
+  } catch (parseErr) {
+    console.warn('[SSE] Skipping malformed JSON frame:', parseErr instanceof Error ? parseErr.message : parseErr);
+    return;
+  }
+
+  if (!parsed || typeof parsed !== 'object') {
+    return;
+  }
 
   if (parsed.error) {
     const errMsg = typeof parsed.error === 'string' ? parsed.error : parsed.error.message;

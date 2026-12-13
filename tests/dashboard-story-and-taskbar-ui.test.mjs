@@ -65,7 +65,7 @@ test('Taskbar, switch, search, and Scene spark are glassy black with right-fadin
   assert.doesNotMatch(atlasCss, purpleTokens);
 
   const topSidebarStart = orbitCss.indexOf('[data-theme="higgsfield"] .sidebar { background:');
-  const topSidebarEnd = orbitCss.indexOf(':where(button, a, input', topSidebarStart);
+  const topSidebarEnd = orbitCss.indexOf(':is(button, a, input', topSidebarStart);
   assert.ok(topSidebarStart !== -1 && topSidebarEnd > topSidebarStart);
   assert.doesNotMatch(orbitCss.slice(topSidebarStart, topSidebarEnd), purpleTokens);
 
@@ -126,4 +126,27 @@ test('Characters <-> Stories switch renders sliding glass thumb, exit/enter chor
   assert.match(atlasCss, /@keyframes discoverLeaveToRight/);
   assert.match(atlasCss, /animation-timeline:\s*auto\s*!important;/);
   assert.doesNotMatch(atlasCss, /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[^}]*discover-mode-thumb/s);
+});
+
+test('Ambient motion toggle sits in the display as an icon-only glass orb, never in the sidebar or mobile taskbar', () => {
+  const sidebarTsx = read('nextjs-frontend/components/layout/sidebar.tsx');
+  const shellTsx = read('nextjs-frontend/components/layout/shell-layout.tsx');
+  const toggleTsx = read('nextjs-frontend/components/layout/motion-toggle-button.tsx');
+  const atlasCss = read('nextjs-frontend/styles/atlas.css');
+
+  assert.doesNotMatch(sidebarTsx, /MotionToggleButton/);
+  assert.doesNotMatch(shellTsx, /variant="mobile"|variant="sidebar"/);
+  assert.match(shellTsx, /<MotionToggleButton variant="display" \/>/);
+  assert.match(shellTsx, /<MotionToggleButton variant="auth" \/>/);
+
+  // Icon-only: zero visible word spans, accessible via aria-label / aria-pressed / title
+  assert.doesNotMatch(toggleTsx, /<span>\s*\{label\}\s*<\/span>/);
+  assert.match(toggleTsx, /aria-pressed=\{isPaused\}/);
+  assert.match(toggleTsx, /aria-label=\{label\}/);
+  assert.match(toggleTsx, /className="display-motion-glyph"/);
+
+  // Subtle glassy obsidian display orb, zero purple
+  assert.match(atlasCss, /\.display-motion-toggle\s*\{[^}]*border-radius:\s*9999px;[^}]*backdrop-filter:\s*blur\(/s);
+  assert.match(atlasCss, /\.display-motion-toggle\[aria-pressed="true"\]\s*\{/);
+  assert.doesNotMatch(atlasCss, /rgba\(129,\s*140,\s*248|rgba\(99,\s*102,\s*241|#c7d2fe/i);
 });

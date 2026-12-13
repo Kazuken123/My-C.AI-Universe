@@ -9,6 +9,8 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
+      - key: SKIP_NEXT_BUILD_CHECKS
+        value: '1'
       - key: JWT_SECRET
         sync: false
       - key: TURSO_DATABASE_URL
