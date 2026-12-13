@@ -393,6 +393,10 @@ describe('Chronicle migration, rolling chronicle summarizer, and hybrid memory r
           FOREIGN KEY (story_id) REFERENCES stories(id) ON DELETE CASCADE,
           FOREIGN KEY (session_id) REFERENCES chat_sessions(id) ON DELETE CASCADE
         );
+        CREATE TRIGGER story_memories_delete_session
+          BEFORE DELETE ON chat_sessions BEGIN
+            DELETE FROM story_memories WHERE session_id = OLD.id;
+          END;
         INSERT INTO stories (id, title) VALUES ('st_1', 'Legacy Story');
         INSERT INTO chat_sessions (id, story_id) VALUES ('sess_1', 'st_1');
         INSERT INTO story_memories (id, story_id, session_id, kind, content, created_at)

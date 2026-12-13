@@ -483,8 +483,8 @@ test('StoryChatView isolates ChatSessionModel token emissions so historical Stor
 
   const storyViewMod = loadTsxModule('components/story/story-chat-view.tsx', {
     './multi-speaker-content': multiSpeakerMod,
-    './story-hud': { StoryHud: React.memo(() => null) },
-    './story-slash-bar': { StorySlashBar: React.memo(() => null) },
+    './story-hud': { StoryHud: React.memo(function MockStoryHud() { return null; }) },
+    './story-slash-bar': { StorySlashBar: React.memo(function MockStorySlashBar() { return null; }) },
     './story-drawer': { StoryDrawer: () => null },
   });
   const { StoryMessageRow, StoryStreamingBubble } = storyViewMod;

@@ -36,6 +36,7 @@ export async function applyStoryChronicleMemoryMigration(raw) {
       SELECT id, story_id, session_id, kind, content, created_at FROM story_memories
     `);
 
+    await tx.execute('DROP TRIGGER IF EXISTS story_memories_delete_session');
     await tx.execute('DROP TABLE story_memories');
     await tx.execute('ALTER TABLE story_memories_new RENAME TO story_memories');
     await tx.execute('CREATE INDEX IF NOT EXISTS idx_story_memories_session ON story_memories(session_id, created_at DESC)');
