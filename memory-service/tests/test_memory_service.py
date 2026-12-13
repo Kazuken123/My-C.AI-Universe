@@ -1,9 +1,8 @@
-import contextlib
 import hashlib
 import json
 import os
 from pathlib import Path
-import stat
+import sqlite3
 import sys
 import tempfile
 import threading
@@ -51,14 +50,16 @@ class MemoryServiceTests(unittest.TestCase):
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp_dir.cleanup)
+        self.db_file = os.path.join(self.temp_dir.name, 'memories.sqlite')
         self.memory_file = os.path.join(self.temp_dir.name, 'memories.json')
         self.encoder = FakeEncoder()
 
     def _make_service_and_client(self, memory_file=None, model=None):
         service = memory_service.MemoryService(
-            memory_file=memory_file or self.memory_file,
+            memory_file=memory_file or self.db_file,
             model=self.encoder if model is None else model,
         )
+        self.addCleanup(service.close)
         app = memory_service.create_app(service=service)
         app.config['TESTING'] = True
         return service, app.test_client()
@@ -66,12 +67,13 @@ class MemoryServiceTests(unittest.TestCase):
     def test_import_and_init_are_lazy(self):
         """Importing memory_service and constructing MemoryService must not load SentenceTransformer."""
         self.assertNotIn('sentence_transformers', sys.modules)
-        service = memory_service.MemoryService(memory_file=self.memory_file)
+        service = memory_service.MemoryService(memory_file=self.db_file)
+        self.addCleanup(service.close)
         self.assertIsNone(service.model)
         self.assertEqual(service.get_memories_count(), 0)
 
     def test_multithreaded_add_and_delete_stress(self):
-        """8 concurrent threads adding and deleting memories must lose zero writes and keep valid JSON."""
+        """8 concurrent threads adding and deleting memories must lose zero writes and keep valid SQLite WAL state."""
         service, _ = self._make_service_and_client()
         num_threads = 8
         writes_per_thread = 10
@@ -112,21 +114,20 @@ class MemoryServiceTests(unittest.TestCase):
         expected_count = num_threads * (writes_per_thread - writes_per_thread // 2)
         self.assertEqual(service.get_memories_count(), expected_count)
 
-        # Verify on-disk JSON is valid, compact, and matches in-memory state
-        with open(self.memory_file, 'r', encoding='utf-8') as f:
-            raw = f.read()
-        self.assertNotIn('\n', raw)
-        disk_memories = json.loads(raw)
-        self.assertIsInstance(disk_memories, list)
-        self.assertEqual(len(disk_memories), expected_count)
-        self.assertEqual({m['id'] for m in disk_memories}, set(created_ids))
+        # Verify on-disk SQLite rows match in-memory state with WAL enabled
+        with sqlite3.connect(self.db_file) as conn:
+            journal_mode = conn.execute('PRAGMA journal_mode').fetchone()[0]
+            self.assertEqual(journal_mode.lower(), 'wal')
+            disk_ids = {row[0] for row in conn.execute('SELECT id FROM memories').fetchall()}
+        self.assertEqual(len(disk_ids), expected_count)
+        self.assertEqual(disk_ids, set(created_ids))
 
-    def test_write_failure_rolls_back_and_returns_500_on_readonly_dir(self):
-        """Writing to a read-only directory must return HTTP 500 and roll back self.memories."""
+    def test_write_failure_rolls_back_and_returns_500_on_readonly_db(self):
+        """A SQLite persistence failure must return HTTP 500 and leave self.memories intact."""
         ro_dir = os.path.join(self.temp_dir.name, 'readonly_store')
         os.makedirs(ro_dir, exist_ok=True)
-        ro_file = os.path.join(ro_dir, 'memories.json')
-        service, client = self._make_service_and_client(memory_file=ro_file)
+        ro_db = os.path.join(ro_dir, 'memories.sqlite')
+        service, client = self._make_service_and_client(memory_file=ro_db)
 
         # Seed one memory while writable
         seed_res = client.post(
@@ -140,17 +141,18 @@ class MemoryServiceTests(unittest.TestCase):
         seed_id = seed_res.get_json()['memory_id']
         self.assertEqual(service.get_memories_count(), 1)
 
-        # Make directory read-only (restore permissions in cleanup so TemporaryDirectory can remove it)
-        os.chmod(ro_dir, stat.S_IRUSR | stat.S_IXUSR)
-        self.addCleanup(lambda: os.chmod(ro_dir, stat.S_IRWXU) if os.path.exists(ro_dir) else None)
+        # Simulate a read-only SQLite database error on subsequent writes/deletes
+        class ReadOnlyConnProxy:
+            def __enter__(self):
+                return self
 
-        # When running as root (UID 0), POSIX chmod 0500 may still allow writes; fall back to mocking PermissionError.
-        if hasattr(os, 'geteuid') and os.geteuid() == 0:
-            ctx = mock.patch.object(tempfile, 'NamedTemporaryFile', side_effect=PermissionError('Read-only directory'))
-        else:
-            ctx = contextlib.nullcontext()
+            def __exit__(self, exc_type, exc, tb):
+                return False
 
-        with ctx:
+            def execute(self, *args, **kwargs):
+                raise sqlite3.OperationalError('attempt to write a readonly database')
+
+        with mock.patch.object(service, '_conn', ReadOnlyConnProxy()):
             add_res = client.post(
                 '/memories',
                 json={
@@ -188,7 +190,7 @@ class MemoryServiceTests(unittest.TestCase):
 
     def test_case_insensitive_story_summary_exclusion(self):
         """STORY_SUMMARY (any casing) must be excluded by add, retrieve, and get_all."""
-        # Pre-populate disk with mixed-case story_summary entries and a normal memory
+        # Pre-populate legacy JSON with mixed-case story_summary entries and a normal memory
         normal_emb = self.encoder.encode('Loves stargazing at night').tolist()
         summary_emb = self.encoder.encode('Stargazing summary recap').tolist()
         seed_records = [
@@ -260,8 +262,8 @@ class MemoryServiceTests(unittest.TestCase):
         ret_ids = [m['id'] for m in ret_res.get_json()['memories']]
         self.assertEqual(ret_ids, ['mem-normal'])
 
-    def test_corrupt_and_non_list_memory_files_are_backed_up(self):
-        """Loading {} or invalid JSON must back up the file, start empty, and allow add_memory."""
+    def test_corrupt_and_non_list_legacy_json_is_preserved_untouched(self):
+        """Corrupt or non-list legacy memories.json must stay untouched on disk and start with an empty SQLite table."""
         for label, payload in (
             ('dict_json', '{}'),
             ('non_dict_list', '["not-a-dict"]'),
@@ -270,31 +272,31 @@ class MemoryServiceTests(unittest.TestCase):
             with self.subTest(case=label):
                 case_dir = os.path.join(self.temp_dir.name, label)
                 os.makedirs(case_dir, exist_ok=True)
-                case_file = os.path.join(case_dir, 'memories.json')
-                with open(case_file, 'w', encoding='utf-8') as f:
+                case_json = os.path.join(case_dir, 'memories.json')
+                case_db = os.path.join(case_dir, 'memories.sqlite')
+                with open(case_json, 'w', encoding='utf-8') as f:
                     f.write(payload)
 
-                service, client = self._make_service_and_client(memory_file=case_file)
+                service, client = self._make_service_and_client(memory_file=case_db)
                 self.assertEqual(service.memories, [])
 
-                backups = [
-                    name for name in os.listdir(case_dir)
-                    if name.startswith('memories.json.corrupt.')
-                ]
-                self.assertEqual(len(backups), 1, f"Expected backup file for {label}")
-                with open(os.path.join(case_dir, backups[0]), 'r', encoding='utf-8') as bf:
-                    self.assertEqual(bf.read(), payload)
+                # Original corrupt JSON file must remain untouched and NOT renamed to .migrated
+                self.assertTrue(os.path.exists(case_json))
+                self.assertFalse(os.path.exists(f"{case_json}.migrated"))
+                with open(case_json, 'r', encoding='utf-8') as jf:
+                    self.assertEqual(jf.read(), payload)
 
-                # Adding a new memory must succeed and write a valid list
+                # Adding a new memory must succeed and persist in SQLite without touching memories.json
                 res = client.post(
                     '/memories',
                     json={'content': 'Fresh memory after recovery', 'character_id': 'char-1'},
                 )
                 self.assertEqual(res.status_code, 200)
-                with open(case_file, 'r', encoding='utf-8') as f:
-                    saved = json.load(f)
-                self.assertIsInstance(saved, list)
-                self.assertEqual(len(saved), 1)
+                with sqlite3.connect(case_db) as conn:
+                    count = conn.execute('SELECT COUNT(*) FROM memories').fetchone()[0]
+                self.assertEqual(count, 1)
+                with open(case_json, 'r', encoding='utf-8') as jf:
+                    self.assertEqual(jf.read(), payload)
 
     def test_session_isolation_and_route_validation(self):
         """Session boundaries must isolate per-session memories while sharing global (None) lore."""
