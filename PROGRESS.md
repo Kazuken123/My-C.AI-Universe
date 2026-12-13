@@ -1,5 +1,18 @@
 # 📈 Project Progress & Architecture Log — My C.AI Universe
 
+## 2026-12-13 - Google OAuth Client/Server Split-Brain Fix (`503 Social authentication failed` on Render)
+
+- **Root Cause Diagnosis (`https://my-c-ai-universe.onrender.com/auth`)**:
+  - Live HTTP and browser diagnostics confirmed `GET /api/auth/config` returned `{"googleClientId":""}` on Render while `shared/client/google-auth.js` fell back to `DEFAULT_GOOGLE_CLIENT_ID` (`254873060516-vtieqsbihjcle1lqgpqfp3u5lpgocf7g.apps.googleusercontent.com`), causing the browser to obtain a valid Google OAuth token and `POST /api/auth/social`.
+  - After PR `#29` (`5fb546e7`, merged in `f08c3468`) tightened `backend/services/auth/oauth.helper.js` to fail closed with `ServiceUnavailableError (503)` when `config.GOOGLE_CLIENT_ID` is empty, deployments without an explicit `GOOGLE_CLIENT_ID` host env var rejected every Google sign-in attempt with `503 {"error":{"message":"Social authentication failed","code":503}}`.
+- **Fixes Implemented (`shared/domain/oauth-config.{js,d.ts}`, `shared/domain/index.{js,d.ts}`, `shared/client/google-auth.js`, `backend/config/index.js`, `.env.example`, `tests/google-auth.test.mjs`)**:
+  - Promoted `DEFAULT_GOOGLE_CLIENT_ID` and `resolveBackendGoogleClientId(env)` into `shared/domain/oauth-config.js` as a single source of truth shared by `backend/config` and `shared/client` (respecting `check-architecture.mjs` layer rules).
+  - Aligned `config.GOOGLE_CLIENT_ID` in `backend/config/index.js` to use `resolveBackendGoogleClientId(process.env)`: honors explicit `GOOGLE_CLIENT_ID` overrides, supports explicit fail-closed opt-out (`disabled` | `off` | `false` | `none`), keeps `NODE_ENV=test` blank for hermetic test isolation (`oauth-audience-enforcement.test.mjs`), and falls back to `DEFAULT_GOOGLE_CLIENT_ID` in production/development so strict server-side `aud`/`azp` audience pinning stays active without client/server split-brain.
+  - Resolved leftover merge conflict markers in `.env.example` and documented `GOOGLE_CLIENT_ID` fallback/opt-out behavior.
+- **Verification**:
+  - Added Red -> Green regression test #5 in `tests/google-auth.test.mjs` (`5/5` passed) alongside `oauth-audience-enforcement.test.mjs` (`4/4`), `google-auth-client.unit.test.mjs` (`10/10`), and `auth-modularization.test.mjs` (`6/6`).
+  - Verified `npm run check` (`314` JS files, `315` modules / `877` edges, `0` new violations), `npm run lint` (`0` errors), full root `npm test` (`115/115` after removing local `nextjs-frontend/out/`), and `nextjs-frontend` unit tests (`76/76`), `tsc --noEmit` (`0` errors), `next lint` (`0` warnings/errors), and `build:app` (`22/22` static pages).
+
 ## 2026-12-13 - Display-Mounted Icon-Only Ambient Motion Control
 
 - **Root Cause & UX Improvement**:
