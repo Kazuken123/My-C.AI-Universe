@@ -5,6 +5,7 @@ import { Camera, Upload, RotateCw, RotateCcw, ZoomIn, ZoomOut, X, Check, Image a
 import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { DoubleBezel } from '@/components/ui/double-bezel';
+import { StatusBanner } from '@/components/ui/status-banner';
 
 export interface AvatarUploaderProps {
   currentAvatar: string;
@@ -386,9 +387,13 @@ export function AvatarUploader({
 
               {/* Error notice */}
               {uploadError && (
-                <div className="rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-200">
+                <StatusBanner
+                  variant="error"
+                  unstyled
+                  className="rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-200"
+                >
                   {uploadError}
-                </div>
+                </StatusBanner>
               )}
 
               {/* Dropzone (shown when no image loaded) */}

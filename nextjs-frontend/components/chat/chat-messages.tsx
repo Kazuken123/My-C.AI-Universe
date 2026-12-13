@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useRef, useLayoutEffect, useState, useCallback, useSyncExternalStore } from 'react';
+import React, { useEffect, useRef, useLayoutEffect, useState, useCallback, useSyncExternalStore } from 'react';
 import {
   Pin,
   Edit3,
@@ -17,8 +17,28 @@ import { resolveAvatarUrl } from '@/lib/character-utils';
 import { getInitials, stripStreamingRelState } from '@/lib/chat-utils';
 import type { StreamingBufferStore } from '@/lib/streaming-buffer-store';
 import { resolveCharacterExpressionAvatar } from '../../../shared/domain/character-expressions.js';
+import { useLiveAnnouncer } from '@/context/live-announcer-context';
 import { cn } from '@/lib/utils';
 import { AccentButton } from '@/components/ui/accent-button';
+
+function getLatestAssistantReply(messages: ChatMessage[]) {
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const msg = messages[i];
+    if (msg.role === 'user') continue;
+    const variants = msg.variants || [];
+    const variantIndex = msg.selectedVariantIndex ?? 0;
+    const rawText =
+      variants.length > 0 && variants[variantIndex]?.text
+        ? variants[variantIndex].text
+        : msg.content;
+    const cleanText = stripStreamingRelState(rawText || '').trim();
+    return {
+      signature: `${msg.id}:${variantIndex}:${cleanText}`,
+      text: cleanText,
+    };
+  }
+  return null;
+}
 
 export interface ChatMessagesProps {
   character: Character;
@@ -280,6 +300,7 @@ export const ChatMessageRow = React.memo(function ChatMessageRow({
               onClick={() => onSelectVariant(msg.id, variantIndex - 1)}
               className="icon-btn h-5 w-5 disabled:opacity-30"
               title="Previous Take"
+              aria-label="Previous take"
             >
               <ChevronLeft className="h-3 w-3" />
             </button>
@@ -292,6 +313,7 @@ export const ChatMessageRow = React.memo(function ChatMessageRow({
               onClick={() => onSelectVariant(msg.id, variantIndex + 1)}
               className="icon-btn h-5 w-5 disabled:opacity-30"
               title="Next Take"
+              aria-label="Next take"
             >
               <ChevronRight className="h-3 w-3" />
             </button>
@@ -453,6 +475,25 @@ export function ChatMessages({
   const editTextRef = useRef(editText);
   editTextRef.current = editText;
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
+  const { announce } = useLiveAnnouncer();
+  const wasStreamingRef = useRef(isStreaming);
+  const streamStartSignatureRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!wasStreamingRef.current && isStreaming) {
+      streamStartSignatureRef.current = getLatestAssistantReply(messages)?.signature ?? null;
+      announce(`${character.name} is replying...`, 'polite');
+    } else if (wasStreamingRef.current && !isStreaming) {
+      const latestReply = getLatestAssistantReply(messages);
+      if (latestReply && latestReply.signature !== streamStartSignatureRef.current && latestReply.text) {
+        announce(`${character.name}: ${latestReply.text}`, 'polite');
+      }
+      streamStartSignatureRef.current = null;
+    }
+    wasStreamingRef.current = isStreaming;
+  }, [isStreaming, messages, character.name, announce]);
 
   useLayoutEffect(() => {
     const container = containerRef.current;
@@ -492,8 +533,19 @@ export function ChatMessages({
   const handleCopy = useCallback((id: string, text: string) => {
     navigator.clipboard?.writeText(text);
     setCopiedId(id);
+    announce('Message copied to clipboard', 'polite');
     setTimeout(() => setCopiedId(null), 1500);
-  }, []);
+  }, [announce]);
+
+  const handleSelectVariant = useCallback((msgId: string, nextIndex: number) => {
+    const target = messagesRef.current.find((m) => m.id === msgId);
+    const totalVariants = target?.variants?.length ?? 0;
+    if (totalVariants > 0 && (nextIndex < 0 || nextIndex >= totalVariants)) return;
+    onSelectVariant(msgId, nextIndex);
+    if (totalVariants > 0) {
+      announce(`Take ${nextIndex + 1} of ${totalVariants}`, 'polite');
+    }
+  }, [onSelectVariant, announce]);
 
   const handleStartEdit = useCallback((msg: ChatMessage) => {
     setEditingId(msg.id);
@@ -568,7 +620,7 @@ export function ChatMessages({
             onCancelEdit={handleCancelEdit}
             onSaveEdit={handleSaveEdit}
             onCopy={handleCopy}
-            onSelectVariant={onSelectVariant}
+            onSelectVariant={handleSelectVariant}
             onRegenerate={onRegenerate}
             onPinMessage={onPinMessage}
             onRewindMessage={onRewindMessage}

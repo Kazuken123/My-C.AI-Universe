@@ -29,12 +29,14 @@ import {
   normalizeReasoningLevel,
   resolveSupportedProvider,
   setActiveSessionForStory,
+  stripStreamingRelState,
   type GlmReasoningLevel,
 } from '@/lib/chat-utils';
 import type { GlmEndpointStatus } from '@/types/api';
 import { ChatSessionModel } from '../../../shared/client/chat-session-model.js';
 import { storyChatHref, storyLobbyHref } from '@/lib/routes';
 import { useAuth } from '@/context/auth-context';
+import { useLiveAnnouncer } from '@/context/live-announcer-context';
 import { StoryHud } from './story-hud';
 import { MultiSpeakerContent } from './multi-speaker-content';
 import { StorySlashBar } from './story-slash-bar';
@@ -249,6 +251,7 @@ export const StoryMessageRow = React.memo(function StoryMessageRow({
             <button
               type="button"
               onClick={() => onCopy(msg.id, displayText)}
+              aria-label="Copy message"
               className="hover:text-text-primary flex items-center gap-1"
             >
               {isCopied ? <Check className="h-3 w-3 text-success" /> : <Copy className="h-3 w-3" />}
@@ -323,8 +326,28 @@ export const StoryStreamingBubble = React.memo(function StoryStreamingBubble({
   );
 });
 
+function getLatestAssistantReply(messages: ChatMessage[]) {
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const msg = messages[i];
+    if (msg.role === 'user') continue;
+    const variants = msg.variants || [];
+    const variantIndex = msg.selectedVariantIndex ?? 0;
+    const rawText =
+      variants.length > 0 && variants[variantIndex]?.text
+        ? variants[variantIndex].text
+        : msg.content;
+    const cleanText = stripStreamingRelState(rawText || '').trim();
+    return {
+      signature: `${msg.id}:${variantIndex}:${cleanText}`,
+      text: cleanText,
+    };
+  }
+  return null;
+}
+
 export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps) {
   const { user, loading: authLoading } = useAuth();
+  const { announce } = useLiveAnnouncer();
   const isAdmin = user?.role === 'admin';
 
   const [story, setStory] = useState<StoryWithLike | null>(null);
@@ -351,9 +374,13 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const sessionRequestRef = useRef(0);
+  const sessionRef = useRef<ChatSession | null>(session);
+  sessionRef.current = session;
   const transcriptRef = useRef<HTMLDivElement | null>(null);
   const keepAtBottomRef = useRef(true);
   const modelRef = useRef<ChatSessionModel<ChatSession, unknown, StoryWithLike> | null>(null);
+  const wasStreamingRef = useRef(isStreaming);
+  const streamStartSignatureRef = useRef<string | null>(null);
 
   if (!modelRef.current) {
     modelRef.current = new ChatSessionModel<ChatSession, unknown, StoryWithLike>({
@@ -446,6 +473,22 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
       el.scrollTop = el.scrollHeight;
     }
   }, []);
+
+  useEffect(() => {
+    const sessionMessages = Array.isArray(session?.messages) ? session.messages : [];
+    const speakerName = story?.title || 'Story';
+    if (!wasStreamingRef.current && isStreaming) {
+      streamStartSignatureRef.current = getLatestAssistantReply(sessionMessages)?.signature ?? null;
+      announce(`${speakerName} is replying...`, 'polite');
+    } else if (wasStreamingRef.current && !isStreaming) {
+      const latestReply = getLatestAssistantReply(sessionMessages);
+      if (latestReply && latestReply.signature !== streamStartSignatureRef.current && latestReply.text) {
+        announce(`${speakerName}: ${latestReply.text}`, 'polite');
+      }
+      streamStartSignatureRef.current = null;
+    }
+    wasStreamingRef.current = isStreaming;
+  }, [isStreaming, session?.messages, story?.title, announce]);
 
   const initWorkspace = useCallback(async () => {
     const req = ++sessionRequestRef.current;
@@ -546,8 +589,9 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
   const handleCopy = useCallback((id: string, text: string) => {
     navigator.clipboard?.writeText(text);
     setCopiedId(id);
+    announce('Message copied to clipboard', 'polite');
     window.setTimeout(() => setCopiedId(null), 1500);
-  }, []);
+  }, [announce]);
 
   const handleStartEdit = useCallback((msgId: string, initialText: string) => {
     setEditingId(msgId);
@@ -584,8 +628,16 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
   }, [runModelAction]);
 
   const handleSwipeVariant = useCallback((msgId: string, delta: number) => {
+    const target = sessionRef.current?.messages?.find((m) => m.id === msgId);
+    const totalVariants = target?.variants?.length ?? 0;
+    const currentIndex = target?.selectedVariantIndex ?? 0;
+    const nextIndex = currentIndex + delta;
+    if (totalVariants > 1 && (nextIndex < 0 || nextIndex >= totalVariants)) return;
     modelRef.current?.swipeVariant(msgId, delta);
-  }, []);
+    if (totalVariants > 1) {
+      announce(`Take ${nextIndex + 1} of ${totalVariants}`, 'polite');
+    }
+  }, [announce]);
 
   const handleRegenerateVariant = useCallback((msgId: string) => {
     void runModelAction(

@@ -174,6 +174,9 @@ function installDomShim() {
   return doc;
 }
 
+const stableAuthMock = { user: { id: 'u1', displayName: 'Traveler' }, loading: false };
+const stableLiveAnnouncerMock = { announce: () => {}, clear: () => {} };
+
 // ---------------------------------------------------------------------------
 // Transpile TSX components in-memory with lightweight module resolver
 // ---------------------------------------------------------------------------
@@ -264,7 +267,15 @@ function loadTsxModule(relPath, customMocks = {}) {
       return { getErrorMessage, isAbortError, runAsyncAction };
     }
     if (specifier === '@/context/auth-context') {
-      return { useAuth: () => ({ user: { id: 'u1', displayName: 'Traveler' }, loading: false }) };
+      return { useAuth: () => stableAuthMock };
+    }
+    if (specifier === '@/context/live-announcer-context') {
+      return { useLiveAnnouncer: () => stableLiveAnnouncerMock };
+    }
+    if (specifier === '@/components/ui/status-banner') {
+      return {
+        StatusBanner: ({ children, ...rest }) => React.createElement('div', rest, children),
+      };
     }
     return require(specifier);
   };

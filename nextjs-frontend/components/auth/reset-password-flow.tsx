@@ -4,6 +4,8 @@ import React, { useState, useEffect } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { api } from '@/lib/api';
+import { StatusBanner } from '@/components/ui/status-banner';
+import { getFieldA11yProps, getFormErrorId } from '@/lib/form-a11y';
 import { ApiError } from '@/types/api';
 import {
   Send,
@@ -16,6 +18,10 @@ import {
 } from 'lucide-react';
 
 export type ResetStep = 'request' | 'reset' | 'success';
+
+type ResetErrorField = 'email' | 'code' | 'email-code' | 'newPassword' | 'confirmPassword';
+
+const RESET_ERROR_ID = getFormErrorId('reset-password-flow');
 
 export function ResetPasswordFlow() {
   const searchParams = useSearchParams();
@@ -36,6 +42,7 @@ export function ResetPasswordFlow() {
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorField, setErrorField] = useState<ResetErrorField | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [devPreviewCode, setDevPreviewCode] = useState<string | null>(null);
 
@@ -54,16 +61,19 @@ export function ResetPasswordFlow() {
   const handleRequestCode = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setErrorField(null);
     setInfo(null);
 
     const trimmedEmail = email.trim();
     if (!trimmedEmail) {
       setError('Please enter your email address.');
+      setErrorField('email');
       return;
     }
 
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
       setError('Please enter a valid email address.');
+      setErrorField('email');
       return;
     }
 
@@ -87,6 +97,7 @@ export function ResetPasswordFlow() {
       } else {
         setError('Failed to send verification code. Please verify the email address.');
       }
+      setErrorField('email');
     } finally {
       setLoading(false);
     }
@@ -96,6 +107,7 @@ export function ResetPasswordFlow() {
   const handleResetPassword = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setErrorField(null);
     setInfo(null);
 
     const trimmedEmail = email.trim();
@@ -103,21 +115,25 @@ export function ResetPasswordFlow() {
 
     if (!trimmedEmail || !trimmedCode) {
       setError('Please enter both your email and the 6-digit verification code.');
+      setErrorField(!trimmedEmail && !trimmedCode ? 'email-code' : !trimmedEmail ? 'email' : 'code');
       return;
     }
 
     if (!/^\d{6}$/.test(trimmedCode)) {
       setError('Verification code must be exactly 6 digits.');
+      setErrorField('code');
       return;
     }
 
     if (!newPassword || newPassword.length < 6) {
       setError('New password must contain at least 6 characters.');
+      setErrorField('newPassword');
       return;
     }
 
     if (newPassword !== confirmPassword) {
       setError('Passwords do not match. Please verify.');
+      setErrorField('confirmPassword');
       return;
     }
 
@@ -139,6 +155,7 @@ export function ResetPasswordFlow() {
       } else {
         setError('Password reset failed. Please check the code and try again.');
       }
+      setErrorField('code');
     } finally {
       setLoading(false);
     }
@@ -165,24 +182,18 @@ export function ResetPasswordFlow() {
 
       {/* Error Alert */}
       {error && (
-        <div
-          className="flex items-center gap-2.5 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-300 animate-fadeIn"
-          role="alert"
-        >
+        <StatusBanner id={RESET_ERROR_ID} variant="error" className="animate-fadeIn">
           <AlertCircle className="h-4 w-4 shrink-0 text-red-400" />
           <span>{error}</span>
-        </div>
+        </StatusBanner>
       )}
 
       {/* Info Alert */}
       {info && (
-        <div
-          className="flex items-center gap-2.5 rounded-lg border border-accent/30 bg-accent/10 p-3 text-xs text-accent animate-fadeIn"
-          role="status"
-        >
+        <StatusBanner variant="info" className="animate-fadeIn">
           <Mail className="h-4 w-4 shrink-0 text-accent" />
           <span>{info}</span>
-        </div>
+        </StatusBanner>
       )}
 
       {/* Developer Sandbox Preview Banner */}
@@ -212,11 +223,18 @@ export function ResetPasswordFlow() {
               id="req-email"
               type="email"
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              onChange={(e) => {
+                setEmail(e.target.value);
+                if (errorField === 'email' || errorField === 'email-code') setErrorField(null);
+              }}
               placeholder="e.g. pilot@universe.ai"
               required
               autoComplete="email"
               disabled={loading}
+              {...getFieldA11yProps({
+                invalid: Boolean(error && (errorField === 'email' || errorField === 'email-code')),
+                errorId: RESET_ERROR_ID,
+              })}
               className="w-full h-11 px-4 rounded-xl bg-input border border-border-hairline text-text-primary placeholder:text-text-muted/60 text-sm focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft focus:bg-input-focus transition-all duration-200 disabled:opacity-50"
             />
             <span className="text-[10px] text-text-muted">
@@ -248,6 +266,7 @@ export function ResetPasswordFlow() {
               type="button"
               onClick={() => {
                 setError(null);
+                setErrorField(null);
                 setStep('reset');
               }}
               className="text-xs text-text-muted hover:text-text-primary underline transition-colors cursor-pointer"
@@ -275,11 +294,18 @@ export function ResetPasswordFlow() {
               id="reset-email"
               type="email"
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              onChange={(e) => {
+                setEmail(e.target.value);
+                if (errorField === 'email' || errorField === 'email-code') setErrorField(null);
+              }}
               placeholder="e.g. pilot@universe.ai"
               required
               autoComplete="email"
               disabled={loading}
+              {...getFieldA11yProps({
+                invalid: Boolean(error && (errorField === 'email' || errorField === 'email-code')),
+                errorId: RESET_ERROR_ID,
+              })}
               className="w-full h-11 px-4 rounded-xl bg-input border border-border-hairline text-text-primary placeholder:text-text-muted/60 text-sm focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft focus:bg-input-focus transition-all duration-200 disabled:opacity-50"
             />
           </div>
@@ -296,12 +322,19 @@ export function ResetPasswordFlow() {
               id="reset-code"
               type="text"
               value={code}
-              onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              onChange={(e) => {
+                setCode(e.target.value.replace(/\D/g, '').slice(0, 6));
+                if (errorField === 'code' || errorField === 'email-code') setErrorField(null);
+              }}
               placeholder="123456"
               maxLength={6}
               required
               autoComplete="one-time-code"
               disabled={loading}
+              {...getFieldA11yProps({
+                invalid: Boolean(error && (errorField === 'code' || errorField === 'email-code')),
+                errorId: RESET_ERROR_ID,
+              })}
               className="w-full h-12 text-center font-mono font-bold text-lg tracking-[0.35em] rounded-xl bg-input border border-border-hairline text-text-primary placeholder:text-text-muted/40 text-sm focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft focus:bg-input-focus transition-all duration-200 disabled:opacity-50"
             />
             <span className="text-[10px] text-text-muted">
@@ -321,11 +354,18 @@ export function ResetPasswordFlow() {
               id="reset-newpassword"
               type="password"
               value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
+              onChange={(e) => {
+                setNewPassword(e.target.value);
+                if (errorField === 'newPassword') setErrorField(null);
+              }}
               placeholder="Minimum 6 characters"
               required
               autoComplete="new-password"
               disabled={loading}
+              {...getFieldA11yProps({
+                invalid: Boolean(error && errorField === 'newPassword'),
+                errorId: RESET_ERROR_ID,
+              })}
               className="w-full h-11 px-4 rounded-xl bg-input border border-border-hairline text-text-primary placeholder:text-text-muted/60 text-sm focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft focus:bg-input-focus transition-all duration-200 disabled:opacity-50"
             />
           </div>
@@ -342,11 +382,18 @@ export function ResetPasswordFlow() {
               id="reset-confirmpassword"
               type="password"
               value={confirmPassword}
-              onChange={(e) => setConfirmPassword(e.target.value)}
+              onChange={(e) => {
+                setConfirmPassword(e.target.value);
+                if (errorField === 'confirmPassword') setErrorField(null);
+              }}
               placeholder="Re-enter new password"
               required
               autoComplete="new-password"
               disabled={loading}
+              {...getFieldA11yProps({
+                invalid: Boolean(error && errorField === 'confirmPassword'),
+                errorId: RESET_ERROR_ID,
+              })}
               className="w-full h-11 px-4 rounded-xl bg-input border border-border-hairline text-text-primary placeholder:text-text-muted/60 text-sm focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft focus:bg-input-focus transition-all duration-200 disabled:opacity-50"
             />
           </div>
@@ -376,6 +423,7 @@ export function ResetPasswordFlow() {
               type="button"
               onClick={() => {
                 setError(null);
+                setErrorField(null);
                 setStep('request');
               }}
               className="text-xs text-text-muted hover:text-text-primary underline transition-colors cursor-pointer"

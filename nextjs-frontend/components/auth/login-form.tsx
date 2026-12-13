@@ -4,6 +4,8 @@ import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useAuth } from '@/hooks/use-auth';
+import { StatusBanner } from '@/components/ui/status-banner';
+import { getFieldA11yProps, getFormErrorId } from '@/lib/form-a11y';
 import { ApiError } from '@/types/api';
 import { ArrowRight, AlertCircle, Loader2 } from 'lucide-react';
 
@@ -11,6 +13,8 @@ export interface LoginFormProps {
   returnUrl?: string;
   onSwitchToSignUp?: () => void;
 }
+
+const LOGIN_ERROR_ID = getFormErrorId('login-form');
 
 export function LoginForm({ returnUrl = '/', onSwitchToSignUp }: LoginFormProps) {
   const router = useRouter();
@@ -20,19 +24,23 @@ export function LoginForm({ returnUrl = '/', onSwitchToSignUp }: LoginFormProps)
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorField, setErrorField] = useState<'username' | 'password' | 'both' | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setErrorField(null);
 
     const trimmedUsername = username.trim();
     if (!trimmedUsername) {
       setError('Please enter your username.');
+      setErrorField('username');
       return;
     }
 
     if (!password) {
       setError('Please enter your password.');
+      setErrorField('password');
       return;
     }
 
@@ -48,10 +56,13 @@ export function LoginForm({ returnUrl = '/', onSwitchToSignUp }: LoginFormProps)
     } catch (err: unknown) {
       if (err instanceof ApiError) {
         setError(err.message || 'Invalid username or password.');
+        setErrorField(err.field === 'username' || err.field === 'password' ? err.field : 'both');
       } else if (err instanceof Error) {
         setError(err.message);
+        setErrorField('both');
       } else {
         setError('Authentication failed. Please verify your credentials.');
+        setErrorField('both');
       }
     } finally {
       setLoading(false);
@@ -61,13 +72,10 @@ export function LoginForm({ returnUrl = '/', onSwitchToSignUp }: LoginFormProps)
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-4" autoComplete="on">
       {error && (
-        <div
-          className="flex items-center gap-2.5 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-300 animate-fadeIn"
-          role="alert"
-        >
+        <StatusBanner id={LOGIN_ERROR_ID} variant="error" className="animate-fadeIn">
           <AlertCircle className="h-4 w-4 shrink-0 text-red-400" />
           <span>{error}</span>
-        </div>
+        </StatusBanner>
       )}
 
       {/* Username Field */}
@@ -82,11 +90,18 @@ export function LoginForm({ returnUrl = '/', onSwitchToSignUp }: LoginFormProps)
           id="login-username"
           type="text"
           value={username}
-          onChange={(e) => setUsername(e.target.value)}
+          onChange={(e) => {
+            setUsername(e.target.value);
+            if (errorField === 'username' || errorField === 'both') setErrorField(null);
+          }}
           placeholder="e.g. nova_pilot"
           required
           autoComplete="username"
           disabled={loading}
+          {...getFieldA11yProps({
+            invalid: Boolean(error && (errorField === 'username' || errorField === 'both')),
+            errorId: LOGIN_ERROR_ID,
+          })}
           className="w-full h-11 px-4 rounded-xl bg-input border border-border-hairline text-text-primary placeholder:text-text-muted/60 text-sm focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft focus:bg-input-focus transition-all duration-200 disabled:opacity-50"
         />
       </div>
@@ -111,11 +126,18 @@ export function LoginForm({ returnUrl = '/', onSwitchToSignUp }: LoginFormProps)
           id="login-password"
           type="password"
           value={password}
-          onChange={(e) => setPassword(e.target.value)}
+          onChange={(e) => {
+            setPassword(e.target.value);
+            if (errorField === 'password' || errorField === 'both') setErrorField(null);
+          }}
           placeholder="Minimum 6 characters"
           required
           autoComplete="current-password"
           disabled={loading}
+          {...getFieldA11yProps({
+            invalid: Boolean(error && (errorField === 'password' || errorField === 'both')),
+            errorId: LOGIN_ERROR_ID,
+          })}
           className="w-full h-11 px-4 rounded-xl bg-input border border-border-hairline text-text-primary placeholder:text-text-muted/60 text-sm focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft focus:bg-input-focus transition-all duration-200 disabled:opacity-50"
         />
       </div>
