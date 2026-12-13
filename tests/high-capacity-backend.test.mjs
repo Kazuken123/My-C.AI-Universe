@@ -30,6 +30,9 @@ test('CharacterRepository.findAllFiltered performs SQL filtering, sorting, and p
     name: 'Alpha Knight',
     tagline: 'Iron vanguard',
     personality: 'Stoic protector',
+    example_dialogues: 'User: Hold the line.\nAlpha: Never yield.',
+    wiki: 'https://example.com/wiki/alpha',
+    systemPrompt: 'Heavy system prompt for Alpha Knight',
     categories: ['Fantasy', 'Action'],
     interactions: 50,
     likes: 10,
@@ -41,6 +44,9 @@ test('CharacterRepository.findAllFiltered performs SQL filtering, sorting, and p
     name: 'Beta Idol',
     tagline: 'Stage star',
     personality: 'Bright and fierce',
+    example_dialogues: 'User: Encore!\nBeta: Here we go!',
+    wiki: 'https://example.com/wiki/beta',
+    systemPrompt: 'Heavy system prompt for Beta Idol',
     categories: ['Anime', 'Drama'],
     interactions: 200,
     likes: 40,
@@ -52,6 +58,9 @@ test('CharacterRepository.findAllFiltered performs SQL filtering, sorting, and p
     name: 'Gamma Mage',
     tagline: 'Arcane scholar',
     personality: 'Curious and sharp',
+    example_dialogues: 'User: Explain runes.\nGamma: Watch closely.',
+    wiki: 'https://example.com/wiki/gamma',
+    systemPrompt: 'Heavy system prompt for Gamma Mage',
     categories: ['Fantasy'],
     interactions: 120,
     likes: 90,
@@ -70,6 +79,35 @@ test('CharacterRepository.findAllFiltered performs SQL filtering, sorting, and p
   const popularPage = await bound.findAllFiltered({ sort: 'popular', limit: 2, offset: 0 });
   assert.deepEqual(popularPage.map((c) => c.id), ['c_beta', 'c_gamma']);
 
+  // Default findAllFiltered projects summary columns and omits heavy lore/prompt fields
+  const defaultSummary = popularPage[0];
+  assert.equal(defaultSummary.name, 'Beta Idol');
+  assert.equal(defaultSummary.tagline, 'Stage star');
+  assert.deepEqual(defaultSummary.categories, ['Anime', 'Drama']);
+  assert.equal('systemPrompt' in defaultSummary, false);
+  assert.equal('example_dialogues' in defaultSummary, false);
+  assert.equal('wiki' in defaultSummary, false);
+  assert.equal('personality' in defaultSummary, false);
+
+  // Unknown view values fall back to summary projection
+  const unknownViewPage = await bound.findAllFiltered({ sort: 'popular', limit: 1, view: 'unexpected' });
+  assert.equal('systemPrompt' in unknownViewPage[0], false);
+  assert.equal('example_dialogues' in unknownViewPage[0], false);
+  assert.equal('wiki' in unknownViewPage[0], false);
+
+  // Opt-in view='full' hydrates full Character models with prompt and lore fields
+  const fullPage = await bound.findAllFiltered({ sort: 'popular', limit: 1, view: 'full' });
+  assert.equal(fullPage[0].id, 'c_beta');
+  assert.equal(typeof fullPage[0].toJSON, 'function');
+  assert.ok(fullPage[0].systemPrompt.length > 0);
+  assert.equal(fullPage[0].example_dialogues, 'User: Encore!\nBeta: Here we go!');
+  assert.equal(fullPage[0].wiki, 'https://example.com/wiki/beta');
+
+  // Personality search continues to match in SQL WHERE even for summary projection
+  const personalitySearch = await bound.findAllFiltered({ search: 'stoic' });
+  assert.deepEqual(personalitySearch.map((c) => c.id), ['c_alpha']);
+  assert.equal('systemPrompt' in personalitySearch[0], false);
+
   const page2 = await bound.findAllFiltered({ sort: 'popular', limit: 2, offset: 2 });
   assert.deepEqual(page2.map((c) => c.id), ['c_alpha']);
 
@@ -79,6 +117,18 @@ test('CharacterRepository.findAllFiltered performs SQL filtering, sorting, and p
   const fantasySearch = await bound.findAllFiltered({ category: 'Fantasy', search: 'arcane' });
   assert.deepEqual(fantasySearch.map((c) => c.id), ['c_gamma']);
 
+  // findAllSummary returns all summary rows ordered by created_at DESC without heavy blobs
+  const allSummaries = await bound.findAllSummary();
+  assert.deepEqual(allSummaries.map((c) => c.id), ['c_gamma', 'c_beta', 'c_alpha']);
+  assert.equal('systemPrompt' in allSummaries[0], false);
+  assert.equal('example_dialogues' in allSummaries[0], false);
+  assert.equal('wiki' in allSummaries[0], false);
+
+  // Invalid categories_json safely parses to []
+  await db.prepare('UPDATE characters SET categories_json = ? WHERE id = ?').run('{not-valid-json', 'c_alpha');
+  const corruptedSummary = await bound.findAllFiltered({ search: 'Alpha Knight' });
+  assert.deepEqual(corruptedSummary[0].categories, []);
+
   // findSummaryByIds omits heavy prompt/wiki blobs while returning metadata needed by ChatController
   const summaries = await bound.findSummaryByIds(['c_alpha', 'c_gamma']);
   assert.equal(summaries.length, 2);
@@ -86,6 +136,30 @@ test('CharacterRepository.findAllFiltered performs SQL filtering, sorting, and p
   assert.equal(alpha.name, 'Alpha Knight');
   assert.equal(alpha.tagline, 'Iron vanguard');
   assert.equal('system_prompt' in alpha, false);
+  assert.equal('systemPrompt' in alpha, false);
+
+  // CharacterController.getCharacters defaults to summary and supports view=full
+  const { CharacterController } = await import('../backend/controllers/character.controller.js');
+  const charController = new CharacterController(bound, {}, {}, {});
+  let responseBody = null;
+  const mockRes = {
+    status() { return this; },
+    json(payload) { responseBody = payload; return this; }
+  };
+
+  await charController.getCharacters({ query: { sort: 'popular', limit: '1' } }, mockRes);
+  assert.equal(responseBody.length, 1);
+  assert.equal(responseBody[0].id, 'c_beta');
+  assert.equal('systemPrompt' in responseBody[0], false);
+  assert.equal('example_dialogues' in responseBody[0], false);
+  assert.equal('wiki' in responseBody[0], false);
+
+  await charController.getCharacters({ query: { sort: 'popular', limit: '1', view: 'full' } }, mockRes);
+  assert.equal(responseBody.length, 1);
+  assert.equal(responseBody[0].id, 'c_beta');
+  assert.ok(responseBody[0].systemPrompt.length > 0);
+  assert.equal(responseBody[0].example_dialogues, 'User: Encore!\nBeta: Here we go!');
+  assert.equal(responseBody[0].wiki, 'https://example.com/wiki/beta');
 });
 
 test('ChatController.getChatSessions uses findSummaryByIds instead of findAll', async () => {

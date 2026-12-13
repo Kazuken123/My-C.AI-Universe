@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { FormField } from '@/components/ui/form-field';
 import type { StoryDraftState } from './story-studio-types';
 
 export interface StudioPublishColumnProps {
@@ -63,19 +64,21 @@ export function StudioPublishColumn({
             </div>
           </div>
 
-          <div className="form-group" style={{ marginBottom: 0 }}>
-            <label>Visibility</label>
-            <div className="select-wrap">
-              <select
-                className="select-control"
-                value={draft.visibility}
-                onChange={(e) => onVisibilityChange(e.target.value === 'draft' ? 'draft' : 'public')}
-              >
-                <option value="public">Public — Listed in Stories Discover</option>
-                <option value="draft">Draft — Private to you</option>
-              </select>
-            </div>
-          </div>
+          <FormField label="Visibility" variant="studio" style={{ marginBottom: 0 }}>
+            {({ id }) => (
+              <div className="select-wrap">
+                <select
+                  id={id}
+                  className="select-control"
+                  value={draft.visibility}
+                  onChange={(e) => onVisibilityChange(e.target.value === 'draft' ? 'draft' : 'public')}
+                >
+                  <option value="public">Public — Listed in Stories Discover</option>
+                  <option value="draft">Draft — Private to you</option>
+                </select>
+              </div>
+            )}
+          </FormField>
 
           <div style={{ display: 'grid', gap: '8px' }}>
             <button

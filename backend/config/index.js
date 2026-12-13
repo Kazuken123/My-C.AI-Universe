@@ -9,6 +9,72 @@ export const PROJECT_ROOT = path.resolve(__dirname, '..', '..');
 export const DB_DIR = path.join(PROJECT_ROOT, 'backend', 'db');
 
 /**
+ * Documented fast free-tier OpenAI-compatible Cloud OSS host presets.
+ * Each preset exposes a baseUrl, recommended proseModel and jsonModel,
+ * alternative documented free-tier models, and structured response_format capability.
+ */
+export const CLOUD_OSS_PRESETS = Object.freeze({
+  groq: Object.freeze({
+    id: 'groq',
+    label: 'Groq Free Tier',
+    baseUrl: 'https://api.groq.com/openai/v1',
+    proseModel: 'llama-3.3-70b-versatile',
+    proseModels: Object.freeze(['llama-3.3-70b-versatile', 'qwen/qwen3-32b']),
+    jsonModel: 'llama-3.1-8b-instant',
+    jsonModels: Object.freeze(['llama-3.1-8b-instant', 'llama-3.3-70b-versatile']),
+    responseFormat: 'json_object',
+    apiKeyEnv: 'GROQ_API_KEY'
+  }),
+  cerebras: Object.freeze({
+    id: 'cerebras',
+    label: 'Cerebras Free Tier',
+    baseUrl: 'https://api.cerebras.ai/v1',
+    proseModel: 'llama-3.3-70b',
+    proseModels: Object.freeze(['llama-3.3-70b', 'qwen-3-32b']),
+    jsonModel: 'llama-3.3-70b',
+    jsonModels: Object.freeze(['llama-3.3-70b', 'qwen-3-32b']),
+    responseFormat: 'json_schema',
+    apiKeyEnv: 'CEREBRAS_API_KEY'
+  }),
+  openrouter: Object.freeze({
+    id: 'openrouter',
+    label: 'OpenRouter :free Tier',
+    baseUrl: 'https://openrouter.ai/api/v1',
+    proseModel: 'meta-llama/llama-3.3-70b-instruct:free',
+    proseModels: Object.freeze([
+      'meta-llama/llama-3.3-70b-instruct:free',
+      'google/gemma-3-27b-it:free',
+      'qwen/qwen3-32b:free',
+      'mistralai/mistral-small-3.1-24b-instruct:free'
+    ]),
+    jsonModel: 'meta-llama/llama-3.3-70b-instruct:free',
+    jsonModels: Object.freeze([
+      'meta-llama/llama-3.3-70b-instruct:free',
+      'qwen/qwen3-32b:free'
+    ]),
+    responseFormat: 'json_object',
+    apiKeyEnv: 'OPENROUTER_API_KEY'
+  }),
+  huggingface: Object.freeze({
+    id: 'huggingface',
+    label: 'Hugging Face Inference Providers',
+    baseUrl: 'https://router.huggingface.co/v1',
+    proseModel: 'meta-llama/Llama-3.3-70B-Instruct',
+    proseModels: Object.freeze([
+      'meta-llama/Llama-3.3-70B-Instruct',
+      'google/gemma-3-27b-it'
+    ]),
+    jsonModel: 'meta-llama/Llama-3.3-70B-Instruct',
+    jsonModels: Object.freeze([
+      'meta-llama/Llama-3.3-70B-Instruct',
+      'google/gemma-3-27b-it'
+    ]),
+    responseFormat: 'json_object',
+    apiKeyEnv: 'HF_TOKEN'
+  })
+});
+
+/**
  * Centralized application configuration
  */
 export const config = {
@@ -25,6 +91,22 @@ export const config = {
   GEMINI_APPRAISAL_MODEL: process.env.GEMINI_APPRAISAL_MODEL || 'gemini-3.1-flash-lite',
   GEMINI_STREAM_TIMEOUT: Number(process.env.GEMINI_STREAM_TIMEOUT) || 18000,
   GEMINI_TRANSLATION_MODEL: process.env.GEMINI_TRANSLATION_MODEL || 'gemini-3.1-flash-lite',
+  CLOUD_OSS_PRESET: process.env.CLOUD_OSS_PRESET || '',
+  CLOUD_OSS_BASE_URL: process.env.CLOUD_OSS_BASE_URL || '',
+  CLOUD_OSS_API_KEY: process.env.CLOUD_OSS_API_KEY || '',
+  CLOUD_OSS_MODEL: process.env.CLOUD_OSS_MODEL || '',
+  CLOUD_OSS_JSON_MODEL: process.env.CLOUD_OSS_JSON_MODEL || '',
+  CLOUD_OSS_RESPONSE_FORMAT: process.env.CLOUD_OSS_RESPONSE_FORMAT || '',
+  CLOUD_OSS_PROSE_TIMEOUT: Number(process.env.CLOUD_OSS_PROSE_TIMEOUT) || 2500,
+  CLOUD_OSS_JSON_TIMEOUT: Number(process.env.CLOUD_OSS_JSON_TIMEOUT) || 2000,
+  AI_STAGE_CHAT_PROSE_PROVIDER: process.env.AI_STAGE_CHAT_PROSE_PROVIDER || '',
+  AI_STAGE_CHAT_PROSE_MODEL: process.env.AI_STAGE_CHAT_PROSE_MODEL || '',
+  AI_STAGE_STORY_PROSE_PROVIDER: process.env.AI_STAGE_STORY_PROSE_PROVIDER || '',
+  AI_STAGE_STORY_PROSE_MODEL: process.env.AI_STAGE_STORY_PROSE_MODEL || '',
+  AI_STAGE_DIRECTOR_JSON_PROVIDER: process.env.AI_STAGE_DIRECTOR_JSON_PROVIDER || '',
+  AI_STAGE_DIRECTOR_JSON_MODEL: process.env.AI_STAGE_DIRECTOR_JSON_MODEL || '',
+  AI_STAGE_APPRAISAL_JSON_PROVIDER: process.env.AI_STAGE_APPRAISAL_JSON_PROVIDER || '',
+  AI_STAGE_APPRAISAL_JSON_MODEL: process.env.AI_STAGE_APPRAISAL_JSON_MODEL || '',
   FISH_AUDIO_API_KEY: process.env.FISH_AUDIO_API_KEY || '',
   FISH_AUDIO_BASE_URL: process.env.FISH_AUDIO_BASE_URL || 'https://api.fish.audio',
   FISH_AUDIO_MODEL: process.env.FISH_AUDIO_MODEL || 's2.1-pro-free',
@@ -32,9 +114,11 @@ export const config = {
   OLLAMA_MODEL: process.env.OLLAMA_MODEL || 'qwen2.5:1.5b',
   MEMORY_SERVICE_URL: process.env.MEMORY_SERVICE_URL || 'http://localhost:5001',
   GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID || '',
+  FACEBOOK_APP_ID: process.env.FACEBOOK_APP_ID || '',
+  FACEBOOK_APP_SECRET: process.env.FACEBOOK_APP_SECRET || '',
   HF_TOKEN: process.env.HF_TOKEN || '',
   MODAL_GEMMA_ENDPOINT: process.env.MODAL_GEMMA_ENDPOINT || '',
-  MODAL_API_KEY: process.env.MODAL_API_KEY || 'universe-secret-key-2026',
+  MODAL_API_KEY: (process.env.MODAL_API_KEY || '').trim(),
   MODAL_MODEL: process.env.MODAL_MODEL || 'gemma-4-thinking',
   MODAL_TIMEOUT: Number(process.env.MODAL_TIMEOUT) || 120000,
   GLM_ENDPOINT_URL: process.env.GLM_ENDPOINT_URL || '',
@@ -99,6 +183,9 @@ export const config = {
   WIKI_TIMEOUT: 15000, // 15 seconds
   AI_TIMEOUT: 30000,   // 30 seconds
 
+  // Optional AI Stage Sampling Profile Overrides (env-configurable)
+  AI_SAMPLING_PROFILES_JSON: process.env.AI_SAMPLING_PROFILES_JSON || '',
+
   // Administrator Configuration (configured strictly via environment variables)
   ADMIN_USERNAMES: (process.env.ADMIN_USERNAMES || '')
     .split(',')
@@ -119,8 +206,9 @@ export const config = {
   // CORS
   CORS_ORIGINS: [
     'http://localhost:3000',
-    'http://localhost:5173',
-    'http://127.0.0.1:3000'
+    'http://127.0.0.1:3000',
+    'http://localhost:3001',
+    'http://127.0.0.1:3001'
   ]
 };
 
@@ -165,3 +253,50 @@ export function validateEnvironment() {
 
   return warnings.length === 0;
 }
+
+const SAMPLING_ENV_FIELDS = Object.freeze([
+  ['TEMPERATURE', 'temperature'],
+  ['TOP_P', 'topP'],
+  ['TOP_K', 'topK'],
+  ['PRESENCE_PENALTY', 'presencePenalty'],
+  ['FREQUENCY_PENALTY', 'frequencyPenalty'],
+  ['MAX_OUTPUT_TOKENS', 'maxOutputTokens'],
+  ['THINKING_LEVEL', 'thinkingLevel'],
+  ['THINKING_BUDGET', 'thinkingBudget']
+]);
+
+/**
+ * Read optional environment overrides for a named stage sampling profile.
+ * Supports both AI_SAMPLING_PROFILES_JSON and per-field env vars such as:
+ *   AI_PROFILE_CHAT_PROSE_TEMPERATURE=0.95
+ *   AI_PROFILE_DIRECTOR_JSON_MAX_OUTPUT_TOKENS=700
+ */
+export function getSamplingProfileEnvOverrides(profileName, env = process.env) {
+  if (!profileName || typeof profileName !== 'string' || !env) return {};
+  const overrides = {};
+
+  const rawJson = typeof env.AI_SAMPLING_PROFILES_JSON === 'string'
+    ? env.AI_SAMPLING_PROFILES_JSON.trim()
+    : '';
+  if (rawJson) {
+    try {
+      const parsed = JSON.parse(rawJson);
+      if (parsed && typeof parsed === 'object' && parsed[profileName] && typeof parsed[profileName] === 'object') {
+        Object.assign(overrides, parsed[profileName]);
+      }
+    } catch {
+      // Ignore malformed JSON env override so generation stays resilient
+    }
+  }
+
+  const prefix = `AI_PROFILE_${profileName.toUpperCase()}_`;
+  for (const [suffix, field] of SAMPLING_ENV_FIELDS) {
+    const raw = env[`${prefix}${suffix}`];
+    if (raw !== undefined && raw !== null && String(raw).trim() !== '') {
+      overrides[field] = String(raw).trim();
+    }
+  }
+
+  return overrides;
+}
+
