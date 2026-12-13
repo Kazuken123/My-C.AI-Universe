@@ -19,8 +19,13 @@ function makeNextExportLayout() {
   writeFile(dir, 'stories.html', '<html>Stories Page</html>');
   writeFile(dir, 'stories/create.html', '<html>Story Create Page</html>');
   writeFile(dir, 'stories/_shell.html', '<html>Story Shell</html>');
+  writeFile(dir, 'stories/_shell.txt', '0:{"shell":"story"}');
   writeFile(dir, 'chat.html', '<html>Chat Page</html>');
+  writeFile(dir, 'chat/_shell.html', '<html>Chat Shell</html>');
+  writeFile(dir, 'chat/_shell.txt', '0:{"shell":"chat"}');
   writeFile(dir, 'chat/story.html', '<html>Story Chat Page</html>');
+  writeFile(dir, 'chat/story/_shell.html', '<html>Story Chat Shell</html>');
+  writeFile(dir, 'chat/story/_shell.txt', '0:{"shell":"story-chat"}');
   writeFile(dir, 'characters.html', '<html>Characters Page</html>');
   writeFile(dir, 'auth.html', '<html>Auth Page</html>');
   writeFile(dir, 'chats.html', '<html>Chats Page</html>');
@@ -28,23 +33,105 @@ function makeNextExportLayout() {
   writeFile(dir, 'profile.html', '<html>Profile Page</html>');
   writeFile(dir, 'profile-setup.html', '<html>Profile Setup Page</html>');
   writeFile(dir, 'reset-password.html', '<html>Reset Password Page</html>');
+  writeFile(dir, 'admin.html', '<html>Protected Admin Page</html>');
+  writeFile(dir, 'admin.txt', '0:["$","title",null,{"children":"Protected Admin RSC Payload"}]');
+  writeFile(dir, 'admin/index.html', '<html>Protected Admin Index Page</html>');
+  writeFile(dir, 'response-lab.html', '<html>Protected Response Lab Page</html>');
+  writeFile(dir, 'response-lab.txt', '0:["$","title",null,{"children":"Protected Response Lab RSC Payload"}]');
+  writeFile(dir, 'response-lab/index.html', '<html>Protected Response Lab Index Page</html>');
+  writeFile(dir, 'js/admin-page.js', 'console.log("protected admin script");');
+  writeFile(dir, 'css/admin.css', 'body { color: red; }');
   writeFile(dir, '_next/static/chunk.js', 'console.log(1)');
+  writeFile(dir, '_next/static/css/app.css', 'body { color: white; }');
+  writeFile(dir, 'non-hashed.js', 'console.log("unhashed")');
+  writeFile(dir, 'non-hashed.css', 'body { margin: 0; }');
   return dir;
 }
 
-test('Express serves a Next.js static export with clean URLs, aliases, 404 page, and no traversal', async () => {
+test('Express serves a Next.js static export with clean URLs, aliases, 404 page, entity validation, and _shell blocking', async () => {
   const { createApp } = await import('../backend/app.js');
+  const { characterRepository, storyRepository, userRepository } = await import('../backend/repositories/index.js');
+  const { authService } = await import('../backend/services/auth.service.js');
+  const { User } = await import('../backend/models/User.js');
   const staticDir = makeNextExportLayout();
   const appServer = createApp({ staticWebDir: staticDir });
   const srv = appServer.start(0);
+
+  const charId = 'kana-arima';
+  const publicStoryId = 'oshi-no-ko';
+  const draftStoryId = 'secret-draft-story';
+  const ownerUserId = 'usr_static_export_owner';
+  const otherUserId = 'usr_static_export_other';
+  const adminUserId = 'usr_static_export_admin';
+
   try {
     if (!srv.listening) await once(srv, 'listening');
+
+    const ownerUser = await userRepository.create(new User({
+      id: ownerUserId,
+      username: 'storyowner',
+      email: 'storyowner@example.com',
+      displayName: 'Story Owner',
+      role: 'user',
+      passwordHash: 'hash_owner'
+    }));
+    const otherUser = await userRepository.create(new User({
+      id: otherUserId,
+      username: 'othervisitor',
+      email: 'othervisitor@example.com',
+      displayName: 'Other Visitor',
+      role: 'user',
+      passwordHash: 'hash_other'
+    }));
+    const adminUser = await userRepository.create(new User({
+      id: adminUserId,
+      username: 'staticadmin',
+      email: 'staticadmin@example.com',
+      displayName: 'Static Admin',
+      role: 'admin',
+      passwordHash: 'hash_admin'
+    }));
+
+    const ownerToken = authService.generateToken(ownerUser);
+    const otherToken = authService.generateToken(otherUser);
+    const adminToken = authService.generateToken(adminUser);
+
+    await characterRepository.save({
+      id: charId,
+      name: 'Kana Arima',
+      tagline: 'Former child prodigy actress',
+      greeting: 'Hey there!'
+    });
+    await storyRepository.save({
+      id: publicStoryId,
+      originType: 'original',
+      title: 'Oshi no Ko Stage',
+      tagline: 'Public story world',
+      visibility: 'public',
+      ownerUserId: ownerUser.id,
+      creator: '@storyowner'
+    });
+    await storyRepository.save({
+      id: draftStoryId,
+      originType: 'original',
+      title: 'Secret Draft World',
+      tagline: 'Private draft story',
+      visibility: 'draft',
+      ownerUserId: ownerUser.id,
+      creator: '@storyowner'
+    });
+
     const base = `http://127.0.0.1:${srv.address().port}`;
-    const page = async (p) => {
-      const res = await fetch(`${base}${p}`, { redirect: 'manual', headers: { Accept: 'text/html' } });
+    const page = async (p, extraHeaders = {}) => {
+      const res = await fetch(`${base}${p}`, {
+        redirect: 'manual',
+        headers: { Accept: 'text/html', ...extraHeaders }
+      });
       return {
         status: res.status,
         location: res.headers.get('location'),
+        robots: res.headers.get('x-robots-tag'),
+        cacheControl: res.headers.get('cache-control') || '',
         csp: res.headers.get('content-security-policy') || '',
         robotsTag: res.headers.get('x-robots-tag'),
         body: await res.text()
@@ -55,12 +142,13 @@ test('Express serves a Next.js static export with clean URLs, aliases, 404 page,
     assert.equal(home.status, 200);
     assert.equal(home.body, '<html>Discover Page</html>');
     assert.equal(home.robotsTag, null);
+    assert.equal(home.cacheControl, 'no-cache, must-revalidate');
     assert.match(home.csp, /https:\/\/api\.fontshare\.com/);
     assert.match(home.csp, /https:\/\/cdn\.fontshare\.com/);
 
     const seoDirectoryPages = [
       ['/stories', /Stories Page/],
-      ['/stories?id=oshi-no-ko', /Stories Page/],
+      [`/stories?id=${publicStoryId}`, /Stories Page/],
       ['/characters', /Characters Page/]
     ];
     for (const [route, expectedPattern] of seoDirectoryPages) {
@@ -73,14 +161,37 @@ test('Express serves a Next.js static export with clean URLs, aliases, 404 page,
 
     const publicPages = [
       ['/stories/create', '<html>Story Create Page</html>'],
-      ['/chat?id=kana', '<html>Chat Page</html>'],
-      ['/chat/story?id=oshi', '<html>Story Chat Page</html>']
+      ['/chat', '<html>Chat Page</html>'],
+      [`/chat?id=${charId}`, '<html>Chat Page</html>'],
+      [`/chat/story?id=${publicStoryId}`, '<html>Story Chat Page</html>']
     ];
     for (const [route, expectedBody] of publicPages) {
       const res = await page(route);
+      assert.equal(res.status, 200, `Expected 200 on public route ${route}`);
       assert.equal(res.body, expectedBody);
       assert.equal(res.robotsTag, null, `Expected no X-Robots-Tag on public route ${route}`);
+      assert.equal(res.cacheControl, 'no-cache, must-revalidate', `Expected no-cache on ${route}`);
     }
+
+    const chunk = await page('/_next/static/chunk.js');
+    assert.equal(chunk.status, 200);
+    assert.equal(chunk.cacheControl, 'public, max-age=31536000, immutable');
+
+    const hashedCss = await page('/_next/static/css/app.css');
+    assert.equal(hashedCss.status, 200);
+    assert.equal(hashedCss.cacheControl, 'public, max-age=31536000, immutable');
+
+    const missingChunk = await page('/_next/static/missing.js');
+    assert.equal(missingChunk.status, 404);
+    assert.doesNotMatch(missingChunk.cacheControl, /immutable/);
+
+    const unhashedJs = await page('/non-hashed.js');
+    assert.equal(unhashedJs.status, 200);
+    assert.equal(unhashedJs.cacheControl, 'no-cache, must-revalidate');
+
+    const unhashedCss = await page('/non-hashed.css');
+    assert.equal(unhashedCss.status, 200);
+    assert.equal(unhashedCss.cacheControl, 'no-cache, must-revalidate');
 
     const staticAsset = await page('/_next/static/chunk.js');
     assert.equal(staticAsset.status, 200);
@@ -123,7 +234,7 @@ test('Express serves a Next.js static export with clean URLs, aliases, 404 page,
       ['/forgot-password', '/reset-password'],
       ['/create-story', '/stories/create'],
       ['/story', '/stories'],
-      ['/story?id=oshi-no-ko', '/stories?id=oshi-no-ko']
+      [`/story?id=${publicStoryId}`, `/stories?id=${publicStoryId}`]
     ];
     for (const [aliasPath, expectedLocation] of aliasExpectations) {
       const aliasRes = await page(aliasPath);
@@ -134,21 +245,88 @@ test('Express serves a Next.js static export with clean URLs, aliases, 404 page,
       }
     }
 
-    const deepChat = await page('/chat/kana-arima?opener=hello');
+    // Valid dynamic entity deep links redirect with preserved query params
+    const deepChat = await page(`/chat/${charId}?opener=hello`);
     assert.equal(deepChat.status, 302);
-    assert.equal(deepChat.location, '/chat?id=kana-arima&opener=hello');
+    assert.equal(deepChat.location, `/chat?id=${charId}&opener=hello`);
 
-    const deepStoryChat = await page('/chat/story/oshi-no-ko?session=s1');
+    const deepStoryChat = await page(`/chat/story/${publicStoryId}?session=s1`);
     assert.equal(deepStoryChat.status, 302);
-    assert.equal(deepStoryChat.location, '/chat/story?id=oshi-no-ko&session=s1');
+    assert.equal(deepStoryChat.location, `/chat/story?id=${publicStoryId}&session=s1`);
 
-    const missingStoryLobby = await page('/stories/nonexistent-story-id');
-    assert.equal(missingStoryLobby.status, 404);
-    assert.equal(missingStoryLobby.body, '<html>Not Found Page</html>');
+    // Public story canonical URLs return HTTP 200 with injected SEO HTML (no 302 redirect)
+    const deepStoryLobby = await page(`/stories/${publicStoryId}`);
+    assert.equal(deepStoryLobby.status, 200);
+    assert.equal(deepStoryLobby.location, null);
+    assert.match(deepStoryLobby.body, /Oshi no Ko Stage/);
+    assert.match(deepStoryLobby.body, /rel="canonical"/);
+
+    // Nonexistent dynamic entity deep links return HTTP 404 directly (no 302)
+    for (const missingPath of ['/stories/nonexistent', '/chat/nonexistent', '/chat/story/nonexistent']) {
+      const res = await page(missingPath);
+      assert.equal(res.status, 404, `Expected 404 for ${missingPath}`);
+      assert.equal(res.location, null, `Expected no Location header for ${missingPath}`);
+      assert.equal(res.body, '<html>Not Found Page</html>');
+    }
+
+    // Nonexistent query-parameter entity IDs return HTTP 404
+    for (const missingQuery of [
+      '/stories?id=nonexistent',
+      '/stories.html?id=nonexistent',
+      '/chat?id=nonexistent',
+      '/chat.html?id=nonexistent',
+      '/chat/story?id=nonexistent',
+      '/chat/story.html?id=nonexistent'
+    ]) {
+      const res = await page(missingQuery);
+      assert.equal(res.status, 404, `Expected 404 for ${missingQuery}`);
+      assert.equal(res.body, '<html>Not Found Page</html>');
+    }
+
+    // Internal _shell routes return HTTP 404 with X-Robots-Tag: noindex, nofollow
+    for (const shellPath of [
+      '/stories/_shell',
+      '/stories/_shell.html',
+      '/stories/_shell.txt',
+      '/chat/_shell',
+      '/chat/_shell.html',
+      '/chat/_shell.txt',
+      '/chat/story/_shell',
+      '/chat/story/_shell.html',
+      '/chat/story/_shell.txt'
+    ]) {
+      const res = await page(shellPath);
+      assert.equal(res.status, 404, `Expected 404 for ${shellPath}`);
+      assert.equal(res.robots, 'noindex, nofollow', `Expected X-Robots-Tag on ${shellPath}`);
+      assert.equal(res.body, '<html>Not Found Page</html>');
+    }
+
+    // Draft story visibility: hidden from unauthenticated & other users, visible to owner & admin
+    assert.equal((await page(`/stories/${draftStoryId}`)).status, 404);
+    assert.equal((await page(`/stories?id=${draftStoryId}`)).status, 404);
+    assert.equal((await page(`/chat/story/${draftStoryId}`)).status, 404);
+    assert.equal((await page(`/stories/${draftStoryId}`, { Authorization: `Bearer ${otherToken}` })).status, 404);
+
+    const ownerDraftPage = await page(`/stories/${draftStoryId}`, { Authorization: `Bearer ${ownerToken}` });
+    assert.equal(ownerDraftPage.status, 200);
+    assert.equal(ownerDraftPage.location, null);
+    assert.equal(ownerDraftPage.cacheControl, 'private, no-store');
+
+    const ownerDraftQuery = await page(`/stories?id=${draftStoryId}`, { Cookie: `cai_auth_token=${ownerToken}` });
+    assert.equal(ownerDraftQuery.status, 200);
+
+    const adminDraftRedirect = await page(`/chat/story/${draftStoryId}`, { Authorization: `Bearer ${adminToken}` });
+    assert.equal(adminDraftRedirect.status, 302);
+    assert.equal(adminDraftRedirect.location, `/chat/story?id=${draftStoryId}`);
+
+    // Malformed URL encoding fails safe with HTTP 400 via canonicalizeWebPath guard rather than 500
+    assert.equal((await page('/stories/%E0%A4%A')).status, 400);
+    assert.equal((await page('/chat/%E0%A4%A')).status, 400);
 
     const missing = await page('/does-not-exist');
     assert.equal(missing.status, 404);
     assert.equal(missing.body, '<html>Not Found Page</html>');
+    assert.equal(missing.cacheControl, 'no-cache, must-revalidate');
 
     const apiMissing = await fetch(`${base}/api/does-not-exist`);
     assert.equal(apiMissing.status, 404);
@@ -157,7 +335,185 @@ test('Express serves a Next.js static export with clean URLs, aliases, 404 page,
     const traversal = await page('/..%2f..%2fpackage.json');
     assert.notEqual(traversal.status, 200);
     assert.doesNotMatch(traversal.body, /"name"/);
+
+    // Preloaded static HTML and 404 responses perform zero per-request filesystem checks
+    let perRequestFsCalls = 0;
+    const origExistsSync = fs.existsSync;
+    const origStatSync = fs.statSync;
+    fs.existsSync = (...args) => {
+      perRequestFsCalls += 1;
+      return origExistsSync(...args);
+    };
+    fs.statSync = (...args) => {
+      perRequestFsCalls += 1;
+      return origStatSync(...args);
+    };
+    try {
+      assert.equal((await page('/stories')).status, 200);
+      assert.equal((await page('/dashboard')).status, 301);
+      assert.equal((await page('/does-not-exist')).status, 404);
+      assert.equal((await page('/stories/_shell')).status, 404);
+      assert.equal((await page('/stories/nonexistent')).status, 404);
+      assert.equal(perRequestFsCalls, 0, 'Expected zero per-request fs.existsSync/statSync calls');
+    } finally {
+      fs.existsSync = origExistsSync;
+      fs.statSync = origStatSync;
+    }
   } finally {
+    await storyRepository.deleteById(publicStoryId).catch(() => {});
+    await storyRepository.deleteById(draftStoryId).catch(() => {});
+    await characterRepository.deleteById(charId).catch(() => {});
+    await userRepository.deleteById(ownerUserId).catch(() => {});
+    await userRepository.deleteById(otherUserId).catch(() => {});
+    await userRepository.deleteById(adminUserId).catch(() => {});
+    srv.closeAllConnections?.();
+    await appServer.stop();
+    fs.rmSync(staticDir, { recursive: true, force: true });
+  }
+});
+
+test('Admin web guard decodes and canonicalizes paths to block unauthenticated bypass variants while allowing admins', async () => {
+  const { createApp, canonicalizeWebPath, isProtectedAdminWebPath } = await import('../backend/app.js');
+  const { authService } = await import('../backend/services/auth.service.js');
+  const { User } = await import('../backend/models/User.js');
+  const { getDatabase } = await import('../backend/db/database.js');
+
+  assert.equal(canonicalizeWebPath('/%61dmin'), '/admin');
+  assert.equal(canonicalizeWebPath('/admin//'), '/admin');
+  assert.equal(canonicalizeWebPath('/./admin/index.html'), '/admin/index.html');
+  assert.equal(canonicalizeWebPath('/admin\\index.html'), '/admin/index.html');
+  assert.equal(canonicalizeWebPath('/admin.html. '), '/admin.html');
+  assert.equal(canonicalizeWebPath('/%E0%A4%A'), null);
+  assert.equal(canonicalizeWebPath('/admin%00'), null);
+  assert.equal(isProtectedAdminWebPath('/%61dmin/index.html'), true);
+  assert.equal(isProtectedAdminWebPath('/%72esponse-lab.html'), true);
+  assert.equal(isProtectedAdminWebPath('/js/admin-page.js'), true);
+  assert.equal(isProtectedAdminWebPath('/css/admin.css'), true);
+  assert.equal(isProtectedAdminWebPath('/stories'), false);
+  assert.equal(isProtectedAdminWebPath('/admin-public'), false);
+
+  // Verify linear-time canonicalization on adversarial repeated-character inputs (no ReDoS)
+  const start = performance.now();
+  assert.equal(canonicalizeWebPath(`/${'/'.repeat(50000)}admin///`), '/admin');
+  assert.equal(canonicalizeWebPath(`/admin${'\t'.repeat(50000)}`), '/admin');
+  assert.equal(canonicalizeWebPath(`/${'\t'.repeat(50000)}a`).length, 50002);
+  assert.ok(performance.now() - start < 500, 'canonicalizeWebPath should run in linear time');
+
+  const { adminWebRateLimiter } = await import('../backend/middlewares/security.js');
+  adminWebRateLimiter.resetAll();
+
+  const staticDir = makeNextExportLayout();
+  const appServer = createApp({ staticWebDir: staticDir });
+  const srv = appServer.start(0);
+  try {
+    if (!srv.listening) await once(srv, 'listening');
+    const base = `http://127.0.0.1:${srv.address().port}`;
+
+    const blockedHtmlPaths = [
+      '/admin',
+      '/admin/',
+      '/admin//',
+      '/admin/index.html',
+      '/./admin/index.html',
+      '/%61dmin',
+      '/%61dmin.html',
+      '/%61dmin/index.html',
+      '/ADMIN/INDEX.HTML',
+      '/response-lab',
+      '/response-lab/',
+      '/response-lab/index.html',
+      '/%72esponse-lab',
+      '/%72esponse-lab.html',
+      '/%72esponse-lab/index.html'
+    ];
+
+    for (const reqPath of blockedHtmlPaths) {
+      const res = await fetch(`${base}${reqPath}`, {
+        redirect: 'manual',
+        headers: { Accept: 'text/html' }
+      });
+      const body = await res.text();
+      assert.ok(
+        res.status === 302 || res.status === 403,
+        `Expected 302 or 403 for unauthenticated ${reqPath}, got ${res.status}`
+      );
+      assert.doesNotMatch(body, /Protected (Admin|Response Lab)/);
+    }
+
+    for (const assetPath of [
+      '/js/admin-page.js',
+      '/%6as/admin-page.js',
+      '/css/admin.css',
+      '/%63ss/admin.css',
+      '/admin.txt',
+      '/%61dmin.txt',
+      '/response-lab.txt',
+      '/%72esponse-lab.txt'
+    ]) {
+      const res = await fetch(`${base}${assetPath}`, {
+        redirect: 'manual',
+        headers: { Accept: 'text/html' }
+      });
+      const body = await res.text();
+      assert.equal(res.status, 403, `Expected 403 for unauthenticated asset ${assetPath}, got ${res.status}`);
+      assert.doesNotMatch(body, /protected admin script|color: red|Protected (Admin|Response Lab) RSC Payload/);
+    }
+
+    const malformed = await fetch(`${base}/%E0%A4%A`, {
+      redirect: 'manual',
+      headers: { Accept: 'text/html' }
+    });
+    assert.equal(malformed.status, 400);
+
+    // Authenticated admin sessions continue to access protected pages and assets
+    const db = getDatabase();
+    await db
+      .prepare("INSERT OR REPLACE INTO users (id,username,password_hash,display_name,role,created_at,updated_at) VALUES (?,?,?,?,?,'now','now')")
+      .run('static_admin_1', 'static_admin_1', 'hash_admin', 'Static Admin', 'admin');
+    const adminToken = authService.generateToken(
+      new User({
+        id: 'static_admin_1',
+        username: 'static_admin_1',
+        displayName: 'Static Admin',
+        role: 'admin',
+        passwordHash: 'hash_admin'
+      })
+    );
+    const adminHeaders = {
+      Accept: 'text/html',
+      Cookie: `cai_auth_token=${encodeURIComponent(adminToken)}`
+    };
+
+    const adminPage = await fetch(`${base}/admin`, { redirect: 'manual', headers: adminHeaders });
+    assert.equal(adminPage.status, 200);
+    assert.ok(Number(adminPage.headers.get('x-ratelimit-limit')) > 0, 'Expected rate-limit header on /admin');
+    assert.match(await adminPage.text(), /Protected Admin Page/);
+
+    const adminIndex = await fetch(`${base}/admin/index.html`, { redirect: 'manual', headers: adminHeaders });
+    assert.equal(adminIndex.status, 200);
+    assert.match(await adminIndex.text(), /Protected Admin Index Page/);
+
+    const labIndex = await fetch(`${base}/response-lab/index.html`, { redirect: 'manual', headers: adminHeaders });
+    assert.equal(labIndex.status, 200);
+    assert.match(await labIndex.text(), /Protected Response Lab Index Page/);
+
+    const adminJs = await fetch(`${base}/js/admin-page.js`, { redirect: 'manual', headers: adminHeaders });
+    assert.equal(adminJs.status, 200);
+    assert.match(await adminJs.text(), /protected admin script/);
+
+    const adminCss = await fetch(`${base}/css/admin.css`, { redirect: 'manual', headers: adminHeaders });
+    assert.equal(adminCss.status, 200);
+    assert.match(await adminCss.text(), /color: red/);
+
+    const adminRsc = await fetch(`${base}/admin.txt`, { redirect: 'manual', headers: adminHeaders });
+    assert.equal(adminRsc.status, 200);
+    assert.match(await adminRsc.text(), /Protected Admin RSC Payload/);
+
+    const labRsc = await fetch(`${base}/response-lab.txt`, { redirect: 'manual', headers: adminHeaders });
+    assert.equal(labRsc.status, 200);
+    assert.match(await labRsc.text(), /Protected Response Lab RSC Payload/);
+  } finally {
+    adminWebRateLimiter.resetAll();
     srv.closeAllConnections?.();
     await appServer.stop();
     fs.rmSync(staticDir, { recursive: true, force: true });
@@ -183,6 +539,14 @@ test('Express serves discovery endpoints (robots.txt, sitemap.xml, llms.txt, llm
     assert.equal(robotsRes.headers.get('cache-control'), 'public, max-age=3600');
     const robotsBody = await robotsRes.text();
     assert.match(robotsBody, /^User-agent: \*\nAllow: \/\n/m);
+    assert.ok(
+      robotsBody.includes('Allow: /api/characters\n'),
+      'Expected robots.txt to allow public catalog API /api/characters for homepage crawler rendering'
+    );
+    assert.ok(
+      !robotsBody.includes('Allow: /api/stories\n'),
+      'Expected robots.txt not to allow /api/stories while /stories stays hidden from search'
+    );
     for (const disallowed of [
       '/api/',
       '/admin',
@@ -197,10 +561,20 @@ test('Express serves discovery endpoints (robots.txt, sitemap.xml, llms.txt, llm
     ]) {
       assert.ok(robotsBody.includes(`Disallow: ${disallowed}\n`), `Expected robots.txt to disallow ${disallowed}`);
     }
-    for (const route of ['/auth', '/reset-password', '/profile', '/profile-setup', '/personas', '/chats']) {
+    for (const route of ['/stories', '/auth', '/reset-password', '/profile', '/profile-setup', '/personas', '/chats']) {
       assert.ok(!robotsBody.includes(`Disallow: ${route}\n`), `${route} must remain crawlable so bots can read noindex`);
     }
     assert.ok(robotsBody.includes(`Sitemap: ${expectedOrigin}/sitemap.xml`));
+
+    for (const apiPath of ['/api/test', '/api/characters', '/api/stories']) {
+      const apiRes = await fetch(`${base}${apiPath}`);
+      assert.equal(apiRes.status, 200, `Expected ${apiPath} to return 200`);
+      assert.equal(
+        apiRes.headers.get('x-robots-tag'),
+        'noindex, nofollow',
+        `Expected ${apiPath} to send X-Robots-Tag: noindex, nofollow`
+      );
+    }
 
     const sitemapRes = await fetch(`${base}/sitemap.xml`);
     assert.equal(sitemapRes.status, 200);
@@ -210,8 +584,7 @@ test('Express serves discovery endpoints (robots.txt, sitemap.xml, llms.txt, llm
     assert.ok(sitemapBody.startsWith('<?xml version="1.0" encoding="UTF-8"?>'));
     assert.ok(sitemapBody.includes('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'));
     assert.deepEqual([...sitemapBody.matchAll(/<loc>([^<]+)<\/loc>/g)].map(([, loc]) => loc), [
-      `${expectedOrigin}/`,
-      `${expectedOrigin}/stories`
+      `${expectedOrigin}/`
     ]);
     assert.ok(sitemapBody.includes('</urlset>'));
 
@@ -223,7 +596,7 @@ test('Express serves discovery endpoints (robots.txt, sitemap.xml, llms.txt, llm
     assert.ok(llmsBody.startsWith('# My C.AI Universe — Relational Character Studio'));
     assert.ok(llmsBody.includes('Interactive character roleplay directory backed by relational SQL persistence, semantic recall, and multi-variant scene branching.'));
     assert.ok(!llmsBody.includes(`${expectedOrigin}/characters`));
-    assert.ok(llmsBody.includes(`${expectedOrigin}/stories`));
+    assert.ok(!llmsBody.includes(`${expectedOrigin}/stories`));
     assert.ok(llmsBody.includes(`${expectedOrigin}/llms-full.txt`));
 
     const llmsFullRes = await fetch(`${base}/llms-full.txt`);
@@ -235,7 +608,7 @@ test('Express serves discovery endpoints (robots.txt, sitemap.xml, llms.txt, llm
     assert.ok(llmsFullBody.includes('## Public Routes'));
     assert.ok(llmsFullBody.includes(`${expectedOrigin}/`));
     assert.ok(!llmsFullBody.includes(`${expectedOrigin}/characters`));
-    assert.ok(llmsFullBody.includes(`${expectedOrigin}/stories`));
+    assert.ok(!llmsFullBody.includes(`${expectedOrigin}/stories`));
 
     // HEAD requests receive valid discovery headers and empty body
     for (const [routePath, expectedType] of [
@@ -272,12 +645,55 @@ test('Express serves discovery endpoints (robots.txt, sitemap.xml, llms.txt, llm
   }
 });
 
+test('Catalog image tags declare explicit dimensions and async decoding, and bundled catalog assets stay under 80 KB', async () => {
+  const { MediaAssetStore } = await import('../backend/services/media-asset.store.js');
+  const root = process.cwd();
+
+  const characterCard = fs.readFileSync(
+    path.join(root, 'nextjs-frontend/components/characters/character-card.tsx'),
+    'utf8'
+  );
+  const characterImgMatch = characterCard.match(/<img[\s\S]*?className="cai-avatar"[\s\S]*?\/>/);
+  assert.ok(characterImgMatch, 'character-card.tsx should render an <img className="cai-avatar" />');
+  assert.match(characterImgMatch[0], /\bwidth=\{104\}/);
+  assert.match(characterImgMatch[0], /\bheight=\{104\}/);
+  assert.match(characterImgMatch[0], /\bdecoding="async"/);
+
+  const storyCatalog = fs.readFileSync(
+    path.join(root, 'nextjs-frontend/components/story/story-catalog.tsx'),
+    'utf8'
+  );
+  const storyImgMatch = storyCatalog.match(/<img[\s\S]*?className="story-card-cover"[\s\S]*?\/>/);
+  assert.ok(storyImgMatch, 'story-catalog.tsx should render an <img className="story-card-cover" />');
+  assert.match(storyImgMatch[0], /\bwidth=\{76\}/);
+  assert.match(storyImgMatch[0], /\bheight=\{96\}/);
+  assert.match(storyImgMatch[0], /\bdecoding="async"/);
+
+  const optimizedAssets = [
+    'nextjs-frontend/public/assets/avatars/math-teacher.jpg',
+    'nextjs-frontend/public/assets/avatars/kana-arima.png',
+    'nextjs-frontend/public/assets/avatars/frieren.png',
+    'nextjs-frontend/public/assets/avatars/satoru-gojo.png',
+    'nextjs-frontend/public/assets/story/oshi-no-ko/cover.webp'
+  ];
+  for (const relPath of optimizedAssets) {
+    const buf = fs.readFileSync(path.join(root, relPath));
+    assert.ok(buf.length > 0 && buf.length < 80 * 1024, `${relPath} must be under 80 KB (got ${buf.length} bytes)`);
+    assert.ok(MediaAssetStore.detectRasterMagicBytes(buf), `${relPath} must have valid raster image magic bytes`);
+  }
+});
+
 test('Render postinstall builds the static frontend only on Render and can be skipped', async () => {
-  const { shouldBuildFrontend } = await import('../scripts/render-postinstall.mjs');
+  const { shouldBuildFrontend, getFrontendBuildEnv } = await import('../scripts/render-postinstall.mjs');
   assert.equal(shouldBuildFrontend({}), false);
   assert.equal(shouldBuildFrontend({ CI: 'true' }), false);
   assert.equal(shouldBuildFrontend({ RENDER: 'true' }), true);
   assert.equal(shouldBuildFrontend({ RENDER: 'true', SKIP_FRONTEND_BUILD: '1' }), false);
+
+  const buildEnv = getFrontendBuildEnv({ RENDER: 'true', PATH: '/usr/bin' });
+  assert.equal(buildEnv.RENDER, 'true');
+  assert.equal(buildEnv.PATH, '/usr/bin');
+  assert.equal(buildEnv.SKIP_NEXT_BUILD_CHECKS, '1');
 });
 
 function walkFiles(dir, predicate, results = []) {
@@ -335,7 +751,7 @@ test('Next.js routes configure metadataBase and canonical tags in source and sta
 
   const canonicalByRel = new Map();
   const noindexFiles = new Set([
-    'auth.html', 'chats.html', 'personas.html', 'profile.html',
+    'stories.html', 'auth.html', 'chats.html', 'personas.html', 'profile.html',
     'profile-setup.html', 'reset-password.html'
   ]);
   for (const htmlFile of htmlFiles) {

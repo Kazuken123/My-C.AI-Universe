@@ -7,7 +7,7 @@ import { geminiProvider } from '../ai/providers/index.js';
 import { imageGenerationService } from '../services/image-generation.service.js';
 import { seoHtmlService } from '../services/seo-html.service.js';
 import { ValidationError, NotFoundError } from '../core/errors.js';
-import { AuthService } from '../services/auth.service.js';
+import { isSafeImageRef } from '../../shared/domain/image-ref.js';
 
 /**
  * CharacterController Class (extends BaseController)
@@ -58,7 +58,7 @@ export class CharacterController extends BaseController {
           throw new ValidationError('Wiki URL must start with http:// or https://', 'wiki');
         }
       }
-      if (avatar && typeof avatar === 'string' && !AuthService.isSafeAvatar(avatar.trim())) {
+      if (avatar && typeof avatar === 'string' && !isSafeImageRef(avatar.trim())) {
         throw new ValidationError('Invalid avatar image format', 'avatar');
       }
       const expressions = req.body?.expressions !== undefined
@@ -129,9 +129,20 @@ export class CharacterController extends BaseController {
 
   async getCharacters(req, res) {
     try {
-      const { search, category, sort, limit, offset } = req.query;
-      const characters = await this.repository.findAllFiltered({ search, category, sort, limit, offset });
-      return this.sendJson(res, characters.map(c => c.toJSON()));
+      const { search, category, sort, limit, offset, view } = req.query;
+      const normalizedView = view === 'full' ? 'full' : 'summary';
+      const characters = await this.repository.findAllFiltered({
+        search,
+        category,
+        sort,
+        limit,
+        offset,
+        view: normalizedView
+      });
+      if (normalizedView === 'full') {
+        return this.sendJson(res, characters.map(c => (typeof c.toJSON === 'function' ? c.toJSON() : c)));
+      }
+      return this.sendJson(res, characters);
     } catch (error) {
       return this.handleError(res, error, 'Failed to load characters');
     }
@@ -187,7 +198,7 @@ export class CharacterController extends BaseController {
             if (field === 'wiki' && val && !/^https?:\/\//i.test(val)) {
               throw new ValidationError('Wiki URL must start with http:// or https://', 'wiki');
             }
-            if (field === 'avatar' && val && !AuthService.isSafeAvatar(val)) {
+            if (field === 'avatar' && val && !isSafeImageRef(val)) {
               throw new ValidationError('Invalid avatar image format', 'avatar');
             }
             character[field] = val;
@@ -228,6 +239,9 @@ export class CharacterController extends BaseController {
 
   async toggleLikeCharacter(req, res) {
     try {
+      if (!req.user?.id) {
+        return this.sendError(res, 'Authentication required to like a character', 401);
+      }
       const result = await this.repository.toggleLikeAtomic(req.params.id);
       if (!result) {
         throw new NotFoundError('Character not found');

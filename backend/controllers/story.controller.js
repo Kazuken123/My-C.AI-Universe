@@ -5,7 +5,7 @@ import {
   Story,
   StoryCastMember,
   StoryLorebookEntry,
-  ALLOWED_OVERRIDE_TYPES
+  sanitizeCanonOverrides
 } from '../models/Story.js';
 import { ChatSession, ChatMessage } from '../models/ChatSession.js';
 import {
@@ -15,41 +15,15 @@ import {
 } from '../repositories/index.js';
 import { wikiScraperService } from '../services/wiki.service.js';
 import { wikiUniverseService } from '../services/wiki-universe.service.js';
-import { AuthService } from '../services/auth.service.js';
 import { seoHtmlService } from '../services/seo-html.service.js';
+import { isSafeImageRef } from '../../shared/domain/image-ref.js';
+import { storyDirectorService, normalizeDirectorEffort } from '../services/story-director.service.js';
 import { normalizeProviderName, enforceProviderAccess } from '../ai/index.js';
 import { config } from '../config/index.js';
 import { ValidationError, NotFoundError } from '../core/errors.js';
 
 const ALLOWED_PLAYER_ROLE_TYPES = new Set(['oc', 'canon']);
 const ALLOWED_CANON_STRICTNESS = new Set(['faithful', 'butterfly', 'au']);
-
-function sanitizeOverrides(rawOverrides) {
-  if (rawOverrides === undefined) return [];
-  if (!Array.isArray(rawOverrides)) {
-    throw new ValidationError('canonOverrides must be an array', 'canonOverrides');
-  }
-  return rawOverrides.map((ov, idx) => {
-    if (!ov || typeof ov !== 'object' || Array.isArray(ov)) {
-      throw new ValidationError(`Invalid override at index ${idx}`, 'canonOverrides');
-    }
-    if (!ALLOWED_OVERRIDE_TYPES.has(ov.type)) {
-      throw new ValidationError(`Invalid override type: ${ov.type}`, 'canonOverrides');
-    }
-    const target = String(ov.target || '').trim();
-    const replacement = String(ov.replacement || '').trim();
-    if (!target && !replacement) {
-      throw new ValidationError('Each override requires a target or replacement', 'canonOverrides');
-    }
-    return {
-      id: String(ov.id || `ov_${idx + 1}`),
-      type: ov.type,
-      target,
-      replacement,
-      note: String(ov.note || '').trim()
-    };
-  });
-}
 
 function validateAndBuildCast(rawCast, storyId, allowedExistingIds = new Set()) {
   if (rawCast === undefined) return undefined;
@@ -61,7 +35,7 @@ function validateAndBuildCast(rawCast, storyId, allowedExistingIds = new Set()) 
       throw new ValidationError(`Invalid cast entry at index ${idx}`, 'cast');
     }
     const avatar = String(item.avatar || '').trim();
-    if (avatar && !AuthService.isSafeAvatar(avatar)) {
+    if (avatar && !isSafeImageRef(avatar)) {
       throw new ValidationError('Invalid cast member avatar format', 'avatar');
     }
     const safeId = typeof item.id === 'string' && allowedExistingIds.has(item.id) ? item.id : undefined;
@@ -108,7 +82,8 @@ export class StoryController extends BaseController {
     sessionsRepo = chatSessionRepository,
     personasRepo = personaRepository,
     wikiUniverse = wikiUniverseService,
-    wikiService = wikiScraperService
+    wikiService = wikiScraperService,
+    storyDirector = storyDirectorService
   ) {
     super();
     this.repository = repository;
@@ -116,6 +91,7 @@ export class StoryController extends BaseController {
     this.personasRepo = personasRepo;
     this.wikiUniverse = wikiUniverse;
     this.wikiService = wikiService;
+    this.storyDirector = storyDirector;
 
     this.getStories = this.getStories.bind(this);
     this.getStory = this.getStory.bind(this);
@@ -132,7 +108,7 @@ export class StoryController extends BaseController {
 
   async getStories(req, res) {
     try {
-      const { origin = '', q = '', mine = '' } = req.query || {};
+      const { origin = '', q = '', mine = '', sort, limit, offset } = req.query || {};
       const isMine = String(mine).toLowerCase() === 'true';
 
       if (isMine) {
@@ -144,9 +120,12 @@ export class StoryController extends BaseController {
           q: typeof q === 'string' ? q : '',
           mine: true,
           viewerUserId: req.user.id,
-          isAdmin: req.user.role === 'admin'
+          isAdmin: req.user.role === 'admin',
+          sort,
+          limit,
+          offset
         });
-        return this.sendJson(res, { stories: stories.map(s => s.toJSON()) });
+        return this.sendJson(res, { stories });
       }
 
       const stories = await this.repository.findAllFiltered({
@@ -154,9 +133,12 @@ export class StoryController extends BaseController {
         q: typeof q === 'string' ? q : '',
         mine: false,
         viewerUserId: null,
-        isAdmin: false
+        isAdmin: false,
+        sort,
+        limit,
+        offset
       });
-      return this.sendJson(res, { stories: stories.map(s => s.toJSON()) });
+      return this.sendJson(res, { stories });
     } catch (error) {
       return this.handleError(res, error, 'Failed to list stories');
     }
@@ -190,7 +172,7 @@ export class StoryController extends BaseController {
 
       const body = req.body || {};
       const coverImage = typeof body.coverImage === 'string' ? body.coverImage.trim() : '';
-      if (coverImage && !AuthService.isSafeAvatar(coverImage)) {
+      if (coverImage && !isSafeImageRef(coverImage)) {
         throw new ValidationError('Invalid cover image format', 'coverImage');
       }
 
@@ -198,7 +180,7 @@ export class StoryController extends BaseController {
       const creatorHandle = req.user.username ? `@${req.user.username}` : '@you';
       const cast = validateAndBuildCast(body.cast, storyId) || [];
       const lorebooks = validateAndBuildLorebooks(body.lorebooks, storyId) || [];
-      const canonOverrides = body.canonOverrides !== undefined ? sanitizeOverrides(body.canonOverrides) : [];
+      const canonOverrides = body.canonOverrides !== undefined ? sanitizeCanonOverrides(body.canonOverrides) : [];
 
       const story = new Story({
         id: storyId,
@@ -248,7 +230,7 @@ export class StoryController extends BaseController {
       const body = req.body || {};
       if (body.coverImage !== undefined) {
         const nextCover = typeof body.coverImage === 'string' ? body.coverImage.trim() : '';
-        if (nextCover && !AuthService.isSafeAvatar(nextCover)) {
+        if (nextCover && !isSafeImageRef(nextCover)) {
           throw new ValidationError('Invalid cover image format', 'coverImage');
         }
         story.coverImage = nextCover;
@@ -277,7 +259,7 @@ export class StoryController extends BaseController {
         story.eventDeck = body.eventDeck;
       }
       if (body.canonOverrides !== undefined) {
-        story.canonOverrides = sanitizeOverrides(body.canonOverrides);
+        story.canonOverrides = sanitizeCanonOverrides(body.canonOverrides);
       }
       if (body.startingHooks !== undefined) {
         if (!Array.isArray(body.startingHooks)) throw new ValidationError('startingHooks must be an array', 'startingHooks');
@@ -324,11 +306,18 @@ export class StoryController extends BaseController {
       if (!req.user?.id) {
         return this.sendError(res, 'Authentication required to like a story', 401);
       }
+      const story = await this.repository.findById(req.params.id);
+      if (!story || (story.visibility === 'draft' && !story.canModify(req.user))) {
+        throw new NotFoundError('Story not found');
+      }
       const hasExplicit = req.body && typeof req.body.liked === 'boolean';
+      const allowDraft = story.canModify(req.user);
       const result = await this.repository.toggleUserLikeAtomic(
         req.params.id,
         req.user.id,
-        hasExplicit ? req.body.liked : null
+        hasExplicit ? req.body.liked : null,
+        null,
+        { allowDraft }
       );
       if (!result) {
         throw new NotFoundError('Story not found');
@@ -489,12 +478,14 @@ export class StoryController extends BaseController {
         throw new ValidationError(`Invalid canonStrictness: ${canonStrictness}`, 'canonStrictness');
       }
 
+      const directorEffort = normalizeDirectorEffort(body.directorEffort, { defaultValue: 'medium', strict: true });
+
       const rawHookIndex = body.openingHookIndex === undefined ? 0 : Number(body.openingHookIndex);
       if (!Number.isInteger(rawHookIndex) || rawHookIndex < 0) {
         throw new ValidationError('openingHookIndex must be a non-negative integer', 'openingHookIndex');
       }
 
-      const sessionOverrides = body.sessionOverrides !== undefined ? sanitizeOverrides(body.sessionOverrides) : [];
+      const sessionOverrides = body.sessionOverrides !== undefined ? sanitizeCanonOverrides(body.sessionOverrides) : [];
       const rawProvider = body.provider ? normalizeProviderName(body.provider) : (config.AI_PROVIDER || 'gemini');
       const provider = enforceProviderAccess(rawProvider, req.user);
 
@@ -513,29 +504,6 @@ export class StoryController extends BaseController {
       const hooks = Array.isArray(story.startingHooks) ? story.startingHooks : [];
       const openingHook = hooks[rawHookIndex] || hooks[0] || null;
 
-      const desiredNames = Array.isArray(openingHook?.activeCastNames) && openingHook.activeCastNames.length > 0
-        ? openingHook.activeCastNames
-        : (Array.isArray(startingArc?.activeCastNames) && startingArc.activeCastNames.length > 0
-          ? startingArc.activeCastNames
-          : (story.cast || []).slice(0, 3).map(c => c.name));
-
-      const castList = Array.isArray(story.cast) ? story.cast : [];
-      const presentCast = castList.filter(c => desiredNames.includes(c.name) && (!canonCastMember || c.id !== canonCastMember.id));
-      const finalPresent = presentCast.length > 0
-        ? presentCast
-        : castList.filter(c => !canonCastMember || c.id !== canonCastMember.id).slice(0, 3);
-
-      const npcRelations = {};
-      for (const member of castList) {
-        if (canonCastMember && member.id === canonCastMember.id) continue;
-        npcRelations[member.id] = {
-          name: member.name,
-          trust: 0,
-          affinity: 0,
-          disposition: 'Neutral'
-        };
-      }
-
       const openingText = String(
         openingHook?.openingScene ||
         startingArc?.startingScene ||
@@ -549,8 +517,11 @@ export class StoryController extends BaseController {
         canonCastId: canonCastMember?.id || null,
         canonStrictness,
         openingHookIndex: rawHookIndex,
-        sessionOverrides
+        sessionOverrides,
+        directorEffort
       };
+
+      const initialStoryState = this.storyDirector.initStoryState(story, storyConfig);
 
       const session = new ChatSession({
         userId: req.user.id,
@@ -562,24 +533,7 @@ export class StoryController extends BaseController {
         title: story.title,
         provider,
         narrativeState: {
-          story: {
-            turnIndex: 0,
-            turnsSinceLastBeat: 0,
-            location: startingArc?.title || openingHook?.title || 'Opening Scene',
-            timeLabel: 'Scene 1',
-            arcId: startingArc?.id || null,
-            arcTitle: startingArc?.title || '',
-            presentCastIds: finalPresent.map(c => c.id),
-            presentCastNames: finalPresent.map(c => c.name),
-            activeEvents: [],
-            npcRelations,
-            loreCooldowns: {},
-            npcCooldowns: {},
-            canonDivergence: sessionOverrides.length > 0 || story.canonOverrides.length > 0 ? 15 : 0,
-            tensionLevel: 20,
-            triggeredMilestones: [],
-            lastBeat: null
-          }
+          story: initialStoryState
         }
       });
 
