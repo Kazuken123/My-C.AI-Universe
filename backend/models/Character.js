@@ -1,7 +1,6 @@
 import { BaseEntity } from './BaseEntity.js';
 import { ValidationError } from '../core/errors.js';
 import { compileCharacterSystemPrompt, generateDefaultGreeting } from '../core/character-defaults.js';
-import { RESERVED_USERNAMES } from '../config/index.js';
 import { resolveProviderForCharacter } from '../core/provider-policy.js';
 import { CHARACTER_EXPRESSION_KEYS } from '../../shared/domain/character-expressions.js';
 
@@ -110,18 +109,7 @@ export class Character extends BaseEntity {
     if (!user) return false;
     if (typeof user.isAdmin === 'function' && user.isAdmin()) return true;
     if (user.role === 'admin') return true;
-    if (this.ownerUserId) {
-      return Boolean(user.id && this.ownerUserId === user.id);
-    }
-    const creatorHandle = String(this.creator || '').trim().toLowerCase();
-    const cleanHandle = creatorHandle.startsWith('@') ? creatorHandle.slice(1) : creatorHandle;
-    if (RESERVED_USERNAMES.has(cleanHandle)) {
-      return false;
-    }
-    if (creatorHandle && user.username && creatorHandle === `@${user.username.toLowerCase()}`) {
-      return true;
-    }
-    return false;
+    return Boolean(this.ownerUserId && user.id && this.ownerUserId === user.id);
   }
 
   static sanitizeExpressions(raw, { strict = false } = {}) {
