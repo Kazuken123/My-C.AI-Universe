@@ -38,11 +38,28 @@ export class PersonaRepository extends BaseRepository {
   async findDefault(userId = null, targetDb = null) {
     const conn = targetDb || this.db;
     const row = userId
-      ? await conn.prepare('SELECT * FROM user_personas WHERE user_id = ? AND is_default = 1 LIMIT 1').get(userId)
-      : await conn.prepare('SELECT * FROM user_personas WHERE user_id IS NULL AND is_default = 1 LIMIT 1').get();
-    if (row) return UserPersona.fromDatabaseRow(row);
-    const all = await this.findAll(userId, targetDb);
-    return all[0] || null;
+      ? await conn.prepare('SELECT * FROM user_personas WHERE user_id = ? ORDER BY is_default DESC, created_at ASC LIMIT 1').get(userId)
+      : await conn.prepare('SELECT * FROM user_personas WHERE user_id IS NULL ORDER BY is_default DESC, created_at ASC LIMIT 1').get();
+    return row ? UserPersona.fromDatabaseRow(row) : null;
+  }
+
+  async findByIdOrDefault(id, userId = null, targetDb = null) {
+    if (!id) return await this.findDefault(userId, targetDb);
+    const conn = targetDb || this.db;
+    const row = userId
+      ? await conn.prepare(`
+          SELECT * FROM user_personas
+          WHERE (id = ? AND (user_id = ? OR user_id IS NULL)) OR user_id = ?
+          ORDER BY CASE WHEN id = ? THEN 0 ELSE 1 END ASC, is_default DESC, created_at ASC
+          LIMIT 1
+        `).get(id, userId, userId, id)
+      : await conn.prepare(`
+          SELECT * FROM user_personas
+          WHERE id = ? OR user_id IS NULL
+          ORDER BY CASE WHEN id = ? THEN 0 ELSE 1 END ASC, is_default DESC, created_at ASC
+          LIMIT 1
+        `).get(id, id);
+    return row ? UserPersona.fromDatabaseRow(row) : null;
   }
 
   async save(personaObj, userId = null, targetDb = null) {
