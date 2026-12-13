@@ -1,4 +1,4 @@
-import { memoryRepository, chatSessionRepository } from '../repositories/index.js';
+import { memoryRepository, chatSessionRepository, storyRepository } from '../repositories/index.js';
 import { CharacterMemory } from '../models/CharacterMemory.js';
 import { memoryClient } from '../ai/memory/memoryClient.js';
 import { aiGateway } from '../ai/index.js';
@@ -41,41 +41,117 @@ export class SemanticMemoryService {
   }
 
   /**
-   * Compute cosine similarity + partial stem overlap between two strings
+   * Precompute query token frequencies, norm, and strict-prefix weights once per query
    */
-  computeSimilarity(query, memoryText) {
+  prepareQuery(query) {
     const qTokens = this.tokenize(query);
-    const mTokens = this.tokenize(memoryText);
-    if (qTokens.length === 0 || mTokens.length === 0) return 0.1;
+    if (qTokens.length === 0) {
+      return {
+        empty: true,
+        qFreq: null,
+        qNormSqrt: 0,
+        maxTermLength: 0,
+        strictPrefixWeights: null,
+        qFirstChars: null,
+        qTermLengths: null
+      };
+    }
 
     const qFreq = new Map();
-    const mFreq = new Map();
     for (const t of qTokens) qFreq.set(t, (qFreq.get(t) || 0) + 1);
-    for (const t of mTokens) mFreq.set(t, (mFreq.get(t) || 0) + 1);
 
-    let dotProduct = 0;
     let qNorm = 0;
-    let mNorm = 0;
+    let maxTermLength = 0;
+    const strictPrefixWeights = new Map();
+    const qFirstChars = new Set();
+    const lengthSet = new Set();
 
     for (const [term, count] of qFreq.entries()) {
       qNorm += count * count;
-      if (mFreq.has(term)) {
-        dotProduct += count * mFreq.get(term);
-      } else {
-        for (const [mTerm, mCount] of mFreq.entries()) {
-          if (mTerm.startsWith(term) || term.startsWith(mTerm)) {
-            dotProduct += 0.6 * count * mCount;
+      const len = term.length;
+      if (len > maxTermLength) maxTermLength = len;
+      qFirstChars.add(term.charCodeAt(0));
+      lengthSet.add(len);
+      for (let i = 1; i < len; i++) {
+        const prefix = term.slice(0, i);
+        strictPrefixWeights.set(prefix, (strictPrefixWeights.get(prefix) || 0) + count);
+      }
+    }
+
+    const qTermLengths = [...lengthSet].sort((a, b) => a - b);
+
+    return {
+      empty: false,
+      qFreq,
+      qNormSqrt: Math.sqrt(qNorm),
+      maxTermLength,
+      strictPrefixWeights,
+      qFirstChars,
+      qTermLengths
+    };
+  }
+
+  /**
+   * Compute cosine similarity + partial stem overlap against a prepared query in one pass over memory terms
+   */
+  computeSimilarityPrepared(preparedQuery, memoryText) {
+    if (!preparedQuery || preparedQuery.empty) return 0;
+
+    const mTokens = this.tokenize(memoryText);
+    if (mTokens.length === 0) return 0;
+
+    const mFreq = new Map();
+    for (const t of mTokens) mFreq.set(t, (mFreq.get(t) || 0) + 1);
+
+    const { qFreq, qNormSqrt, strictPrefixWeights, qFirstChars, qTermLengths } = preparedQuery;
+
+    let exactSum = 0;
+    let prefixSum = 0;
+    let mNorm = 0;
+
+    for (const [mTerm, mCount] of mFreq.entries()) {
+      mNorm += mCount * mCount;
+
+      if (!qFirstChars.has(mTerm.charCodeAt(0))) continue;
+
+      const qExact = qFreq.get(mTerm);
+      if (qExact !== undefined) {
+        exactSum += qExact * mCount;
+        // Cancel strict-prefix weights contributed by this exact-matched query term
+        for (let len = 1; len < mTerm.length; len++) {
+          const prefixMCount = mFreq.get(mTerm.slice(0, len));
+          if (prefixMCount !== undefined) {
+            prefixSum -= qExact * prefixMCount;
           }
+        }
+      }
+
+      const qSuperWeight = strictPrefixWeights.get(mTerm);
+      if (qSuperWeight !== undefined) {
+        prefixSum += qSuperWeight * mCount;
+      }
+
+      for (let i = 0; i < qTermLengths.length; i++) {
+        const len = qTermLengths[i];
+        if (len >= mTerm.length) break;
+        const prefix = mTerm.slice(0, len);
+        const qPrefixCount = qFreq.get(prefix);
+        if (qPrefixCount !== undefined && !mFreq.has(prefix)) {
+          prefixSum += qPrefixCount * mCount;
         }
       }
     }
 
-    for (const count of mFreq.values()) {
-      mNorm += count * count;
-    }
-
-    const denom = Math.sqrt(qNorm) * Math.sqrt(mNorm);
+    const denom = qNormSqrt * Math.sqrt(mNorm);
+    const dotProduct = exactSum + 0.6 * prefixSum;
     return denom > 0 ? Math.min(1, dotProduct / denom) : 0;
+  }
+
+  /**
+   * Compute cosine similarity + partial stem overlap between two strings
+   */
+  computeSimilarity(query, memoryText) {
+    return this.computeSimilarityPrepared(this.prepareQuery(query), memoryText);
   }
 
   /**
@@ -99,10 +175,12 @@ export class SemanticMemoryService {
 
     // Deduplicate ONLY within the same session (or global canon scope when sessionId is null)
     const scopedMemories = await this.repository.findForContext(characterId, sessionId);
+    const cleanLower = cleanContent.toLowerCase();
+    const preparedQuery = this.prepareQuery(cleanContent);
     const isDuplicate = scopedMemories.some(
       m => ((m.sessionId || null) === (sessionId || null)) && (
-        m.content.toLowerCase() === cleanContent.toLowerCase() ||
-        this.computeSimilarity(cleanContent, m.content) > 0.85
+        m.content.toLowerCase() === cleanLower ||
+        this.computeSimilarityPrepared(preparedQuery, m.content) > 0.85
       )
     );
     if (isDuplicate) return null;
@@ -140,11 +218,20 @@ export class SemanticMemoryService {
   }
 
   /**
+   * Preload authoritative SQL memory rows for a character + session context.
+   */
+  async preloadContextMemories(characterId, sessionId = null) {
+    if (!characterId) return [];
+    return await this.repository.findForContext(characterId, sessionId);
+  }
+
+  /**
    * Retrieve top-K relevant memories scoped to character lore + active session.
-   * Runs bounded Python RAG retrieval (<=450ms) in parallel with SQL findForContext.
+   * Runs bounded Python RAG retrieval (<=450ms) in parallel with SQL findForContext (or uses preloadedRows).
    * Python remains a ranking cache and never overrides SQL deletion or session scope rules.
    */
   async retrieveRelevantMemories(query, characterId, topK = 4, sessionId = null, options = {}) {
+    const preloadedRows = Array.isArray(options?.preloadedRows) ? options.preloadedRows : null;
     const ragTimeoutMs = Number.isFinite(Number(options?.ragTimeoutMs)) && Number(options.ragTimeoutMs) > 0
       ? Math.floor(Number(options.ragTimeoutMs))
       : 450;
@@ -177,7 +264,7 @@ export class SemanticMemoryService {
 
     const [pyResults, initialSqlMemories] = await Promise.all([
       boundedPyRetrieve(),
-      this.repository.findForContext(characterId, sessionId)
+      preloadedRows ? Promise.resolve(preloadedRows) : this.repository.findForContext(characterId, sessionId)
     ]);
 
     // Python is a ranking cache, never an authority for existence, scope, or text.
@@ -202,14 +289,20 @@ export class SemanticMemoryService {
 
     if (charMemories.length === 0) return [];
 
-    const scored = charMemories.map((mem, idx) => {
-      const sim = this.computeSimilarity(query, mem.content);
+    const MIN_FALLBACK_SIMILARITY = 0.2;
+    const preparedQuery = this.prepareQuery(query);
+    const scored = [];
+    for (let idx = 0; idx < charMemories.length; idx++) {
+      const mem = charMemories[idx];
+      const sim = this.computeSimilarityPrepared(preparedQuery, mem.content);
+      if (sim < MIN_FALLBACK_SIMILARITY) continue;
       const recencyBoost = ((idx + 1) / charMemories.length) * 0.12;
       const json = mem.toJSON();
       json.similarity = Number((sim + recencyBoost).toFixed(3));
-      return json;
-    });
+      scored.push(json);
+    }
 
+    if (scored.length === 0) return [];
     scored.sort((a, b) => b.similarity - a.similarity);
     return scored.slice(0, topK);
   }
@@ -217,11 +310,39 @@ export class SemanticMemoryService {
   /**
    * Automatically detect and store memorable facts from a conversation turn
    */
-  async detectAndStoreFromTurn(userMessage, aiResponse, characterId, sessionId = null) {
+  async detectAndStoreFromTurn(userMessage, aiResponse, characterId, sessionId = null, options = {}) {
     try {
       // Extracted conversation facts must never be created as global lore.
       if (!sessionId) return;
       if (!userMessage && !aiResponse) return;
+
+      const existingTexts = [];
+      if (Array.isArray(options?.existingMemories)) {
+        for (const item of options.existingMemories) {
+          if (typeof item === 'string' && item.trim()) {
+            existingTexts.push(item.trim());
+          } else if (item && typeof item === 'object') {
+            if (typeof item.content === 'string' && item.content.trim()) existingTexts.push(item.content.trim());
+            if (typeof item.evidence === 'string' && item.evidence.trim() && item.evidence.trim() !== item.content?.trim()) {
+              existingTexts.push(item.evidence.trim());
+            }
+          }
+        }
+      }
+
+      const isAlreadyCaptured = (rawText, formattedText = rawText) => {
+        if (existingTexts.length === 0) return false;
+        const rawLower = String(rawText || '').trim().toLowerCase();
+        const formattedLower = String(formattedText || '').trim().toLowerCase();
+        if (!rawLower) return true;
+        return existingTexts.some(existing => {
+          const existingLower = existing.toLowerCase();
+          if (existingLower === rawLower || existingLower === formattedLower) return true;
+          if (rawLower.length >= 6 && existingLower.includes(rawLower)) return true;
+          if (existingLower.length >= 6 && rawLower.includes(existingLower)) return true;
+          return this.computeSimilarity(rawText, existing) > 0.85;
+        });
+      };
 
       if (userMessage) {
         const userFactPatterns = [
@@ -233,7 +354,12 @@ export class SemanticMemoryService {
         for (const pattern of userFactPatterns) {
           const match = userMessage.match(pattern);
           if (match) {
-            await this.addMemory(`User shared: "${match[0].trim()}"`, characterId, 'conversation', sessionId);
+            const rawFact = match[0].trim();
+            const formatted = `User shared: "${rawFact}"`;
+            if (!isAlreadyCaptured(rawFact, formatted)) {
+              await this.addMemory(formatted, characterId, 'conversation', sessionId);
+              existingTexts.push(rawFact);
+            }
           }
         }
       }
@@ -256,7 +382,7 @@ export class SemanticMemoryService {
             memoryKeywords.some(k => s.toLowerCase().includes(k))
           );
 
-          if (matchingSentence) {
+          if (matchingSentence && !isAlreadyCaptured(matchingSentence)) {
             await this.addMemory(matchingSentence, characterId, 'conversation', sessionId);
           }
         }
@@ -273,7 +399,11 @@ export class SemanticMemoryService {
     if (!sessionId) return '';
     try {
       const summaryMem = await this.repository.findStorySummary(sessionId);
-      return summaryMem ? summaryMem.content : '';
+      if (summaryMem?.content) return summaryMem.content;
+      if (typeof this.sessionRepo?.findStorySummaryFromNarrativeState === 'function') {
+        return await this.sessionRepo.findStorySummaryFromNarrativeState(sessionId);
+      }
+      return '';
     } catch {
       return '';
     }
@@ -281,9 +411,24 @@ export class SemanticMemoryService {
 
   /**
    * Automatically generate a rolling story checkpoint summarizing earlier conversation turns
+   * for both Direct Chat and Story Mode sessions.
    */
-  async updateRollingStorySummary(session, character, apiKey = process.env.GEMINI_API_KEY, generate = null) {
-    if (!session || !session.messages || session.messages.length < 24) return null;
+  async updateRollingStorySummary(session, character, apiKey = process.env.GEMINI_API_KEY, generate = null, options = {}) {
+    const isStoryMode = Boolean(
+      session?.mode === 'story' ||
+      character?.mode === 'story' ||
+      (!session?.characterId && session?.storyId)
+    );
+    const minMessages = Number.isFinite(Number(options?.minMessages))
+      ? Number(options.minMessages)
+      : (isStoryMode ? 12 : 24);
+    const checkpointInterval = Number.isFinite(Number(options?.checkpointInterval))
+      ? Number(options.checkpointInterval)
+      : (isStoryMode ? 6 : 12);
+    const tailKeep = isStoryMode ? 6 : 10;
+    const minOlder = isStoryMode ? 4 : 8;
+
+    if (!session || !session.messages || session.messages.length < minMessages) return null;
     if (this.activeSummaryLocks.has(session.id)) return null;
 
     const totalMsgs = session.messages.length;
@@ -291,21 +436,37 @@ export class SemanticMemoryService {
     try {
       // Checkpoints work for greeting + paired turns (25, 37, ...) as well as even histories.
       const checkpoint = await this.sessionRepo.getSummaryCheckpoint(session.id);
-      if (checkpoint && totalMsgs - Number(checkpoint.message_count) < 12) return null;
+      if (checkpoint && totalMsgs - Number(checkpoint.message_count) < checkpointInterval) return null;
 
-      const existingSummary = await this.getSessionStorySummary(session.id);
-      const olderMsgs = session.messages.slice(0, totalMsgs - 10);
-      if (olderMsgs.length < 8) return null;
+      const existingSummary = (isStoryMode && session?.narrativeState?.story?.rollingSummary)
+        ? String(session.narrativeState.story.rollingSummary).trim()
+        : await this.getSessionStorySummary(session.id);
+      const olderMsgs = session.messages.slice(0, totalMsgs - tailKeep);
+      if (olderMsgs.length < minOlder) return null;
 
+      const subjectName = character?.name || character?.title || 'Story';
       const conversationSnippet = olderMsgs.map(m => {
         const text = (m.variants && m.variants[m.selectedVariantIndex]?.text) || m.content;
-        const speaker = m.role === 'user' ? 'User' : character.name;
+        const speaker = m.role === 'user' ? 'User' : subjectName;
         return `${speaker}: ${text.slice(0, 300)}`;
       }).join('\n');
 
       if (!apiKey && !generate) return null;
 
-      const summaryPrompt = `You are a story chronicler for an ongoing roleplay narrative. Summarize the following earlier events between User and ${character.name} into a cohesive narrative recap (3-5 sentences).
+      const summaryPrompt = isStoryMode
+        ? `You are a story chronicler for an ongoing multi-cast interactive story ("${subjectName}"). Summarize the following earlier events into a cohesive narrative chronicle (3-5 sentences).
+Preserve:
+1. Key locations visited, active arcs, and major plot events or canon divergences
+2. Active cast agendas, relationship shifts, promises, and secrets revealed
+3. Unresolved dramatic hooks carrying into the current scene
+
+Earlier Story Transcript:
+${conversationSnippet.slice(0, 15000)}
+
+${existingSummary ? `Previous Story Chronicle:\n${existingSummary}\n` : ''}
+
+Output ONLY the distilled narrative chronicle text:`
+        : `You are a story chronicler for an ongoing roleplay narrative. Summarize the following earlier events between User and ${subjectName} into a cohesive narrative recap (3-5 sentences).
 Preserve:
 1. Key places visited and battles/events that occurred
 2. Promises, confessions, shared secrets, and agreements
@@ -343,14 +504,220 @@ Output ONLY the distilled narrative summary text:`;
         session.id,
         totalMsgs,
         session.revision,
-        (db) => this.repository.upsertStorySummary(character.id, session.id, summaryText, db)
+        async (db) => {
+          if (isStoryMode) {
+            const row = await db.prepare('SELECT narrative_state FROM chat_sessions WHERE id = ?').get(session.id);
+            let state;
+            try {
+              state = row?.narrative_state ? JSON.parse(row.narrative_state) : {};
+            } catch {
+              state = {};
+            }
+            state.storySummary = summaryText;
+            if (!state.story || typeof state.story !== 'object') state.story = {};
+            state.story.rollingSummary = summaryText;
+            await db.prepare('UPDATE chat_sessions SET narrative_state = ? WHERE id = ?')
+              .run(JSON.stringify(state), session.id);
+            if (session.narrativeState && typeof session.narrativeState === 'object') {
+              session.narrativeState.storySummary = summaryText;
+              if (session.narrativeState.story && typeof session.narrativeState.story === 'object') {
+                session.narrativeState.story.rollingSummary = summaryText;
+              }
+            }
+            return { sessionId: session.id, content: summaryText, source: 'story_summary' };
+          }
+          return await this.repository.upsertStorySummary(character.id, session.id, summaryText, db);
+        }
       );
-      return saved ? saved.toJSON() : null;
+      if (!saved) return null;
+      return typeof saved.toJSON === 'function' ? saved.toJSON() : saved;
     } catch (err) {
       console.warn('[MEMORY SERVICE] Rolling summary warning:', err.message);
       return null;
     } finally {
       this.activeSummaryLocks.delete(session.id);
+    }
+  }
+
+  /**
+   * Retrieve the latest rolling chronicle summary for a Story Mode session.
+   */
+  async getStoryChronicle(sessionId, storyRepo = storyRepository) {
+    if (!sessionId || typeof storyRepo?.findChronicleSummary !== 'function') return '';
+    try {
+      const chronicle = await storyRepo.findChronicleSummary(sessionId);
+      return chronicle ? chronicle.content : '';
+    } catch {
+      return '';
+    }
+  }
+
+  /**
+   * Hybrid Story Mode memory retrieval: combines the 4 newest episodic story_memories rows
+   * with the top 6 semantically relevant older rows scored via computeSimilarity + optional memoryClient.
+   */
+  async retrieveHybridStoryMemories({
+    query = '',
+    storyId = null,
+    sessionId = null,
+    recentLimit = 4,
+    semanticLimit = 6,
+    storyRepo = storyRepository,
+    preloadedMemories = null
+  } = {}) {
+    if (!sessionId || !storyRepo) return [];
+    const safeRecent = Math.max(0, Number(recentLimit) || 4);
+    const safeSemantic = Math.max(0, Number(semanticLimit) || 6);
+
+    let allRows = [];
+    if (Array.isArray(preloadedMemories)) {
+      allRows = preloadedMemories.filter(m => String(m?.kind || '') !== 'chronicle');
+    } else if (typeof storyRepo.getStoryMemories === 'function') {
+      allRows = await storyRepo.getStoryMemories(sessionId, {
+        excludeKinds: ['chronicle'],
+        limit: 200
+      });
+    } else if (typeof storyRepo.findMemoriesBySession === 'function') {
+      allRows = await storyRepo.findMemoriesBySession(sessionId, 200);
+      allRows = allRows.filter(m => String(m?.kind || '') !== 'chronicle');
+    }
+
+    if (!Array.isArray(allRows) || allRows.length === 0) return [];
+
+    const recent = allRows.slice(0, safeRecent);
+    const older = allRows.slice(safeRecent);
+    if (older.length === 0 || safeSemantic === 0) {
+      return recent;
+    }
+
+    const cleanQuery = String(query || '').trim();
+    if (!cleanQuery) {
+      return [...recent, ...older.slice(0, safeSemantic)];
+    }
+
+    const pyScoreById = new Map();
+    if (storyId && this.pyClient && typeof this.pyClient.retrieveMemories === 'function') {
+      try {
+        const pyResults = await this.pyClient.retrieveMemories(
+          cleanQuery,
+          `story:${storyId}`,
+          Math.min(20, safeSemantic * 2),
+          0.2,
+          sessionId
+        );
+        if (Array.isArray(pyResults)) {
+          for (const item of pyResults) {
+            if (item?.id && Number.isFinite(Number(item.similarity))) {
+              pyScoreById.set(String(item.id), Number(item.similarity));
+            }
+          }
+        }
+      } catch {
+        // Optional embedding sidecar failure degrades cleanly to token cosine similarity
+      }
+    }
+
+    const scoredOlder = older.map((mem, idx) => {
+      const lexicalSim = this.computeSimilarity(cleanQuery, mem.content || '');
+      const pySim = pyScoreById.get(String(mem.id));
+      const combinedScore = Number.isFinite(pySim)
+        ? Math.max(lexicalSim, (0.65 * pySim) + (0.35 * lexicalSim))
+        : lexicalSim;
+      return { mem, score: combinedScore, idx };
+    });
+
+    scoredOlder.sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      return a.idx - b.idx;
+    });
+
+    const topSemantic = scoredOlder.slice(0, safeSemantic).map(entry => entry.mem);
+    return [...recent, ...topSemantic];
+  }
+
+  /**
+   * Asynchronously generate a rolling Story Mode chronicle summary every 12 messages (starting at 24).
+   */
+  async updateRollingStoryChronicle(
+    session,
+    story,
+    { storyRepo = storyRepository, apiKey = process.env.GEMINI_API_KEY, generate = null } = {}
+  ) {
+    if (!session || !story?.id || !Array.isArray(session.messages) || session.messages.length < 24) return null;
+    if (typeof storyRepo?.upsertChronicleSummary !== 'function') return null;
+
+    const lockKey = `story_chronicle:${session.id}`;
+    if (this.activeSummaryLocks.has(lockKey)) return null;
+
+    const totalMsgs = session.messages.length;
+    this.activeSummaryLocks.add(lockKey);
+    try {
+      const checkpoint = await this.sessionRepo.getSummaryCheckpoint(session.id);
+      if (checkpoint && totalMsgs - Number(checkpoint.message_count) < 12) return null;
+
+      const existingChronicle = await this.getStoryChronicle(session.id, storyRepo);
+      const olderMsgs = session.messages.slice(0, totalMsgs - 10);
+      if (olderMsgs.length < 8) return null;
+
+      const conversationSnippet = olderMsgs.map(m => {
+        const text = (m.variants && m.variants[m.selectedVariantIndex]?.text) || m.content;
+        const speaker = m.role === 'user' ? 'Player' : 'Narrator';
+        return `${speaker}: ${String(text || '').slice(0, 320)}`;
+      }).join('\n');
+
+      if (!apiKey && !generate) return null;
+
+      const worldLedger = session?.narrativeState?.story?.worldLedger || {};
+      const factionSnap = Object.values(worldLedger.factions || {})
+        .slice(0, 6)
+        .map(f => `${f.name} (${f.status} @ ${f.location}: ${f.agenda})`)
+        .join('; ');
+
+      const chroniclePrompt = `You are a campaign chronicler for the interactive story "${story.title || 'Story'}". Distill the earlier turns into a cohesive rolling chronicle (4-6 sentences).
+Preserve:
+1. Major plot events, turning points, and timeline divergences
+2. Alliances, promises, betrayals, and key faction/NPC developments
+3. Unresolved threats and active off-screen agendas
+
+Earlier Story Turns:
+${conversationSnippet.slice(0, 15000)}
+
+${factionSnap ? `Active Factions:\n${factionSnap}\n` : ''}${existingChronicle ? `Previous Chronicle:\n${existingChronicle}\n` : ''}
+Output ONLY the distilled rolling chronicle text:`;
+
+      const modelsToTry = [...new Set([
+        config.GEMINI_MODEL,
+        config.GEMINI_FALLBACK_MODEL,
+        'gemini-2.5-flash',
+        'gemini-2.0-flash'
+      ].filter(Boolean))];
+
+      let summaryText = '';
+      for (const modelName of modelsToTry) {
+        try {
+          const res = generate
+            ? await generate(chroniclePrompt)
+            : await aiGateway.generateText({ provider: 'gemini', model: modelName, prompt: chroniclePrompt });
+          summaryText = (typeof res === 'string' ? res : res?.text || '').trim();
+          if (summaryText) break;
+        } catch {
+          // Continue to next fallback model
+        }
+      }
+
+      if (!summaryText) return null;
+      const saved = await this.sessionRepo.commitSummaryCheckpoint(
+        session.id,
+        totalMsgs,
+        session.revision,
+        (db) => storyRepo.upsertChronicleSummary(story.id, session.id, summaryText, db)
+      );
+      return saved ? (typeof saved.toJSON === 'function' ? saved.toJSON() : saved) : null;
+    } catch (err) {
+      console.warn('[MEMORY SERVICE] Rolling story chronicle warning:', err.message);
+      return null;
+    } finally {
+      this.activeSummaryLocks.delete(lockKey);
     }
   }
 }

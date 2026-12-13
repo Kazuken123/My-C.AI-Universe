@@ -42,6 +42,9 @@ export function prepareNarrativeState(session, appraisal, message) {
   if (appraisal.scene) {
     state.scene = { ...appraisal.scene, ...evidence };
   }
+  if (appraisal.characterAgenda) {
+    state.characterAgenda = appraisal.characterAgenda;
+  }
   return state;
 }
 
@@ -52,6 +55,7 @@ export function narrativeContext(session, query = '') {
   return {
     scene: state.scene || null,
     emotion: state.emotion || null,
+    characterAgenda: state.characterAgenda || null,
     memories: [...activeMemories(state)]
       .sort((a, b) => score(b) - score(a) || String(b.createdAt).localeCompare(String(a.createdAt)))
       .slice(0, 8)
@@ -100,13 +104,44 @@ export async function prepareResponseContext({
   precomputedLookahead = undefined,
   writingPreferences: preloadedPreferences = undefined,
   userId = null,
+  preloadedPreferenceRows = undefined,
+  preloadedPreferencePersonaId = undefined,
   appraiser = appraisalService,
   relationships = relationshipService,
   preferences = responsePreferencesService
 }) {
   const context = narrativeContext(session, query);
+  const resolvedPersonaId = persona?.id || null;
+  const canSplitPreferences = Boolean(
+    userId &&
+    preloadedPreferences === undefined &&
+    typeof preferences?.loadRows === 'function' &&
+    typeof preferences?.selectFromRows === 'function'
+  );
+  const canUsePreloadedPreferences = Boolean(
+    canSplitPreferences &&
+    preloadedPreferenceRows !== undefined &&
+    (preloadedPreferencePersonaId ?? null) === resolvedPersonaId
+  );
+
+  // If a speculative preload promise was passed for a different personaId (or unused), prevent unhandled rejection.
+  if (preloadedPreferenceRows && !canUsePreloadedPreferences && typeof preloadedPreferenceRows.catch === 'function') {
+    preloadedPreferenceRows.catch(() => {});
+  }
+
+  const preferenceRowsPromise = canSplitPreferences
+    ? (canUsePreloadedPreferences
+        ? Promise.resolve(preloadedPreferenceRows)
+        : preferences.loadRows({
+            userId,
+            characterId: character.id,
+            personaId: resolvedPersonaId
+          }))
+    : Promise.resolve(null);
+
   let appraisal;
   let evaluatedState;
+  let preferenceRows;
 
   if (useLookahead) {
     appraisal = withSyncSpan(
@@ -134,12 +169,13 @@ export async function prepareResponseContext({
         return result;
       }
     );
+    preferenceRows = await preferenceRowsPromise;
     // Lookahead appraisal deltas were already committed to session state post-turn;
     // evaluate deterministically with appraisal: null to preserve scores without double-counting.
     evaluatedState = relationships.evaluateAppraisal({ userText: message || '', session, character, appraisal: null });
   } else {
-    appraisal = evaluate
-      ? await withSpan(
+    const appraisalPromise = evaluate
+      ? withSpan(
           'turn.appraisal',
           {
             kind: OpenInferenceSpanKind.EVALUATOR,
@@ -171,23 +207,37 @@ export async function prepareResponseContext({
             return result;
           }
         )
-      : null;
+      : Promise.resolve(null);
+
+    [appraisal, preferenceRows] = await Promise.all([
+      appraisalPromise,
+      preferenceRowsPromise
+    ]);
     evaluatedState = relationships.evaluateAppraisal({ userText: message || '', session, character, appraisal });
   }
+
   // Review examples steer writing only; they never enter appraisal or story state.
-  const writingPreferences = preloadedPreferences !== undefined
-    ? preloadedPreferences
-    : (userId
-        ? await preferences.forContext({
-            userId,
-            characterId: character.id,
-            personaId: persona?.id || null,
-            stage: evaluatedState.relationshipStage,
-            mood: evaluatedState.relationshipMood,
-            message,
-            setup: storySummary || ''
-          })
-        : null);
+  let writingPreferences = preloadedPreferences !== undefined ? preloadedPreferences : null;
+  if (preloadedPreferences === undefined && userId) {
+    if (canSplitPreferences) {
+      writingPreferences = preferences.selectFromRows(preferenceRows, {
+        stage: evaluatedState.relationshipStage,
+        mood: evaluatedState.relationshipMood,
+        message,
+        setup: storySummary || ''
+      });
+    } else {
+      writingPreferences = await preferences.forContext({
+        userId,
+        characterId: character.id,
+        personaId: resolvedPersonaId,
+        stage: evaluatedState.relationshipStage,
+        mood: evaluatedState.relationshipMood,
+        message,
+        setup: storySummary || ''
+      });
+    }
+  }
   return {
     context,
     appraisal,
@@ -195,7 +245,11 @@ export async function prepareResponseContext({
     aiOptions: {
       requireComplete: true,
       appraisalManaged: true,
-      narrativeContext: { ...context, scene: appraisal?.scene || context.scene },
+      narrativeContext: {
+        ...context,
+        scene: appraisal?.scene || context.scene,
+        characterAgenda: appraisal?.characterAgenda || context.characterAgenda || null
+      },
       appraisal,
       provider,
       reasoningLevel: normalizeReasoningLevel(reasoningLevel),
@@ -251,6 +305,9 @@ export function buildNewCharacterSession(character, personaId = null, provider =
 
 export async function resolveActivePersona({ personasRepo, preloadedPersona = null, sessionPersonaId = null, userId = null }) {
   let activePersona = preloadedPersona;
+  if (!activePersona && sessionPersonaId && typeof personasRepo.findByIdOrDefault === 'function') {
+    return await personasRepo.findByIdOrDefault(sessionPersonaId, userId);
+  }
   if (!activePersona && sessionPersonaId) {
     activePersona = await personasRepo.findById(sessionPersonaId, userId);
   }

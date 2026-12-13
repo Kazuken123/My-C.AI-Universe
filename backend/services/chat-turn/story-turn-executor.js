@@ -1,18 +1,27 @@
 import { config } from '../../config/index.js';
-import { enforceProviderAccess } from '../../ai/index.js';
 import { normalizeReasoningLevel } from '../../ai/providers/colabGlm.js';
-import { normalizeProviderName, resolveStoredProviderName } from '../../ai/providerSelection.js';
+import { resolveStoredProviderName, resolveStageRoute } from '../../ai/providerSelection.js';
 import { ValidationError, NotFoundError, ForbiddenError } from '../../core/errors.js';
 import { backgroundTaskRegistry } from '../../core/background-tasks.js';
 import { withSpan, OpenInferenceSpanKind, SemanticConventions } from '../../core/tracing.js';
-import { createStreamSanitizer } from '../relationship.service.js';
+import { responsePreferencesService } from '../response-preferences.service.js';
 import { ChatSession, ChatMessage, snapshot } from '../../models/ChatSession.js';
+import { resolveDirectorEffort } from '../story-director.service.js';
 import { resolveActivePersona } from './turn-context.js';
 import {
   LIVE_TURN_DEADLINE_MS,
   MIN_FALLBACK_BUDGET_MS,
   createTurnDeadline
 } from './turn-deadline.js';
+import {
+  applyAutoAgreeRating,
+  buildHistoryWindow,
+  collectExcludedVariants,
+  persistRegeneratedVariant,
+  resolveAutoAgreeTarget,
+  resolveRegenerationTarget,
+  streamOrChatReply
+} from './turn-helpers.js';
 
 function scheduleStoryPostTurnLookahead(pipeline, {
   story,
@@ -81,7 +90,7 @@ function scheduleStoryPostTurnLookahead(pipeline, {
 /**
  * Execute an interactive multi-cast Story Mode turn (including regenerate, slash commands, and auto-play).
  */
-export async function executeStoryTurn(pipeline, input, existingSession = null, { onReady, onToken, onThought, onDirector } = {}) {
+export async function executeStoryTurn(pipeline, input, existingSession = null, { onReady, onToken, onThought, onDirector, signal, preloaded = null } = {}) {
   const {
     user = null,
     userId = null,
@@ -91,6 +100,8 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
     personaId,
     provider: requestedProvider,
     reasoningLevel: rawReasoningLevel,
+    directorEffort: requestedDirectorEffort,
+    directorEffortExplicit = false,
     message = '',
     regenerate = false,
     previousResponse,
@@ -135,12 +146,52 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
     throw new ValidationError('Story ID is required', 'storyId');
   }
 
-  const [storyEntity, sessionLookup, preloadedPersona] = await Promise.all([
-    pipeline.storiesRepo.findById(targetStoryId),
+  const hasPreloadedStory = Boolean(
+    preloaded &&
+    preloaded.storyId === targetStoryId &&
+    (preloaded.story !== undefined || preloaded.storyError)
+  );
+  const hasPreloadedPersona = Boolean(
+    preloaded &&
+    personaId &&
+    (preloaded.persona !== undefined || preloaded.personaError)
+  );
+  const hasPreloadedMemories = Boolean(
+    existingSession &&
+    preloaded &&
+    preloaded.sessionId === existingSession.id &&
+    (preloaded.storyMemories !== undefined || preloaded.storyMemoriesError)
+  );
+
+  const hasPreloadedChronicle = Boolean(
+    existingSession &&
+    preloaded &&
+    preloaded.sessionId === existingSession.id &&
+    preloaded.storyChronicle !== undefined
+  );
+
+  const [storyEntity, sessionLookup, preloadedPersona, fetchedStoryMemories, fetchedStoryChronicle] = await Promise.all([
+    hasPreloadedStory
+      ? (preloaded.storyError ? Promise.reject(preloaded.storyError) : Promise.resolve(preloaded.story))
+      : pipeline.storiesRepo.findById(targetStoryId),
     existingSession
       ? Promise.resolve(existingSession)
       : (userId ? pipeline.sessionsRepo.findLatestForStory(targetStoryId, userId) : Promise.resolve(null)),
-    personaId ? pipeline.personasRepo.findById(personaId, userId) : Promise.resolve(null)
+    hasPreloadedPersona
+      ? (preloaded.personaError ? Promise.reject(preloaded.personaError) : Promise.resolve(preloaded.persona))
+      : (personaId ? pipeline.personasRepo.findById(personaId, userId) : Promise.resolve(null)),
+    hasPreloadedMemories
+      ? (preloaded.storyMemoriesError ? Promise.reject(preloaded.storyMemoriesError) : Promise.resolve(preloaded.storyMemories))
+      : (existingSession
+          ? (typeof pipeline.storiesRepo?.getStoryMemories === 'function'
+              ? pipeline.storiesRepo.getStoryMemories(existingSession.id, { excludeKinds: ['chronicle'], limit: 200 })
+              : pipeline.storiesRepo.findMemoriesBySession(existingSession.id, 10))
+          : Promise.resolve(undefined)),
+    hasPreloadedChronicle
+      ? Promise.resolve(preloaded.storyChronicle)
+      : (existingSession && typeof pipeline.memoryService?.getStoryChronicle === 'function'
+          ? pipeline.memoryService.getStoryChronicle(existingSession.id, pipeline.storiesRepo)
+          : Promise.resolve(undefined))
   ]);
 
   if (!storyEntity) {
@@ -165,13 +216,15 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
   let isNewSession = false;
   let initialEvent = null;
   if (!session) {
+    const initialDirectorEffort = resolveDirectorEffort(requestedDirectorEffort, null, { mode: 'story' });
     const storyConfig = {
       startingArcId: story.arcs?.[0]?.id || null,
       playerRoleType: 'oc',
       canonCastId: null,
       canonStrictness: 'butterfly',
       openingHookIndex: 0,
-      sessionOverrides: []
+      sessionOverrides: [],
+      directorEffort: initialDirectorEffort
     };
     const initialStoryState = pipeline.storyDirector.initStoryState(story, storyConfig);
     const openingText = String(
@@ -189,7 +242,7 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
       storyConfig,
       personaId: activePersona ? activePersona.id : 'persona_default',
       title: story.title,
-      provider: enforceProviderAccess(requestedProvider ? normalizeProviderName(requestedProvider) : (config.AI_PROVIDER || 'gemini'), user),
+      provider: resolveStageRoute('story_prose', { requestedProvider, sessionProvider: config.AI_PROVIDER || 'gemini', user }).provider,
       narrativeState: { story: initialStoryState }
     });
 
@@ -212,10 +265,16 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
   }
 
   if (personaId && activePersona) session.personaId = activePersona.id;
-  const rawResolvedProvider = requestedProvider
-    ? normalizeProviderName(requestedProvider)
-    : resolveStoredProviderName(session.provider || config.AI_PROVIDER || 'gemini');
-  const resolvedProvider = enforceProviderAccess(rawResolvedProvider, user);
+  const effectiveDirectorEffort = resolveDirectorEffort(requestedDirectorEffort, session, { mode: 'story' });
+  if (directorEffortExplicit || !session.storyConfig?.directorEffort) {
+    session.storyConfig = { ...(session.storyConfig || {}), directorEffort: effectiveDirectorEffort };
+  }
+  const storyRoute = resolveStageRoute('story_prose', {
+    requestedProvider,
+    sessionProvider: resolveStoredProviderName(session.provider || config.AI_PROVIDER || 'gemini'),
+    user
+  });
+  const resolvedProvider = storyRoute.provider;
   session.provider = resolvedProvider;
 
   turnSpan.setAttributes({
@@ -228,7 +287,12 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
 
   const pinnedMessages = session.getPinnedMessages().map(m => m.toJSON());
   const personaContext = activePersona ? activePersona.toJSON() : null;
-  const storyMemories = await withSpan(
+  const retrievalQuery = trimmedMessage || session.messages
+    .slice(-2)
+    .map(m => (m.variants && m.variants[m.selectedVariantIndex]?.text) || m.content)
+    .filter(Boolean)
+    .join(' ');
+  const loadStoryMemories = () => withSpan(
     'turn.memory_retrieval',
     {
       kind: OpenInferenceSpanKind.RETRIEVER,
@@ -239,7 +303,21 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
       }
     },
     async (memSpan) => {
-      const retrieved = isNewSession ? [] : await pipeline.storiesRepo.findMemoriesBySession(session.id, 10);
+      const retrieved = isNewSession
+        ? []
+        : (typeof pipeline.memoryService?.retrieveHybridStoryMemories === 'function'
+            ? await pipeline.memoryService.retrieveHybridStoryMemories({
+                query: retrievalQuery,
+                storyId: story.id,
+                sessionId: session.id,
+                recentLimit: 4,
+                semanticLimit: 6,
+                storyRepo: pipeline.storiesRepo,
+                preloadedMemories: fetchedStoryMemories
+              })
+            : (fetchedStoryMemories !== undefined
+                ? fetchedStoryMemories
+                : await pipeline.storiesRepo.findMemoriesBySession(session.id, 10)));
       memSpan.setAttributes({
         'retrieval.documents_count': Array.isArray(retrieved) ? retrieved.length : 0,
         'retrieval.skipped_new_session': isNewSession
@@ -248,40 +326,74 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
     }
   );
   const storySubject = { ...story, name: story.title, mode: 'story' };
+  let storySummary = String(
+    (fetchedStoryChronicle !== undefined ? fetchedStoryChronicle : '') ||
+    session.narrativeState?.story?.rollingSummary ||
+    session.narrativeState?.storySummary ||
+    ''
+  ).trim();
+  if (!storySummary && !isNewSession && fetchedStoryChronicle === undefined) {
+    if (typeof pipeline.memoryService?.getStoryChronicle === 'function') {
+      storySummary = await pipeline.memoryService.getStoryChronicle(session.id, pipeline.storiesRepo);
+    } else if (typeof pipeline.memoryService?.getSessionStorySummary === 'function') {
+      storySummary = await pipeline.memoryService.getSessionStorySummary(session.id);
+    }
+  }
+  const prefsService = pipeline.preferencesService || responsePreferencesService;
+  const hasPreloadedStoryPrefs = Boolean(
+    preloaded &&
+    preloaded.storyPreferenceRows !== undefined &&
+    !preloaded.storyPreferenceRowsError &&
+    typeof prefsService?.selectUserFromRows === 'function'
+  );
+  const loadStoryPreferences = async (queryText) => {
+    if (!userId || !prefsService) return null;
+    if (hasPreloadedStoryPrefs) {
+      return prefsService.selectUserFromRows(preloaded.storyPreferenceRows, {
+        message: queryText || '',
+        setup: story.worldPremise || ''
+      });
+    }
+    if (typeof prefsService.forUser !== 'function') return null;
+    return prefsService.forUser({
+      userId,
+      message: queryText || '',
+      setup: story.worldPremise || ''
+    });
+  };
 
   if (regenerate) {
-    const sessionMsgs = session.messages;
-    const targetModelIdx = messageId
-      ? sessionMsgs.findIndex(m => m.id === messageId)
-      : sessionMsgs.map(m => m.role).lastIndexOf('model');
-    const targetModelMsg = targetModelIdx !== -1 ? sessionMsgs[targetModelIdx] : null;
-    if (!targetModelMsg || targetModelMsg.role !== 'model') {
-      throw new ValidationError('No story message found to regenerate', 'regenerate');
-    }
-    if (targetModelIdx !== sessionMsgs.length - 1) {
-      throw new ValidationError('Rewind to this message before regenerating it', 'messageId');
-    }
+    const [storyMemories, writingPreferences] = await Promise.all([
+      loadStoryMemories(),
+      loadStoryPreferences(trimmedMessage)
+    ]);
+    const { sessionMsgs, targetModelIdx, targetModelMsg } = resolveRegenerationTarget(
+      session,
+      messageId,
+      { notFoundMessage: 'No story message found to regenerate' }
+    );
 
     const precedingMsg = targetModelIdx > 0 ? sessionMsgs[targetModelIdx - 1] : null;
     const isAutoOrigin = !precedingMsg || precedingMsg.role !== 'user';
     const promptInput = !isAutoOrigin
-      ? ((precedingMsg.variants && precedingMsg.variants[precedingMsg.selectedVariantIndex]?.text) || precedingMsg.content)
+      ? precedingMsg.getSelectedText()
       : (trimmedMessage || '');
 
-    const historyBeforeTarget = sessionMsgs
-      .slice(0, isAutoOrigin ? targetModelIdx : targetModelIdx - 1)
-      .slice(-config.MAX_MEMORY_MESSAGES)
-      .map(m => ({
-        role: m.role,
-        content: (m.variants && m.variants[m.selectedVariantIndex]?.text) || m.content
-      }));
+    const historyBeforeTarget = buildHistoryWindow(
+      sessionMsgs.slice(0, isAutoOrigin ? targetModelIdx : targetModelIdx - 1),
+      config.MAX_MEMORY_MESSAGES
+    );
 
-    const rawVariants = Array.isArray(excludeVariants) && excludeVariants.length > 0
-      ? excludeVariants
-      : (targetModelMsg.variants ? targetModelMsg.variants.map(v => v.text) : (previousResponse ? [previousResponse] : []));
-    const existingVariants = rawVariants.filter(t => t && typeof t === 'string').slice(-3);
+    const existingVariants = collectExcludedVariants({
+      targetModelMsg,
+      excludeVariants,
+      previousResponse
+    });
 
     const currentStoryState = session.narrativeState?.story || pipeline.storyDirector.initStoryState(story, session.storyConfig);
+    const resolvedRegenPrefs = (isAutoOrigin && trimmedMessage) || (!isAutoOrigin && promptInput !== trimmedMessage)
+      ? (hasPreloadedStoryPrefs ? await loadStoryPreferences(promptInput) : writingPreferences)
+      : writingPreferences;
     const regenAiOptions = {
       mode: 'story',
       storyMode: true,
@@ -291,23 +403,28 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
       storyConfig: session.storyConfig,
       persona: personaContext,
       pinnedMessages,
+      storySummary,
       storyMemories,
       memories: storyMemories,
+      writingPreferences: resolvedRegenPrefs,
       provider: resolvedProvider,
+      ...(storyRoute.modelOverride ? { modelOverride: storyRoute.modelOverride } : {}),
       reasoningLevel,
       fallbackContinuationPrompt: isAutoOrigin,
       isRegenerate: true,
       excludeVariants: existingVariants,
-      failOnProviderError: true
+      failOnProviderError: true,
+      ...(signal ? { signal } : {})
     };
 
     const rawReply = await pipeline.ai.chat(storySubject, promptInput, historyBeforeTarget, regenAiOptions);
-    const { cleanText } = pipeline.relationshipService.extractAndStripStateTag(rawReply);
-    if (!cleanText.trim()) throw new Error('Empty story response');
-
-    const newVar = targetModelMsg.addVariant(cleanText);
-    session.touch();
-    await pipeline.sessionsRepo.appendVariant(session, targetModelMsg, newVar);
+    const { cleanText } = await persistRegeneratedVariant({
+      sessionsRepo: pipeline.sessionsRepo,
+      session,
+      targetModelMsg,
+      rawReply,
+      emptyErrorMessage: 'Empty story response'
+    });
 
     turnSpan.setAttributes({
       'turn.latency_ms': Date.now() - turnStartedAt,
@@ -328,14 +445,9 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
     await onReady();
   }
 
-  const turnDeadline = createTurnDeadline(input.turnDeadlineMs ?? LIVE_TURN_DEADLINE_MS, input.signal || null);
+  const turnDeadline = createTurnDeadline(input.turnDeadlineMs ?? LIVE_TURN_DEADLINE_MS, signal || input.signal || null);
   try {
-    const effectiveHistory = session.messages
-      .slice(-config.MAX_MEMORY_MESSAGES)
-      .map(m => ({
-        role: m.role,
-        content: (m.variants && m.variants[m.selectedVariantIndex]?.text) || m.content
-      }));
+    const effectiveHistory = buildHistoryWindow(session.messages, config.MAX_MEMORY_MESSAGES);
 
     const beforeState = snapshot(session);
     const preTurnStory = session.narrativeState?.story
@@ -354,12 +466,21 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
       slashCommand,
       autoPlay: isAutoAdvance,
       provider: resolvedProvider,
-      storySummary: ''
+      storySummary,
+      directorEffort: effectiveDirectorEffort
     };
-    const { storyState: postBeatState, directorBeat, deterministicRecap } =
-      typeof pipeline.storyDirector.resolveTurnBeat === 'function'
-        ? pipeline.storyDirector.resolveTurnBeat(beatParams)
-        : await pipeline.storyDirector.evaluateStoryBeat(beatParams);
+    const useSyncLookaheadBeat =
+      typeof pipeline.storyDirector.resolveTurnBeat === 'function' &&
+      (!directorEffortExplicit || effectiveDirectorEffort === 'low');
+
+    const [storyMemories, beatResult, writingPreferences] = await Promise.all([
+      loadStoryMemories(),
+      useSyncLookaheadBeat
+        ? Promise.resolve(pipeline.storyDirector.resolveTurnBeat(beatParams))
+        : pipeline.storyDirector.evaluateStoryBeat(beatParams),
+      loadStoryPreferences(isAutoAdvance ? '' : trimmedMessage)
+    ]);
+    const { storyState: postBeatState, directorBeat, deterministicRecap } = beatResult;
 
     turnSpan.setAttributes({
       'story.director_beat_type': directorBeat?.beatType || 'none',
@@ -371,7 +492,11 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
         beatType: directorBeat.beatType,
         label: directorBeat.label || directorBeat.beatType,
         eventHook: directorBeat.eventHook || null,
-        activatedCastIds: directorBeat.activatedCastIds || []
+        activatedCastIds: directorBeat.activatedCastIds || [],
+        ...(Array.isArray(directorBeat.characterAgendas) && directorBeat.characterAgendas.length > 0
+          ? { characterAgendas: directorBeat.characterAgendas }
+          : {}),
+        effort: effectiveDirectorEffort
       });
     }
 
@@ -380,7 +505,7 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
       : null;
 
     let triggeredLoreIds = [];
-    const baseAiOptions = {
+    const aiOptions = {
       mode: 'story',
       storyMode: true,
       story,
@@ -394,71 +519,39 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
       fallbackContinuationPrompt: isAutoAdvance,
       persona: personaContext,
       pinnedMessages,
+      storySummary,
       storyMemories,
       memories: storyMemories,
+      writingPreferences,
       userMsg: isAutoAdvance ? '' : trimmedMessage,
       provider: resolvedProvider,
+      ...(storyRoute.modelOverride ? { modelOverride: storyRoute.modelOverride } : {}),
       reasoningLevel,
       failOnProviderError: true,
       onLorebookResolved: (res) => {
-        triggeredLoreIds = Array.isArray(res?.triggeredLoreIds) ? res.triggeredLoreIds : [];
+        triggeredLoreIds = Array.isArray(res?.lorebookIds)
+          ? res.lorebookIds
+          : (Array.isArray(res?.triggeredLoreIds) ? res.triggeredLoreIds : []);
       }
-    };
-    const buildDeadlineAiOptions = () => {
-      const rem = turnDeadline.remainingMs();
-      return {
-        ...baseAiOptions,
-        signal: turnDeadline.signal,
-        deadlineMs: rem,
-        deadlineAt: turnDeadline.deadlineAt,
-        timeout: rem
-      };
     };
 
     const userInputForAi = isAutoAdvance ? '' : trimmedMessage;
-    let fullReply = '';
-    let streamedThought = '';
+    const { fullReply, streamedThought } = await streamOrChatReply({
+      ai: pipeline.ai,
+      subject: storySubject,
+      userInput: userInputForAi,
+      history: effectiveHistory,
+      aiOptions,
+      turnDeadline,
+      minFallbackBudgetMs: MIN_FALLBACK_BUDGET_MS,
+      stream,
+      onToken,
+      onThought,
+      logLabel: '[CHAT PIPELINE] Story streaming fallback:'
+    });
 
-    if (stream) {
-      const sanitizer = createStreamSanitizer(
-        (safeChunk) => { onToken?.(safeChunk); },
-        (thought) => {
-          streamedThought = thought;
-          onThought?.(thought);
-        }
-      );
-
-      try {
-        for await (const chunk of pipeline.ai.chatStream(storySubject, userInputForAi, effectiveHistory, buildDeadlineAiOptions())) {
-          fullReply += chunk;
-          sanitizer.push(chunk);
-        }
-        sanitizer.flush();
-      } catch (streamErr) {
-        console.warn('[CHAT PIPELINE] Story streaming fallback:', streamErr.message);
-        if (fullReply) throw streamErr;
-        if ([400, 401, 403, 429, 504].includes(streamErr?.status)) throw streamErr;
-        if (
-          turnDeadline.isExpired() ||
-          streamErr?.code === 'TURN_DEADLINE_EXCEEDED' ||
-          !turnDeadline.hasBudget(MIN_FALLBACK_BUDGET_MS)
-        ) {
-          throw streamErr;
-        }
-        fullReply = await pipeline.ai.chat(storySubject, userInputForAi, effectiveHistory, buildDeadlineAiOptions());
-        const { cleanText: fallbackClean } = pipeline.relationshipService.extractAndStripStateTag(fullReply);
-        onToken?.(fallbackClean);
-      }
-    } else {
-      fullReply = await pipeline.ai.chat(storySubject, userInputForAi, effectiveHistory, buildDeadlineAiOptions());
-    }
-
-    const prevModelMsg = Array.isArray(session.messages)
-      ? session.messages.slice().reverse().find(m => m.role === 'model')
-      : null;
-    const autoAgreeMessageId = (prevModelMsg && Array.isArray(prevModelMsg.variants) && prevModelMsg.variants.length > 1 && !prevModelMsg.rating)
-      ? prevModelMsg.id
-      : null;
+    const autoAgreeTarget = resolveAutoAgreeTarget(session);
+    const { autoAgreeMessageId } = autoAgreeTarget;
 
     const reduced = await pipeline.storyDirector.applyStoryTurnState({
       story,
@@ -497,16 +590,17 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
       content: reduced.cleanText,
       metadata: reduced.messageMetadata
     });
-    if (autoAgreeMessageId && prevModelMsg) prevModelMsg.rating = 4;
+    applyAutoAgreeRating(autoAgreeTarget);
     session.touch();
 
-    const nextNarrative = {
+    const nextNarrativeState = {
       ...(session.narrativeState || {}),
       story: reduced.nextState,
       lastChange: reduced.messageMetadata?.directorBeat?.label || 'Story turn completed.'
     };
-    delete nextNarrative.lookaheadDirectorBeat;
-    session.narrativeState = nextNarrative;
+    delete nextNarrativeState.lookaheadDirectorBeat;
+    delete nextNarrativeState.directorPreplan;
+    session.narrativeState = nextNarrativeState;
 
     const turnEvent = {
       kind: isAutoAdvance ? 'autoplay' : 'turn',
@@ -528,22 +622,78 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
       'story.incrementInteractions'
     );
 
+    const postTurnRevision = session.revision;
+    const postTurnHistory = buildHistoryWindow(session.messages, config.MAX_MEMORY_MESSAGES);
+
     if (!isEmptyRecap) {
-      const updatedHistory = session.messages
-        .slice(-config.MAX_MEMORY_MESSAGES)
-        .map(m => ({
-          role: m.role,
-          content: (m.variants && m.variants[m.selectedVariantIndex]?.text) || m.content
-        }));
       scheduleStoryPostTurnLookahead(pipeline, {
         story,
         session,
         nextState: reduced.nextState,
-        recentHistory: updatedHistory,
+        recentHistory: postTurnHistory,
         provider: resolvedProvider,
-        expectedRevision: session.revision,
+        expectedRevision: postTurnRevision,
         expectedMessageCount: session.messages.length,
         expectedLastMessageId: aiMsgObj.id
+      });
+    }
+
+    if (typeof pipeline.scheduleBackground === 'function') {
+      pipeline.scheduleBackground(() => {
+        if (session.messages.length >= 24 && typeof pipeline.memoryService?.updateRollingStoryChronicle === 'function') {
+          backgroundTaskRegistry.track(
+            pipeline.memoryService.updateRollingStoryChronicle(session, story, { storyRepo: pipeline.storiesRepo }).catch(err => {
+              console.warn('[CHAT PIPELINE] Background story chronicle warning:', err?.message || err);
+            }),
+            'story.updateRollingChronicle'
+          );
+        }
+        if (session.messages.length >= 12 && typeof pipeline.memoryService?.updateRollingStorySummary === 'function') {
+          backgroundTaskRegistry.track(
+            pipeline.memoryService.updateRollingStorySummary(session, storySubject).catch(err => {
+              console.warn('[CHAT PIPELINE] Story rolling summary warning:', err?.message || err);
+            }),
+            'story.updateRollingStorySummary'
+          );
+        }
+
+        if (
+          effectiveDirectorEffort === 'low' &&
+          !isEmptyRecap &&
+          typeof pipeline.storyDirector?.planNextStoryBeat === 'function'
+        ) {
+          backgroundTaskRegistry.track(
+            (async () => {
+              const preplan = await pipeline.storyDirector.planNextStoryBeat({
+                story,
+                session,
+                storyState: reduced.nextState,
+                recentHistory: postTurnHistory,
+                storySummary,
+                provider: resolvedProvider
+              });
+              if (!preplan) return null;
+              if (typeof pipeline.sessionsRepo?.saveDirectorPreplan === 'function') {
+                const saved = await pipeline.sessionsRepo.saveDirectorPreplan(session.id, postTurnRevision, preplan);
+                if (saved && session.revision === postTurnRevision && session.narrativeState) {
+                  session.narrativeState.directorPreplan = preplan;
+                  if (session.narrativeState.story) {
+                    session.narrativeState.story.preplannedBeat = preplan;
+                  }
+                }
+              } else if (session.narrativeState) {
+                session.narrativeState.directorPreplan = preplan;
+                if (session.narrativeState.story) {
+                  session.narrativeState.story.preplannedBeat = preplan;
+                }
+              }
+              return preplan;
+            })().catch(err => {
+              console.warn('[CHAT PIPELINE] Story low-tier lookahead warning:', err?.message || err);
+            }),
+            'story.directorLookahead'
+          );
+        }
       });
     }
 
@@ -558,6 +708,7 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
     return {
       response: reduced.cleanText,
       sessionId: session.id,
+      directorEffort: effectiveDirectorEffort,
       ...(userMsgObj ? { userMessage: userMsgObj.toJSON() } : {}),
       aiMessage: aiMsgObj.toJSON(),
       ...(isContinue && !autoPlay ? { continuation: true, message: aiMsgObj.toJSON() } : {}),

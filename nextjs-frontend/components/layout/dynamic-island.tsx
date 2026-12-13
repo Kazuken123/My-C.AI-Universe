@@ -6,11 +6,11 @@ import { isStaticAppMode } from '@/lib/routes';
 export function DynamicIsland() {
   return (
     <div className="universe-island" data-universe-island data-scene-spark data-chat-base={isStaticAppMode() ? '/chat' : '/chat/'}>
-      <button className="island-trigger" type="button" aria-expanded="false" aria-controls="island-menu" aria-label="Open Scene Spark" title="Hover to create a scene. Click to keep open.">
+      <button className="island-trigger" type="button" aria-expanded="false" aria-controls="island-menu" aria-label="Scene spark, open menu" title="Hover to create a scene. Click to keep open.">
         <span className="island-orb" aria-hidden="true" /><span>Scene spark</span><ChevronDown className="island-trigger-hint" size={15} aria-hidden="true" />
       </button>
       <div className="island-menu" id="island-menu" hidden>
-        <div className="spark-heading"><span className="spark-eyebrow"><Sparkles size={13} aria-hidden="true" /> A LITTLE WHAT IF</span><h2>Give your story a spark.</h2><p>Pick a mood. Make the scene yours.</p></div>
+        <div className="spark-heading"><span className="spark-eyebrow"><Sparkles size={13} aria-hidden="true" /> A LITTLE WHAT IF</span><p className="spark-title">Give your story a spark.</p><p>Pick a mood. Make the scene yours.</p></div>
         <div className="spark-moods" role="group" aria-label="Scene mood">
           <button type="button" data-spark-mood="cozy" aria-pressed="true">Cozy</button>
           <button type="button" data-spark-mood="mystery" aria-pressed="false">Mystery</button>

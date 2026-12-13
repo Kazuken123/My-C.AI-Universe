@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { FormField } from '@/components/ui/form-field';
 import type { CanonOverride } from '@/types/story';
 import { CastRosterEditor, LorebookEditorList, makeStudioId } from '../story-studio-editors';
 import type { StoryDraftState } from './story-studio-types';
@@ -100,80 +101,94 @@ export function WikiAlterStage({
               <span className="story-origin-badge is-wiki">Wiki Universe</span>
             </div>
             <div className="form-row-2col">
-              <div className="form-group">
-                <label>Universe Title *</label>
-                <input
-                  type="text"
-                  className="form-input"
-                  value={draft.title}
-                  onChange={(e) => setDraft((p) => ({ ...p, title: e.target.value }))}
-                  placeholder="Oshi no Ko"
-                />
-              </div>
-              <div className="form-group">
-                <label>Genre Tags (comma-separated)</label>
-                <input
-                  type="text"
-                  className="form-input"
-                  value={draft.genreTags.join(', ')}
-                  onChange={(e) =>
-                    setDraft((p) => ({
-                      ...p,
-                      genreTags: e.target.value.split(',').map((s) => s.trim()).filter(Boolean),
-                    }))
-                  }
-                />
-              </div>
+              <FormField label="Universe Title" required variant="studio">
+                {({ id }) => (
+                  <input
+                    id={id}
+                    type="text"
+                    className="form-input"
+                    value={draft.title}
+                    onChange={(e) => setDraft((p) => ({ ...p, title: e.target.value }))}
+                    placeholder="Oshi no Ko"
+                  />
+                )}
+              </FormField>
+              <FormField label="Genre Tags (comma-separated)" variant="studio">
+                {({ id }) => (
+                  <input
+                    id={id}
+                    type="text"
+                    className="form-input"
+                    value={draft.genreTags.join(', ')}
+                    onChange={(e) =>
+                      setDraft((p) => ({
+                        ...p,
+                        genreTags: e.target.value.split(',').map((s) => s.trim()).filter(Boolean),
+                      }))
+                    }
+                  />
+                )}
+              </FormField>
             </div>
             <div className="form-row-2col">
-              <div className="form-group">
-                <label>Headline / Tagline</label>
+              <FormField label="Headline / Tagline" variant="studio">
+                {({ id }) => (
+                  <input
+                    id={id}
+                    type="text"
+                    className="form-input"
+                    value={draft.tagline}
+                    onChange={(e) => setDraft((p) => ({ ...p, tagline: e.target.value }))}
+                  />
+                )}
+              </FormField>
+              <FormField label="Tone & Narrative Style" variant="studio">
+                {({ id }) => (
+                  <input
+                    id={id}
+                    type="text"
+                    className="form-input"
+                    value={draft.toneStyle}
+                    onChange={(e) => setDraft((p) => ({ ...p, toneStyle: e.target.value }))}
+                  />
+                )}
+              </FormField>
+            </div>
+            <FormField label="Cover Image URL" variant="studio">
+              {({ id }) => (
                 <input
+                  id={id}
                   type="text"
                   className="form-input"
-                  value={draft.tagline}
-                  onChange={(e) => setDraft((p) => ({ ...p, tagline: e.target.value }))}
+                  value={draft.coverImage}
+                  onChange={(e) => setDraft((p) => ({ ...p, coverImage: e.target.value.trim() }))}
+                  placeholder="https://..."
                 />
-              </div>
-              <div className="form-group">
-                <label>Tone &amp; Narrative Style</label>
-                <input
-                  type="text"
-                  className="form-input"
-                  value={draft.toneStyle}
-                  onChange={(e) => setDraft((p) => ({ ...p, toneStyle: e.target.value }))}
-                />
-              </div>
-            </div>
-            <div className="form-group">
-              <label>Cover Image URL</label>
-              <input
-                type="text"
-                className="form-input"
-                value={draft.coverImage}
-                onChange={(e) => setDraft((p) => ({ ...p, coverImage: e.target.value.trim() }))}
-                placeholder="https://..."
-              />
-            </div>
+              )}
+            </FormField>
             <div className="form-row-2col">
-              <div className="form-group" style={{ marginBottom: 0 }}>
-                <label>World Premise</label>
-                <textarea
-                  className="form-textarea"
-                  rows={3}
-                  value={draft.worldPremise}
-                  onChange={(e) => setDraft((p) => ({ ...p, worldPremise: e.target.value }))}
-                />
-              </div>
-              <div className="form-group" style={{ marginBottom: 0 }}>
-                <label>World Rules &amp; Laws</label>
-                <textarea
-                  className="form-textarea"
-                  rows={3}
-                  value={draft.worldRules}
-                  onChange={(e) => setDraft((p) => ({ ...p, worldRules: e.target.value }))}
-                />
-              </div>
+              <FormField label="World Premise" variant="studio" style={{ marginBottom: 0 }}>
+                {({ id }) => (
+                  <textarea
+                    id={id}
+                    className="form-textarea"
+                    rows={3}
+                    value={draft.worldPremise}
+                    onChange={(e) => setDraft((p) => ({ ...p, worldPremise: e.target.value }))}
+                  />
+                )}
+              </FormField>
+              <FormField label="World Rules & Laws" variant="studio" style={{ marginBottom: 0 }}>
+                {({ id }) => (
+                  <textarea
+                    id={id}
+                    className="form-textarea"
+                    rows={3}
+                    value={draft.worldRules}
+                    onChange={(e) => setDraft((p) => ({ ...p, worldRules: e.target.value }))}
+                  />
+                )}
+              </FormField>
             </div>
           </div>
         </div>
@@ -251,27 +266,34 @@ export function WikiAlterStage({
                             </div>
                           </div>
                           {st.state !== 'keep' && st.index !== -1 && (
-                            <div className="form-group" style={{ margin: 0 }}>
-                              <label style={{ fontSize: '.76rem' }}>
-                                {st.state === 'delete'
+                            <FormField
+                              label={
+                                st.state === 'delete'
                                   ? 'Counter-Fact Truth (What happened instead)'
-                                  : 'Rewritten Canon Event'}
-                              </label>
-                              <textarea
-                                className="form-textarea"
-                                rows={2}
-                                value={st.override?.replacement || ''}
-                                onChange={(e) => {
-                                  const val = e.target.value;
-                                  setDraft((prev) => ({
-                                    ...prev,
-                                    canonOverrides: prev.canonOverrides.map((ov, i) =>
-                                      i === st.index ? { ...ov, replacement: val } : ov
-                                    ),
-                                  }));
-                                }}
-                              />
-                            </div>
+                                  : 'Rewritten Canon Event'
+                              }
+                              variant="studio"
+                              style={{ margin: 0 }}
+                              labelStyle={{ fontSize: '.76rem' }}
+                            >
+                              {({ id }) => (
+                                <textarea
+                                  id={id}
+                                  className="form-textarea"
+                                  rows={2}
+                                  value={st.override?.replacement || ''}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    setDraft((prev) => ({
+                                      ...prev,
+                                      canonOverrides: prev.canonOverrides.map((ov, i) =>
+                                        i === st.index ? { ...ov, replacement: val } : ov
+                                      ),
+                                    }));
+                                  }}
+                                />
+                              )}
+                            </FormField>
                           )}
                         </div>
                       );
@@ -280,6 +302,7 @@ export function WikiAlterStage({
                     <div className="canon-add-milestone-row">
                       <input
                         type="text"
+                        aria-label={`Add custom divergent event to ${arc.title}`}
                         className="form-input"
                         value={milestoneInputs[arcIdx] || ''}
                         onChange={(e) =>
@@ -405,64 +428,70 @@ export function WikiAlterStage({
                         </button>
                       </div>
                       <div className="form-row-2col">
-                        <div className="form-group" style={{ margin: 0 }}>
-                          <label>Rule Type</label>
-                          <div className="select-wrap">
-                            <select
-                              className="select-control"
-                              value={ov.type}
+                        <FormField label="Rule Type" variant="studio" style={{ margin: 0 }}>
+                          {({ id }) => (
+                            <div className="select-wrap">
+                              <select
+                                id={id}
+                                className="select-control"
+                                value={ov.type}
+                                onChange={(e) => {
+                                  const nextType = e.target.value as CanonOverride['type'];
+                                  setDraft((p) => ({
+                                    ...p,
+                                    canonOverrides: p.canonOverrides.map((item, i) =>
+                                      i === idx ? { ...item, type: nextType } : item
+                                    ),
+                                  }));
+                                }}
+                              >
+                                <option value="alter_relationship">Alter Relationship</option>
+                                <option value="add_fact">Add World Fact</option>
+                                <option value="alter_event">Rewrite Canon Event</option>
+                                <option value="delete_event">Erase Canon Event</option>
+                              </select>
+                            </div>
+                          )}
+                        </FormField>
+                        <FormField label="Target (Character / Event)" variant="studio" style={{ margin: 0 }}>
+                          {({ id }) => (
+                            <input
+                              id={id}
+                              type="text"
+                              className="form-input"
+                              value={ov.target}
                               onChange={(e) => {
-                                const nextType = e.target.value as CanonOverride['type'];
+                                const val = e.target.value;
                                 setDraft((p) => ({
                                   ...p,
                                   canonOverrides: p.canonOverrides.map((item, i) =>
-                                    i === idx ? { ...item, type: nextType } : item
+                                    i === idx ? { ...item, target: val } : item
                                   ),
                                 }));
                               }}
-                            >
-                              <option value="alter_relationship">Alter Relationship</option>
-                              <option value="add_fact">Add World Fact</option>
-                              <option value="alter_event">Rewrite Canon Event</option>
-                              <option value="delete_event">Erase Canon Event</option>
-                            </select>
-                          </div>
-                        </div>
-                        <div className="form-group" style={{ margin: 0 }}>
-                          <label>Target (Character / Event)</label>
+                            />
+                          )}
+                        </FormField>
+                      </div>
+                      <FormField label="Absolute World Truth / Replacement" variant="studio" style={{ margin: 0 }}>
+                        {({ id }) => (
                           <input
+                            id={id}
                             type="text"
                             className="form-input"
-                            value={ov.target}
+                            value={ov.replacement}
                             onChange={(e) => {
                               const val = e.target.value;
                               setDraft((p) => ({
                                 ...p,
                                 canonOverrides: p.canonOverrides.map((item, i) =>
-                                  i === idx ? { ...item, target: val } : item
+                                  i === idx ? { ...item, replacement: val } : item
                                 ),
                               }));
                             }}
                           />
-                        </div>
-                      </div>
-                      <div className="form-group" style={{ margin: 0 }}>
-                        <label>Absolute World Truth / Replacement</label>
-                        <input
-                          type="text"
-                          className="form-input"
-                          value={ov.replacement}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            setDraft((p) => ({
-                              ...p,
-                              canonOverrides: p.canonOverrides.map((item, i) =>
-                                i === idx ? { ...item, replacement: val } : item
-                              ),
-                            }));
-                          }}
-                        />
-                      </div>
+                        )}
+                      </FormField>
                     </div>
                   ))
                 )}

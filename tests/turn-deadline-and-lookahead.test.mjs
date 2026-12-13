@@ -183,7 +183,7 @@ test('3. SemanticMemoryService bounds Python RAG to <=500ms fallback and preserv
   const resA = await serviceA.retrieveRelevantMemories('tea', 'char1', 5, 'sess1');
   const elapsed = Date.now() - started;
   assert.ok(elapsed < 800, `Expected <=500ms RAG timeout fallback, got ${elapsed}ms`);
-  assert.equal(resA.length, 2);
+  assert.equal(resA.length, 1);
   assert.equal(resA[0].id, 'mem_live');
   assert.equal(sqlCalls, 1);
 
@@ -215,13 +215,13 @@ test('4. Live Chat turn parallelizes context fetches, streams without blocking o
     charsRepo: { findById: async () => f.character, incrementInteractions: async () => {} },
     personasRepo: { findById: async () => null, findDefault: async () => null },
     memoryService: {
-      retrieveRelevantMemories: async () => { await sleep(90); return [{ id: 'm1', content: 'Likes jazz' }]; },
-      getSessionStorySummary: async () => { await sleep(90); return 'Summary of rehearsal.'; },
+      retrieveRelevantMemories: async () => { await sleep(100); return [{ id: 'm1', content: 'Likes jazz' }]; },
+      getSessionStorySummary: async () => { await sleep(100); return 'Summary of rehearsal.'; },
       detectAndStoreFromTurn: async () => {},
       updateRollingStorySummary: async () => null
     },
     preferencesService: {
-      forContext: async () => { await sleep(90); return { preferred: [], avoided: [] }; }
+      forContext: async () => { await sleep(100); return { preferred: [], avoided: [] }; }
     },
     ai: {
       async *chatStream(_char, _msg, _hist, opts) {
@@ -275,8 +275,8 @@ test('4. Live Chat turn parallelizes context fetches, streams without blocking o
   assert.equal(res1.response, 'Hello there.');
   assert.equal(tokens.join(''), 'Hello there.');
   assert.equal(appraisalFinished, false, 'Turn 1 must finish before 160ms post-turn appraisal completes');
-  // 3 x 90ms sequential would be >=270ms; parallel should finish well under 220ms
-  assert.ok(turn1Elapsed < 240, `Expected parallel pre-fetch under 240ms, got ${turn1Elapsed}ms`);
+  // 3 x 100ms sequential would be >=300ms; parallel should finish well under 260ms
+  assert.ok(turn1Elapsed < 260, `Expected parallel pre-fetch under 260ms, got ${turn1Elapsed}ms`);
 
   await backgroundTaskRegistry.drain();
   assert.equal(appraisalStarted, true);
@@ -314,9 +314,17 @@ test('5. Live Chat turn skips non-streaming ai.chat fallback when remaining dead
     },
     preferencesService: { forContext: async () => null },
     ai: {
-      async *chatStream() {
-        await new Promise((r) => setTimeout(r, 80));
-        throw new Error('stream failed near deadline');
+      chatStream() {
+        return {
+          [Symbol.asyncIterator]() {
+            return {
+              async next() {
+                await new Promise((r) => setTimeout(r, 80));
+                throw new Error('stream failed near deadline');
+              }
+            };
+          }
+        };
       },
       async chat() {
         chatFallbackCalled = true;

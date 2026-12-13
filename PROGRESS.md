@@ -1,5 +1,40 @@
 # 📈 Project Progress & Architecture Log — My C.AI Universe
 
+## 2026-12-13 - 76-PR Audit & Selective Integration (#11–#101) onto origin/main (be23a1ee)
+
+- **Clean Integration Baseline**:
+  - Re-anchored cleanly from `origin/main` (`be23a1ee`) and retired the stale local `integrate/pr-review` branch without merging.
+- **54 Integrated PRs Across 7 Milestones**:
+  - **M1 Security & Access Control**: `#24`, `#26`, `#29`, `#30`, `#101`, `#100`, `#42`, `#50`
+  - **M2 DB, Persistence, Python Sidecar & Resilience**: `#41`, `#40`, `#33`, `#64`, `#65`, `#48`
+  - **M3 SQL & Algorithmic Perf Projections**: `#11`, `#13`, `#15`, `#16`, `#83`
+  - **M4 AI Gateway, Sampling, Cloud OSS, World Ledger & Eval**: `#38`, `#34`, `#35`, `#46`, `#85`, `#91`, `#94`, `#84`, `#86`, `#87`, `#89`, `#93`, `#90`, `#92`, `#95`, `#98`
+  - **M5 SEO, Static Export Routing & Caching**: `#20`, `#68`, `#71`, `#76`
+  - **M6 Frontend Architecture, Perf, Studio UX & A11y**: `#31`, `#43`, `#45`, `#49`, `#18`, `#54`, `#70`, `#72`, `#78`, `#80`, `#75`
+  - **M7 CI, Dev Ergonomics & Architecture Ratchet**: `#47`, `#52`, `#69`, `#44`
+- **22 Excluded PRs (Left Open on GitHub)**:
+  - Excluded `#22`, `#32`, `#36`, `#37`, `#39`, `#51`, `#53`, `#55`, `#56`, `#57`, `#58`, `#59`, `#60`, `#61`, `#62`, `#63`, `#67`, `#74`, `#79`, `#81`, `#88`, `#97` to preserve `scripts/render-postinstall.mjs`, Space Atlas visual parity and typography (`Cabinet Grotesk`, `Satoshi`, `JetBrains Mono`), Node 24 CI, Next 14.2.35 / React 18, and Google Search Console meta verification.
+- **Integration & Gate Fixups**:
+  - `nextjs-frontend/components/characters/character-card.tsx`: elevated the `canModify` Edit `<Link>` with `cai-card-action-elevated` above `.cai-card-primary-link::after` (`[F-01]` plus regression coverage in `nextjs-frontend/tests/unit/a11y-controls.test.mjs`).
+  - `tests/backend-error-resilience.test.mjs`: aligned `AIGateway.chatStream` caller abort assertion with `#85` `AIError(499, callerSignal.reason)` while verifying `originalError` `'Client disconnected'` and `fallbackCalled === false`.
+- **Verified Gate Results**:
+  - Root: `npm run check` (`313` JS files, `0` failed; `8` baselined legacy violations), `npm run lint` (`0` errors), `npm test` (`115/115` files passed).
+  - Frontend (`nextjs-frontend/`): `npm test` (`76/76` passed), `npm run lint` (`0` warnings/errors), `npm run typecheck` (`0` errors), `npm run build:app` (`22/22` static pages exported).
+  - Python `memory-service`: `py_compile` passed (`unittest` requires CI `flask numpy` venv).
+
+## 2026-12-13 - Google Search Console `/stories` Soft 404 Fix (`robots.txt` Catalog API Allowlist & `/api` `X-Robots-Tag`)
+
+- **Root Cause Diagnosis (`https://my-c-ai-universe.onrender.com/stories`)**:
+  - Live Google Search Console inspection confirmed `/` is already indexed (`URL nằm trên Google`), `/sitemap.xml` succeeded with 2 discovered pages (`/` and `/stories`), and Manual Actions / Security Issues / Removals are all clean, while `/stories` was rejected during live test as a **Soft 404 (`Lỗi 404 mềm`)**.
+  - `backend/routes/discovery.routes.js` emitted `Disallow: /api/` without exceptions. Because `/` and `/stories` are statically exported client pages (`output: 'export'`) that hydrate catalog content from `GET /api/characters` and `GET /api/stories`, Googlebot's renderer blocked both API fetches. On `/stories` (which has no static marketing hero copy), blocking `GET /api/stories` caused `StoryCatalog` to render `"Story directory temporarily unavailable."` and `"Could not load story worlds"` on HTTP `200`, triggering Google's Soft 404 classifier (and hiding all 11 live characters from Googlebot on `/`).
+- **Fixes Implemented (`backend/routes/discovery.routes.js`, `backend/app.js`, `nextjs-frontend/components/story/story-catalog.tsx`, `nextjs-frontend/components/characters/character-catalog.tsx`, `tests/static-export-serving.test.mjs`)**:
+  - Added RFC 9309 longest-path allow rules (`Allow: /api/characters`, `Allow: /api/stories`) ahead of `Disallow: /api/` in `buildRobotsTxt()` so crawlers can fetch public read-only catalog data while keeping all private/auth/chat/admin APIs disallowed.
+  - Added `X-Robots-Tag: noindex, nofollow` middleware on `/api` in `backend/app.js` so standalone JSON API URLs are never indexed directly in Google Search while remaining fetchable for HTML rendering.
+  - Removed the initial `160ms`/`180ms` fetch delay on empty-search initial page load in `StoryCatalog` and `CharacterCatalog` (preserving debounce when typing search queries).
+- **Verification**:
+  - Expanded `tests/static-export-serving.test.mjs` (Red -> Green TDD) to assert `Allow: /api/characters`, `Allow: /api/stories`, and `X-Robots-Tag: noindex, nofollow` on `/api/*`.
+  - Verified `npm run lint` (`0` errors), `node scripts/check-architecture.mjs` (`139` modules, `394` edges, `0` violations), `nextjs-frontend` `typecheck` (`0` errors) and unit tests (`58/58` passed), and full root `npm test` (`113/113` test files passed, `0` failed).
+
 ## 2026-12-09 - Pure-Black Rail Edge Gradients, rAF Smooth Rail Scrolling & OS-Reduced-Motion-Resilient Mode Transitions
 
 - **Pure-Black `<` / `>` Hover Edge Gradients (`nextjs-frontend/styles/orbit.css`)**:
