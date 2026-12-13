@@ -178,7 +178,17 @@ export function ChatView({
           voiceIdOverride: voiceId,
           voiceNameOverride: voiceName
         });
-        setSession(current => current?.id === session.id ? res.session : current);
+        setSession((current) => {
+          if (current?.id !== session.id) return current;
+          return {
+            ...current,
+            voiceIdOverride: res.voiceIdOverride,
+            voice_id_override: res.voiceIdOverride,
+            voiceNameOverride: res.voiceNameOverride,
+            voice_name_override: res.voiceNameOverride,
+            ...(res.updatedAt !== undefined ? { updatedAt: res.updatedAt } : {}),
+          };
+        });
       } catch (err: any) {
         console.warn('Failed to update session voice override:', err.message);
       }
@@ -583,7 +593,15 @@ export function ChatView({
       const res = await api.updateChatMessage(session.id, messageId, {
         isPinned: !msg.isPinned,
       });
-      setSession(current => current?.id === session.id ? res.session : current);
+      setSession((current) => {
+        if (current?.id !== session.id) return current;
+        return {
+          ...current,
+          messages: current.messages.map((m) => (m.id === messageId ? res.message : m)),
+          ...(res.revision !== undefined ? { revision: res.revision } : {}),
+          ...(res.updatedAt !== undefined ? { updatedAt: res.updatedAt } : {}),
+        };
+      });
     } catch {
       // ignore
     }
@@ -596,7 +614,27 @@ export function ChatView({
       const res = await api.updateChatMessage(session.id, messageId, {
         content: newContent,
       });
-      setSession(current => current?.id === session.id ? res.session : current);
+      setSession((current) => {
+        if (current?.id !== session.id) return current;
+        const rel = res.relationship;
+        return {
+          ...current,
+          messages: current.messages.map((m) => (m.id === messageId ? res.message : m)),
+          ...(res.revision !== undefined ? { revision: res.revision } : {}),
+          ...(res.updatedAt !== undefined ? { updatedAt: res.updatedAt } : {}),
+          ...(res.narrativeState !== undefined ? { narrativeState: res.narrativeState } : {}),
+          ...(rel
+            ? {
+                affinity: rel.affinity ?? current.affinity,
+                trust: rel.trust ?? current.trust,
+                strain: rel.strain ?? current.strain,
+                relationshipStage: rel.relationshipStage ?? current.relationshipStage,
+                relationshipMood: rel.relationshipMood ?? current.relationshipMood,
+                relationship: rel,
+              }
+            : {}),
+        };
+      });
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to update message';
       alert(msg);
@@ -632,8 +670,11 @@ export function ChatView({
         if (prev?.id !== session.id) return prev;
         return {
           ...prev,
-          ...overrides,
+          ...res.relationship,
           relationship: res.relationship,
+          ...(res.narrativeState !== undefined ? { narrativeState: res.narrativeState } : {}),
+          ...(res.revision !== undefined ? { revision: res.revision } : {}),
+          ...(res.updatedAt !== undefined ? { updatedAt: res.updatedAt } : {}),
         };
       });
     } catch (err: unknown) {
