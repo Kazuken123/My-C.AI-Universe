@@ -134,6 +134,86 @@ describe('SharedClientCore — Slice 2: sse-stream', () => {
       /Provider failed/
     );
   });
+
+  it('handles data: [DONE] sentinels without duplicate onDone calls and skips malformed JSON frames', async () => {
+    const { consumeSseStream } = await import('../shared/client/sse-stream.js');
+
+    // 1. Standalone data: [DONE] sentinel completes stream and invokes onDone once
+    const sentinelTokens = [];
+    let sentinelDoneCount = 0;
+    await consumeSseStream(
+      makeSseResponse([
+        'data: {"token":"Hi"}\n\n',
+        'data: [DONE]\n\n',
+      ]),
+      {
+        onToken: (t) => sentinelTokens.push(t),
+        onDone: () => { sentinelDoneCount += 1; },
+      }
+    );
+    assert.equal(sentinelTokens.join(''), 'Hi');
+    assert.equal(sentinelDoneCount, 1);
+
+    // 2. data: [DONE] arriving after {"done": true} does not invoke onDone twice
+    let dedupDoneCount = 0;
+    let dedupPayload = null;
+    await consumeSseStream(
+      makeSseResponse([
+        'data: {"token":"Done"}\n\n',
+        'data: {"done":true,"response":"Done"}\n\n',
+        'data: [DONE]\n\n',
+      ]),
+      {
+        onToken: () => {},
+        onDone: (d) => {
+          dedupDoneCount += 1;
+          dedupPayload = d;
+        },
+      }
+    );
+    assert.equal(dedupDoneCount, 1);
+    assert.equal(dedupPayload?.response, 'Done');
+
+    // 3. Truncated / malformed JSON frames are skipped with a warning while valid frames and errors still work
+    const warnings = [];
+    const origWarn = console.warn;
+    console.warn = (...args) => warnings.push(args.join(' '));
+    try {
+      const recoveredTokens = [];
+      let recoveredDone = false;
+      await consumeSseStream(
+        makeSseResponse([
+          'data: {"token":"Safe"}\n\n',
+          'data: {"token":"trun\n\n',
+          'data: not-json-at-all\n\n',
+          'data: {"token":"!"}\n\n',
+          'data: {"done":true,"response":"Safe!"}\n\n',
+        ]),
+        {
+          onToken: (t) => recoveredTokens.push(t),
+          onDone: () => { recoveredDone = true; },
+        }
+      );
+      assert.equal(recoveredTokens.join(''), 'Safe!');
+      assert.equal(recoveredDone, true);
+      assert.equal(warnings.length, 2);
+
+      // Real server error frame after a malformed frame still rejects
+      await assert.rejects(
+        () =>
+          consumeSseStream(
+            makeSseResponse([
+              'data: {"broken\n\n',
+              'data: {"error":{"message":"Quota exceeded"}}\n\n',
+            ]),
+            { onToken: () => {} }
+          ),
+        /Quota exceeded/
+      );
+    } finally {
+      console.warn = origWarn;
+    }
+  });
 });
 
 describe('SharedClientCore — Slice 3: session-store', () => {

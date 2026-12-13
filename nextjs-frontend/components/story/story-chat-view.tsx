@@ -19,6 +19,7 @@ import type { ChatMessage, ChatSession } from '@/types/chat';
 import type { StoryNarrativeState, StoryTurnDirectorEvent, StoryWithLike } from '@/types/story';
 import type { UserPersona } from '@/types/persona';
 import { api } from '@/lib/api';
+import { runAsyncAction } from '@/lib/client-resilience';
 import {
   clearActiveSessionForStory,
   getActiveSessionForStory,
@@ -235,6 +236,16 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
     window.setTimeout(() => setCopiedId(null), 1500);
   };
 
+  const runModelAction = useCallback(
+    (action: () => Promise<unknown>, fallbackMessage: string) =>
+      runAsyncAction(action, {
+        fallbackMessage,
+        onClearError: () => setActionError(''),
+        onError: setActionError,
+      }),
+    []
+  );
+
   if (authLoading || loading) {
     return (
       <div className="content-container atlas-workspace" style={{ padding: '2rem' }}>
@@ -442,10 +453,18 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
                           type="button"
                           className="btn-island btn-sm"
                           onClick={async () => {
-                            if (editText.trim()) {
-                              await modelRef.current?.editMessage(msg.id, editText.trim());
+                            const trimmed = editText.trim();
+                            if (!trimmed) {
+                              setEditingId(null);
+                              return;
                             }
-                            setEditingId(null);
+                            const ok = await runModelAction(
+                              () => modelRef.current?.editMessage(msg.id, trimmed) ?? Promise.resolve(),
+                              'Failed to save message edit.'
+                            );
+                            if (ok) {
+                              setEditingId(null);
+                            }
                           }}
                         >
                           Save
@@ -472,7 +491,12 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
                       </button>
                       <button
                         type="button"
-                        onClick={() => modelRef.current?.rewindToMessage(msg.id)}
+                        onClick={() =>
+                          void runModelAction(
+                            () => modelRef.current?.rewindToMessage(msg.id) ?? Promise.resolve(),
+                            'Failed to rewind storyline.'
+                          )
+                        }
                         className="hover:text-danger flex items-center gap-1"
                       >
                         <RotateCcw className="h-3 w-3" /> Rewind here
@@ -516,10 +540,18 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
                         type="button"
                         className="btn-island btn-sm"
                         onClick={async () => {
-                          if (editText.trim()) {
-                            await modelRef.current?.editMessage(msg.id, editText.trim());
+                          const trimmed = editText.trim();
+                          if (!trimmed) {
+                            setEditingId(null);
+                            return;
                           }
-                          setEditingId(null);
+                          const ok = await runModelAction(
+                            () => modelRef.current?.editMessage(msg.id, trimmed) ?? Promise.resolve(),
+                            'Failed to save message edit.'
+                          );
+                          if (ok) {
+                            setEditingId(null);
+                          }
                         }}
                       >
                         Save
@@ -565,7 +597,12 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
                     {isLatest && !isStreaming && (
                       <button
                         type="button"
-                        onClick={() => modelRef.current?.regenerateVariant(msg.id)}
+                        onClick={() =>
+                          void runModelAction(
+                            () => modelRef.current?.regenerateVariant(msg.id) ?? Promise.resolve(),
+                            'Failed to generate alternative take.'
+                          )
+                        }
                         className="hover:text-text-primary flex items-center gap-1"
                       >
                         <Compass className="h-3 w-3" /> Alternative Take
@@ -583,7 +620,12 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
                     </button>
                     <button
                       type="button"
-                      onClick={() => modelRef.current?.togglePinMessage(msg.id)}
+                      onClick={() =>
+                        void runModelAction(
+                          () => modelRef.current?.togglePinMessage(msg.id) ?? Promise.resolve(),
+                          'Failed to update pinned message.'
+                        )
+                      }
                       className="hover:text-warning flex items-center gap-1"
                     >
                       <Pin className="h-3 w-3" /> {msg.isPinned ? 'Unpin' : 'Pin'}
@@ -597,7 +639,12 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
                     </button>
                     <button
                       type="button"
-                      onClick={() => modelRef.current?.rewindToMessage(msg.id)}
+                      onClick={() =>
+                        void runModelAction(
+                          () => modelRef.current?.rewindToMessage(msg.id) ?? Promise.resolve(),
+                          'Failed to rewind storyline.'
+                        )
+                      }
                       className="hover:text-danger flex items-center gap-1"
                     >
                       <RotateCcw className="h-3 w-3" /> Rewind
