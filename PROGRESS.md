@@ -1,5 +1,15 @@
 # 📈 Project Progress & Architecture Log — My C.AI Universe
 
+## 2026-12-13 - Display-Mounted Icon-Only Ambient Motion Control
+
+- **Root Cause & UX Improvement**:
+  - Live inspection of `https://my-c-ai-universe.onrender.com/` confirmed that on environments reporting `prefers-reduced-motion: reduce`, PR `#75`'s `motion-preference.js` paused the hero black hole and starfield (`data-orbit-motion="paused"`, `data-scene-active="false"`), while the toggle was tucked inside the sidebar footer and mobile top bar with wordy labels and indigo/purple styling.
+  - Removed `<MotionToggleButton />` from the sidebar footer (`nextjs-frontend/components/layout/sidebar.tsx`, restoring full-width `Settings`) and mobile header (`nextjs-frontend/components/layout/shell-layout.tsx`).
+  - Redesigned `nextjs-frontend/components/layout/motion-toggle-button.tsx`, `nextjs-frontend/styles/atlas.css`, and `nextjs-frontend/styles/orbit.css` into a modern, zero-word, icon-only circular smoked-obsidian glass orb (`.display-motion-toggle`) mounted inside the display viewport (`<main>` for non-chat routes and standalone `/auth*` displays) with crisp custom SVG Play/Pause glyphs, subtle concentric hairline ring, gentle luminous border cue when paused, tactile hover/press states, dual-ring focus tokens, and zero purple styling.
+- **Verification**:
+  - Added regression test in `tests/dashboard-story-and-taskbar-ui.test.mjs`; visually verified live at `1440×900` (paused & running toggle states + `/auth`) and `862×722` (tablet/mobile layout with bottom dock clearance) via an isolated local SQLite preview.
+  - Verified `npm run check`, `npm run lint`, full root `npm test` (`115/115`), and `nextjs-frontend` unit tests (`76/76`), `next lint`, `tsc --noEmit`, and `build:app` (`22/22` static pages).
+
 ## 2026-12-13 - Homepage-Only Search Indexing (Hide `/stories` from Google Search)
 
 - **Decision & Scope**:
