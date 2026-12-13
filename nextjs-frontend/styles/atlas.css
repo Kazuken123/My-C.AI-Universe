@@ -1016,7 +1016,8 @@ dialog.settings-modal-dialog::backdrop {
   gap: 6px;
 }
 
-.settings-modal-field label {
+.settings-modal-field label,
+.settings-modal-field .settings-modal-label {
   font-size: 0.78rem;
   font-weight: 600;
   color: var(--text-secondary);

@@ -199,6 +199,7 @@ export const StorySlashBar = React.memo(function StorySlashBar({
 
           <textarea
             ref={textareaRef}
+            aria-label={`Compose action in ${story.title}`}
             className="form-textarea"
             rows={2}
             value={value}
@@ -208,7 +209,6 @@ export const StorySlashBar = React.memo(function StorySlashBar({
             aria-expanded={showPalette}
             aria-controls={showPalette ? 'storySlashPalette' : undefined}
             aria-activedescendant={activeOptionId}
-            aria-label={`Message composer for ${story.title}`}
             placeholder={`Act in ${story.title} or type / for /event, /summon, /timeskip, /meanwhile, /recap...`}
             onChange={(e) => {
               onChange(e.target.value);

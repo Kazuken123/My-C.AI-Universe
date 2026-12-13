@@ -17,6 +17,7 @@ import type { CharacterMemory } from '@/types/memory';
 import { api } from '@/lib/api';
 import { getErrorMessage } from '@/lib/client-resilience';
 import { cn } from '@/lib/utils';
+import { FormField } from '@/components/ui/form-field';
 import { AccentButton } from '@/components/ui/accent-button';
 
 export interface ChatDrawerMemoriesProps {
@@ -189,30 +190,32 @@ export function ChatDrawerMemories({
             <div className="space-y-4">
               {/* Add Memory Form */}
               <form onSubmit={handleAddMemory} className="space-y-2">
-                <label className="font-mono text-xs text-text-secondary">
-                  Inject Narrative Anchor:
-                </label>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={newMemoryText}
-                    onChange={(e) => setNewMemoryText(e.target.value)}
-                    placeholder="e.g. Promised to return to the clock tower at sunset"
-                    className="flex-1 rounded-lg border border-border-hairline bg-input px-3 py-1.5 text-xs text-text-primary focus:border-accent"
-                  />
-                  <AccentButton
-                    type="submit"
-                    disabled={addingMemory || !newMemoryText.trim()}
-                    className="gap-1 rounded-lg px-3 py-1.5 text-xs font-semibold shrink-0"
-                  >
-                    {addingMemory ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Plus className="h-3.5 w-3.5" />
-                    )}
-                    <span>Add</span>
-                  </AccentButton>
-                </div>
+                <FormField label="Inject Narrative Anchor:" className="space-y-2">
+                  {({ id }) => (
+                    <div className="flex gap-2">
+                      <input
+                        id={id}
+                        type="text"
+                        value={newMemoryText}
+                        onChange={(e) => setNewMemoryText(e.target.value)}
+                        placeholder="e.g. Promised to return to the clock tower at sunset"
+                        className="flex-1 rounded-lg border border-border-hairline bg-input px-3 py-1.5 text-xs text-text-primary focus:border-accent"
+                      />
+                      <AccentButton
+                        type="submit"
+                        disabled={addingMemory || !newMemoryText.trim()}
+                        className="gap-1 rounded-lg px-3 py-1.5 text-xs font-semibold shrink-0"
+                      >
+                        {addingMemory ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Plus className="h-3.5 w-3.5" />
+                        )}
+                        <span>Add</span>
+                      </AccentButton>
+                    </div>
+                  )}
+                </FormField>
                 {addError && (
                   <p className="text-xs text-rose-400" role="alert">
                     {addError}

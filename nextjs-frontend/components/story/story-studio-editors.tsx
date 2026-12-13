@@ -5,6 +5,7 @@ import type { Character } from '@/types/character';
 import type { StoryCastMember, StoryLorebookEntry } from '@/types/story';
 import { api } from '@/lib/api';
 import { useAuth } from '@/context/auth-context';
+import { FormField } from '@/components/ui/form-field';
 
 export function safeStoryImgSrc(src?: string | null, fallback = '/favicon.svg'): string {
   const val = String(src || '').trim();
@@ -76,81 +77,93 @@ export function CastRosterEditor({
             </div>
 
             <div className="form-row-2col">
-              <div className="form-group" style={{ margin: 0 }}>
-                <label>Name *</label>
-                <input
-                  type="text"
-                  className="form-input"
-                  value={m.name}
-                  onChange={(e) => updateMember(idx, { name: e.target.value })}
-                />
-              </div>
-              <div className="form-group" style={{ margin: 0 }}>
-                <label>Role Tier</label>
-                <div className="select-wrap">
-                  <select
-                    className="select-control"
-                    value={m.roleTier}
+              <FormField label="Name" required variant="studio" style={{ margin: 0 }}>
+                {({ id }) => (
+                  <input
+                    id={id}
+                    type="text"
+                    className="form-input"
+                    value={m.name}
+                    onChange={(e) => updateMember(idx, { name: e.target.value })}
+                  />
+                )}
+              </FormField>
+              <FormField label="Role Tier" variant="studio" style={{ margin: 0 }}>
+                {({ id }) => (
+                  <div className="select-wrap">
+                    <select
+                      id={id}
+                      className="select-control"
+                      value={m.roleTier}
+                      onChange={(e) =>
+                        updateMember(idx, {
+                          roleTier: e.target.value as StoryCastMember['roleTier'],
+                        })
+                      }
+                    >
+                      <option value="lead">Lead</option>
+                      <option value="supporting">Supporting</option>
+                      <option value="antagonist">Antagonist</option>
+                      <option value="minor">Minor</option>
+                    </select>
+                  </div>
+                )}
+              </FormField>
+            </div>
+
+            <div className="form-row-2col">
+              <FormField label="Avatar URL" variant="studio" style={{ margin: 0 }}>
+                {({ id }) => (
+                  <input
+                    id={id}
+                    type="text"
+                    className="form-input"
+                    value={m.avatar}
+                    onChange={(e) => updateMember(idx, { avatar: e.target.value })}
+                  />
+                )}
+              </FormField>
+              <FormField label="Speech Style / Voice" variant="studio" style={{ margin: 0 }}>
+                {({ id }) => (
+                  <input
+                    id={id}
+                    type="text"
+                    className="form-input"
+                    value={m.speechStyle}
+                    onChange={(e) => updateMember(idx, { speechStyle: e.target.value })}
+                  />
+                )}
+              </FormField>
+            </div>
+
+            <div className="form-row-2col">
+              <FormField label="Personality & Motivation" variant="studio" style={{ margin: 0 }}>
+                {({ id }) => (
+                  <textarea
+                    id={id}
+                    className="form-textarea"
+                    rows={2}
+                    value={m.motivation || m.personality}
                     onChange={(e) =>
                       updateMember(idx, {
-                        roleTier: e.target.value as StoryCastMember['roleTier'],
+                        motivation: e.target.value,
+                        personality: m.personality || e.target.value,
                       })
                     }
-                  >
-                    <option value="lead">Lead</option>
-                    <option value="supporting">Supporting</option>
-                    <option value="antagonist">Antagonist</option>
-                    <option value="minor">Minor</option>
-                  </select>
-                </div>
-              </div>
-            </div>
-
-            <div className="form-row-2col">
-              <div className="form-group" style={{ margin: 0 }}>
-                <label>Avatar URL</label>
-                <input
-                  type="text"
-                  className="form-input"
-                  value={m.avatar}
-                  onChange={(e) => updateMember(idx, { avatar: e.target.value })}
-                />
-              </div>
-              <div className="form-group" style={{ margin: 0 }}>
-                <label>Speech Style / Voice</label>
-                <input
-                  type="text"
-                  className="form-input"
-                  value={m.speechStyle}
-                  onChange={(e) => updateMember(idx, { speechStyle: e.target.value })}
-                />
-              </div>
-            </div>
-
-            <div className="form-row-2col">
-              <div className="form-group" style={{ margin: 0 }}>
-                <label>Personality &amp; Motivation</label>
-                <textarea
-                  className="form-textarea"
-                  rows={2}
-                  value={m.motivation || m.personality}
-                  onChange={(e) =>
-                    updateMember(idx, {
-                      motivation: e.target.value,
-                      personality: m.personality || e.target.value,
-                    })
-                  }
-                />
-              </div>
-              <div className="form-group" style={{ margin: 0 }}>
-                <label>Friction Trigger &amp; Canon Intro</label>
-                <textarea
-                  className="form-textarea"
-                  rows={2}
-                  value={m.frictionTrigger || m.canonArcIntro}
-                  onChange={(e) => updateMember(idx, { frictionTrigger: e.target.value })}
-                />
-              </div>
+                  />
+                )}
+              </FormField>
+              <FormField label="Friction Trigger & Canon Intro" variant="studio" style={{ margin: 0 }}>
+                {({ id }) => (
+                  <textarea
+                    id={id}
+                    className="form-textarea"
+                    rows={2}
+                    value={m.frictionTrigger || m.canonArcIntro}
+                    onChange={(e) => updateMember(idx, { frictionTrigger: e.target.value })}
+                  />
+                )}
+              </FormField>
             </div>
 
             <label
@@ -214,79 +227,89 @@ export function LorebookEditorList({
           </div>
 
           <div className="form-row-2col">
-            <div className="form-group" style={{ margin: 0 }}>
-              <label>Title *</label>
-              <input
-                type="text"
-                className="form-input"
-                value={l.title}
-                onChange={(e) => updateEntry(idx, { title: e.target.value })}
-              />
-            </div>
-            <div className="form-group" style={{ margin: 0 }}>
-              <label>Category</label>
-              <div className="select-wrap">
-                <select
-                  className="select-control"
-                  value={l.category}
-                  onChange={(e) =>
-                    updateEntry(idx, {
-                      category: e.target.value as StoryLorebookEntry['category'],
-                    })
-                  }
-                >
-                  <option value="location">Location</option>
-                  <option value="faction">Faction</option>
-                  <option value="rule">Rule</option>
-                  <option value="event">Event</option>
-                  <option value="arc">Arc</option>
-                  <option value="item">Item</option>
-                </select>
-              </div>
-            </div>
+            <FormField label="Title" required variant="studio" style={{ margin: 0 }}>
+              {({ id }) => (
+                <input
+                  id={id}
+                  type="text"
+                  className="form-input"
+                  value={l.title}
+                  onChange={(e) => updateEntry(idx, { title: e.target.value })}
+                />
+              )}
+            </FormField>
+            <FormField label="Category" variant="studio" style={{ margin: 0 }}>
+              {({ id }) => (
+                <div className="select-wrap">
+                  <select
+                    id={id}
+                    className="select-control"
+                    value={l.category}
+                    onChange={(e) =>
+                      updateEntry(idx, {
+                        category: e.target.value as StoryLorebookEntry['category'],
+                      })
+                    }
+                  >
+                    <option value="location">Location</option>
+                    <option value="faction">Faction</option>
+                    <option value="rule">Rule</option>
+                    <option value="event">Event</option>
+                    <option value="arc">Arc</option>
+                    <option value="item">Item</option>
+                  </select>
+                </div>
+              )}
+            </FormField>
           </div>
 
           <div className="form-row-2col">
-            <div className="form-group" style={{ margin: 0 }}>
-              <label>Trigger Keywords (comma-separated)</label>
-              <input
-                type="text"
-                className="form-input"
-                value={(l.keywords || []).join(', ')}
-                onChange={(e) =>
-                  updateEntry(idx, {
-                    keywords: e.target.value.split(',').map((s) => s.trim()).filter(Boolean),
-                  })
-                }
-              />
-            </div>
-            <div className="form-group" style={{ margin: 0 }}>
-              <label>Priority (1–10)</label>
-              <input
-                type="number"
-                min={1}
-                max={10}
-                className="form-input"
-                value={Number(l.priority) || 5}
-                onChange={(e) =>
-                  updateEntry(idx, {
-                    priority: Math.min(10, Math.max(1, Number(e.target.value) || 5)),
-                  })
-                }
-              />
-            </div>
+            <FormField label="Trigger Keywords (comma-separated)" variant="studio" style={{ margin: 0 }}>
+              {({ id }) => (
+                <input
+                  id={id}
+                  type="text"
+                  className="form-input"
+                  value={(l.keywords || []).join(', ')}
+                  onChange={(e) =>
+                    updateEntry(idx, {
+                      keywords: e.target.value.split(',').map((s) => s.trim()).filter(Boolean),
+                    })
+                  }
+                />
+              )}
+            </FormField>
+            <FormField label="Priority (1–10)" variant="studio" style={{ margin: 0 }}>
+              {({ id }) => (
+                <input
+                  id={id}
+                  type="number"
+                  min={1}
+                  max={10}
+                  className="form-input"
+                  value={Number(l.priority) || 5}
+                  onChange={(e) =>
+                    updateEntry(idx, {
+                      priority: Math.min(10, Math.max(1, Number(e.target.value) || 5)),
+                    })
+                  }
+                />
+              )}
+            </FormField>
           </div>
 
-          <div className="form-group" style={{ margin: 0 }}>
-            <label>Lore Content ({l.content.length}/800 chars)</label>
-            <textarea
-              className="form-textarea"
-              rows={2}
-              maxLength={800}
-              value={l.content}
-              onChange={(e) => updateEntry(idx, { content: e.target.value.slice(0, 800) })}
-            />
-          </div>
+          <FormField label={`Lore Content (${l.content.length}/800 chars)`} variant="studio" style={{ margin: 0 }}>
+            {({ id }) => (
+              <textarea
+                id={id}
+                className="form-textarea"
+                rows={2}
+                maxLength={800}
+                value={l.content}
+                onChange={(e) => updateEntry(idx, { content: e.target.value.slice(0, 800) })}
+              />
+            )}
+          </FormField>
         </div>
       ))}
     </div>
@@ -403,6 +426,7 @@ export function ImportCharactersModal({
           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
             <input
               type="search"
+              aria-label="Search characters to import"
               className="form-input"
               style={{ flex: 1, minWidth: '180px' }}
               value={query}

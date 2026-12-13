@@ -271,6 +271,7 @@ export function VoicePickerModal({
                 <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-white/40" />
                 <input
                   type="text"
+                  aria-label="Search voices by character or seiyuu"
                   placeholder="Search by character or seiyuu (e.g. Kana Arima, Furina, Megumin)..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
@@ -466,8 +467,9 @@ export function VoicePickerModal({
             )}
 
             <div>
-              <label className="block text-xs font-medium text-white/70 mb-1.5">Voice / Character Name *</label>
+              <label htmlFor="voice-upload-title" className="block text-xs font-medium text-white/70 mb-1.5">Voice / Character Name *</label>
               <input
+                id="voice-upload-title"
                 type="text"
                 required
                 placeholder="e.g. Kana Arima (Han Megumi)"
@@ -478,8 +480,9 @@ export function VoicePickerModal({
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-white/70 mb-1.5">Short Description</label>
+              <label htmlFor="voice-upload-desc" className="block text-xs font-medium text-white/70 mb-1.5">Short Description</label>
               <input
+                id="voice-upload-desc"
                 type="text"
                 placeholder="e.g. Tsundere anime seiyuu voice sample (10s clean)"
                 value={customDesc}
@@ -489,7 +492,7 @@ export function VoicePickerModal({
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-white/70 mb-1.5">
+              <label htmlFor="voice-file-upload" className="block text-xs font-medium text-white/70 mb-1.5">
                 Reference Audio Sample * (WAV / MP3, 10–30s clean speech, &le; 4MB)
               </label>
               <div className="relative border-2 border-dashed border-white/10 hover:border-purple-500/40 focus-within:border-purple-400 focus-within:ring-2 focus-within:ring-purple-500/70 focus-within:ring-offset-2 focus-within:ring-offset-[#0f1117] rounded-xl p-6 text-center transition-colors cursor-pointer bg-white/[0.01]">

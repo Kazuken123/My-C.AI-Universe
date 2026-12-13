@@ -175,6 +175,7 @@ export const ChatMessageRow = React.memo(function ChatMessageRow({
           {isEditing ? (
             <div className="w-full space-y-2 rounded-2xl border border-accent/40 bg-user-bubble p-3">
               <textarea
+                aria-label="Edit your message"
                 value={editText}
                 onChange={(e) => onEditTextChange(e.target.value)}
                 rows={3}
@@ -263,6 +264,7 @@ export const ChatMessageRow = React.memo(function ChatMessageRow({
         {isEditing ? (
           <div className="w-full space-y-2 rounded-2xl border border-accent/40 bg-ai-bubble p-3">
             <textarea
+              aria-label={`Edit ${characterName} message`}
               value={editText}
               onChange={(e) => onEditTextChange(e.target.value)}
               rows={4}

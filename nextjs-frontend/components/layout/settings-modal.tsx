@@ -211,7 +211,7 @@ export function SettingsModal({ isOpen, onClose, onSaved }: SettingsModalProps) 
 
             <div className="settings-modal-shortcuts" role="group" aria-labelledby="guestShortcutsLabel">
               <div className="settings-modal-field">
-                <label id="guestShortcutsLabel">Keyboard Shortcuts</label>
+                <span id="guestShortcutsLabel" className="settings-modal-label">Keyboard Shortcuts</span>
                 <div className="settings-modal-shortcuts-group">
                   {SHORTCUT_MODE_OPTIONS.map((opt) => (
                     <button
@@ -315,7 +315,7 @@ export function SettingsModal({ isOpen, onClose, onSaved }: SettingsModalProps) 
                     </div>
                     <div className="settings-modal-shortcuts" role="group" aria-labelledby="accountShortcutsLabel">
                       <div className="settings-modal-field">
-                        <label id="accountShortcutsLabel">Keyboard Shortcuts</label>
+                        <span id="accountShortcutsLabel" className="settings-modal-label">Keyboard Shortcuts</span>
                         <div className="settings-modal-shortcuts-group">
                           {SHORTCUT_MODE_OPTIONS.map((opt) => (
                             <button
