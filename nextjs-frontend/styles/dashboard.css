@@ -506,6 +506,9 @@
 }
 
 .category-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   padding: 7px 15px;
   border-radius: var(--radius-pill);
   border: 1px solid var(--border-hairline);
@@ -515,6 +518,7 @@
   font-size: 0.81rem;
   font-weight: 500;
   white-space: nowrap;
+  text-decoration: none;
   cursor: pointer;
   transition: transform 0.2s var(--ease-spring), color 0.25s ease, border-color 0.35s var(--ease-glow), background-color 0.35s var(--ease-glow), filter 0.35s var(--ease-glow), box-shadow 0.35s ease;
 }
@@ -666,6 +670,7 @@
 }
 
 .cai-card-name {
+  margin: 0;
   font-family: var(--font-display);
   font-weight: 700;
   font-size: 1.08rem;

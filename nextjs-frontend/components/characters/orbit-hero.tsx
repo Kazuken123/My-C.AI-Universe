@@ -35,7 +35,7 @@ export function OrbitHero() {
         </div>
         <div className="orbit-hero-copy">
           <div className="orbit-eyebrow">Your imagination has no edge</div>
-          <h1 id="orbit-title" className="orbit-title">A universe.<em><span className="orbit-connector">Of</span> your own.</em></h1>
+          <h1 id="orbit-title" className="orbit-title">AI roleplay.<em><span className="orbit-connector">Character</span> chat.</em></h1>
           <p className="orbit-description">Beyond every star, another world. Behind every character, a story only you can tell. Find a connection and see how far it takes you.</p>
           <div className="hero-actions">
             <svg className="era-seal" viewBox="0 0 80 80" fill="none" stroke="currentColor" aria-hidden="true" focusable="false"><circle cx="40" cy="40" r="35" strokeDasharray="2 4"/><circle cx="40" cy="40" r="28"/><path d="M40 16 46 34 64 40 46 46 40 64 34 46 16 40 34 34Z"/><circle cx="40" cy="40" r="5"/></svg>

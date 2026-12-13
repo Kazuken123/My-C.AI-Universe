@@ -1,7 +1,7 @@
 'use client';
 
 import { EditorSkeleton } from '@/components/ui/editor-skeleton';
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { Suspense, useState, useEffect, useCallback } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
   Sparkles,
@@ -30,13 +30,32 @@ import { ExpressionPackPanel } from './studio/expression-pack-panel';
 import { CharacterDeepFields } from './studio/character-form-fields';
 import { CharacterLivePreview } from './studio/character-live-preview';
 
-export function CharacterStudio() {
-  const router = useRouter();
+function EditParamSync({ onSync }: { onSync: (editId: string | null) => void }) {
   const searchParams = useSearchParams();
   const editId = searchParams.get('edit');
+
+  useEffect(() => {
+    onSync(editId);
+  }, [editId, onSync]);
+
+  return null;
+}
+
+export function CharacterStudio() {
+  const router = useRouter();
   const { user } = useAuth();
 
-  const [loadingInitial, setLoadingInitial] = useState(Boolean(editId));
+  const [hydrated, setHydrated] = useState(false);
+  const [editId, setEditId] = useState<string | null>(null);
+  const [loadingInitial, setLoadingInitial] = useState(false);
+
+  useEffect(() => {
+    setHydrated(true);
+  }, []);
+
+  const handleSyncEditId = useCallback((nextEditId: string | null) => {
+    setEditId((prev) => (prev === nextEditId ? prev : nextEditId));
+  }, []);
   const [editLoadFailed, setEditLoadFailed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [statusMessage, setStatusMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -352,26 +371,46 @@ export function CharacterStudio() {
 
   if (editLoadFailed && editId && !loadingInitial) {
     return (
-      <div className="content-container" role="alert">
-        <p>The character could not be loaded.</p>
-        <button className="btn-secondary" onClick={() => loadForEdit(editId)}>
-          Try again
-        </button>
-      </div>
+      <>
+        {hydrated && (
+          <Suspense fallback={null}>
+            <EditParamSync onSync={handleSyncEditId} />
+          </Suspense>
+        )}
+        <div role="alert" className="space-y-3">
+          <p>The character could not be loaded.</p>
+          <button className="btn-secondary" onClick={() => loadForEdit(editId)}>
+            Try again
+          </button>
+        </div>
+      </>
     );
   }
-  if (loadingInitial) return <EditorSkeleton label="Loading character editor" />;
+  if (loadingInitial) {
+    return (
+      <>
+        {hydrated && (
+          <Suspense fallback={null}>
+            <EditParamSync onSync={handleSyncEditId} />
+          </Suspense>
+        )}
+        <EditorSkeleton label="Loading character editor" />
+      </>
+    );
+  }
 
   return (
-    <div className="content-container atlas-workspace space-y-8">
-      <div>
-        <h1 className="font-display text-3xl font-extrabold text-text-primary">
-          {editId ? `Edit character · ${name || 'Character'}` : 'Character Studio'}
-        </h1>
-        <p className="text-sm text-text-secondary mt-1">
-          Create a character, shape their voice, and write your first scene.
+    <div className="space-y-8">
+      {hydrated && (
+        <Suspense fallback={null}>
+          <EditParamSync onSync={handleSyncEditId} />
+        </Suspense>
+      )}
+      {editId && (
+        <p className="font-mono text-xs text-accent">
+          Editing character · {name || 'Character'}
         </p>
-      </div>
+      )}
 
       <a className="atlas-preview-link" href="#studio-preview">
         Preview character ↓

@@ -581,8 +581,8 @@
 .universe-island :is(a,button,input,textarea,select):focus-visible { outline: 2px solid #ffffff; outline-offset: -3px; }
 .spark-heading { padding: 6px 0 17px; border-top: 1px solid #ffffff0d; }
 .spark-eyebrow { display: flex; align-items: center; gap: 6px; margin-top: 12px; color: #a1a1aa; font: .58rem var(--font-mono); letter-spacing: .14em; }
-.spark-heading h2 { margin: 9px 0 5px; color: #fafafa; font: 500 1.3rem var(--font-sans); letter-spacing: -.045em; }
 .spark-heading p { margin: 0; color: #a1a1aa; font: .72rem var(--font-sans); line-height: 1.6; }
+.spark-heading .spark-title { margin: 9px 0 5px; color: #fafafa; font: 500 1.3rem var(--font-sans); letter-spacing: -.045em; }
 .spark-moods { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 17px; }
 .spark-moods button { flex: 1; min-height: 38px; padding: 7px 11px; border: 1px solid #ffffff16; border-radius: 20px; color: #a1a1aa; background: rgba(255, 255, 255, 0.04); font: .69rem var(--font-sans); cursor: pointer; transition: background .2s, border-color .2s, color .2s; }
 .spark-moods button:hover { border-color: rgba(255, 255, 255, 0.34); color: #ffffff; }

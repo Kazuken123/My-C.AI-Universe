@@ -1,6 +1,5 @@
-import React, { Suspense } from 'react';
+import React from 'react';
 import type { Metadata } from 'next';
-import { StoryCatalog } from '@/components/story/story-catalog';
 import { StoriesRouterEntry } from '@/components/story/stories-router-entry';
 import { JsonLd } from '@/components/seo/json-ld';
 import { buildCollectionPageJsonLd, buildPageMetadata } from '@/lib/seo';
@@ -29,9 +28,7 @@ export default function StoriesPage() {
   return (
     <>
       <JsonLd data={storiesCollectionJsonLd} />
-      <Suspense fallback={<StoryCatalog />}>
-        <StoriesRouterEntry />
-      </Suspense>
+      <StoriesRouterEntry />
     </>
   );
 }
