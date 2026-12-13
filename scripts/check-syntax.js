@@ -36,9 +36,10 @@ export function collectSyntaxFiles(root = defaultRoot) {
       'backend',
       'shared',
       'gemini-relay',
+      'cloud_training',
       'nextjs-frontend/lib/scene',
       'nextjs-frontend/scripts',
-      'nextjs-frontend/tests/unit',
+      'nextjs-frontend/tests',
       'scripts',
       'tests'
     ].flatMap(collect)

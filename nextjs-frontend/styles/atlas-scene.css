@@ -55,6 +55,16 @@
 }
 
 @keyframes atlas-spiral-drift { to { rotate: -13deg; } }
+[data-orbit-motion="paused"] .universe-art .universe-scene::after {
+  animation: none;
+  animation-play-state: paused;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-orbit-motion="running"]) .universe-art .universe-scene::after {
+    animation: none;
+    animation-play-state: paused;
+  }
+}
 @media (max-width: 768px) {
   .universe-scene .universe-fallback video { object-position: 78% 34%; }
   .universe-art .universe-scene::after {

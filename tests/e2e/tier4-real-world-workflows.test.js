@@ -19,7 +19,6 @@ export async function runTier4Tests() {
   const updatedPassword = 'NewSecretJourneyPass789!';
 
   let authToken = null;
-  let userId = null;
   let personaId = null;
   let characterId = null;
   let sessionId = null;
@@ -61,7 +60,6 @@ export async function runTier4Tests() {
       assert(res.data.token, 'Registration must issue a JWT session token');
       assert(res.data.user && res.data.user.id, 'User record must be created');
       authToken = res.data.token;
-      userId = res.data.user.id;
     });
 
     // -------------------------------------------------------------

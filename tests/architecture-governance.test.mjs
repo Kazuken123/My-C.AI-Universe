@@ -64,9 +64,11 @@ test('ratchet fails on unlisted controller -> repository import and on stale all
   const withStale = checkArchitecture(root);
   assert.equal(withStale.ok, false);
   assert.equal(withStale.layerViolations.length, 0);
-  assert.deepEqual(withStale.staleAllowlist, [
-    'backend/controllers/legacy.controller.js -> backend/repositories/index.js'
-  ]);
+  assert.equal(withStale.staleAllowlist.length, 1);
+  assert.match(
+    withStale.staleAllowlist[0],
+    /backend\/controllers\/legacy\.controller\.js -> backend\/repositories\/index\.js/
+  );
 });
 
 test('enforces route, middleware, gemini-relay, and nextjs-frontend boundary rules and @/ aliases', t => {

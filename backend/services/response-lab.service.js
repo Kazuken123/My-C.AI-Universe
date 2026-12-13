@@ -5,7 +5,7 @@ import { memoryService } from './memory.service.js';
 import { prepareResponseContext, snapshot, prepareNarrativeState } from './chat-turn.pipeline.js';
 import { responsePreferencesService } from './response-preferences.service.js';
 import { ChatMessage } from '../models/ChatSession.js';
-import { geminiProvider, ollamaProvider, colabGlmProvider, normalizeReasoningLevel } from '../ai/providers/index.js';
+import { geminiProvider, cloudOssProvider, ollamaProvider, colabGlmProvider, normalizeReasoningLevel } from '../ai/providers/index.js';
 import { parseLabCandidates } from './response-lab-candidates.js';
 import { responseTournamentScreening, screenInitialCandidates } from './response-tournament-screening.js';
 import { withRequestDeadline, labFailure } from '../ai/request-deadline.js';
@@ -28,7 +28,7 @@ function requireIdle(trial) { if (trial.status === 'generating') throw new Confl
 export class ResponseLabService {
   constructor({ repo = responseLabRepository, chars = characterRepository, personas = personaRepository,
     sessions = chatSessionRepository, users = userRepository, memories = memoryService, prepare = prepareResponseContext,
-    providers = { gemini: geminiProvider, ollama: ollamaProvider, modal_gemma: aiGateway.providers.get('modal_gemma'), colab_glm: colabGlmProvider }, preferences = responsePreferencesService,
+    providers = { gemini: geminiProvider, cloud_oss: cloudOssProvider, ollama: ollamaProvider, modal_gemma: aiGateway.providers.get('modal_gemma'), colab_glm: colabGlmProvider }, preferences = responsePreferencesService,
     screening = responseTournamentScreening, generationTimeoutMs = 45000 } = {}) {
     Object.assign(this, { repo, chars, personas, sessions, users, memories, prepare, providers, preferences, screening, generationTimeoutMs });
     this.jobs = new Map();
@@ -133,7 +133,18 @@ export class ResponseLabService {
       const reasoningLevel = normalizeReasoningLevel(c.reasoningLevel);
       if (!trial.prepared) {
         const query = trial.message.length < 30 ? `${c.history.at(-1)?.content?.slice(-200) || ''} ${trial.message}` : trial.message;
-        const memories = [...c.memories].sort((a, b) => this.memories.computeSimilarity(query, b.content) - this.memories.computeSimilarity(query, a.content)).slice(0, 4);
+        const canPrepare = typeof this.memories?.prepareQuery === 'function' && typeof this.memories?.computeSimilarityPrepared === 'function';
+        const preparedQuery = canPrepare && c.memories.length > 0 ? this.memories.prepareQuery(query) : null;
+        const memories = c.memories
+          .map(memory => ({
+            memory,
+            score: canPrepare
+              ? this.memories.computeSimilarityPrepared(preparedQuery, memory.content)
+              : this.memories.computeSimilarity(query, memory.content)
+          }))
+          .sort((a, b) => b.score - a.score)
+          .slice(0, 4)
+          .map(entry => entry.memory);
         const prepared = await this.prepare({ character: c.character, session: { ...c.state, provider: effectiveProviderName },
           message: trial.message, query, history: c.history, persona: c.persona, pinnedMessages: c.pinnedMessages,
           memories, storySummary: c.storySummary, provider: effectiveProviderName, reasoningLevel });

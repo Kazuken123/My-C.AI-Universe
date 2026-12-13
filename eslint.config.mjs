@@ -26,7 +26,6 @@ export default [
       'data/**',
       'graphify-out/**',
       '.notebooklm-packs/**',
-      'cloud_training/**',
       'memory-service/**',
       'scripts/eval/results/**',
       '.next/**',
@@ -35,7 +34,14 @@ export default [
   },
   js.configs.recommended,
   {
-    files: ['server.js', 'backend/**/*.js', 'scripts/**/*.{js,mjs}', 'gemini-relay/**/*.js'],
+    files: [
+      'server.js',
+      'backend/**/*.js',
+      'scripts/**/*.{js,mjs}',
+      'gemini-relay/**/*.js',
+      'cloud_training/**/*.js',
+      'tests/**/*.{js,mjs}'
+    ],
     languageOptions: {
       ecmaVersion: 2024,
       sourceType: 'module',
@@ -63,6 +69,18 @@ export default [
       sourceType: 'module',
       globals: {
         ...globals.es2024
+      }
+    },
+    rules: sharedRules
+  },
+  {
+    files: ['shared/*.js'],
+    languageOptions: {
+      ecmaVersion: 2024,
+      sourceType: 'module',
+      globals: {
+        ...globals.es2024,
+        URL: 'readonly'
       }
     },
     rules: sharedRules

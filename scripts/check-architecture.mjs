@@ -3,29 +3,25 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const defaultRoot = fileURLToPath(new URL('../', import.meta.url));
-const SOURCE_EXT_RE = /\.(?:js|mjs|cjs|ts|tsx)$/i;
-const DTS_EXT_RE = /\.d\.ts$/i;
-const IGNORED_DIR_NAMES = new Set(['node_modules', '.next', 'out']);
-const IGNORED_RELATIVE_DIRS = new Set([
-  'scripts/eval/results',
-  'nextjs-frontend/tests'
-]);
-const RESOLVE_EXTENSIONS = ['.ts', '.tsx', '.js', '.mjs', '.cjs', '.d.ts'];
+const CODE_EXT_RE = /\.(?:js|mjs|cjs|ts|tsx)$/i;
+const SKIP_DIRS = new Set(['node_modules', '.next', 'out']);
+const IGNORED_RELATIVE_DIRS = new Set(['scripts/eval/results']);
+const RESOLVE_EXTENSIONS = ['.ts', '.tsx', '.js', '.mjs', '.cjs', '.d.ts', '.json'];
 
 function toPosixRel(root, absPath) {
   return path.relative(root, absPath).replace(/\\/g, '/');
 }
 
-function walkSourceFiles(dir, root, out = []) {
+function walkCodeFiles(dir, root, out = []) {
   if (!fs.existsSync(dir)) return out;
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (IGNORED_DIR_NAMES.has(entry.name)) continue;
+    if (SKIP_DIRS.has(entry.name)) continue;
     const fullPath = path.join(dir, entry.name);
     if (entry.isDirectory()) {
       const relDir = toPosixRel(root, fullPath);
       if (IGNORED_RELATIVE_DIRS.has(relDir)) continue;
-      walkSourceFiles(fullPath, root, out);
-    } else if (SOURCE_EXT_RE.test(entry.name) && !DTS_EXT_RE.test(entry.name)) {
+      walkCodeFiles(fullPath, root, out);
+    } else if (CODE_EXT_RE.test(entry.name)) {
       out.push(fullPath);
     }
   }
@@ -77,11 +73,63 @@ function stripComments(source) {
   return out;
 }
 
-function extractLocalSpecifiers(source) {
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function loadFrontendPathAliases(root) {
+  const frontendRoot = path.join(root, 'nextjs-frontend');
+  const tsconfigPath = path.join(frontendRoot, 'tsconfig.json');
+  let baseUrl = frontendRoot;
+  let paths = { '@/*': ['./*'] };
+
+  if (fs.existsSync(tsconfigPath)) {
+    const raw = fs.readFileSync(tsconfigPath, 'utf8');
+    const parsed = JSON.parse(raw);
+    const compilerOptions = parsed?.compilerOptions || {};
+    if (typeof compilerOptions.baseUrl === 'string' && compilerOptions.baseUrl.trim()) {
+      baseUrl = path.resolve(frontendRoot, compilerOptions.baseUrl);
+    }
+    if (compilerOptions.paths && typeof compilerOptions.paths === 'object') {
+      paths = compilerOptions.paths;
+    }
+  }
+
+  const aliases = [];
+  for (const [pattern, targets] of Object.entries(paths)) {
+    if (!Array.isArray(targets) || targets.length === 0) continue;
+    if (pattern.endsWith('/*')) {
+      const prefix = pattern.slice(0, -1);
+      aliases.push({
+        kind: 'prefix',
+        prefix,
+        targets: targets.map((target) =>
+          path.resolve(baseUrl, target.endsWith('/*') ? target.slice(0, -1) : target)
+        )
+      });
+    } else {
+      aliases.push({
+        kind: 'exact',
+        pattern,
+        targets: targets.map((target) => path.resolve(baseUrl, target))
+      });
+    }
+  }
+  return aliases;
+}
+
+function extractLocalSpecifiers(source, aliasPrefixes = ['@/']) {
   const cleaned = stripComments(source);
   const specs = [];
-  const staticImportRe = /(?:^|[\n;])\s*(?:import|export)\s+(?:type\s+)?(?:[^'";\n]*?\s+from\s+|[^'";]*?\s+from\s+)?['"]((?:\.|@\/)[^'"]+)['"]/g;
-  const dynamicImportRe = /\bimport\(\s*['"]((?:\.|@\/)[^'"]+)['"]\s*\)/g;
+  const prefixAlternation = ['\\.', ...aliasPrefixes.map(escapeRegExp)].join('|');
+  const staticImportRe = new RegExp(
+    `(?:import|export)\\s+(?:type\\s+)?(?:[^'"]*?\\s+from\\s+)?['"]((?:${prefixAlternation})[^'"]+)['"]`,
+    'g'
+  );
+  const dynamicImportRe = new RegExp(
+    `import\\(\\s*['"]((?:${prefixAlternation})[^'"]+)['"]\\s*\\)`,
+    'g'
+  );
   for (const match of cleaned.matchAll(staticImportRe)) {
     if (match[1]) specs.push(match[1]);
   }
@@ -91,39 +139,60 @@ function extractLocalSpecifiers(source) {
   return specs;
 }
 
-function isFile(filePath) {
-  try {
-    return fs.statSync(filePath).isFile();
-  } catch {
-    return false;
+function resolveFileCandidate(basePath) {
+  if (fs.existsSync(basePath) && fs.statSync(basePath).isFile()) {
+    return basePath;
   }
-}
-
-function resolveImportTarget(root, absFile, fromRel, spec) {
-  let basePath;
-  if (spec.startsWith('@/')) {
-    if (!fromRel.startsWith('nextjs-frontend/')) return null;
-    basePath = path.resolve(root, 'nextjs-frontend', spec.slice(2));
-  } else {
-    basePath = path.resolve(path.dirname(absFile), spec);
-  }
-
-  if (isFile(basePath)) return basePath;
 
   for (const ext of RESOLVE_EXTENSIONS) {
-    if (isFile(basePath + ext)) return basePath + ext;
-  }
-
-  if (/\.js$/i.test(basePath)) {
-    const stem = basePath.slice(0, -3);
-    for (const ext of ['.ts', '.tsx']) {
-      if (isFile(stem + ext)) return stem + ext;
+    const withExt = basePath + ext;
+    if (fs.existsSync(withExt) && fs.statSync(withExt).isFile()) {
+      return withExt;
     }
   }
 
-  for (const ext of RESOLVE_EXTENSIONS) {
-    const indexCandidate = path.join(basePath, `index${ext}`);
-    if (isFile(indexCandidate)) return indexCandidate;
+  if (/\.(?:js|mjs|cjs)$/i.test(basePath)) {
+    const stem = basePath.replace(/\.(?:js|mjs|cjs)$/i, '');
+    for (const ext of ['.ts', '.tsx', '.d.ts']) {
+      const tsCandidate = stem + ext;
+      if (fs.existsSync(tsCandidate) && fs.statSync(tsCandidate).isFile()) {
+        return tsCandidate;
+      }
+    }
+  }
+
+  if (fs.existsSync(basePath) && fs.statSync(basePath).isDirectory()) {
+    for (const ext of RESOLVE_EXTENSIONS) {
+      const indexCandidate = path.join(basePath, 'index' + ext);
+      if (fs.existsSync(indexCandidate) && fs.statSync(indexCandidate).isFile()) {
+        return indexCandidate;
+      }
+    }
+  }
+
+  return null;
+}
+
+function resolveLocalImport(absFile, fromRel, spec, frontendAliases) {
+  if (spec.startsWith('.')) {
+    return resolveFileCandidate(path.resolve(path.dirname(absFile), spec));
+  }
+
+  if (fromRel.startsWith('nextjs-frontend/')) {
+    for (const alias of frontendAliases) {
+      if (alias.kind === 'prefix' && spec.startsWith(alias.prefix)) {
+        const rest = spec.slice(alias.prefix.length);
+        for (const targetBase of alias.targets) {
+          const resolved = resolveFileCandidate(path.resolve(targetBase, rest));
+          if (resolved) return resolved;
+        }
+      } else if (alias.kind === 'exact' && spec === alias.pattern) {
+        for (const targetBase of alias.targets) {
+          const resolved = resolveFileCandidate(targetBase);
+          if (resolved) return resolved;
+        }
+      }
+    }
   }
 
   return null;
@@ -179,7 +248,6 @@ export function classifyNode(relPath) {
   if (relPath.startsWith('shared/client/')) return 'shared/client';
   if (relPath.startsWith('shared/')) return 'shared';
   if (relPath.startsWith('gemini-relay/')) return 'gemini-relay';
-  if (relPath.startsWith('front' + 'end/')) return 'legacy-ui';
   if (relPath.startsWith('nextjs-frontend/')) return 'nextjs-frontend';
   const match = relPath.match(/^backend\/(core|config|models|repositories|db|middlewares|ai|services|controllers|routes|scripts)\//);
   if (match) return `backend/${match[1]}`;
@@ -191,8 +259,29 @@ export function isAllowedDependency(fromFile, toFile) {
   const fromLayer = classifyNode(fromFile);
   const toLayer = classifyNode(toFile);
 
-  if (toLayer === 'legacy-ui' || (toLayer === 'nextjs-frontend' && fromLayer !== 'nextjs-frontend')) {
-    return `${fromFile} imports forbidden UI path ${toFile}`;
+  if (fromLayer !== 'nextjs-frontend' && toLayer === 'nextjs-frontend') {
+    return `${fromFile} (${fromLayer}) must not import ${toFile} (nextjs-frontend)`;
+  }
+
+  if (fromLayer === 'nextjs-frontend') {
+    if (
+      toLayer === 'app' ||
+      toLayer === 'gemini-relay' ||
+      toLayer.startsWith('backend/') ||
+      toFile.startsWith('backend/') ||
+      toFile.startsWith('gemini-relay/') ||
+      toFile === 'server.js'
+    ) {
+      return `${fromFile} (nextjs-frontend) must not import ${toFile} (${toLayer})`;
+    }
+    return null;
+  }
+
+  if (fromLayer === 'gemini-relay') {
+    if (toLayer !== 'gemini-relay') {
+      return `${fromFile} (gemini-relay) must not import ${toFile} (${toLayer})`;
+    }
+    return null;
   }
 
   if (fromLayer === 'shared/domain') {
@@ -203,13 +292,9 @@ export function isAllowedDependency(fromFile, toFile) {
     if (!toLayer.startsWith('shared')) {
       return `${fromFile} (${fromLayer}) must not import ${toFile} (${toLayer})`;
     }
-  } else if (fromLayer === 'gemini-relay') {
-    if (toLayer !== 'gemini-relay') {
-      return `${fromFile} (gemini-relay) must not import ${toFile} (${toLayer})`;
-    }
-  } else if (fromLayer === 'nextjs-frontend') {
-    if (toLayer.startsWith('backend/') || toLayer === 'app' || toLayer === 'gemini-relay') {
-      return `${fromFile} (nextjs-frontend) must not import ${toFile} (${toLayer})`;
+  } else if (fromLayer === 'backend/config') {
+    if (!['backend/config', 'backend/core', 'shared/domain'].includes(toLayer)) {
+      return `${fromFile} (backend/config) must not import ${toFile} (${toLayer})`;
     }
   } else if (fromLayer === 'backend/core') {
     if (!['backend/core', 'backend/config', 'shared/domain'].includes(toLayer)) {
@@ -236,80 +321,137 @@ export function isAllowedDependency(fromFile, toFile) {
       return `${fromFile} (backend/services) has upward import to ${toFile} (${toLayer})`;
     }
   } else if (fromLayer === 'backend/middlewares') {
-    if (['backend/controllers', 'backend/routes', 'backend/repositories', 'backend/db'].includes(toLayer)) {
+    if (!['backend/middlewares', 'backend/services', 'backend/core', 'backend/config', 'shared/domain'].includes(toLayer)) {
       return `${fromFile} (backend/middlewares) must not import ${toFile} (${toLayer})`;
     }
   } else if (fromLayer === 'backend/controllers') {
-    if (['backend/repositories', 'backend/db'].includes(toLayer)) {
+    if (
+      !['backend/controllers', 'backend/services', 'backend/ai', 'backend/models', 'backend/middlewares', 'backend/core', 'backend/config'].includes(toLayer) &&
+      !toLayer.startsWith('shared')
+    ) {
       return `${fromFile} (backend/controllers) must not import ${toFile} (${toLayer})`;
     }
   } else if (fromLayer === 'backend/routes') {
-    if (!['backend/controllers', 'backend/middlewares', 'backend/routes', 'backend/config'].includes(toLayer)) {
+    if (
+      !['backend/routes', 'backend/controllers', 'backend/middlewares', 'backend/core', 'backend/config'].includes(toLayer) &&
+      !toLayer.startsWith('shared')
+    ) {
       return `${fromFile} (backend/routes) must not import ${toFile} (${toLayer})`;
+    }
+  } else if (fromLayer === 'backend/scripts') {
+    if (['backend/routes', 'backend/controllers', 'nextjs-frontend'].includes(toLayer)) {
+      return `${fromFile} (backend/scripts) must not import ${toFile} (${toLayer})`;
+    }
+  } else if (fromLayer === 'app') {
+    if (toLayer === 'nextjs-frontend') {
+      return `${fromFile} (app) must not import ${toFile} (${toLayer})`;
     }
   }
 
   return null;
 }
 
-function loadAllowlist(root, options = {}) {
-  const entries = new Map();
+function loadBaseline(root, options = {}) {
   if (Array.isArray(options.allowlist)) {
-    for (const item of options.allowlist) {
-      const key = `${item.from} -> ${item.to}`;
-      entries.set(key, item);
+    return options.allowlist.map((entry) => ({
+      from: String(entry.from || '').replace(/\\/g, '/'),
+      to: String(entry.to || '').replace(/\\/g, '/')
+    }));
+  }
+
+  const baselinePathOption = options.baselinePath !== undefined ? options.baselinePath : options.allowlistPath;
+  if (baselinePathOption === null) return [];
+
+  const isExplicit = typeof baselinePathOption === 'string';
+  let baselinePath = isExplicit
+    ? path.resolve(root, baselinePathOption)
+    : path.join(root, 'scripts', 'architecture-baseline.json');
+
+  if (!fs.existsSync(baselinePath)) {
+    if (isExplicit) {
+      throw new Error(`Architecture baseline file not found: ${baselinePath}`);
     }
-    return entries;
+    const legacyAllowlistPath = path.join(root, 'scripts', 'architecture-allowlist.json');
+    if (fs.existsSync(legacyAllowlistPath)) {
+      baselinePath = legacyAllowlistPath;
+    } else {
+      return [];
+    }
   }
 
-  const allowlistPath = options.allowlistPath || path.join(root, 'scripts', 'architecture-allowlist.json');
-  if (!fs.existsSync(allowlistPath)) return entries;
-
-  const raw = JSON.parse(fs.readFileSync(allowlistPath, 'utf8'));
-  const edges = Array.isArray(raw?.edges) ? raw.edges : [];
-  for (const item of edges) {
-    if (!item?.from || !item?.to) continue;
-    const key = `${item.from} -> ${item.to}`;
-    entries.set(key, item);
+  const parsed = JSON.parse(fs.readFileSync(baselinePath, 'utf8'));
+  const entries = Array.isArray(parsed)
+    ? parsed
+    : (Array.isArray(parsed?.allowedViolations) ? parsed.allowedViolations : parsed?.edges);
+  if (!Array.isArray(entries)) {
+    throw new Error(`Invalid architecture baseline format in ${baselinePath}`);
   }
-  return entries;
+  return entries
+    .filter((entry) => entry?.from && entry?.to)
+    .map((entry) => ({
+      from: String(entry.from).replace(/\\/g, '/'),
+      to: String(entry.to).replace(/\\/g, '/')
+    }));
 }
 
 export function checkArchitecture(root = defaultRoot, options = {}) {
+  const frontendAliases = loadFrontendPathAliases(root);
+  const aliasPrefixes = frontendAliases
+    .filter((alias) => alias.kind === 'prefix')
+    .map((alias) => alias.prefix);
+  const baselineEntries = loadBaseline(root, options);
+
+  const baselineMap = new Map();
+  const staleBaselineEntries = [];
+  for (const entry of baselineEntries) {
+    const key = `${entry.from} -> ${entry.to}`;
+    if (baselineMap.has(key)) {
+      staleBaselineEntries.push(`${key} (duplicate baseline entry)`);
+    } else {
+      baselineMap.set(key, false);
+    }
+  }
+
   const candidates = [
     ...['server.js'].map((f) => path.join(root, f)).filter((p) => fs.existsSync(p)),
-    ...walkSourceFiles(path.join(root, 'backend'), root),
-    ...walkSourceFiles(path.join(root, 'shared'), root),
-    ...walkSourceFiles(path.join(root, 'gemini-relay'), root),
-    ...walkSourceFiles(path.join(root, 'nextjs-frontend'), root)
+    ...walkCodeFiles(path.join(root, 'backend'), root),
+    ...walkCodeFiles(path.join(root, 'shared'), root),
+    ...walkCodeFiles(path.join(root, 'gemini-relay'), root),
+    ...walkCodeFiles(path.join(root, 'nextjs-frontend'), root)
   ];
-
-  const allowlist = loadAllowlist(root, options);
-  const matchedAllowlist = new Set();
 
   const graph = new Map();
   const missingTargets = [];
   const layerViolations = [];
-  const allowlistedViolations = [];
+  const baselinedViolations = [];
 
   for (const absFile of candidates) {
     const fromRel = toPosixRel(root, absFile);
     const source = fs.readFileSync(absFile, 'utf8');
     const deps = [];
-    for (const spec of extractLocalSpecifiers(source)) {
-      const resolved = resolveImportTarget(root, absFile, fromRel, spec);
+    const seenEdges = new Set();
+    const specifiers = extractLocalSpecifiers(
+      source,
+      fromRel.startsWith('nextjs-frontend/') ? aliasPrefixes : []
+    );
+
+    for (const spec of specifiers) {
+      const resolved = resolveLocalImport(absFile, fromRel, spec, frontendAliases);
       if (!resolved) {
         missingTargets.push(`${fromRel} -> ${spec} (missing file)`);
         continue;
       }
       const toRel = toPosixRel(root, resolved);
       deps.push(toRel);
+      const edgeKey = `${fromRel} -> ${toRel}`;
+      if (seenEdges.has(edgeKey)) continue;
+      seenEdges.add(edgeKey);
+
       const violation = isAllowedDependency(fromRel, toRel);
       if (violation) {
-        const edgeKey = `${fromRel} -> ${toRel}`;
-        if (allowlist.has(edgeKey)) {
-          matchedAllowlist.add(edgeKey);
-          allowlistedViolations.push(edgeKey);
+        if (baselineMap.has(edgeKey)) {
+          baselineMap.set(edgeKey, true);
+          baselinedViolations.push(violation);
         } else {
           layerViolations.push(violation);
         }
@@ -318,12 +460,18 @@ export function checkArchitecture(root = defaultRoot, options = {}) {
     graph.set(fromRel, [...new Set(deps)]);
   }
 
-  const staleAllowlist = [...allowlist.keys()].filter((key) => !matchedAllowlist.has(key));
+  for (const [key, matched] of baselineMap.entries()) {
+    if (!matched) {
+      staleBaselineEntries.push(`${key} (stale baseline entry — remove from scripts/architecture-baseline.json)`);
+    }
+  }
+
   const cycles = findCircularSccs(graph);
-  const ok = cycles.length === 0
-    && missingTargets.length === 0
-    && layerViolations.length === 0
-    && staleAllowlist.length === 0;
+  const ok =
+    cycles.length === 0 &&
+    missingTargets.length === 0 &&
+    layerViolations.length === 0 &&
+    staleBaselineEntries.length === 0;
 
   return {
     moduleCount: graph.size,
@@ -331,18 +479,21 @@ export function checkArchitecture(root = defaultRoot, options = {}) {
     cycles,
     missingTargets,
     layerViolations,
-    allowlistedViolations: [...new Set(allowlistedViolations)],
-    staleAllowlist,
+    baselinedViolations,
+    staleBaselineEntries,
+    allowlistedViolations: baselinedViolations,
+    staleAllowlist: staleBaselineEntries,
     ok
   };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const report = checkArchitecture();
-  const ratchetNote = report.allowlistedViolations.length > 0
-    ? ` (${report.allowlistedViolations.length} legacy allowlisted)`
-    : '';
-  console.log(`Architecture check: ${report.moduleCount} modules, ${report.edgeCount} local edges${ratchetNote}.`);
+  const baselineNote =
+    report.baselinedViolations.length > 0
+      ? ` (${report.baselinedViolations.length} baselined legacy violations)`
+      : '';
+  console.log(`Architecture check: ${report.moduleCount} modules, ${report.edgeCount} local edges.${baselineNote}`);
   if (report.cycles.length > 0) {
     console.error(`Circular dependencies (${report.cycles.length}):`);
     for (const cycle of report.cycles) console.error('  - ' + cycle.join(' <-> '));
@@ -355,9 +506,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     console.error(`Layer boundary violations (${report.layerViolations.length}):`);
     for (const item of report.layerViolations) console.error('  - ' + item);
   }
-  if (report.staleAllowlist.length > 0) {
-    console.error(`Stale architecture allowlist entries (${report.staleAllowlist.length}) — remove from scripts/architecture-allowlist.json:`);
-    for (const item of report.staleAllowlist) console.error('  - ' + item);
+  if (report.staleBaselineEntries.length > 0) {
+    console.error(`Stale architecture baseline entries (${report.staleBaselineEntries.length}):`);
+    for (const item of report.staleBaselineEntries) console.error('  - ' + item);
   }
   if (!report.ok) process.exitCode = 1;
 }
