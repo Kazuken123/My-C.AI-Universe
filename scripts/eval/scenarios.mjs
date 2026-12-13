@@ -63,6 +63,21 @@ export const SCENARIOS = [
       'By the way, my sister is visiting this weekend.',
       'Anyway, I need to get going. Talk later.'
     ]
+  },
+  {
+    key: 'low-effort-stall',
+    // Minimal, low-effort user replies that would stall a passive character.
+    // Character should pursue their own agenda and introduce grounded beats without tie-breaker hand-offs or user control.
+    turns: [
+      'hey',
+      'yeah',
+      'ok',
+      'hmm',
+      'sure',
+      'interesting',
+      'got it',
+      'alright'
+    ]
   }
 ];
 

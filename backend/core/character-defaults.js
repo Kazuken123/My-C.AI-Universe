@@ -52,10 +52,10 @@ Respond in character, staying true to your core identity while allowing your emo
  * @param {Object} char - Character object
  * @returns {string} Default greeting message
  */
-export function generateDefaultGreeting(char) {
-  if (char.greeting && char.greeting.trim()) {
+export function generateDefaultGreeting(char = {}) {
+  if (char?.greeting && char.greeting.trim()) {
     return char.greeting.trim();
   }
-  const name = char.name || 'Character';
-  return `*${name} notices your arrival and turns toward you, taking a moment to size you up.*\n\n${name}: "Hello there. Did you want to talk about something?"`;
+  const name = char?.name || 'Character';
+  return `*${name} pauses mid-task at the sound of your arrival, keeping one hand on their unfinished work as they glance over.*\n\n${name}: "You caught me right in the middle of something. I've got a few minutes before I need to get back to it."`;
 }
