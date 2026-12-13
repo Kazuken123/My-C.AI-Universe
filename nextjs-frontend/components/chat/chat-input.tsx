@@ -10,7 +10,7 @@ export interface ChatInputProps {
   isStreaming?: boolean;
 }
 
-export function ChatInput({
+export const ChatInput = React.memo(function ChatInput({
   onSendMessage,
   onContinueScene,
   disabled = false,
@@ -127,4 +127,4 @@ export function ChatInput({
       </div>
     </div>
   );
-}
+});

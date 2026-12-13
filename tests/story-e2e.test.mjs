@@ -20,7 +20,6 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { once } from 'node:events';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import * as cheerio from 'cheerio';
 
 // ---------------------------------------------------------------------------
 // 1. Test Runner & Isolated SQLite Pre-Creation Guard (Before server.js import)
@@ -48,7 +47,7 @@ const REPO_ROOT = path.resolve(__dirname, '..');
 const capturedAiRequests = [];
 
 function extractGeminiBodyMeta(rawText) {
-  let body = {};
+  let body;
   try {
     body = JSON.parse(rawText || '{}');
   } catch {
@@ -1194,7 +1193,7 @@ async function apiJson(pathname, { method = 'GET', token = null, body = undefine
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   });
   const text = await res.text();
-  let data = null;
+  let data;
   try {
     data = text ? JSON.parse(text) : null;
   } catch {

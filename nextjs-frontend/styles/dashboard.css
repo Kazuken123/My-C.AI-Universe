@@ -90,6 +90,10 @@
 
 .search-box:focus-within {
   border-color: var(--border-control-focus);
+  box-shadow:
+    0 0 0 2px var(--focus-ring-inner, #090b18),
+    0 0 0 4.5px var(--focus-ring-outer, #fdba74),
+    0 0 12px 2px var(--focus-ring-glow, rgba(253, 186, 116, 0.35));
 }
 
 .search-box:has(input:focus-visible) {
@@ -105,11 +109,15 @@
 .search-box input {
   background: transparent;
   border: none;
-  outline: none;
   color: var(--text-primary);
   font-family: var(--font-sans);
   font-size: 0.85rem;
   width: 100%;
+}
+
+.search-box input:focus-visible {
+  outline: 2px solid transparent;
+  box-shadow: none;
 }
 
 .search-box input::placeholder {
@@ -515,6 +523,9 @@
 }
 
 .category-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   padding: 7px 15px;
   border-radius: var(--radius-pill);
   border: 1px solid var(--border-hairline);
@@ -524,6 +535,7 @@
   font-size: 0.81rem;
   font-weight: 500;
   white-space: nowrap;
+  text-decoration: none;
   cursor: pointer;
   transition: transform 0.2s var(--ease-spring), color 0.25s ease, border-color 0.35s var(--ease-glow), background-color 0.35s var(--ease-glow), filter 0.35s var(--ease-glow), box-shadow 0.35s ease;
 }
@@ -675,6 +687,7 @@
 }
 
 .cai-card-name {
+  margin: 0;
   font-family: var(--font-display);
   font-weight: 700;
   font-size: 1.08rem;

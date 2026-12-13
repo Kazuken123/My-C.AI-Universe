@@ -27,7 +27,7 @@ import { Character } from '../backend/models/Character.js';
 import { UserPersona } from '../backend/models/UserPersona.js';
 import { User } from '../backend/models/User.js';
 import { CharacterMemory } from '../backend/models/CharacterMemory.js';
-import { ChatSession, ChatMessage, MessageVariant } from '../backend/models/ChatSession.js';
+import { ChatSession } from '../backend/models/ChatSession.js';
 import { RESERVED_USERNAMES, authService, AuthService } from '../backend/services/auth.service.js';
 import { extractClientIp } from '../backend/middlewares/security.js';
 import { BaseController } from '../backend/controllers/BaseController.js';
@@ -56,7 +56,13 @@ assert.equal(sanitizeReturnUrl('javascript:alert(1)'), '/');
 assert.equal(sanitizeReturnUrl('https://evil.com'), '/');
 assert.equal(sanitizeReturnUrl('//evil.com'), '/');
 assert.equal(sanitizeReturnUrl('/\\evil.com'), '/');
+assert.equal(sanitizeReturnUrl('/\t/example.com'), '/');
+assert.equal(sanitizeReturnUrl('/\n/example.com'), '/');
+assert.equal(sanitizeReturnUrl('/\r/example.com'), '/');
+assert.equal(sanitizeReturnUrl('/\t\\example.com'), '/');
+assert.equal(sanitizeReturnUrl('/.//example.com'), '/');
 assert.equal(sanitizeReturnUrl('/chat.html?id=123'), '/chat.html?id=123');
+assert.equal(sanitizeReturnUrl('/chat.html?id=123#latest'), '/chat.html?id=123#latest');
 assert.equal(sanitizeReturnUrl('/'), '/');
 
 assert.equal(isSafeImageSrc('javascript:alert(1)'), false);
@@ -226,7 +232,7 @@ console.log('Testing [VULN-10] Token Revocation on Missing or Mismatched pwd cla
 const mockUser = new User({
   id: 'user_test_pwd_revocation',
   username: 'revocation_user',
-  passwordHash: User.hashPassword('SecretPass123')
+  passwordHash: await User.hashPassword('SecretPass123')
 });
 const mockUserRepo = {
   findById: async (id) => (id === mockUser.id ? mockUser : null)

@@ -18,6 +18,7 @@ import {
 } from '@/lib/chat-utils';
 import type { GlmEndpointStatus } from '@/types/api';
 import { useAuth } from '@/context/auth-context';
+import { FormField } from '@/components/ui/form-field';
 
 const STRICTNESS_OPTIONS = [
   {
@@ -558,57 +559,63 @@ export function StoryLobby({ storyId }: { storyId: string }) {
                             </button>
                           </div>
                           <div className="form-row-2col">
-                            <div className="form-group" style={{ margin: 0 }}>
-                              <label>Rule Type</label>
-                              <div className="select-wrap">
-                                <select
-                                  className="select-control"
-                                  value={ov.type}
+                            <FormField label="Rule Type" variant="studio" style={{ margin: 0 }}>
+                              {({ id }) => (
+                                <div className="select-wrap">
+                                  <select
+                                    id={id}
+                                    className="select-control"
+                                    value={ov.type}
+                                    onChange={(e) => {
+                                      const nextType = e.target.value as CanonOverride['type'];
+                                      setSessionOverrides((prev) =>
+                                        prev.map((item, i) => (i === idx ? { ...item, type: nextType } : item))
+                                      );
+                                    }}
+                                  >
+                                    <option value="alter_relationship">Alter Relationship</option>
+                                    <option value="add_fact">Add World Fact</option>
+                                    <option value="alter_event">Rewrite Canon Event</option>
+                                    <option value="delete_event">Erase Canon Event</option>
+                                  </select>
+                                </div>
+                              )}
+                            </FormField>
+                            <FormField label="Target" variant="studio" style={{ margin: 0 }}>
+                              {({ id }) => (
+                                <input
+                                  id={id}
+                                  type="text"
+                                  className="form-input"
+                                  value={ov.target}
                                   onChange={(e) => {
-                                    const nextType = e.target.value as CanonOverride['type'];
+                                    const val = e.target.value;
                                     setSessionOverrides((prev) =>
-                                      prev.map((item, i) => (i === idx ? { ...item, type: nextType } : item))
+                                      prev.map((item, i) => (i === idx ? { ...item, target: val } : item))
                                     );
                                   }}
-                                >
-                                  <option value="alter_relationship">Alter Relationship</option>
-                                  <option value="add_fact">Add World Fact</option>
-                                  <option value="alter_event">Rewrite Canon Event</option>
-                                  <option value="delete_event">Erase Canon Event</option>
-                                </select>
-                              </div>
-                            </div>
-                            <div className="form-group" style={{ margin: 0 }}>
-                              <label>Target</label>
+                                  placeholder="Character or event"
+                                />
+                              )}
+                            </FormField>
+                          </div>
+                          <FormField label="Truth for This Playthrough" variant="studio" style={{ margin: 0 }}>
+                            {({ id }) => (
                               <input
+                                id={id}
                                 type="text"
                                 className="form-input"
-                                value={ov.target}
+                                value={ov.replacement}
                                 onChange={(e) => {
                                   const val = e.target.value;
                                   setSessionOverrides((prev) =>
-                                    prev.map((item, i) => (i === idx ? { ...item, target: val } : item))
+                                    prev.map((item, i) => (i === idx ? { ...item, replacement: val } : item))
                                   );
                                 }}
-                                placeholder="Character or event"
+                                placeholder="What is true in your run..."
                               />
-                            </div>
-                          </div>
-                          <div className="form-group" style={{ margin: 0 }}>
-                            <label>Truth for This Playthrough</label>
-                            <input
-                              type="text"
-                              className="form-input"
-                              value={ov.replacement}
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                setSessionOverrides((prev) =>
-                                  prev.map((item, i) => (i === idx ? { ...item, replacement: val } : item))
-                                );
-                              }}
-                              placeholder="What is true in your run..."
-                            />
-                          </div>
+                            )}
+                          </FormField>
                         </div>
                       ))
                     )}

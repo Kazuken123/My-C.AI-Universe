@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import '@/app/response-lab.css';
 import { useAuth } from '@/context/auth-context';
+import { StatusBanner } from '@/components/ui/status-banner';
 import { api } from '@/lib/api';
 import type { Character } from '@/types/character';
 import type { ChatSessionSummary } from '@/types/chat';
@@ -490,16 +491,21 @@ export function ResponseLabView() {
           </div>
 
           {notice && (
-            <div id="notice" className={`notice${notice.success ? ' success' : ''}`} role="status" aria-live="polite">
+            <StatusBanner
+              id="notice"
+              variant={notice.success ? 'success' : 'info'}
+              unstyled
+              className={`notice${notice.success ? ' success' : ''}`}
+            >
               {notice.text}
-            </div>
+            </StatusBanner>
           )}
 
           {authNotice && (
-            <div id="authNotice" className="notice">
+            <StatusBanner id="authNotice" variant="info" unstyled className="notice">
               Sign in with an admin account to create a private lab.{' '}
               <Link href="/auth?return=/response-lab">Sign in →</Link>
-            </div>
+            </StatusBanner>
           )}
 
           <form
@@ -566,7 +572,6 @@ export function ResponseLabView() {
                   History{' '}
                   <select
                     id="batchSelect"
-                    aria-label="Choose round or earlier batch"
                     disabled={busy || generating}
                     value={String(batchIndex)}
                     onChange={(e) => controllerRef.current?.selectBatch(Number(e.target.value))}
@@ -643,7 +648,7 @@ export function ResponseLabView() {
                             aria-pressed={isFavorite}
                             onClick={() => controllerRef.current?.toggleFavorite(c.id)}
                           >
-                            ★
+                            <span aria-hidden="true">★</span>
                           </button>
                         </div>
                         <div className="answer-text">{renderItalicizedText(c.text || '')}</div>
@@ -653,10 +658,10 @@ export function ResponseLabView() {
                               type="checkbox"
                               disabled={busy || generating || feedbackLocked}
                               checked={isSelected}
-                              aria-label={`Accept option ${letter}`}
                               onChange={(e) => controllerRef.current?.toggleAccept(c.id, e.target.checked)}
                             />
                             {currentBatch?.tournament ? 'Keep for next round' : 'Would accept'}
+                            <span className="sr-only"> for option {letter}</span>
                           </label>
                           <button
                             className="continue-button"
@@ -686,7 +691,7 @@ export function ResponseLabView() {
                   <span id="selectionCount">
                     {accepted.size} accepted · {Math.max(0, completeCount - accepted.size)} rejected when saved
                   </span>
-                  <span id="saveStatus" className="hint">
+                  <span id="saveStatus" className="hint" role="status" aria-live="polite">
                     {draftDirty
                       ? 'Draft · not submitted'
                       : currentBatch?.feedback
