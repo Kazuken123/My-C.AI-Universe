@@ -1,6 +1,9 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createClient } from '@libsql/client';
 
 if (process.env.NODE_ENV !== 'test' || !process.env.SQLITE_PATH || process.env.TURSO_DATABASE_URL?.trim()) throw Error('Use the isolated test runner');
 writeFileSync(process.env.SQLITE_PATH, '', { flag: 'wx' });
@@ -145,4 +148,190 @@ test('relevant examples outrank unrelated recent reviews and stay within the pro
   assert.equal(result.groups[0].rejected[0].text.length, 800);
   assert.equal(result.groups[0].rejected[0].truncated, true);
   assert.ok(JSON.stringify(result).length <= 10000);
+});
+
+test('migration backfills legacy response_lab_trials idempotently and handles nullable/duplicate batch ids', async (t) => {
+  const { runSchemaMigrations, SCHEMA_MIGRATIONS } = await import('../backend/db/migration-runner.js');
+  const { applyResponseLabReviewedBatchesMigration } = await import('../backend/db/migrations/20261211-response-lab-reviewed-batches.js');
+
+  const dir = mkdtempSync(path.join(process.env.DATA_DIR || os.tmpdir(), 'cai-rl-backfill-'));
+  const client = createClient({ url: `file:${path.join(dir, 'legacy.sqlite')}` });
+  t.after(() => {
+    try { client.close(); } catch {}
+    try { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); } catch {}
+  });
+
+  const legacyMigrations = SCHEMA_MIGRATIONS.filter(m => m.name !== '20261211-response-lab-reviewed-batches');
+  await runSchemaMigrations(client, { migrations: legacyMigrations, skipContentMigrations: true });
+
+  await client.execute({
+    sql: 'INSERT INTO users(id,username,password_hash,display_name,created_at,updated_at) VALUES(?,?,?,?,?,?)',
+    args: ['legacy-user', 'legacy-user', 'fixture-unused', 'Legacy User', now, now]
+  });
+
+  const legacySnapshot = {
+    character: { id: 'kana' },
+    persona: null,
+    state: { relationshipStage: 'Deep Love / Devoted', relationshipMood: 'Warm' },
+    setup: 's'.repeat(900)
+  };
+  await client.execute({
+    sql: 'INSERT INTO response_labs(id,user_id,title,snapshot_json,created_at) VALUES(?,?,?,?,?)',
+    args: ['legacy-lab', 'legacy-user', 'Legacy Lab', JSON.stringify(legacySnapshot), now]
+  });
+
+  const legacyPayload = {
+    id: 'legacy-trial',
+    labId: 'legacy-lab',
+    context: legacySnapshot,
+    contextHash: 'legacy-ctx',
+    message: 'm'.repeat(800),
+    createdAt: now,
+    batches: [
+      {
+        id: 'dup-batch',
+        candidates: [
+          { id: 'c1', status: 'complete', text: 'a'.repeat(1500) },
+          { id: 'c2', status: 'failed', text: 'ignored' }
+        ],
+        feedback: { accepted: ['c1'], rejected: [], favorite: 'c1', noneFit: false, reviewedAt: '2026-11-02T12:00:00.000Z' }
+      },
+      {
+        id: 'dup-batch',
+        candidates: [{ id: 'c3', status: 'complete', text: 'second review' }],
+        feedback: { accepted: ['c3'], rejected: [], favorite: null, noneFit: false, reviewedAt: null }
+      },
+      {
+        id: 'unreviewed-batch',
+        candidates: [{ id: 'c4', status: 'complete', text: 'not reviewed' }],
+        feedback: null
+      },
+      {
+        id: 'array-feedback-batch',
+        candidates: [{ id: 'c5', status: 'complete', text: 'bad feedback' }],
+        feedback: ['not-an-object']
+      }
+    ]
+  };
+  await client.execute({
+    sql: 'INSERT INTO response_lab_trials(id,lab_id,user_id,payload_json,status,created_at) VALUES(?,?,?,?,?,?)',
+    args: ['legacy-trial', 'legacy-lab', 'legacy-user', JSON.stringify(legacyPayload), 'ready', now]
+  });
+
+  // Apply migration twice to verify idempotency and exact backfill projection.
+  await applyResponseLabReviewedBatchesMigration(client);
+  await applyResponseLabReviewedBatchesMigration(client);
+
+  const rows = (await client.execute(
+    'SELECT * FROM response_lab_reviewed_batches ORDER BY reviewed_at DESC, trial_created_at DESC, batch_index DESC'
+  )).rows;
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].trial_id, 'legacy-trial');
+  assert.equal(rows[0].batch_index, 0);
+  assert.equal(rows[0].batch_id, 'dup-batch');
+  assert.equal(rows[0].persona_id, '');
+  assert.equal(rows[0].prompt.length, 600);
+  assert.equal(rows[0].setup.length, 700);
+  assert.equal(rows[0].stage, 'Deep Love / Devoted');
+  assert.equal(rows[0].mood, 'Warm');
+  const firstCandidates = JSON.parse(rows[0].candidates_json);
+  assert.equal(firstCandidates.length, 1);
+  assert.equal(firstCandidates[0].id, 'c1');
+  assert.equal(firstCandidates[0].text.length, 1200);
+  assert.equal(firstCandidates[0].originalLength, 1500);
+
+  assert.equal(rows[1].batch_index, 1);
+  assert.equal(rows[1].batch_id, 'dup-batch');
+  assert.equal(rows[1].reviewed_at, null);
+});
+
+test('projection table stays synced on feedback creation, update, undo, and lab deletion without FK cascade', async () => {
+  const db = getDatabase();
+  const scope = context({ personaId: 'projection-sync' });
+  const created = await fixture({ ...scope, feedback: null });
+
+  const countRows = async () => {
+    const row = await db.prepare('SELECT COUNT(*) AS count FROM response_lab_reviewed_batches WHERE trial_id = ?').get(created.trial.id);
+    return Number(row.count);
+  };
+
+  assert.equal(await countRows(), 0, 'unreviewed trial writes no projection rows');
+
+  // Create feedback
+  const added = await repo.mutate(created.trial.id, scope.userId, created.trial.revision, t => {
+    t.batches[0].feedback = {
+      accepted: [created.candidates[0].id],
+      rejected: [created.candidates[1].id, created.candidates[2].id],
+      favorite: created.candidates[0].id,
+      noneFit: false,
+      reviewedAt: '2026-11-02T10:00:00.000Z'
+    };
+  });
+  assert.equal(await countRows(), 1);
+  let rows = await repo.reviewedForPreferences({ userId: scope.userId, characterId: scope.characterId, personaId: scope.personaId });
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].feedback.favorite, created.candidates[0].id);
+
+  // Update feedback
+  const updated = await repo.mutate(created.trial.id, scope.userId, added.revision, t => {
+    t.batches[0].feedback = {
+      accepted: [created.candidates[1].id],
+      rejected: [created.candidates[0].id, created.candidates[2].id],
+      favorite: created.candidates[1].id,
+      noneFit: false,
+      reviewedAt: '2026-11-02T11:30:00.000Z'
+    };
+  });
+  assert.equal(await countRows(), 1);
+  rows = await repo.reviewedForPreferences({ userId: scope.userId, characterId: scope.characterId, personaId: scope.personaId });
+  assert.equal(rows[0].feedback.favorite, created.candidates[1].id);
+  assert.equal(rows[0].feedback.reviewedAt, '2026-11-02T11:30:00.000Z');
+
+  // Undo feedback
+  const undone = await repo.mutate(created.trial.id, scope.userId, updated.revision, t => {
+    t.batches[0].feedback = null;
+  });
+  assert.equal(await countRows(), 0);
+  assert.deepEqual(
+    await repo.reviewedForPreferences({ userId: scope.userId, characterId: scope.characterId, personaId: scope.personaId }),
+    []
+  );
+
+  // Re-add feedback and delete lab with foreign_keys disabled to verify explicit cleanup
+  await repo.mutate(created.trial.id, scope.userId, undone.revision, t => {
+    t.batches[0].feedback = {
+      accepted: [created.candidates[0].id],
+      rejected: [created.candidates[1].id, created.candidates[2].id],
+      favorite: created.candidates[0].id,
+      noneFit: false,
+      reviewedAt: '2026-11-02T12:00:00.000Z'
+    };
+  });
+  assert.equal(await countRows(), 1);
+
+  await db.execute('PRAGMA foreign_keys = OFF');
+  try {
+    await repo.remove(created.lab.id, scope.userId);
+  } finally {
+    await db.execute('PRAGMA foreign_keys = ON');
+  }
+  assert.equal(await countRows(), 0, 'lab deletion removes projection rows even when foreign_keys is OFF');
+});
+
+test('reviewedForPreferences uses composite index without table scan or temp B-tree', async () => {
+  const db = getDatabase();
+  const planRows = await db.prepare(`
+    EXPLAIN QUERY PLAN
+    SELECT trial_id AS trialId, batch_id AS batchId, context_hash AS contextHash,
+      prompt, setup, stage, mood, feedback_json, candidates_json
+    FROM response_lab_reviewed_batches
+    WHERE user_id = ? AND character_id = ? AND persona_id = ?
+    ORDER BY reviewed_at DESC, trial_created_at DESC, batch_index DESC
+    LIMIT 60
+  `).all('prefs-owner', 'kana', 'persona');
+
+  const details = planRows.map(r => String(r.detail || '')).join('\n');
+  assert.match(details, /SEARCH response_lab_reviewed_batches USING INDEX idx_response_lab_reviewed_batches_lookup/i);
+  assert.doesNotMatch(details, /\bSCAN\b/i);
+  assert.doesNotMatch(details, /TEMP B-TREE/i);
 });

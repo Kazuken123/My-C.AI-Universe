@@ -2,6 +2,64 @@ import { getDatabase, runTransaction } from '../db/database.js';
 import { NotFoundError, ConflictError } from '../core/errors.js';
 
 const trialFromRow = row => ({ ...JSON.parse(row.payload_json), status: row.status, revision: Number(row.revision) });
+
+function isPlainObject(value) {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+function clipNullable(value, max) {
+  return value === null || value === undefined ? null : String(value).slice(0, max);
+}
+
+function projectReviewedBatches(trial, userId) {
+  const characterId = trial?.context?.character?.id;
+  if (!characterId || !Array.isArray(trial?.batches)) return [];
+
+  const personaId = trial.context?.persona?.id ?? '';
+  const contextHash = trial.contextHash ?? null;
+  const prompt = clipNullable(trial.message, 600);
+  const setup = clipNullable(trial.context?.setup, 700);
+  const stage = trial.prepared?.aiOptions?.relationship?.stage
+    ?? trial.context?.state?.relationshipStage
+    ?? null;
+  const mood = trial.prepared?.aiOptions?.relationship?.mood
+    ?? trial.context?.state?.relationshipMood
+    ?? null;
+  const trialCreatedAt = trial.createdAt ?? '';
+
+  const rows = [];
+  for (let batchIndex = 0; batchIndex < trial.batches.length; batchIndex++) {
+    const batch = trial.batches[batchIndex];
+    if (!batch || !isPlainObject(batch.feedback)) continue;
+
+    const candidates = (Array.isArray(batch.candidates) ? batch.candidates : [])
+      .filter(candidate => candidate && typeof candidate === 'object' && candidate.status === 'complete')
+      .map(candidate => ({
+        id: candidate.id ?? null,
+        text: clipNullable(candidate.text, 1200),
+        originalLength: candidate.text === null || candidate.text === undefined ? null : String(candidate.text).length
+      }));
+
+    rows.push({
+      trialId: trial.id,
+      batchIndex,
+      batchId: batch.id ?? null,
+      userId,
+      characterId,
+      personaId,
+      contextHash,
+      prompt,
+      setup,
+      stage,
+      mood,
+      feedbackJson: JSON.stringify(batch.feedback),
+      candidatesJson: JSON.stringify(candidates),
+      reviewedAt: batch.feedback.reviewedAt ?? null,
+      trialCreatedAt
+    });
+  }
+  return rows;
+}
 export class ResponseLabRepository {
   get db() { return getDatabase(); }
   async create(lab, userId) {
@@ -37,30 +95,13 @@ export class ResponseLabRepository {
     // Project only reviewed writing examples. Full trial payloads contain large prompts,
     // private story inputs and unused candidates that must not become preference evidence.
     const rows = await this.db.prepare(`
-      SELECT t.id AS trialId, json_extract(b.value, '$.id') AS batchId,
-        json_extract(t.payload_json, '$.contextHash') AS contextHash,
-        substr(json_extract(t.payload_json, '$.message'), 1, 600) AS prompt,
-        substr(json_extract(t.payload_json, '$.context.setup'), 1, 700) AS setup,
-        COALESCE(json_extract(t.payload_json, '$.prepared.aiOptions.relationship.stage'),
-          json_extract(t.payload_json, '$.context.state.relationshipStage')) AS stage,
-        COALESCE(json_extract(t.payload_json, '$.prepared.aiOptions.relationship.mood'),
-          json_extract(t.payload_json, '$.context.state.relationshipMood')) AS mood,
-        json_extract(b.value, '$.feedback') AS feedback_json,
-        (SELECT json_group_array(json_object(
-          'id', json_extract(c.value, '$.id'), 'text', substr(json_extract(c.value, '$.text'), 1, 1200),
-          'originalLength', length(json_extract(c.value, '$.text'))))
-          FROM json_each(b.value, '$.candidates') c
-          WHERE json_extract(c.value, '$.status') = 'complete') AS candidates_json
-      FROM response_lab_trials t
-      JOIN response_labs l ON l.id = t.lab_id AND l.user_id = t.user_id
-      JOIN json_each(t.payload_json, '$.batches') b
-      WHERE t.user_id = ? AND l.user_id = ?
-        AND json_extract(t.payload_json, '$.context.character.id') = ?
-        AND COALESCE(json_extract(t.payload_json, '$.context.persona.id'), '') = ?
-        AND json_type(b.value, '$.feedback') = 'object'
-      ORDER BY json_extract(b.value, '$.feedback.reviewedAt') DESC, t.created_at DESC, CAST(b.key AS INTEGER) DESC
+      SELECT trial_id AS trialId, batch_id AS batchId, context_hash AS contextHash,
+        prompt, setup, stage, mood, feedback_json, candidates_json
+      FROM response_lab_reviewed_batches
+      WHERE user_id = ? AND character_id = ? AND persona_id = ?
+      ORDER BY reviewed_at DESC, trial_created_at DESC, batch_index DESC
       LIMIT 60
-    `).all(userId, userId, characterId, personaId || '');
+    `).all(userId, characterId, personaId || '');
     return rows.flatMap(({ feedback_json, candidates_json, ...row }) => {
       try { return [{ ...row, feedback: JSON.parse(feedback_json), candidates: JSON.parse(candidates_json) }]; }
       catch { return []; }
@@ -91,11 +132,33 @@ export class ResponseLabRepository {
       catch { return []; }
     });
   }
+  async #syncReviewedBatches(db, trial, userId) {
+    await db.prepare('DELETE FROM response_lab_reviewed_batches WHERE trial_id = ?').run(trial.id);
+    const projected = projectReviewedBatches(trial, userId);
+    if (!projected.length) return;
+    const insert = db.prepare(`
+      INSERT INTO response_lab_reviewed_batches (
+        trial_id, batch_index, batch_id, user_id, character_id, persona_id,
+        context_hash, prompt, setup, stage, mood, feedback_json, candidates_json,
+        reviewed_at, trial_created_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `);
+    for (const row of projected) {
+      await insert.run(
+        row.trialId, row.batchIndex, row.batchId, row.userId, row.characterId, row.personaId,
+        row.contextHash, row.prompt, row.setup, row.stage, row.mood, row.feedbackJson,
+        row.candidatesJson, row.reviewedAt, row.trialCreatedAt
+      );
+    }
+  }
   async createTrial(trial, userId) {
     await this.get(trial.labId, userId);
-    await this.db.prepare('INSERT INTO response_lab_trials(id,lab_id,user_id,payload_json,status,created_at) VALUES(?,?,?,?,?,?)')
-      .run(trial.id, trial.labId, userId, JSON.stringify(trial), 'ready', trial.createdAt);
-    return this.trial(trial.id, userId);
+    return runTransaction(async db => {
+      await db.prepare('INSERT INTO response_lab_trials(id,lab_id,user_id,payload_json,status,created_at) VALUES(?,?,?,?,?,?)')
+        .run(trial.id, trial.labId, userId, JSON.stringify(trial), 'ready', trial.createdAt);
+      await this.#syncReviewedBatches(db, trial, userId);
+      return this.trial(trial.id, userId, db);
+    });
   }
   async mutate(id, userId, revision, change) {
     return runTransaction(async db => {
@@ -110,6 +173,7 @@ export class ResponseLabRepository {
         if (String(error.message).includes('UNIQUE')) throw new ConflictError('A batch is already generating. Wait for it to finish.');
         throw error;
       }
+      await this.#syncReviewedBatches(db, trial, userId);
       return trial;
     });
   }
@@ -119,6 +183,7 @@ export class ResponseLabRepository {
     return runTransaction(async db => {
       const active = await db.prepare("SELECT id FROM response_lab_trials WHERE lab_id=? AND user_id=? AND status='generating'").get(id, userId);
       if (active) throw new ConflictError('Wait for generation to finish before deleting this lab.');
+      await db.prepare('DELETE FROM response_lab_reviewed_batches WHERE trial_id IN (SELECT id FROM response_lab_trials WHERE lab_id=? AND user_id=?)').run(id, userId);
       await db.prepare('DELETE FROM response_lab_trials WHERE lab_id=? AND user_id=?').run(id, userId);
       await db.prepare('DELETE FROM response_labs WHERE id=? AND user_id=?').run(id, userId);
     });
