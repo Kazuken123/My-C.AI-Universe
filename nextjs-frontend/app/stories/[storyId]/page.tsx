@@ -1,6 +1,7 @@
 import React from 'react';
 import type { Metadata } from 'next';
 import { StoryLobby } from '@/components/story/story-lobby';
+import { buildPageMetadata } from '@/lib/seo';
 
 interface StoryLobbyPageProps {
   params: {
@@ -18,9 +19,14 @@ export function generateMetadata({ params }: StoryLobbyPageProps): Metadata {
     storyId === '_shell' ? '/stories' : `/stories/${encodeURIComponent(storyId)}`;
 
   return {
+    ...buildPageMetadata({
+      title: 'Story Lobby',
+      description:
+        'Choose your role, starting chapter, and story settings before stepping into an interactive AI story world.',
+      path: canonical,
+      noIndex: true,
+    }),
     title: 'Story Lobby',
-    description:
-      'Configure starting canon arc, identity, canon strictness, opening scenario hook, and playthrough overrides before entering the ensemble story.',
     alternates: {
       canonical,
     },

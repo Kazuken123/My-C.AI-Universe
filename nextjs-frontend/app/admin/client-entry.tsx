@@ -4,6 +4,8 @@ import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { api } from '@/lib/api';
 import { useAuth } from '@/context/auth-context';
+import { Tabs, TabList, Tab, TabPanel } from '@/components/ui/tabs';
+import { FormField } from '@/components/ui/form-field';
 import type { AdminOverviewResponse, GlmEndpointStatus } from '@/types/api';
 import type { User } from '@/types/auth';
 import type { Character } from '@/types/character';
@@ -151,8 +153,8 @@ export default function AdminPage() {
       <div className="admin-layout">
         <div className="admin-container">
           <div className="admin-denied-card">
-            <i className="ph-light ph-shield-warning admin-denied-icon" />
-            <h2 className="admin-denied-title">Restricted Admin Area</h2>
+            <i className="ph-light ph-shield-warning admin-denied-icon" aria-hidden="true" />
+            <h1 className="admin-denied-title">Restricted Admin Area</h1>
             <p className="admin-denied-text">
               Access to the Security Operations Center &amp; Colab G4 Engine Controls requires an authenticated administrator account.
             </p>
@@ -195,7 +197,7 @@ export default function AdminPage() {
         <header className="admin-header">
           <div className="admin-header-left">
             <div className="admin-shield-icon">
-              <i className="ph-light ph-shield-check" />
+              <i className="ph-light ph-shield-check" aria-hidden="true" />
             </div>
             <div className="admin-title-wrap">
               <h1>Workspace operations</h1>
@@ -204,10 +206,10 @@ export default function AdminPage() {
           </div>
           <div className="admin-header-actions">
             <button type="button" className="btn-admin-action" onClick={loadAll} disabled={refreshing}>
-              <i className={`ph-light ph-arrows-clockwise ${refreshing ? 'ph-spin' : ''}`} /> Refresh
+              <i className={`ph-light ph-arrows-clockwise ${refreshing ? 'ph-spin' : ''}`} aria-hidden="true" /> Refresh
             </button>
             <Link href="/" className="btn-admin-action">
-              <i className="ph-light ph-house" /> Universe Home
+              <i className="ph-light ph-house" aria-hidden="true" /> Universe Home
             </Link>
           </div>
         </header>
@@ -218,23 +220,23 @@ export default function AdminPage() {
           </div>
         )}
 
-        <div className="admin-tabs" role="tablist">
-          <button type="button" className={`admin-tab-btn ${activeTab === 'security' ? 'active' : ''}`} onClick={() => setActiveTab('security')}>
-            <i className="ph-light ph-shield-check" /> Security &amp; Colab G4
-          </button>
-          <button type="button" className={`admin-tab-btn ${activeTab === 'users' ? 'active' : ''}`} onClick={() => setActiveTab('users')}>
-            <i className="ph-light ph-users" /> Users &amp; Roles
-          </button>
-          <button type="button" className={`admin-tab-btn ${activeTab === 'characters' ? 'active' : ''}`} onClick={() => setActiveTab('characters')}>
-            <i className="ph-light ph-mask-happy" /> Character Moderation
-          </button>
-          <button type="button" className={`admin-tab-btn ${activeTab === 'system' ? 'active' : ''}`} onClick={() => setActiveTab('system')}>
-            <i className="ph-light ph-cpu" /> System Telemetry
-          </button>
-        </div>
+        <Tabs value={activeTab} onValueChange={setActiveTab} idPrefix="admin-soc">
+          <TabList className="admin-tabs" aria-label="Admin sections">
+            <Tab value="security" className={`admin-tab-btn ${activeTab === 'security' ? 'active' : ''}`}>
+              <i className="ph-light ph-shield-check" aria-hidden="true" /> Security &amp; Colab G4
+            </Tab>
+            <Tab value="users" className={`admin-tab-btn ${activeTab === 'users' ? 'active' : ''}`}>
+              <i className="ph-light ph-users" aria-hidden="true" /> Users &amp; Roles
+            </Tab>
+            <Tab value="characters" className={`admin-tab-btn ${activeTab === 'characters' ? 'active' : ''}`}>
+              <i className="ph-light ph-mask-happy" aria-hidden="true" /> Character Moderation
+            </Tab>
+            <Tab value="system" className={`admin-tab-btn ${activeTab === 'system' ? 'active' : ''}`}>
+              <i className="ph-light ph-cpu" aria-hidden="true" /> System Telemetry
+            </Tab>
+          </TabList>
 
-        {activeTab === 'security' && (
-          <section className="admin-tab-content">
+          <TabPanel as="section" value="security" className="admin-tab-content">
             <div className="admin-kpi-grid">
               <div className="kpi-card">
                 <span className="kpi-label">Total Users</span>
@@ -263,7 +265,7 @@ export default function AdminPage() {
               <div className="admin-section-header" style={{ flexWrap: 'wrap', gap: '0.75rem' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
                   <h3 className="admin-section-title" style={{ margin: 0 }}>
-                    <i className="ph-light ph-lightning" /> Colab G4 · GLM-5.3-Flash Cloud Engine
+                    <i className="ph-light ph-lightning" aria-hidden="true" /> Colab G4 · GLM-5.3-Flash Cloud Engine
                   </h3>
                   <span className={`badge-pill ${glmStatus?.online ? 'badge-pass' : 'badge-warn'}`}>
                     {glmStatus?.online
@@ -275,10 +277,10 @@ export default function AdminPage() {
                 </div>
                 <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
                   <button type="button" className="btn-admin-action" onClick={() => loadGlm(true)}>
-                    <i className="ph-light ph-arrows-clockwise" /> Test Connection
+                    <i className="ph-light ph-arrows-clockwise" aria-hidden="true" /> Test Connection
                   </button>
                   <button type="button" className="btn-admin-action btn-admin-danger" onClick={handleClearGlm}>
-                    <i className="ph-light ph-plugs" /> Disconnect / Clear
+                    <i className="ph-light ph-plugs" aria-hidden="true" /> Disconnect / Clear
                   </button>
                 </div>
               </div>
@@ -307,33 +309,48 @@ export default function AdminPage() {
                 </div>
               </div>
 
-              <form onSubmit={handleSaveGlm} style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem', alignItems: 'center' }}>
-                <input
-                  type="url"
-                  className="admin-search-input"
-                  style={{ flex: '2 1 260px' }}
-                  placeholder="https://xxxx.trycloudflare.com"
-                  value={endpointInput}
-                  onChange={(e) => setEndpointInput(e.target.value)}
-                />
-                <input
-                  type="text"
-                  className="admin-search-input"
-                  style={{ flex: '0 1 110px' }}
-                  placeholder="3.05"
-                  value={quantInput}
-                  onChange={(e) => setQuantInput(e.target.value)}
-                />
-                <input
-                  type="number"
-                  className="admin-search-input"
-                  style={{ flex: '0 1 130px' }}
-                  placeholder="131072"
-                  value={contextInput}
-                  onChange={(e) => setContextInput(e.target.value)}
-                />
+              <form onSubmit={handleSaveGlm} style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem', alignItems: 'flex-end' }}>
+                <FormField label="Endpoint URL" style={{ flex: '2 1 260px' }}>
+                  {({ id }) => (
+                    <input
+                      id={id}
+                      type="url"
+                      className="admin-search-input"
+                      style={{ width: '100%' }}
+                      placeholder="https://xxxx.trycloudflare.com"
+                      value={endpointInput}
+                      onChange={(e) => setEndpointInput(e.target.value)}
+                    />
+                  )}
+                </FormField>
+                <FormField label="Quantization" style={{ flex: '0 1 110px' }}>
+                  {({ id }) => (
+                    <input
+                      id={id}
+                      type="text"
+                      className="admin-search-input"
+                      style={{ width: '100%' }}
+                      placeholder="3.05"
+                      value={quantInput}
+                      onChange={(e) => setQuantInput(e.target.value)}
+                    />
+                  )}
+                </FormField>
+                <FormField label="Context Length" style={{ flex: '0 1 130px' }}>
+                  {({ id }) => (
+                    <input
+                      id={id}
+                      type="number"
+                      className="admin-search-input"
+                      style={{ width: '100%' }}
+                      placeholder="131072"
+                      value={contextInput}
+                      onChange={(e) => setContextInput(e.target.value)}
+                    />
+                  )}
+                </FormField>
                 <button type="submit" className="btn-admin-action btn-admin-success">
-                  <i className="ph-light ph-floppy-disk" /> Save Endpoint
+                  <i className="ph-light ph-floppy-disk" aria-hidden="true" /> Save Endpoint
                 </button>
               </form>
             </div>
@@ -356,7 +373,7 @@ export default function AdminPage() {
             <div className="admin-section">
               <div className="admin-section-header">
                 <h3 className="admin-section-title">
-                  <i className="ph-light ph-gauge" /> Live Rate Limiter Sentinels &amp; Throttled Clients
+                  <i className="ph-light ph-gauge" aria-hidden="true" /> Live Rate Limiter Sentinels &amp; Throttled Clients
                 </h3>
               </div>
               <div className="admin-table-container">
@@ -396,16 +413,15 @@ export default function AdminPage() {
                 </table>
               </div>
             </div>
-          </section>
-        )}
+          </TabPanel>
 
-        {activeTab === 'users' && (
-          <section className="admin-tab-content">
+          <TabPanel as="section" value="users" className="admin-tab-content">
             <div className="admin-section">
               <div className="admin-section-header">
                 <h3 className="admin-section-title">Registered Users Directory</h3>
                 <input
                   type="text"
+                  aria-label="Search users by username or email"
                   className="admin-search-input"
                   placeholder="Search by username or email..."
                   value={userSearch}
@@ -458,16 +474,15 @@ export default function AdminPage() {
                 </table>
               </div>
             </div>
-          </section>
-        )}
+          </TabPanel>
 
-        {activeTab === 'characters' && (
-          <section className="admin-tab-content">
+          <TabPanel as="section" value="characters" className="admin-tab-content">
             <div className="admin-section">
               <div className="admin-section-header">
                 <h3 className="admin-section-title">Character Moderation</h3>
                 <input
                   type="text"
+                  aria-label="Search characters"
                   className="admin-search-input"
                   placeholder="Search characters..."
                   value={charSearch}
@@ -501,11 +516,9 @@ export default function AdminPage() {
                 </table>
               </div>
             </div>
-          </section>
-        )}
+          </TabPanel>
 
-        {activeTab === 'system' && (
-          <section className="admin-tab-content">
+          <TabPanel as="section" value="system" className="admin-tab-content">
             <div className="admin-section">
               <h3 className="admin-section-title" style={{ marginBottom: '1rem' }}>
                 Server Environment &amp; Runtime Metrics
@@ -514,8 +527,8 @@ export default function AdminPage() {
                 {JSON.stringify({ overview, glmStatus }, null, 2)}
               </pre>
             </div>
-          </section>
-        )}
+          </TabPanel>
+        </Tabs>
       </div>
     </div>
   );

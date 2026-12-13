@@ -2,6 +2,7 @@ import React, { Suspense } from 'react';
 import type { Metadata } from 'next';
 import { DynamicChatClient } from './client-entry';
 import ChatLoading from './loading';
+import { buildPageMetadata } from '@/lib/seo';
 
 interface ChatPageProps {
   params: {
@@ -19,8 +20,14 @@ export function generateMetadata({ params }: ChatPageProps): Metadata {
     characterId === '_shell' ? '/chat' : `/chat/${encodeURIComponent(characterId)}`;
 
   return {
+    ...buildPageMetadata({
+      title: 'Roleplay Scene',
+      description:
+        'Enjoy real-time interactive roleplay chat with expressive AI characters in My C.AI Universe.',
+      path: canonical,
+      noIndex: true,
+    }),
     title: 'Roleplay Scene',
-    description: 'Real-time streaming roleplay chat with autonomous AI persona.',
     alternates: {
       canonical,
     },

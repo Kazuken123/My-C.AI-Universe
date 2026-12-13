@@ -5,7 +5,7 @@ import StaticStoryChatClientPage from './client-entry';
 export const metadata: Metadata = {
   title: 'Ensemble Story Scene',
   description:
-    'Real-time multi-character interactive story powered by the Hybrid Two-Tier Story Director and live World State HUD.',
+    'Play through a real-time multi-character interactive story where your choices shape the unfolding scene.',
 };
 
 export default function StaticStoryChatPage() {

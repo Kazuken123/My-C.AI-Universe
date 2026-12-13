@@ -1,21 +1,36 @@
-import React, { Suspense } from 'react';
+import React from 'react';
 import type { Metadata } from 'next';
-import { StoryCatalog } from '@/components/story/story-catalog';
 import { StoriesRouterEntry } from '@/components/story/stories-router-entry';
+import { JsonLd } from '@/components/seo/json-ld';
+import { buildCollectionPageJsonLd, buildPageMetadata } from '@/lib/seo';
+import { formatPageTitle } from '@/lib/page-title';
+
+const STORIES_DESCRIPTION =
+  'Step into interactive fandom and original story worlds with multi-character AI roleplay and branching choices.';
 
 export const metadata: Metadata = {
-  title: 'Story Worlds',
-  description:
-    'Explore Wiki Universes with custom canon overrides and Original Story worlds powered by an autonomous ensemble Story Director.',
+  ...buildPageMetadata({
+    title: 'Interactive Story Worlds',
+    description: STORIES_DESCRIPTION,
+    path: '/stories',
+  }),
+  title: 'Interactive Story Worlds',
   alternates: {
     canonical: '/stories',
   },
 };
 
+const storiesCollectionJsonLd = buildCollectionPageJsonLd({
+  name: formatPageTitle('Interactive Story Worlds'),
+  description: STORIES_DESCRIPTION,
+  path: '/stories',
+});
+
 export default function StoriesPage() {
   return (
-    <Suspense fallback={<StoryCatalog />}>
+    <>
+      <JsonLd data={storiesCollectionJsonLd} />
       <StoriesRouterEntry />
-    </Suspense>
+    </>
   );
 }

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { VoiceService, ALLOWED_EMOTION_TAGS } from '../backend/services/voice.service.js';
-import { Character, SAFE_VOICE_ID_REGEX, ALLOWED_VOICE_PROVIDERS } from '../backend/models/Character.js';
+import { Character, ALLOWED_VOICE_PROVIDERS } from '../backend/models/Character.js';
 import { CharacterController } from '../backend/controllers/character.controller.js';
 import { ChatSession, ChatMessage } from '../backend/models/ChatSession.js';
 import { ValidationError, NotFoundError } from '../backend/ai/errors.js';
