@@ -5,6 +5,8 @@
   "main": "server.js",
   "type": "module",
   "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "dev:setup": "node scripts/dev-setup.mjs",
     "start": "node server.js",
     "postinstall": "node scripts/render-postinstall.mjs",
     "build:web": "npm --prefix nextjs-frontend ci && npm --prefix nextjs-frontend run build:app",
@@ -19,7 +21,7 @@
     "audit:pack": "node scripts/prepare-audit.js",
     "check": "node scripts/check-syntax.js && node scripts/check-architecture.mjs",
     "check:arch": "node scripts/check-architecture.mjs",
-    "lint": "eslint server.js backend shared scripts",
+    "lint": "eslint server.js backend shared scripts gemini-relay cloud_training tests",
     "test:unit": "node scripts/run-tests.js --unit",
     "test:api": "node scripts/run-tests.js --api",
     "eval:chat": "node scripts/eval/run-eval.mjs",

@@ -97,12 +97,13 @@ export function WikiDiscoverStage({
       <div className="double-bezel-shell">
         <div className="double-bezel-core studio-card">
           <div className="card-header-row">
-            <h2 className="card-heading">Step 1 — Paste Series Wiki URL</h2>
+            <h2 id="wiki-import-url-heading" className="card-heading">Step 1 — Paste Series Wiki URL</h2>
             <span className="story-origin-badge is-wiki">Fandom · Wikipedia · wiki.gg · Miraheze</span>
           </div>
           <div className="inline-input-group">
             <input
               type="url"
+              aria-labelledby="wiki-import-url-heading"
               className="form-input"
               value={wikiUrl}
               onChange={(e) => onWikiUrlChange(e.target.value)}
@@ -321,7 +322,14 @@ export function WikiCompileStage({
           </span>
         </div>
 
-        <div className="story-compile-track" role="progressbar" aria-valuemin={0} aria-valuemax={100}>
+        <div
+          className="story-compile-track"
+          role="progressbar"
+          aria-label={`Synthesizing ${title}`}
+          aria-valuenow={pct}
+          aria-valuemin={0}
+          aria-valuemax={100}
+        >
           <div className="story-compile-fill" style={{ width: `${pct}%` }} />
         </div>
 

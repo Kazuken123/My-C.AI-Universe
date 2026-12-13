@@ -18,7 +18,32 @@ const eslintConfig = [
       'react-hooks/set-state-in-effect': 'off',
       'react-hooks/refs': 'off',
       'react-hooks/immutability': 'off',
-      'react-hooks/preserve-manual-memoization': 'off'
+      'react-hooks/preserve-manual-memoization': 'off',
+      'jsx-a11y/label-has-associated-control': [
+        'error',
+        {
+          depth: 3
+        }
+      ],
+      'jsx-a11y/control-has-associated-label': [
+        'error',
+        {
+          ignoreElements: ['audio', 'canvas', 'embed', 'input', 'textarea', 'tr', 'video'],
+          ignoreRoles: [
+            'grid',
+            'listbox',
+            'menu',
+            'menubar',
+            'radiogroup',
+            'row',
+            'tablist',
+            'toolbar',
+            'tree',
+            'treegrid'
+          ],
+          depth: 3
+        }
+      ]
     }
   }
 ];

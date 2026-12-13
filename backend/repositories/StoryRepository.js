@@ -3,7 +3,8 @@ import {
   Story,
   StoryCastMember,
   StoryLorebookEntry,
-  StoryMemory
+  StoryMemory,
+  parseJsonArray
 } from '../models/Story.js';
 
 /**
@@ -26,7 +27,10 @@ export class StoryRepository extends BaseRepository {
     q = '',
     mine = false,
     viewerUserId = null,
-    isAdmin = false
+    isAdmin = false,
+    sort = 'popular',
+    limit = 200,
+    offset = 0
   } = {}, targetDb = null) {
     const conn = targetDb || this.db;
     const whereClauses = [];
@@ -50,58 +54,201 @@ export class StoryRepository extends BaseRepository {
       params.push(origin);
     }
 
-    let sql = 'SELECT * FROM stories';
-    if (whereClauses.length > 0) {
-      sql += ' WHERE ' + whereClauses.join(' AND ');
-    }
-    sql += ' ORDER BY interactions DESC, updated_at DESC';
-
-    const rows = await conn.prepare(sql).all(...params);
-    let stories = rows.map(row => Story.fromDatabaseRow(row));
-
     const search = typeof q === 'string' ? q.trim().toLowerCase() : '';
     if (search) {
-      stories = stories.filter(s =>
-        s.title.toLowerCase().includes(search) ||
-        (s.tagline && s.tagline.toLowerCase().includes(search)) ||
-        (s.worldPremise && s.worldPremise.toLowerCase().includes(search)) ||
-        (Array.isArray(s.genreTags) && s.genreTags.some(tag => tag.toLowerCase().includes(search)))
-      );
+      const escaped = search.replace(/[\\%_]/g, '\\$&');
+      const pattern = `%${escaped}%`;
+      whereClauses.push(`(
+        LOWER(COALESCE(title, '')) LIKE ? ESCAPE '\\'
+        OR LOWER(COALESCE(tagline, '')) LIKE ? ESCAPE '\\'
+        OR LOWER(COALESCE(world_premise, '')) LIKE ? ESCAPE '\\'
+        OR EXISTS (
+          SELECT 1
+          FROM json_each(
+            CASE
+              WHEN json_valid(genre_tags_json) AND json_type(genre_tags_json) = 'array'
+              THEN genre_tags_json
+              ELSE '[]'
+            END
+          )
+          WHERE LOWER(CAST(value AS TEXT)) LIKE ? ESCAPE '\\'
+        )
+      )`);
+      params.push(pattern, pattern, pattern, pattern);
     }
 
-    if (stories.length === 0) return stories;
+    const orderMap = {
+      popular: 'COALESCE(interactions, 0) DESC, updated_at DESC',
+      likes: 'COALESCE(likes, 0) DESC, updated_at DESC',
+      newest: 'created_at DESC, updated_at DESC',
+      name: 'LOWER(title) ASC, updated_at DESC'
+    };
+    const orderBy = orderMap[sort] || orderMap.popular;
 
-    const storyIds = stories.map(s => s.id);
+    const parsedLimit = Number.parseInt(limit, 10);
+    const safeLimit = Number.isFinite(parsedLimit) && parsedLimit > 0 ? Math.min(parsedLimit, 200) : 200;
+    const parsedOffset = Number.parseInt(offset, 10);
+    const safeOffset = Number.isFinite(parsedOffset) && parsedOffset >= 0 ? parsedOffset : 0;
+
+    let sql = `
+      SELECT
+        id,
+        origin_type,
+        title,
+        tagline,
+        cover_image,
+        wiki_source_url,
+        genre_tags_json,
+        tone_style,
+        visibility,
+        creator,
+        owner_user_id,
+        interactions,
+        likes,
+        created_at,
+        updated_at,
+        CASE
+          WHEN json_valid(arcs_json) AND json_type(arcs_json) = 'array'
+          THEN json_array_length(arcs_json)
+          ELSE 0
+        END AS arc_count,
+        CASE
+          WHEN json_valid(starting_hooks_json) AND json_type(starting_hooks_json) = 'array'
+          THEN json_array_length(starting_hooks_json)
+          ELSE 0
+        END AS hook_count,
+        CASE
+          WHEN json_valid(canon_overrides_json) AND json_type(canon_overrides_json) = 'array'
+          THEN json_array_length(canon_overrides_json)
+          ELSE 0
+        END AS canon_overrides_count
+      FROM stories
+    `;
+    if (whereClauses.length > 0) {
+      sql += ` WHERE ${whereClauses.join(' AND ')}`;
+    }
+    sql += ` ORDER BY ${orderBy} LIMIT ? OFFSET ?`;
+
+    const rows = await conn.prepare(sql).all(...params, safeLimit, safeOffset);
+    if (rows.length === 0) return [];
+
+    const storyIds = rows.map(row => row.id);
     const placeholders = storyIds.map(() => '?').join(',');
     const castRows = await conn
-      .prepare(`SELECT * FROM story_cast WHERE story_id IN (${placeholders}) ORDER BY sort_order ASC`)
+      .prepare(`
+        SELECT id, story_id, name, role_tier, avatar, sort_order, cast_count
+        FROM (
+          SELECT
+            id,
+            story_id,
+            name,
+            role_tier,
+            avatar,
+            sort_order,
+            COUNT(*) OVER (PARTITION BY story_id) AS cast_count,
+            ROW_NUMBER() OVER (PARTITION BY story_id ORDER BY sort_order ASC, id ASC) AS rn
+          FROM story_cast
+          WHERE story_id IN (${placeholders})
+        )
+        WHERE rn <= 4
+        ORDER BY story_id ASC, sort_order ASC, id ASC
+      `)
       .all(...storyIds);
 
     const castByStory = new Map();
     for (const row of castRows) {
-      const list = castByStory.get(row.story_id);
-      if (list) list.push(row);
-      else castByStory.set(row.story_id, [row]);
+      let entry = castByStory.get(row.story_id);
+      if (!entry) {
+        entry = {
+          castCount: Number(row.cast_count ?? 0) || 0,
+          preview: []
+        };
+        castByStory.set(row.story_id, entry);
+      }
+      entry.preview.push({
+        id: row.id,
+        storyId: row.story_id,
+        name: String(row.name || '').trim(),
+        roleTier: String(row.role_tier || 'supporting').trim() || 'supporting',
+        avatar: String(row.avatar || '').trim(),
+        sortOrder: Number(row.sort_order ?? 0) || 0
+      });
     }
 
-    for (const story of stories) {
-      const rowsForStory = castByStory.get(story.id) || [];
-      story.cast = rowsForStory.map(r => StoryCastMember.fromDatabaseRow(r));
-    }
+    return rows.map(row => {
+      const parsedGenreTags = parseJsonArray(row.genre_tags_json, ['Roleplay'])
+        .map(tag => String(tag || '').trim())
+        .filter(Boolean);
+      const genreTags = parsedGenreTags.length > 0 ? parsedGenreTags : ['Roleplay'];
+      const castEntry = castByStory.get(row.id);
 
-    return stories;
+      return {
+        id: row.id,
+        originType: String(row.origin_type || 'original').trim() || 'original',
+        title: String(row.title || '').trim(),
+        tagline: String(row.tagline || '').trim(),
+        coverImage: String(row.cover_image || '').trim(),
+        wikiSourceUrl: String(row.wiki_source_url || '').trim(),
+        genreTags,
+        toneStyle: String(row.tone_style || '').trim(),
+        visibility: String(row.visibility || 'public').trim() || 'public',
+        creator: String(row.creator || '@you').trim() || '@you',
+        ownerUserId: row.owner_user_id ? String(row.owner_user_id).trim() : null,
+        interactions: Number(row.interactions ?? 0) || 0,
+        likes: Number(row.likes ?? 0) || 0,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+        castCount: castEntry ? castEntry.castCount : 0,
+        arcCount: Number(row.arc_count ?? 0) || 0,
+        hookCount: Number(row.hook_count ?? 0) || 0,
+        canonOverridesCount: Number(row.canon_overrides_count ?? 0) || 0,
+        cast: castEntry ? castEntry.preview : []
+      };
+    });
+  }
+
+  /**
+   * Lightweight existence check for a story by ID without loading cast or lorebooks.
+   * @param {string} id
+   * @param {Object} [targetDb]
+   * @returns {Promise<boolean>}
+   */
+  async existsById(id, targetDb = null) {
+    if (typeof id !== 'string' || !id.trim()) return false;
+    const conn = targetDb || this.db;
+    const row = await conn.prepare('SELECT 1 AS hit FROM stories WHERE id = ? LIMIT 1').get(id);
+    return Boolean(row);
+  }
+
+  /**
+   * Lightweight access metadata lookup for a story by ID without loading cast or lorebooks.
+   * @param {string} id
+   * @param {Object} [targetDb]
+   * @returns {Promise<{ visibility: string, ownerUserId: string|null, creator: string }|null>}
+   */
+  async findAccessInfoById(id, targetDb = null) {
+    if (typeof id !== 'string' || !id.trim()) return null;
+    const conn = targetDb || this.db;
+    const row = await conn
+      .prepare('SELECT visibility, owner_user_id, creator FROM stories WHERE id = ? LIMIT 1')
+      .get(id);
+    if (!row) return null;
+    return {
+      visibility: String(row.visibility || 'public').trim() || 'public',
+      ownerUserId: row.owner_user_id ? String(row.owner_user_id).trim() : null,
+      creator: String(row.creator || '').trim()
+    };
   }
 
   async findById(id, targetDb = null) {
     if (!id) return null;
     const conn = targetDb || this.db;
-    const row = await conn.prepare('SELECT * FROM stories WHERE id = ?').get(id);
-    if (!row) return null;
-
-    const [castRows, loreRows] = await Promise.all([
+    const [row, castRows, loreRows] = await Promise.all([
+      conn.prepare('SELECT * FROM stories WHERE id = ?').get(id),
       conn.prepare('SELECT * FROM story_cast WHERE story_id = ? ORDER BY sort_order ASC').all(id),
       conn.prepare('SELECT * FROM story_lorebooks WHERE story_id = ? ORDER BY priority DESC, title ASC').all(id)
     ]);
+    if (!row) return null;
 
     return Story.fromDatabaseRow(row, castRows, loreRows);
   }
@@ -345,15 +492,30 @@ export class StoryRepository extends BaseRepository {
     }
   }
 
-  async toggleUserLikeAtomic(id, userId, explicitLiked = null, targetDb = null) {
+  async toggleUserLikeAtomic(id, userId, explicitLiked = null, targetDbOrOptions = null, maybeOptions = null) {
     if (!id) return null;
+    let targetDb = null;
+    let options = {};
+    if (targetDbOrOptions && typeof targetDbOrOptions.prepare === 'function') {
+      targetDb = targetDbOrOptions;
+      options = maybeOptions && typeof maybeOptions === 'object' ? maybeOptions : {};
+    } else if (targetDbOrOptions && typeof targetDbOrOptions === 'object') {
+      options = targetDbOrOptions;
+    } else if (maybeOptions && typeof maybeOptions === 'object') {
+      options = maybeOptions;
+    }
+    const allowDraft = Boolean(options.allowDraft);
+
     if (!userId) {
       return await this.toggleLikeAtomic(id, explicitLiked === null ? true : Boolean(explicitLiked), targetDb);
     }
 
     const executeInConn = async (db) => {
-      const storyRow = await db.prepare('SELECT id, likes FROM stories WHERE id = ?').get(id);
+      const storyRow = await db.prepare('SELECT id, likes, visibility, owner_user_id FROM stories WHERE id = ?').get(id);
       if (!storyRow) return null;
+      if (storyRow.visibility === 'draft' && !allowDraft && storyRow.owner_user_id !== userId) {
+        return null;
+      }
 
       const existing = await db.prepare('SELECT 1 AS hit FROM story_likes WHERE story_id = ? AND user_id = ?').get(id, userId);
       const nextLiked = explicitLiked === null ? !existing : Boolean(explicitLiked);
@@ -384,6 +546,17 @@ export class StoryRepository extends BaseRepository {
     memory.validate();
     const row = memory.toDatabaseRow();
 
+    const normalizedContent = String(row.content || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    if (row.session_id && normalizedContent) {
+      const recentRows = await conn.prepare(
+        'SELECT content FROM story_memories WHERE session_id = ? ORDER BY created_at DESC LIMIT 20'
+      ).all(row.session_id);
+      const isDuplicate = recentRows.some(
+        r => String(r?.content || '').trim().toLowerCase().replace(/\s+/g, ' ') === normalizedContent
+      );
+      if (isDuplicate) return null;
+    }
+
     await conn.prepare(`
       INSERT INTO story_memories (id, story_id, session_id, kind, content, created_at)
       VALUES (?, ?, ?, ?, ?, ?)
@@ -396,18 +569,60 @@ export class StoryRepository extends BaseRepository {
     return await this.addStoryMemory(opts, targetDb);
   }
 
-  async getStoryMemories(sessionId, { kind = null, limit = 50 } = {}, targetDb = null) {
+  async getStoryMemories(sessionId, { kind = null, excludeKinds = null, limit = 50 } = {}, targetDb = null) {
     if (!sessionId) return [];
     const conn = targetDb || this.db;
     const safeLimit = Math.max(1, Math.min(200, Number(limit) || 50));
-    const rows = kind
-      ? await conn.prepare('SELECT * FROM story_memories WHERE session_id = ? AND kind = ? ORDER BY created_at DESC LIMIT ?').all(sessionId, kind, safeLimit)
-      : await conn.prepare('SELECT * FROM story_memories WHERE session_id = ? ORDER BY created_at DESC LIMIT ?').all(sessionId, safeLimit);
+
+    if (kind) {
+      const rows = await conn.prepare(
+        'SELECT * FROM story_memories WHERE session_id = ? AND kind = ? ORDER BY created_at DESC, rowid DESC LIMIT ?'
+      ).all(sessionId, kind, safeLimit);
+      return rows.map(r => StoryMemory.fromDatabaseRow(r));
+    }
+
+    const excluded = Array.isArray(excludeKinds)
+      ? excludeKinds.map(k => String(k || '').trim()).filter(Boolean)
+      : [];
+    if (excluded.length > 0) {
+      const placeholders = excluded.map(() => '?').join(', ');
+      const rows = await conn.prepare(
+        `SELECT * FROM story_memories WHERE session_id = ? AND kind NOT IN (${placeholders}) ORDER BY created_at DESC, rowid DESC LIMIT ?`
+      ).all(sessionId, ...excluded, safeLimit);
+      return rows.map(r => StoryMemory.fromDatabaseRow(r));
+    }
+
+    const rows = await conn.prepare(
+      'SELECT * FROM story_memories WHERE session_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?'
+    ).all(sessionId, safeLimit);
     return rows.map(r => StoryMemory.fromDatabaseRow(r));
   }
 
   async findMemoriesBySession(sessionId, limit = 20, targetDb = null) {
     return await this.getStoryMemories(sessionId, { limit }, targetDb);
+  }
+
+  async findChronicleSummary(sessionId, targetDb = null) {
+    if (!sessionId) return null;
+    const conn = targetDb || this.db;
+    const row = await conn.prepare(
+      "SELECT * FROM story_memories WHERE session_id = ? AND kind = 'chronicle' ORDER BY created_at DESC, rowid DESC LIMIT 1"
+    ).get(sessionId);
+    return StoryMemory.fromDatabaseRow(row);
+  }
+
+  async upsertChronicleSummary(storyId, sessionId, content, targetDb = null) {
+    if (!storyId || !sessionId || !content || !String(content).trim()) return null;
+    const conn = targetDb || this.db;
+    await conn.prepare(
+      "DELETE FROM story_memories WHERE session_id = ? AND kind = 'chronicle'"
+    ).run(sessionId);
+    return await this.addStoryMemory({
+      storyId,
+      sessionId,
+      kind: 'chronicle',
+      content: String(content).trim().slice(0, 2000)
+    }, conn);
   }
 
   async deleteStoryMemoriesBySession(sessionId, targetDb = null) {
@@ -417,10 +632,32 @@ export class StoryRepository extends BaseRepository {
     return res.changes || 0;
   }
 
-  async deleteStoryMemoriesAfter(sessionId, cutoffIso, targetDb = null) {
+  async deleteStoryMemoriesAfter(sessionId, cutoffIso, targetDb = null, { exclusive = false } = {}) {
     if (!sessionId || !cutoffIso) return 0;
     const conn = targetDb || this.db;
-    const res = await conn.prepare('DELETE FROM story_memories WHERE session_id = ? AND created_at >= ?').run(sessionId, cutoffIso);
+    const op = exclusive ? '>' : '>=';
+    const res = await conn
+      .prepare(`DELETE FROM story_memories WHERE session_id = ? AND created_at ${op} ?`)
+      .run(sessionId, cutoffIso);
+    return res.changes || 0;
+  }
+
+  async deleteDraftsByOwnerUserId(ownerUserId, targetDb = null) {
+    if (!ownerUserId) return 0;
+    const conn = targetDb || this.db;
+    const res = await conn
+      .prepare("DELETE FROM stories WHERE owner_user_id = ? AND visibility = 'draft'")
+      .run(ownerUserId);
+    return res.changes || 0;
+  }
+
+  async anonymizeCreatorByOwnerUserId(ownerUserId, creator = '@deleted', targetDb = null) {
+    if (!ownerUserId) return 0;
+    const conn = targetDb || this.db;
+    const updatedAt = new Date().toISOString();
+    const res = await conn
+      .prepare('UPDATE stories SET creator = ?, owner_user_id = NULL, updated_at = ? WHERE owner_user_id = ?')
+      .run(creator, updatedAt, ownerUserId);
     return res.changes || 0;
   }
 }

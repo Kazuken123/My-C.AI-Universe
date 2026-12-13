@@ -47,16 +47,29 @@ jobs:
       - name: Audit frontend npm dependencies
         working-directory: nextjs-frontend
         run: npm audit --audit-level=high
+      - name: Cache Next.js build output
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: nextjs-frontend/.next/cache
+          key: ${{ runner.os }}-nextjs-node${{ inputs.node_version || '24' }}-${{ hashFiles('nextjs-frontend/package-lock.json') }}-${{ hashFiles('nextjs-frontend/app/**', 'nextjs-frontend/components/**', 'nextjs-frontend/context/**', 'nextjs-frontend/hooks/**', 'nextjs-frontend/lib/**', 'nextjs-frontend/styles/**', 'nextjs-frontend/types/**', 'nextjs-frontend/next.config.mjs', 'nextjs-frontend/tailwind.config.ts', 'nextjs-frontend/postcss.config.mjs', 'nextjs-frontend/tsconfig.json', 'shared/**') }}
+          restore-keys: |
+            ${{ runner.os }}-nextjs-node${{ inputs.node_version || '24' }}-${{ hashFiles('nextjs-frontend/package-lock.json') }}-
+            ${{ runner.os }}-nextjs-node${{ inputs.node_version || '24' }}-
       - name: Check JavaScript syntax and architecture boundaries
         run: npm run check
-      - name: Lint backend, shared, and scripts
+      - name: Lint JavaScript packages and tests
         run: npm run lint
-      - name: Check optional Python memory-service syntax
-        run: python3 -c "import ast, pathlib; ast.parse(pathlib.Path('memory-service/memory_service.py').read_text(encoding='utf-8'))"
+      - name: Check Python syntax
+        run: python3 -c "import ast, pathlib; [ast.parse(pathlib.Path(p).read_text(encoding='utf-8')) for p in ['memory-service/memory_service.py', 'cloud_training/kaggle_unsloth_gemma4.py', 'cloud_training/modal_gemma4_server.py']]"
       - name: Audit optional Python memory-service dependencies
         run: |
           python3 -m pip install --quiet pip-audit
           pip-audit -r memory-service/requirements.txt --no-deps --disable-pip
+      - name: Run Python memory-service unit tests
+        run: |
+          python3 -m venv "${{ runner.temp }}/memory-service-venv"
+          "${{ runner.temp }}/memory-service-venv/bin/python" -m pip install --no-cache-dir flask numpy
+          "${{ runner.temp }}/memory-service-venv/bin/python" -m unittest discover -s memory-service/tests -v
       - name: Run all discovered regressions and isolated HTTP/SQLite tests
         run: npm test
         env:
@@ -80,11 +93,15 @@ jobs:
         run: npm run typecheck
       - name: Build static app export (mobile and desktop)
         working-directory: nextjs-frontend
+        env:
+          SKIP_NEXT_BUILD_CHECKS: '1'
         run: |
           npm run build:app
           rm -rf out
       - name: Build production frontend
         working-directory: nextjs-frontend
+        env:
+          SKIP_NEXT_BUILD_CHECKS: '1'
         run: npm run build
 
   deploy:

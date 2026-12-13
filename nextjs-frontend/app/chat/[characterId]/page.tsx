@@ -2,6 +2,7 @@ import React, { Suspense } from 'react';
 import type { Metadata } from 'next';
 import { DynamicChatClient } from './client-entry';
 import ChatLoading from './loading';
+import { buildPageMetadata } from '@/lib/seo';
 
 interface ChatPageProps {
   params: Promise<{
@@ -13,10 +14,23 @@ export function generateStaticParams() {
   return [{ characterId: '_shell' }];
 }
 
-export function generateMetadata(): Metadata {
+export async function generateMetadata({ params }: ChatPageProps): Promise<Metadata> {
+  const { characterId: rawCharacterId } = await params;
+  const characterId = decodeURIComponent(rawCharacterId);
+  const canonical =
+    characterId === '_shell' ? '/chat' : `/chat/${encodeURIComponent(characterId)}`;
+
   return {
-    title: 'Roleplay Scene · My C.AI Universe',
-    description: 'Real-time streaming roleplay chat with autonomous AI persona.',
+    ...buildPageMetadata({
+      title: 'AI Character Chat',
+      description:
+        'Enjoy real-time interactive roleplay chat with expressive AI characters in My C.AI Universe.',
+      path: canonical,
+      noIndex: true,
+    }),
+    alternates: {
+      canonical,
+    },
   };
 }
 
