@@ -11,9 +11,11 @@ import {
   createTestEnvironment,
   discoverTests,
   formatGithubErrorAnnotation,
+  parseArgs,
   parseCliArgs,
   runTestFile,
-  runTests
+  runTests,
+  selectTests
 } from '../scripts/run-tests.js';
 import { buildCombinedSummary } from '../scripts/write-ci-summary.mjs';
 
@@ -194,21 +196,32 @@ test('an empty suite cannot produce a passing report', t => {
   assert.throws(() => runTests({ root: fixture(t) }), /No tests found/);
 });
 
-test('EBAP-03: scripts/check-syntax.js skips gitignored scripts/eval/results artifacts', async t => {
+test('EBAP-03: scripts/check-syntax.js includes all packages while skipping gitignored scripts/eval/results artifacts', async t => {
   const { fileURLToPath } = await import('node:url');
   const { collectSyntaxFiles, runSyntaxCheck } = await import('../scripts/check-syntax.js');
   const repoRoot = fileURLToPath(new URL('../', import.meta.url));
 
   const root = fixture(t);
   mkdirSync(path.join(root, 'scripts', 'eval', 'results', 'run-1'), { recursive: true });
+  mkdirSync(path.join(root, 'gemini-relay', 'api'), { recursive: true });
+  mkdirSync(path.join(root, 'cloud_training'), { recursive: true });
+  mkdirSync(path.join(root, 'nextjs-frontend', 'tests', 'unit'), { recursive: true });
   writeFileSync(path.join(root, 'scripts', 'valid.mjs'), 'export const ok = 1;\n');
+  writeFileSync(path.join(root, 'gemini-relay', 'api', 'relay.js'), 'export const relay = true;\n');
+  writeFileSync(path.join(root, 'cloud_training', 'prepare.js'), 'export const train = true;\n');
+  writeFileSync(path.join(root, 'nextjs-frontend', 'tests', 'unit', 'sample.test.mjs'), 'export const sample = true;\n');
   writeFileSync(path.join(root, 'scripts', 'eval', 'results', 'run-1', 'broken-artifact.mjs'), 'const x = "unterminated;\n');
 
   const collected = collectSyntaxFiles(root);
-  assert.deepEqual(collected, [path.join('scripts', 'valid.mjs')]);
+  assert.deepEqual(collected, [
+    path.join('gemini-relay', 'api', 'relay.js'),
+    path.join('cloud_training', 'prepare.js'),
+    path.join('nextjs-frontend', 'tests', 'unit', 'sample.test.mjs'),
+    path.join('scripts', 'valid.mjs'),
+  ]);
 
   const checkResult = runSyntaxCheck(root);
-  assert.equal(checkResult.checked, 1);
+  assert.equal(checkResult.checked, 4);
   assert.equal(checkResult.failures, 0);
 
   const repoFiles = collectSyntaxFiles(repoRoot);
@@ -216,4 +229,103 @@ test('EBAP-03: scripts/check-syntax.js skips gitignored scripts/eval/results art
     repoFiles.some(f => path.normalize(f).startsWith(path.normalize('scripts/eval/results'))),
     false
   );
+  assert.equal(
+    repoFiles.some(f => path.normalize(f).startsWith(path.normalize('gemini-relay/'))),
+    true
+  );
+  assert.equal(
+    repoFiles.some(f => path.normalize(f).startsWith(path.normalize('cloud_training/'))),
+    true
+  );
+  assert.equal(
+    repoFiles.some(f => path.normalize(f).startsWith(path.normalize('nextjs-frontend/tests/'))),
+    true
+  );
+});
+
+test('targeted test runner parses file paths and --filter options and validates against discoverTests', t => {
+  const root = fixture(t);
+  for (const name of ['alpha.test.mjs', 'beta-lab.test.mjs', 'gamma-lab.test.js', 'api.test.js']) {
+    writeFileSync(path.join(root, 'tests', name), 'console.log("ok");');
+  }
+
+  assert.deepEqual(parseArgs(['tests/alpha.test.mjs']), {
+    group: 'all',
+    list: false,
+    filter: '',
+    files: ['tests/alpha.test.mjs']
+  });
+  assert.deepEqual(parseArgs(['--unit', '--filter', 'lab']), {
+    group: 'unit',
+    list: false,
+    filter: 'lab',
+    files: []
+  });
+  assert.deepEqual(parseArgs(['--list', '--filter=lab']), {
+    group: 'all',
+    list: true,
+    filter: 'lab',
+    files: []
+  });
+  assert.throws(() => parseArgs(['--unit', '--api']), /Cannot combine --unit and --api/);
+  assert.throws(() => parseArgs(['--filter']), /--filter requires a pattern/);
+  assert.throws(() => parseArgs(['--unknown']), /Unknown option/);
+
+  assert.deepEqual(
+    selectTests({ root, files: ['./tests/alpha.test.mjs', 'tests/beta-lab.test.mjs'] }),
+    [path.join('tests', 'alpha.test.mjs'), path.join('tests', 'beta-lab.test.mjs')]
+  );
+  assert.deepEqual(
+    selectTests({ root, filter: 'lab' }),
+    [path.join('tests', 'beta-lab.test.mjs'), path.join('tests', 'gamma-lab.test.js')]
+  );
+  assert.throws(
+    () => selectTests({ root, files: ['tests/does-not-exist.test.mjs'] }),
+    /Unknown or undiscovered test file/
+  );
+
+  const summary = runTests({ root, files: ['tests/alpha.test.mjs'], quiet: true });
+  assert.equal(summary.total, 1);
+  assert.equal(summary.passed, 1);
+  assert.equal(summary.failed, 0);
+});
+
+test('dev-setup ensureEnvFile creates .env with NODE_ENV=development and preserves existing .env', async t => {
+  const { ensureEnvFile } = await import('../scripts/dev-setup.mjs');
+  const root = fixture(t);
+  writeFileSync(path.join(root, '.env.example'), 'PORT=3000\nAI_PROVIDER=gemini\n', 'utf8');
+
+  const first = ensureEnvFile(root);
+  assert.equal(first.created, true);
+  const createdContent = readFileSync(path.join(root, '.env'), 'utf8');
+  assert.match(createdContent, /^NODE_ENV=development$/m);
+  assert.match(createdContent, /^PORT=3000$/m);
+
+  writeFileSync(path.join(root, '.env'), 'NODE_ENV=development\nPORT=4567\n', 'utf8');
+  const second = ensureEnvFile(root);
+  assert.equal(second.created, false);
+  assert.match(readFileSync(path.join(root, '.env'), 'utf8'), /PORT=4567/);
+});
+
+test('dev launcher line prefixer and command specs format output cleanly', async () => {
+  const { createLinePrefixer, buildDevCommands } = await import('../scripts/dev.mjs');
+  const chunks = [];
+  const prefixer = createLinePrefixer('[backend] ', line => chunks.push(line));
+  prefixer.push('hello ');
+  prefixer.push('world\nsecond line\r\ntrailing');
+  prefixer.flush();
+  assert.deepEqual(chunks, [
+    '[backend] hello world\n',
+    '[backend] second line\n',
+    '[backend] trailing\n'
+  ]);
+
+  const unixCmds = buildDevCommands('linux', '/usr/bin/node');
+  assert.equal(unixCmds.length, 2);
+  assert.deepEqual(unixCmds[0].args, ['--watch', 'server.js']);
+  assert.equal(unixCmds[1].command, 'npm');
+  assert.deepEqual(unixCmds[1].args, ['--prefix', 'nextjs-frontend', 'run', 'dev']);
+
+  const winCmds = buildDevCommands('win32', 'node.exe');
+  assert.equal(winCmds[1].command, 'npm.cmd');
 });

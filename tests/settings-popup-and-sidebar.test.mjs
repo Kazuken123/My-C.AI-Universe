@@ -36,8 +36,8 @@ test('Next.js ShellLayout, Sidebar, and SettingsModal maintain full popup Settin
   const shellTsx = read('nextjs-frontend/components/layout/shell-layout.tsx');
 
   assert.ok(modalTsx.includes('export function SettingsModal'));
-  assert.ok(modalTsx.includes('role="dialog"'));
-  assert.ok(modalTsx.includes('settings-modal-backdrop'));
+  assert.ok(modalTsx.includes('<ModalDialog'));
+  assert.ok(modalTsx.includes('settings-modal-dialog'));
 
   assert.ok(sidebarTsx.includes('sidebar-storylines-filter'));
   assert.ok(sidebarTsx.includes('sidebar-section-all-link'));

@@ -4,9 +4,12 @@ import React, { useState, useEffect } from 'react';
 import { UserCheck, AlertCircle, CheckCircle2, RotateCcw, Sparkles } from 'lucide-react';
 import { useAuth } from '@/context/auth-context';
 import { DoubleBezel } from '@/components/ui/double-bezel';
+import { StatusBanner } from '@/components/ui/status-banner';
 import { AvatarUploader } from '@/components/profile/avatar-uploader';
+import { getFieldA11yProps, getFormErrorId } from '@/lib/form-a11y';
 import { ApiError } from '@/types/api';
 import { cn } from '@/lib/utils';
+import { USERNAME_MAX_LENGTH, validateUsername } from '../../../shared/domain/username.js';
 import type { User } from '@/types/auth';
 
 export interface ProfileEditorProps {
@@ -27,6 +30,8 @@ const RESERVED_HANDLES = new Set([
   'guest',
   'you'
 ]);
+
+const PROFILE_ERROR_ID = getFormErrorId('profile-editor');
 
 export function ProfileEditor({ user, onProfileUpdated }: ProfileEditorProps) {
   const { updateProfile, refreshUser } = useAuth();
@@ -85,13 +90,9 @@ export function ProfileEditor({ user, onProfileUpdated }: ProfileEditorProps) {
     }
 
     // 2. Validate Username
-    if (!cleanUsername) {
-      setErrorMessage('Username is required.');
-      setErrorField('username');
-      return;
-    }
-    if (!/^[a-zA-Z0-9_]{3,25}$/.test(cleanUsername)) {
-      setErrorMessage('Username must be 3 to 25 characters and contain only letters, numbers, and underscores.');
+    const usernameCheck = validateUsername(cleanUsername);
+    if (!usernameCheck.valid) {
+      setErrorMessage(`${usernameCheck.message}.`);
       setErrorField('username');
       return;
     }
@@ -154,26 +155,33 @@ export function ProfileEditor({ user, onProfileUpdated }: ProfileEditorProps) {
 
       {/* Success Notification */}
       {successMessage && (
-        <div className="flex items-center gap-2.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3.5 text-xs text-emerald-200 animate-in fade-in">
+        <StatusBanner
+          variant="success"
+          className="rounded-xl border-emerald-500/40 p-3.5 text-emerald-200 animate-in fade-in"
+        >
           <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
           <span>{successMessage}</span>
-        </div>
+        </StatusBanner>
       )}
 
       {/* Error Notification */}
       {errorMessage && (
-        <div className="flex items-center gap-2.5 rounded-xl border border-rose-500/40 bg-rose-500/10 p-3.5 text-xs text-rose-200 animate-in fade-in">
+        <StatusBanner
+          id={PROFILE_ERROR_ID}
+          variant="error"
+          className="rounded-xl border-rose-500/40 bg-rose-500/10 p-3.5 text-rose-200 animate-in fade-in"
+        >
           <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
           <span>{errorMessage}</span>
-        </div>
+        </StatusBanner>
       )}
 
       <form onSubmit={handleSubmit} className="space-y-6">
         {/* Avatar Uploader Section */}
         <div className="space-y-2">
-          <label className="block font-sans text-xs font-semibold text-text-primary">
+          <span className="block font-sans text-xs font-semibold text-text-primary">
             Account Avatar &amp; Portrait
-          </label>
+          </span>
           <AvatarUploader
             currentAvatar={avatar}
             onAvatarChange={(newUrl) => setAvatar(newUrl)}
@@ -195,14 +203,21 @@ export function ProfileEditor({ user, onProfileUpdated }: ProfileEditorProps) {
             required
             maxLength={50}
             value={displayName}
-            onChange={(e) => setDisplayName(e.target.value)}
+            onChange={(e) => {
+              setDisplayName(e.target.value);
+              if (errorField === 'displayName') setErrorField(null);
+            }}
             disabled={isSubmitting}
             placeholder="e.g. Commander Shepard"
+            {...getFieldA11yProps({
+              invalid: Boolean(errorMessage && errorField === 'displayName'),
+              errorId: PROFILE_ERROR_ID,
+            })}
             className={cn(
-              'w-full rounded-xl border bg-input px-3.5 py-2.5 font-sans text-sm text-text-primary placeholder:text-text-muted/60 transition-colors focus:outline-none focus:ring-1',
+              'w-full rounded-xl border bg-input px-3.5 py-2.5 font-sans text-sm text-text-primary placeholder:text-text-muted/60 transition-colors',
               errorField === 'displayName'
-                ? 'border-rose-500 focus:border-rose-500 focus:ring-rose-500'
-                : 'border-border-hairline focus:border-accent focus:ring-accent'
+                ? 'border-rose-500 focus:border-rose-500'
+                : 'border-border-hairline focus:border-accent'
             )}
           />
           <p className="text-[11px] text-text-muted">
@@ -216,7 +231,7 @@ export function ProfileEditor({ user, onProfileUpdated }: ProfileEditorProps) {
             <label htmlFor="username" className="font-sans text-xs font-semibold text-text-primary">
               Username Handle <span className="text-rose-400">*</span>
             </label>
-            <span className="font-mono text-[11px] text-text-muted">{username.length}/25</span>
+            <span className="font-mono text-[11px] text-text-muted">{username.length}/{USERNAME_MAX_LENGTH}</span>
           </div>
           <div className="relative">
             <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 font-mono text-sm text-text-muted">
@@ -226,21 +241,28 @@ export function ProfileEditor({ user, onProfileUpdated }: ProfileEditorProps) {
               id="username"
               type="text"
               required
-              maxLength={25}
+              maxLength={USERNAME_MAX_LENGTH}
               value={username}
-              onChange={(e) => setUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))}
+              onChange={(e) => {
+                setUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_.-]/g, ''));
+                if (errorField === 'username') setErrorField(null);
+              }}
               disabled={isSubmitting}
               placeholder="e.g. vanguard_pilot"
+              {...getFieldA11yProps({
+                invalid: Boolean(errorMessage && errorField === 'username'),
+                errorId: PROFILE_ERROR_ID,
+              })}
               className={cn(
-                'w-full rounded-xl border bg-input pl-8 pr-3.5 py-2.5 font-mono text-sm text-text-primary placeholder:text-text-muted/60 transition-colors focus:outline-none focus:ring-1',
+                'w-full rounded-xl border bg-input pl-8 pr-3.5 py-2.5 font-mono text-sm text-text-primary placeholder:text-text-muted/60 transition-colors',
                 errorField === 'username'
-                  ? 'border-rose-500 focus:border-rose-500 focus:ring-rose-500'
-                  : 'border-border-hairline focus:border-accent focus:ring-accent'
+                  ? 'border-rose-500 focus:border-rose-500'
+                  : 'border-border-hairline focus:border-accent'
               )}
             />
           </div>
           <p className="text-[11px] text-text-muted">
-            Unique handle identifier (3-25 alphanumeric characters and underscores only).
+            Unique handle identifier (3-50 letters, numbers, underscores, dashes, and dots).
           </p>
         </div>
 

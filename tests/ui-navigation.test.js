@@ -256,18 +256,30 @@ test('scene moods reroll without immediately repeating and encode draft URLs saf
   assert.equal(sceneSparkHref('https://external.test', 'char', 'hello'), '');
 });
 
-test('orbit motion keeps animations running even when OS reduced-motion is set', () => {
-  const preference = { matches: false, addEventListener() {} };
+test('orbit motion honors OS reduced-motion on init and live media query changes', () => {
+  const listeners = new Set();
+  const preference = {
+    matches: true,
+    addEventListener(type, fn) { if (type === 'change') listeners.add(fn); },
+    removeEventListener(type, fn) { if (type === 'change') listeners.delete(fn); },
+  };
   const document = {
     readyState: 'complete', documentElement: { dataset: {} },
     body: {}, querySelectorAll: () => [], addEventListener() {},
   };
+  const win = { addEventListener() {}, removeEventListener() {}, matchMedia: () => preference };
   const motion = initOrbitMotion({
-    document, window: { addEventListener() {}, matchMedia: () => preference },
+    document, window: win,
     MutationObserver: class { observe() {} disconnect() {} }, requestAnimationFrame() { return 1; },
   });
+  assert.equal(document.documentElement.dataset.orbitMotion, 'paused');
+
+  preference.matches = false;
+  for (const fn of listeners) fn({ matches: false });
   assert.equal(document.documentElement.dataset.orbitMotion, 'running');
+
   motion.destroy();
+  win.__motionController?.destroy?.();
 });
 
 test('Scene Spark uses loaded characters, edits a draft, handles copy failure and cleans up', async () => {
