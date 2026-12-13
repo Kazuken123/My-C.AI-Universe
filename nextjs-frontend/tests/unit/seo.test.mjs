@@ -186,8 +186,9 @@ test('exported metadata and site.webmanifest contain no prohibited backend jargo
   }
 });
 
-test('all private, auth, and admin routes configure noIndex: true', () => {
+test('all non-homepage hidden, private, auth, and admin routes configure noIndex: true', () => {
   const privateRouteFiles = [
+    'app/stories/page.tsx',
     'app/auth/layout.tsx',
     'app/reset-password/layout.tsx',
     'app/profile/layout.tsx',
