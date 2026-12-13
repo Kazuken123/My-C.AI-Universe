@@ -1,5 +1,18 @@
 # 📈 Project Progress & Architecture Log — My C.AI Universe
 
+## 2026-12-13 - Google Search Console `/stories` Soft 404 Fix (`robots.txt` Catalog API Allowlist & `/api` `X-Robots-Tag`)
+
+- **Root Cause Diagnosis (`https://my-c-ai-universe.onrender.com/stories`)**:
+  - Live Google Search Console inspection confirmed `/` is already indexed (`URL nằm trên Google`), `/sitemap.xml` succeeded with 2 discovered pages (`/` and `/stories`), and Manual Actions / Security Issues / Removals are all clean, while `/stories` was rejected during live test as a **Soft 404 (`Lỗi 404 mềm`)**.
+  - `backend/routes/discovery.routes.js` emitted `Disallow: /api/` without exceptions. Because `/` and `/stories` are statically exported client pages (`output: 'export'`) that hydrate catalog content from `GET /api/characters` and `GET /api/stories`, Googlebot's renderer blocked both API fetches. On `/stories` (which has no static marketing hero copy), blocking `GET /api/stories` caused `StoryCatalog` to render `"Story directory temporarily unavailable."` and `"Could not load story worlds"` on HTTP `200`, triggering Google's Soft 404 classifier (and hiding all 11 live characters from Googlebot on `/`).
+- **Fixes Implemented (`backend/routes/discovery.routes.js`, `backend/app.js`, `nextjs-frontend/components/story/story-catalog.tsx`, `nextjs-frontend/components/characters/character-catalog.tsx`, `tests/static-export-serving.test.mjs`)**:
+  - Added RFC 9309 longest-path allow rules (`Allow: /api/characters`, `Allow: /api/stories`) ahead of `Disallow: /api/` in `buildRobotsTxt()` so crawlers can fetch public read-only catalog data while keeping all private/auth/chat/admin APIs disallowed.
+  - Added `X-Robots-Tag: noindex, nofollow` middleware on `/api` in `backend/app.js` so standalone JSON API URLs are never indexed directly in Google Search while remaining fetchable for HTML rendering.
+  - Removed the initial `160ms`/`180ms` fetch delay on empty-search initial page load in `StoryCatalog` and `CharacterCatalog` (preserving debounce when typing search queries).
+- **Verification**:
+  - Expanded `tests/static-export-serving.test.mjs` (Red -> Green TDD) to assert `Allow: /api/characters`, `Allow: /api/stories`, and `X-Robots-Tag: noindex, nofollow` on `/api/*`.
+  - Verified `npm run lint` (`0` errors), `node scripts/check-architecture.mjs` (`139` modules, `394` edges, `0` violations), `nextjs-frontend` `typecheck` (`0` errors) and unit tests (`58/58` passed), and full root `npm test` (`113/113` test files passed, `0` failed).
+
 ## 2026-12-09 - Pure-Black Rail Edge Gradients, rAF Smooth Rail Scrolling & OS-Reduced-Motion-Resilient Mode Transitions
 
 - **Pure-Black `<` / `>` Hover Edge Gradients (`nextjs-frontend/styles/orbit.css`)**:
