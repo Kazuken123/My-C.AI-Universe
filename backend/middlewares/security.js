@@ -269,6 +269,15 @@ export const globalRateLimiter = new MemoryRateLimiter({
   keyGenerator: getClientIp
 });
 
+// Rate limiter for protected admin web pages and assets (120 req / minute per IP)
+export const adminWebRateLimiter = new MemoryRateLimiter({
+  name: 'admin-web',
+  windowMs: 60 * 1000,
+  maxRequests: 120 * testRateScale,
+  message: 'Too many admin page requests. Please wait a moment before trying again.',
+  keyGenerator: getClientIp
+});
+
 // Strict rate limiter for authentication routes (login, register, reset password)
 export const authRateLimiter = new MemoryRateLimiter({
   name: 'auth-endpoints',

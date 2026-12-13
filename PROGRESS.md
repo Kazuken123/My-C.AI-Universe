@@ -1,5 +1,76 @@
 # 📈 Project Progress & Architecture Log — My C.AI Universe
 
+## 2026-12-13 - Display-Mounted Icon-Only Ambient Motion Control
+
+- **Root Cause & UX Improvement**:
+  - Live inspection of `https://my-c-ai-universe.onrender.com/` confirmed that on environments reporting `prefers-reduced-motion: reduce`, PR `#75`'s `motion-preference.js` paused the hero black hole and starfield (`data-orbit-motion="paused"`, `data-scene-active="false"`), while the toggle was tucked inside the sidebar footer and mobile top bar with wordy labels and indigo/purple styling.
+  - Removed `<MotionToggleButton />` from the sidebar footer (`nextjs-frontend/components/layout/sidebar.tsx`, restoring full-width `Settings`) and mobile header (`nextjs-frontend/components/layout/shell-layout.tsx`).
+  - Redesigned `nextjs-frontend/components/layout/motion-toggle-button.tsx`, `nextjs-frontend/styles/atlas.css`, and `nextjs-frontend/styles/orbit.css` into a modern, zero-word, icon-only circular smoked-obsidian glass orb (`.display-motion-toggle`) mounted inside the display viewport (`<main>` for non-chat routes and standalone `/auth*` displays) with crisp custom SVG Play/Pause glyphs, subtle concentric hairline ring, gentle luminous border cue when paused, tactile hover/press states, dual-ring focus tokens, and zero purple styling.
+- **Verification**:
+  - Added regression test in `tests/dashboard-story-and-taskbar-ui.test.mjs`; visually verified live at `1440×900` (paused & running toggle states + `/auth`) and `862×722` (tablet/mobile layout with bottom dock clearance) via an isolated local SQLite preview.
+  - Verified `npm run check`, `npm run lint`, full root `npm test` (`115/115`), and `nextjs-frontend` unit tests (`76/76`), `next lint`, `tsc --noEmit`, and `build:app` (`22/22` static pages).
+
+## 2026-12-13 - Homepage-Only Search Indexing (Hide `/stories` from Google Search)
+
+- **Decision & Scope**:
+  - Per user direction to keep `/stories` hidden and surface only the main page (`https://my-c-ai-universe.onrender.com/`) in Google Search.
+- **Changes Implemented (`backend/routes/discovery.routes.js`, `nextjs-frontend/app/stories/page.tsx`, `tests/static-export-serving.test.mjs`, `nextjs-frontend/tests/unit/seo.test.mjs`)**:
+  - Set `noIndex: true` in `nextjs-frontend/app/stories/page.tsx` (`<meta name="robots" content="noindex, nofollow" />`) while keeping `/stories` crawlable in `robots.txt` so Googlebot reads the `noindex` directive and keeps `/stories` out of search results.
+  - Restricted `PUBLIC_INDEXABLE_ROUTES` in `backend/routes/discovery.routes.js` to `/` only (so `/sitemap.xml`, `/llms.txt`, and `/llms-full.txt` advertise only the homepage) and restricted `ALLOWED_PUBLIC_API_ROBOTS_PATHS` to `['/api/characters']` so Googlebot renders the homepage's live character catalog while `/api/stories` stays under `Disallow: /api/`.
+- **Verification**:
+  - Updated `tests/static-export-serving.test.mjs` (`6/6`) and `nextjs-frontend/tests/unit/seo.test.mjs` (`7/7`).
+  - Verified `npm run lint` (`0` errors), `node scripts/check-architecture.mjs` (`313` modules, `874` edges), `nextjs-frontend` `typecheck` (`0` errors) and unit tests (`76/76`), and full root `npm test` (`115/115` test files passed, `0` failed).
+
+## 2026-12-13 - Post-Merge Security Audit & Vulnerability Remediation (54-PR Delta `be23a1ee..1bee99ae`)
+
+- **Audit Scope & Methodology**:
+  - Conducted an evidence-based security audit across all 192 files modified in the 54-PR integration (`be23a1ee..1bee99ae`): auth/RBAC/IDOR seams, Express static/security guards, SSRF/AI providers/webhooks, DB/migrations, Python sidecar, Next.js frontend XSS/open-redirect surfaces, and GitHub Actions workflows.
+- **Confirmed & Remediated Vulnerabilities (Red -> Green TDD)**:
+  - **S01 (High) — Server-Side Prototype Pollution in Story Mode World Ledger (`backend/services/story-director.service.js`, PR `#89`)**:
+    - *Root Cause*: `normalizeFactionKey` allowed `__proto__`, `constructor`, and `prototype`, and `applyWorldLedgerUpdates` resolved `worldLedger.factions[fkey] || { ... }` on a plain object, allowing `/meanwhile __proto__` or crafted `[[STORY_STATE:{"offscreenDeltas":...}]]` payloads to mutate `Object.prototype` / `Object` process-wide.
+    - *Fix*: Added `FORBIDDEN_LEDGER_KEYS` + `isSafeLedgerKey()`, filtered unsafe keys in `normalizeFactionKey`, `pruneFactions`, `initWorldLedger`, `ensureWorldLedger`, `applyWorldLedgerUpdates`, `/meanwhile` fallback, `runTier1Pacing`, and `applyStoryTurnState`, and switched dynamic dictionary lookups to `Object.hasOwn(...)` + `isPlainObject(...)`. Added regression coverage in `tests/story-world-ledger.test.mjs`.
+  - **S02 (Low) — Admin Web Gatekeeper & `_shell` Guard Bypass for Next.js `.txt` RSC Payloads (`backend/app.js`, PR `#68`)**:
+    - *Root Cause*: `PROTECTED_ADMIN_WEB_PATH_RE` omitted `.txt` sibling Flight payloads (`/admin.txt`, `/response-lab.txt`) emitted by Next.js `output: 'export'`, and `#isInternalShellPath` omitted `_shell.txt` and trailing-dot path variants.
+    - *Fix*: Extended `PROTECTED_ADMIN_WEB_PATH_RE` to cover `.txt`, returned `403` JSON for unauthenticated `.txt` admin assets in `requireAdminWebAccess`, and normalized trailing dots/whitespace plus `_shell.txt` in `#isInternalShellPath`. Added regression coverage in `tests/static-export-serving.test.mjs`.
+- **Verification & Ledger Sync**:
+  - Updated `docs/audit-history.md` with **S01**, **S02**, and 10 verified-clean / dismissed hypotheses.
+  - Verified `npm run check` (`313/313` JS files, `313` modules / `874` edges, `0` new violations), `npm run lint` (`0` errors), `npm test` (`115/115` root test files passed), and `nextjs-frontend` (`76/76` unit tests, `next lint` `0` warnings/errors, `tsc --noEmit` `0` errors).
+
+## 2026-12-13 - 76-PR Audit & Selective Integration (#11–#101) onto origin/main (be23a1ee)
+
+- **Clean Integration Baseline**:
+  - Re-anchored cleanly from `origin/main` (`be23a1ee`) and retired the stale local `integrate/pr-review` branch without merging.
+- **54 Integrated PRs Across 7 Milestones**:
+  - **M1 Security & Access Control**: `#24`, `#26`, `#29`, `#30`, `#101`, `#100`, `#42`, `#50`
+  - **M2 DB, Persistence, Python Sidecar & Resilience**: `#41`, `#40`, `#33`, `#64`, `#65`, `#48`
+  - **M3 SQL & Algorithmic Perf Projections**: `#11`, `#13`, `#15`, `#16`, `#83`
+  - **M4 AI Gateway, Sampling, Cloud OSS, World Ledger & Eval**: `#38`, `#34`, `#35`, `#46`, `#85`, `#91`, `#94`, `#84`, `#86`, `#87`, `#89`, `#93`, `#90`, `#92`, `#95`, `#98`
+  - **M5 SEO, Static Export Routing & Caching**: `#20`, `#68`, `#71`, `#76`
+  - **M6 Frontend Architecture, Perf, Studio UX & A11y**: `#31`, `#43`, `#45`, `#49`, `#18`, `#54`, `#70`, `#72`, `#78`, `#80`, `#75`
+  - **M7 CI, Dev Ergonomics & Architecture Ratchet**: `#47`, `#52`, `#69`, `#44`
+- **22 Excluded PRs (Left Open on GitHub)**:
+  - Excluded `#22`, `#32`, `#36`, `#37`, `#39`, `#51`, `#53`, `#55`, `#56`, `#57`, `#58`, `#59`, `#60`, `#61`, `#62`, `#63`, `#67`, `#74`, `#79`, `#81`, `#88`, `#97` to preserve `scripts/render-postinstall.mjs`, Space Atlas visual parity and typography (`Cabinet Grotesk`, `Satoshi`, `JetBrains Mono`), Node 24 CI, Next 14.2.35 / React 18, and Google Search Console meta verification.
+- **Integration & Gate Fixups**:
+  - `nextjs-frontend/components/characters/character-card.tsx`: elevated the `canModify` Edit `<Link>` with `cai-card-action-elevated` above `.cai-card-primary-link::after` (`[F-01]` plus regression coverage in `nextjs-frontend/tests/unit/a11y-controls.test.mjs`).
+  - `tests/backend-error-resilience.test.mjs`: aligned `AIGateway.chatStream` caller abort assertion with `#85` `AIError(499, callerSignal.reason)` while verifying `originalError` `'Client disconnected'` and `fallbackCalled === false`.
+- **Verified Gate Results**:
+  - Root: `npm run check` (`313` JS files, `0` failed; `8` baselined legacy violations), `npm run lint` (`0` errors), `npm test` (`115/115` files passed).
+  - Frontend (`nextjs-frontend/`): `npm test` (`76/76` passed), `npm run lint` (`0` warnings/errors), `npm run typecheck` (`0` errors), `npm run build:app` (`22/22` static pages exported).
+  - Python `memory-service`: `py_compile` passed (`unittest` requires CI `flask numpy` venv).
+
+## 2026-12-13 - Google Search Console `/stories` Soft 404 Fix (`robots.txt` Catalog API Allowlist & `/api` `X-Robots-Tag`)
+
+- **Root Cause Diagnosis (`https://my-c-ai-universe.onrender.com/stories`)**:
+  - Live Google Search Console inspection confirmed `/` is already indexed (`URL nằm trên Google`), `/sitemap.xml` succeeded with 2 discovered pages (`/` and `/stories`), and Manual Actions / Security Issues / Removals are all clean, while `/stories` was rejected during live test as a **Soft 404 (`Lỗi 404 mềm`)**.
+  - `backend/routes/discovery.routes.js` emitted `Disallow: /api/` without exceptions. Because `/` and `/stories` are statically exported client pages (`output: 'export'`) that hydrate catalog content from `GET /api/characters` and `GET /api/stories`, Googlebot's renderer blocked both API fetches. On `/stories` (which has no static marketing hero copy), blocking `GET /api/stories` caused `StoryCatalog` to render `"Story directory temporarily unavailable."` and `"Could not load story worlds"` on HTTP `200`, triggering Google's Soft 404 classifier (and hiding all 11 live characters from Googlebot on `/`).
+- **Fixes Implemented (`backend/routes/discovery.routes.js`, `backend/app.js`, `nextjs-frontend/components/story/story-catalog.tsx`, `nextjs-frontend/components/characters/character-catalog.tsx`, `tests/static-export-serving.test.mjs`)**:
+  - Added RFC 9309 longest-path allow rules (`Allow: /api/characters`, `Allow: /api/stories`) ahead of `Disallow: /api/` in `buildRobotsTxt()` so crawlers can fetch public read-only catalog data while keeping all private/auth/chat/admin APIs disallowed.
+  - Added `X-Robots-Tag: noindex, nofollow` middleware on `/api` in `backend/app.js` so standalone JSON API URLs are never indexed directly in Google Search while remaining fetchable for HTML rendering.
+  - Removed the initial `160ms`/`180ms` fetch delay on empty-search initial page load in `StoryCatalog` and `CharacterCatalog` (preserving debounce when typing search queries).
+- **Verification**:
+  - Expanded `tests/static-export-serving.test.mjs` (Red -> Green TDD) to assert `Allow: /api/characters`, `Allow: /api/stories`, and `X-Robots-Tag: noindex, nofollow` on `/api/*`.
+  - Verified `npm run lint` (`0` errors), `node scripts/check-architecture.mjs` (`139` modules, `394` edges, `0` violations), `nextjs-frontend` `typecheck` (`0` errors) and unit tests (`58/58` passed), and full root `npm test` (`113/113` test files passed, `0` failed).
+
 ## 2026-12-09 - Pure-Black Rail Edge Gradients, rAF Smooth Rail Scrolling & OS-Reduced-Motion-Resilient Mode Transitions
 
 - **Pure-Black `<` / `>` Hover Edge Gradients (`nextjs-frontend/styles/orbit.css`)**:

@@ -1,11 +1,15 @@
 import React, { Suspense } from 'react';
 import type { Metadata } from 'next';
 import { StoryStudio } from '@/components/story/story-studio';
+import { buildPageMetadata } from '@/lib/seo';
 
 export const metadata: Metadata = {
-  title: 'Story Studio · My C.AI Universe',
-  description:
-    'Import a fandom/Wikipedia universe and alter canon events freely, or architect an original ensemble story world step by step.',
+  ...buildPageMetadata({
+    title: 'Create a Story World',
+    description:
+      'Build an interactive fandom or original story world with custom characters, settings, and branching story arcs.',
+    path: '/stories/create',
+  }),
   alternates: {
     canonical: '/stories/create',
   },

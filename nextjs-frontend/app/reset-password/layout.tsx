@@ -1,19 +1,16 @@
 import type { Metadata } from 'next';
+import { buildPageMetadata } from '@/lib/seo';
 
 export const metadata: Metadata = {
-  title: 'Reset Password · My C.AI Universe',
-  description: 'Request a password reset or choose a new password for your My C.AI Universe account.',
+  ...buildPageMetadata({
+    title: 'Reset Password',
+    description: 'Reset your My C.AI Universe account password.',
+    path: '/reset-password',
+    noIndex: true,
+  }),
   alternates: { canonical: '/reset-password' },
-  robots: {
-    index: false,
-    follow: false,
-  },
 };
 
-export default function ResetPasswordLayout({
-  children,
-}: {
-  children: React.ReactNode;
-}) {
+export default function ResetPasswordLayout({ children }: { children: React.ReactNode }) {
   return children;
 }

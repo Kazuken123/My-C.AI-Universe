@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { relationshipService } from '../backend/services/relationship.service.js';
+import { extractAndStripStateTag } from '../backend/core/llm-state-tags.js';
 import { generateCharacterPrompt, buildRecencyStageNote } from '../backend/ai/prompt/characterPrompt.js';
 import { Character } from '../backend/models/Character.js';
-import { ChatSession } from '../backend/models/ChatSession.js';
+import { ChatSession, textFingerprint } from '../backend/models/ChatSession.js';
 
 console.log('🧪 Running v2.6.0 Psychological Relationship & Closeness Engine Tests...\n');
 
@@ -44,7 +45,7 @@ assert.equal(newSession.relationshipStage, 'Crush / Infatuated', 'Session stage 
 console.log('✅ 1. Initial Relationship Seeding: Character config properly initializes new ChatSession state');
 
 // =========================================================================
-// Test 2: Lovers\' Quarrel Inertia (High Bond Protection)
+// Test 2: Lovers' Quarrel Inertia & Stage Hysteresis via evaluateAppraisal
 // =========================================================================
 const devotedSession = new ChatSession({
   id: 'sess_devoted',
@@ -56,49 +57,63 @@ const devotedSession = new ChatSession({
   relationshipMood: 'Warm'
 });
 
-const quarrelResult = relationshipService.evaluateTurn({
+const quarrelResult = relationshipService.evaluateAppraisal({
   userText: 'Why did you keep this from me?! You always make decisions without asking me!',
-  aiText: '*turns her face away, tears welling in her eyes* Because I was terrified of losing you, idiot! Why is that so hard for you to understand?!',
   session: devotedSession,
-  character
+  character,
+  appraisal: {
+    intent: 'lovers_quarrel',
+    userEffort: 'meaningful',
+    contextStakes: 'high_stakes',
+    affinityDelta: -2,
+    trustDelta: -1,
+    strainDelta: 15,
+    mood: 'Quarreling / Heated'
+  }
 });
 
 assert.ok(quarrelResult.affinity >= 78, `Affinity (${quarrelResult.affinity}) must retain emotional inertia and remain >= 78`);
 assert.ok(quarrelResult.strain > devotedSession.strain, `Strain (${quarrelResult.strain}) must increase during a heated dispute`);
-assert.ok(
-  quarrelResult.relationshipMood.includes('Quarreling') || quarrelResult.relationshipMood.includes('Hurt'),
-  `Immediate mood (${quarrelResult.relationshipMood}) must reflect tension`
-);
+assert.equal(quarrelResult.relationshipMood, 'Quarreling / Heated', 'Immediate mood must reflect appraisal tension');
 assert.equal(quarrelResult.relationshipStage, 'Deep Love / Devoted', 'Relationship stage must NOT immediately drop during an isolated couple quarrel');
-console.log('✅ 2. Lovers\' Quarrel Inertia: High affinity protected by inertia while strain accumulates');
+console.log('✅ 2. Lovers\' Quarrel Inertia: High affinity protected by stage hysteresis while strain accumulates');
 
 // =========================================================================
-// Test 3: Chronic Toxicity & Breaking Point (Dam Breaks)
+// Test 3: Chronic Toxicity & Breaking Point (Strain >= 85 Breaches Hysteresis)
 // =========================================================================
 const strainedSession = new ChatSession({
   id: 'sess_strained',
   characterId: character.id,
   affinity: 60,
   trust: 50,
-  strain: 68, // Above breaking threshold of 65
+  strain: 68,
   relationshipStage: 'Crush / Infatuated',
   relationshipMood: 'Hurt / Heartbroken'
 });
 
-const toxicTurnResult = relationshipService.evaluateTurn({
+const toxicTurnResult = relationshipService.evaluateAppraisal({
   userText: 'You are completely pathetic, worthless, and I regret ever caring about you.',
-  aiText: '*drops her gaze, trembling as her voice goes hollow* Fine. If that is what you truly think... we are done.',
   session: strainedSession,
-  character
+  character,
+  appraisal: {
+    intent: 'hostile_or_betrayal',
+    userEffort: 'meaningful',
+    contextStakes: 'high_stakes',
+    affinityDelta: -10,
+    trustDelta: -8,
+    strainDelta: 20,
+    mood: 'Hurt / Heartbroken'
+  }
 });
 
-assert.ok(toxicTurnResult.affinity < strainedSession.affinity, 'Affinity must suffer structural penalty past strain >= 65');
+assert.ok(toxicTurnResult.affinity < strainedSession.affinity, 'Affinity must drop under hostile appraisal');
 assert.ok(toxicTurnResult.trust < strainedSession.trust, 'Trust must break down significantly');
-assert.ok(toxicTurnResult.strain >= 70, 'Strain continues to stay critically high');
-console.log('✅ 3. Breaking Point Dynamics: Chronic toxicity with strain >= 65 breaches emotional dam');
+assert.ok(toxicTurnResult.strain >= 85, 'Strain reaches critical breaking threshold (>= 85)');
+assert.equal(toxicTurnResult.relationshipStage, 'Close Friend / Confidant', 'Extreme strain >= 85 breaches Crush hysteresis and demotes stage');
+console.log('✅ 3. Breaking Point Dynamics: Chronic toxicity with strain >= 85 breaches stage hysteresis');
 
 // =========================================================================
-// Test 4: Sincere Apology & Relationship Repair
+// Test 4: Sincere Apology & Repair Clamping (Repair Restores Safety, Not Romance)
 // =========================================================================
 const postFightSession = new ChatSession({
   id: 'sess_post_fight',
@@ -110,20 +125,26 @@ const postFightSession = new ChatSession({
   relationshipMood: 'Quarreling / Heated'
 });
 
-const apologyResult = relationshipService.evaluateTurn({
+const apologyResult = relationshipService.evaluateAppraisal({
   userText: 'I am so sorry, Kana. I was angry and I spoke carelessly. I never meant to hurt you.',
-  aiText: '*looks down, wiping her eyes before letting out a soft, shaky breath* You really are an idiot... But thank you for apologizing. Just do not do that again.',
   session: postFightSession,
-  character
+  character,
+  appraisal: {
+    intent: 'rupture_repair',
+    userEffort: 'meaningful',
+    contextStakes: 'high_stakes',
+    affinityDelta: 4,
+    trustDelta: 4,
+    strainDelta: -25,
+    mood: 'Tender / Reconciled'
+  }
 });
 
 assert.ok(apologyResult.strain < postFightSession.strain, `Strain (${apologyResult.strain}) must decrease after sincere apology`);
-assert.ok(apologyResult.affinity >= postFightSession.affinity, 'Affinity should recover or slightly strengthen from repair');
-assert.ok(
-  apologyResult.relationshipMood === 'Tender / Reconciled' || apologyResult.relationshipMood === 'Softening / Reconciling' || apologyResult.relationshipMood === 'Warm',
-  `Mood (${apologyResult.relationshipMood}) should reflect post-conflict reconciliation`
-);
-console.log('✅ 4. Apology & Repair: Sincere reconciliation discharges conflict strain with Catharsis bonus');
+assert.ok(apologyResult.trust > postFightSession.trust, 'Trust must recover after sincere repair');
+assert.equal(apologyResult.affinity, postFightSession.affinity, 'rupture_repair clamps positive affinity delta to 0 so conflict cannot farm romance');
+assert.equal(apologyResult.relationshipMood, 'Tender / Reconciled', 'Mood reflects post-conflict reconciliation');
+console.log('✅ 4. Apology & Repair Clamping: Sincere reconciliation discharges strain and restores trust without inflating affinity');
 
 // =========================================================================
 // Test 5: Dynamic Character Prompt Relationship Block Injection
@@ -168,9 +189,8 @@ assert.equal(nemesisStage, 'Hatred / Nemesis', 'Affinity -85 maps to Hatred / Ne
 console.log('✅ 6. Persona Adaptation & Stage Resolution: Stages correctly adapt to affinity and traits');
 
 // =========================================================================
-// Test 7: Negation-Aware Signal Detection (Anti-False-Positive Guard)
+// Test 7: Cold Rejection vs. Supportive Reassurance via evaluateAppraisal
 // =========================================================================
-// Case 7a: Cold rejection with negation ("don't love you") must NOT trigger isAffectionate
 const devotedPair = new ChatSession({
   id: 'sess_pair',
   characterId: character.id,
@@ -181,18 +201,26 @@ const devotedPair = new ChatSession({
   relationshipMood: 'Warm'
 });
 
-const rejectionResult = relationshipService.evaluateTurn({
+const rejectionResult = relationshipService.evaluateAppraisal({
   userText: "I don't love you anymore. We are done.",
-  aiText: '*freezes in place, staring at you in utter disbelief as her breath catches* What... what did you just say?',
   session: devotedPair,
-  character
+  character,
+  appraisal: {
+    intent: 'hostile_or_betrayal',
+    userEffort: 'meaningful',
+    contextStakes: 'high_stakes',
+    affinityDelta: -5,
+    trustDelta: -6,
+    strainDelta: 20,
+    mood: 'Hurt / Heartbroken'
+  }
 });
 
 assert.ok(rejectionResult.affinity < devotedPair.affinity, 'Affinity must decrease on cold rejection');
-assert.equal(rejectionResult.relationshipMood, 'Hurt / Heartbroken', 'Cold rejection must produce Hurt / Heartbroken mood, not Warm');
+assert.equal(rejectionResult.relationshipMood, 'Hurt / Heartbroken', 'Cold rejection must produce Hurt / Heartbroken mood');
 assert.ok(rejectionResult.strain > devotedPair.strain, 'Cold rejection must increase conflict strain');
+assert.equal(rejectionResult.relationshipStage, 'Deep Love / Devoted', 'Stage hysteresis holds Deep Love at affinity 70 when strain < 85');
 
-// Case 7b: Reassurance ("You are not worthless") must NOT trigger isToxicOrCruel
 const insecureSession = new ChatSession({
   id: 'sess_insecure',
   characterId: character.id,
@@ -203,21 +231,29 @@ const insecureSession = new ChatSession({
   relationshipMood: 'Guarded'
 });
 
-const reassuranceResult = relationshipService.evaluateTurn({
+const reassuranceResult = relationshipService.evaluateAppraisal({
   userText: "You are not worthless, Kana. Don't blame yourself for what happened.",
-  aiText: '*blinks back tears and looks away, her shoulders relaxing slightly* You... you really mean that?',
   session: insecureSession,
-  character
+  character,
+  appraisal: {
+    intent: 'affection_or_support',
+    userEffort: 'meaningful',
+    contextStakes: 'shared_moment',
+    affinityDelta: 2,
+    trustDelta: 3,
+    strainDelta: -10,
+    mood: 'Warm'
+  }
 });
 
 assert.ok(reassuranceResult.strain < insecureSession.strain, 'Reassurance must decrease strain');
 assert.ok(reassuranceResult.trust > insecureSession.trust, 'Reassurance must increase trust');
 assert.ok(reassuranceResult.affinity >= insecureSession.affinity, 'Reassurance must not penalize affinity');
 assert.equal(reassuranceResult.relationshipMood, 'Warm', 'Reassurance should bring Warm mood');
-console.log('✅ 7. Negation Guard: Negated affection and negated toxicity correctly distinguished');
+console.log('✅ 7. Appraisal Polarity: Cold rejection and supportive reassurance produce distinct scoring outcomes');
 
 // =========================================================================
-// Test 8: Bidirectional Negative Inertia (Nemesis Suspicion)
+// Test 8: Negative Inertia & Repeated-Action Anti-Farming Guard
 // =========================================================================
 const nemesisSession = new ChatSession({
   id: 'sess_nemesis',
@@ -229,20 +265,56 @@ const nemesisSession = new ChatSession({
   relationshipMood: 'Hostile / Bitter'
 });
 
-const sweetWordsToNemesisResult = relationshipService.evaluateTurn({
+const sweetWordsToNemesisResult = relationshipService.evaluateAppraisal({
   userText: 'I love you so much, please forgive me!',
-  aiText: '*narrows her eyes with deep skepticism and grips her weapon tighter* What sick game are you playing now?',
   session: nemesisSession,
-  character
+  character,
+  appraisal: {
+    intent: 'affection_or_support',
+    userEffort: 'low',
+    contextStakes: 'mundane',
+    affinityDelta: 2,
+    trustDelta: 1,
+    strainDelta: -4,
+    mood: 'Suspicious / Guarded'
+  }
 });
 
-assert.equal(sweetWordsToNemesisResult.relationshipMood, 'Suspicious / Guarded', 'Nemesis must react with Suspicious / Guarded to sudden flattery');
+assert.equal(sweetWordsToNemesisResult.relationshipMood, 'Suspicious / Guarded', 'Nemesis reacts with Suspicious / Guarded mood');
 assert.ok(sweetWordsToNemesisResult.affinity <= -80, 'Affinity must not jump dramatically from a single turn');
 assert.equal(sweetWordsToNemesisResult.relationshipStage, 'Hatred / Nemesis', 'Stage must remain Hatred / Nemesis');
-console.log('✅ 8. Negative Inertia: Enemies remain guarded against sudden flattery');
+
+const repeatedText = 'You are amazing and I brought you warm tea today.';
+const repeatedSession = new ChatSession({
+  id: 'sess_repeated',
+  characterId: character.id,
+  affinity: 40,
+  trust: 40,
+  strain: 0,
+  relationshipStage: 'Close Friend / Confidant',
+  relationshipMood: 'Warm',
+  narrativeState: { recentActions: [textFingerprint(repeatedText)] }
+});
+const repeatedResult = relationshipService.evaluateAppraisal({
+  userText: repeatedText,
+  session: repeatedSession,
+  character,
+  appraisal: {
+    intent: 'affection_or_support',
+    userEffort: 'meaningful',
+    contextStakes: 'shared_moment',
+    affinityDelta: 3,
+    trustDelta: 3,
+    strainDelta: -2,
+    mood: 'Warm'
+  }
+});
+assert.equal(repeatedResult.affinity, 40, 'Repeated action fingerprint must block positive affinity farming');
+assert.equal(repeatedResult.trust, 40, 'Repeated action fingerprint must block positive trust farming');
+console.log('✅ 8. Negative Inertia & Anti-Farming: Nemesis stays guarded and repeated actions cannot farm closeness');
 
 // =========================================================================
-// Test 9: AI-Driven Reaction on Neutral & Continuation Turns
+// Test 9: Null Appraisal Guard & Vulnerable Persona Fear/Warmth Transitions
 // =========================================================================
 const neutralSession = new ChatSession({
   id: 'sess_neutral',
@@ -254,29 +326,56 @@ const neutralSession = new ChatSession({
   relationshipMood: 'Calm'
 });
 
-const fearReactionResult = relationshipService.evaluateTurn({
+const missingAppraisalResult = relationshipService.evaluateAppraisal({
+  userText: 'Hello there.',
+  session: neutralSession,
+  character,
+  appraisal: null
+});
+assert.equal(missingAppraisalResult.affinity, 10, 'Missing appraisal preserves affinity');
+assert.equal(missingAppraisalResult.trust, 10, 'Missing appraisal preserves trust');
+assert.equal(missingAppraisalResult.strain, 10, 'Missing appraisal preserves strain');
+assert.equal(missingAppraisalResult.relationshipMood, 'Calm', 'Missing appraisal preserves mood');
+
+const fearReactionResult = relationshipService.evaluateAppraisal({
   userText: '*steps forward in the dark hallway silently without speaking*',
-  aiText: '*steps back in terror, trembling violently as her voice shaking calls out into the shadows* Who is there?!',
   session: neutralSession,
-  character
+  character,
+  appraisal: {
+    intent: 'hostile_or_betrayal',
+    userEffort: 'low',
+    contextStakes: 'shared_moment',
+    affinityDelta: 0,
+    trustDelta: -4,
+    strainDelta: 12,
+    mood: 'Afraid'
+  }
 });
 
-assert.equal(fearReactionResult.relationshipMood, 'Afraid', 'AI expressing terror must shift mood to Afraid');
-assert.ok(fearReactionResult.strain > neutralSession.strain, 'Terror reaction increases strain');
+assert.equal(fearReactionResult.relationshipMood, 'Afraid', 'Fearful appraisal shifts mood to Afraid');
+assert.ok(fearReactionResult.strain > neutralSession.strain, 'Fearful appraisal increases strain');
 
-const warmthReactionResult = relationshipService.evaluateTurn({
+const warmthReactionResult = relationshipService.evaluateAppraisal({
   userText: '*hands her a hot can of coffee from the vending machine*',
-  aiText: '*smiles warmly as she takes the can, her eyes soften* Thank you... this helps a lot.',
   session: neutralSession,
-  character
+  character,
+  appraisal: {
+    intent: 'affection_or_support',
+    userEffort: 'meaningful',
+    contextStakes: 'shared_moment',
+    affinityDelta: 2,
+    trustDelta: 2,
+    strainDelta: -6,
+    mood: 'Warm'
+  }
 });
 
-assert.equal(warmthReactionResult.relationshipMood, 'Warm', 'AI expressing gentle warmth shifts mood to Warm');
-assert.ok(warmthReactionResult.strain <= neutralSession.strain, 'Warmth cools down or maintains low strain');
-console.log('✅ 9. AI-Driven Subtle Reactions: Emotional weather responds accurately to AI body language');
+assert.equal(warmthReactionResult.relationshipMood, 'Warm', 'Warm appraisal shifts mood to Warm');
+assert.ok(warmthReactionResult.strain <= neutralSession.strain, 'Warm appraisal cools down strain');
+console.log('✅ 9. Null Appraisal & Mood Transitions: Missing appraisal is a no-op and fear/warmth appraisals apply cleanly');
 
 // =========================================================================
-// Test 10: Friendly Sparring & Combat Training (Camaraderie vs Malice)
+// Test 10: Friendly Sparring & Combat Training via evaluateAppraisal
 // =========================================================================
 const comradeSession = new ChatSession({
   id: 'sess_spar',
@@ -288,19 +387,27 @@ const comradeSession = new ChatSession({
   relationshipMood: 'Warm'
 });
 
-const sparResult = relationshipService.evaluateTurn({
+const sparResult = relationshipService.evaluateAppraisal({
   userText: "Don't hold back! I'm going to crush you in this sparring match!",
-  aiText: '*glares fiercely, clenching fists and lunging forward with a grin* You will regret saying that! Come at me!',
   session: comradeSession,
-  character
+  character,
+  appraisal: {
+    intent: 'spar_or_play',
+    userEffort: 'meaningful',
+    contextStakes: 'shared_moment',
+    affinityDelta: 2,
+    trustDelta: 3,
+    strainDelta: -6,
+    mood: 'Playful / Competitive'
+  }
 });
 
 assert.ok(sparResult.affinity >= comradeSession.affinity, 'Friendly sparring must not penalize affinity');
-assert.ok(sparResult.trust >= comradeSession.trust, 'Sparring builds mutual trust and respect');
-assert.ok(sparResult.strain <= comradeSession.strain, 'Sparring must not accumulate negative strain');
+assert.ok(sparResult.trust > comradeSession.trust, 'Sparring builds mutual trust and respect');
+assert.ok(sparResult.strain < comradeSession.strain, 'Sparring cools down strain');
 assert.equal(sparResult.relationshipMood, 'Playful / Competitive', 'Sparring shifts mood to Playful / Competitive');
 assert.equal(sparResult.relationshipStage, 'Close Friend / Confidant', 'Comrades remain Close Friends during training');
-console.log('✅ 10. Sparring & Combat Training: Combat simulation builds camaraderie and trust without triggering malice');
+console.log('✅ 10. Sparring & Combat Training: spar_or_play builds trust and camaraderie without hostility');
 
 // =========================================================================
 // Test 11: Stage Hysteresis (Anti-Demotion Buffer for Lovers)
@@ -329,7 +436,7 @@ assert.equal(postQuarrelState, 'Deep Love / Devoted', 'Stage Hysteresis must pro
 console.log('✅ 11. Stage Hysteresis: Established Lovers maintain Deep Love stage even when affinity dips during quarrels');
 
 // =========================================================================
-// Test 12: Rupture-and-Repair Catharsis (Make-up Bonus)
+// Test 12: Rupture-and-Repair Clamping (High-Strain Repair Restores Trust Only)
 // =========================================================================
 const severeRuptureSession = new ChatSession({
   id: 'sess_rupture',
@@ -341,19 +448,26 @@ const severeRuptureSession = new ChatSession({
   relationshipMood: 'Hurt / Heartbroken'
 });
 
-const catharsisResult = relationshipService.evaluateTurn({
+const repairResult = relationshipService.evaluateAppraisal({
   userText: 'Kana, I am truly sorry. I was wrong, and I hate seeing you hurt like this. Please forgive me.',
-  aiText: '*tears spill over as she buries her face in your shoulder, trembling* You idiot... you complete idiot... don\'t ever do that again...',
   session: severeRuptureSession,
   character,
-  llmState: { intent: 'rupture_repair' }
+  appraisal: {
+    intent: 'rupture_repair',
+    userEffort: 'milestone',
+    contextStakes: 'high_stakes',
+    affinityDelta: 5,
+    trustDelta: 5,
+    strainDelta: -30,
+    mood: 'Tender / Reconciled'
+  }
 });
 
-assert.ok(catharsisResult.strain < 25, 'High strain must be substantially discharged after sincere repair');
-assert.ok(catharsisResult.trust >= severeRuptureSession.trust + 5, 'Catharsis must award bonus trust exceeding baseline');
-assert.ok(catharsisResult.affinity >= severeRuptureSession.affinity + 4, 'Catharsis must award bonus affinity breakthrough');
-assert.equal(catharsisResult.relationshipMood, 'Tender / Reconciled', 'Post-conflict reconciliation sets mood to Tender / Reconciled');
-console.log('✅ 12. Rupture-and-Repair Catharsis: Making up after high strain generates emotional breakthrough and Tender mood');
+assert.ok(repairResult.strain < 25, 'High strain must be substantially discharged after sincere repair');
+assert.ok(repairResult.trust >= severeRuptureSession.trust + 5, 'Repair restores trust and clamps within bounded trust gain');
+assert.equal(repairResult.affinity, severeRuptureSession.affinity, 'rupture_repair must clamp positive affinity delta to 0');
+assert.equal(repairResult.relationshipMood, 'Tender / Reconciled', 'Post-conflict reconciliation sets mood to Tender / Reconciled');
+console.log('✅ 12. Rupture-and-Repair Clamping: Making up after high strain restores safety and trust without affinity inflation');
 
 // =========================================================================
 // Test 13: Hidden REL_STATE Extraction and Text Stripping
@@ -364,7 +478,7 @@ Kana Arima: "I-It's not like I waited for you or anything, idiot..."
 
 [[REL_STATE: {"intent": "affection_or_support", "affinityDelta": 2, "trustDelta": 3, "strainDelta": -5, "mood": "Flustered"}]]`;
 
-const { cleanText, llmState } = relationshipService.extractAndStripStateTag(rawModelOutput);
+const { cleanText, llmState } = extractAndStripStateTag(rawModelOutput);
 assert.ok(!cleanText.includes('[[REL_STATE'), 'Clean text must have [[REL_STATE tag completely stripped');
 assert.ok(cleanText.includes('Kana Arima: "I-It\'s not like I waited for you'), 'Clean text retains complete roleplay content');
 assert.equal(llmState.intent, 'affection_or_support', 'Extracted intent matches parsed JSON');

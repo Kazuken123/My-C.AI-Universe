@@ -74,15 +74,30 @@ jobs:
         if: needs.changes.outputs.frontend == 'true'
         working-directory: nextjs-frontend
         run: npm ci
+      - name: Cache Next.js build output
+        if: needs.changes.outputs.frontend == 'true'
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: nextjs-frontend/.next/cache
+          key: ${{ runner.os }}-nextjs-node${{ inputs.node_version || '24' }}-${{ hashFiles('nextjs-frontend/package-lock.json') }}-${{ hashFiles('nextjs-frontend/app/**', 'nextjs-frontend/components/**', 'nextjs-frontend/context/**', 'nextjs-frontend/hooks/**', 'nextjs-frontend/lib/**', 'nextjs-frontend/styles/**', 'nextjs-frontend/types/**', 'nextjs-frontend/next.config.mjs', 'nextjs-frontend/tailwind.config.ts', 'nextjs-frontend/postcss.config.mjs', 'nextjs-frontend/tsconfig.json', 'shared/**') }}
+          restore-keys: |
+            ${{ runner.os }}-nextjs-node${{ inputs.node_version || '24' }}-${{ hashFiles('nextjs-frontend/package-lock.json') }}-
+            ${{ runner.os }}-nextjs-node${{ inputs.node_version || '24' }}-
       - name: Check JavaScript syntax and architecture boundaries
         if: needs.changes.outputs.backend == 'true'
         run: npm run check
-      - name: Lint backend, shared, scripts, and gemini-relay
+      - name: Lint JavaScript packages and tests
         if: needs.changes.outputs.backend == 'true'
         run: npm run lint
-      - name: Check optional Python memory-service syntax
+      - name: Check Python syntax
         if: needs.changes.outputs.memory_service == 'true'
-        run: python3 -c "import ast, pathlib; ast.parse(pathlib.Path('memory-service/memory_service.py').read_text(encoding='utf-8'))"
+        run: python3 -c "import ast, pathlib; [ast.parse(pathlib.Path(p).read_text(encoding='utf-8')) for p in ['memory-service/memory_service.py', 'cloud_training/kaggle_unsloth_gemma4.py', 'cloud_training/modal_gemma4_server.py']]"
+      - name: Run Python memory-service unit tests
+        if: needs.changes.outputs.memory_service == 'true'
+        run: |
+          python3 -m venv "${{ runner.temp }}/memory-service-venv"
+          "${{ runner.temp }}/memory-service-venv/bin/python" -m pip install --no-cache-dir flask numpy
+          "${{ runner.temp }}/memory-service-venv/bin/python" -m unittest discover -s memory-service/tests -v
       - name: Check gemini-relay syntax and vercel.json
         if: needs.changes.outputs.relay == 'true'
         run: npm --prefix gemini-relay run check
@@ -120,12 +135,16 @@ jobs:
       - name: Build static app export (mobile and desktop)
         if: needs.changes.outputs.frontend == 'true'
         working-directory: nextjs-frontend
+        env:
+          SKIP_NEXT_BUILD_CHECKS: '1'
         run: |
           npm run build:app
           rm -rf out
       - name: Build production frontend
         if: needs.changes.outputs.frontend == 'true'
         working-directory: nextjs-frontend
+        env:
+          SKIP_NEXT_BUILD_CHECKS: '1'
         run: npm run build
 
   deploy:
