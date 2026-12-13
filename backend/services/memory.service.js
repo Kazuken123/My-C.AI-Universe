@@ -41,41 +41,117 @@ export class SemanticMemoryService {
   }
 
   /**
-   * Compute cosine similarity + partial stem overlap between two strings
+   * Precompute query token frequencies, norm, and strict-prefix weights once per query
    */
-  computeSimilarity(query, memoryText) {
+  prepareQuery(query) {
     const qTokens = this.tokenize(query);
-    const mTokens = this.tokenize(memoryText);
-    if (qTokens.length === 0 || mTokens.length === 0) return 0.1;
+    if (qTokens.length === 0) {
+      return {
+        empty: true,
+        qFreq: null,
+        qNormSqrt: 0,
+        maxTermLength: 0,
+        strictPrefixWeights: null,
+        qFirstChars: null,
+        qTermLengths: null
+      };
+    }
 
     const qFreq = new Map();
-    const mFreq = new Map();
     for (const t of qTokens) qFreq.set(t, (qFreq.get(t) || 0) + 1);
-    for (const t of mTokens) mFreq.set(t, (mFreq.get(t) || 0) + 1);
 
-    let dotProduct = 0;
     let qNorm = 0;
-    let mNorm = 0;
+    let maxTermLength = 0;
+    const strictPrefixWeights = new Map();
+    const qFirstChars = new Set();
+    const lengthSet = new Set();
 
     for (const [term, count] of qFreq.entries()) {
       qNorm += count * count;
-      if (mFreq.has(term)) {
-        dotProduct += count * mFreq.get(term);
-      } else {
-        for (const [mTerm, mCount] of mFreq.entries()) {
-          if (mTerm.startsWith(term) || term.startsWith(mTerm)) {
-            dotProduct += 0.6 * count * mCount;
+      const len = term.length;
+      if (len > maxTermLength) maxTermLength = len;
+      qFirstChars.add(term.charCodeAt(0));
+      lengthSet.add(len);
+      for (let i = 1; i < len; i++) {
+        const prefix = term.slice(0, i);
+        strictPrefixWeights.set(prefix, (strictPrefixWeights.get(prefix) || 0) + count);
+      }
+    }
+
+    const qTermLengths = [...lengthSet].sort((a, b) => a - b);
+
+    return {
+      empty: false,
+      qFreq,
+      qNormSqrt: Math.sqrt(qNorm),
+      maxTermLength,
+      strictPrefixWeights,
+      qFirstChars,
+      qTermLengths
+    };
+  }
+
+  /**
+   * Compute cosine similarity + partial stem overlap against a prepared query in one pass over memory terms
+   */
+  computeSimilarityPrepared(preparedQuery, memoryText) {
+    if (!preparedQuery || preparedQuery.empty) return 0.1;
+
+    const mTokens = this.tokenize(memoryText);
+    if (mTokens.length === 0) return 0.1;
+
+    const mFreq = new Map();
+    for (const t of mTokens) mFreq.set(t, (mFreq.get(t) || 0) + 1);
+
+    const { qFreq, qNormSqrt, strictPrefixWeights, qFirstChars, qTermLengths } = preparedQuery;
+
+    let exactSum = 0;
+    let prefixSum = 0;
+    let mNorm = 0;
+
+    for (const [mTerm, mCount] of mFreq.entries()) {
+      mNorm += mCount * mCount;
+
+      if (!qFirstChars.has(mTerm.charCodeAt(0))) continue;
+
+      const qExact = qFreq.get(mTerm);
+      if (qExact !== undefined) {
+        exactSum += qExact * mCount;
+        // Cancel strict-prefix weights contributed by this exact-matched query term
+        for (let len = 1; len < mTerm.length; len++) {
+          const prefixMCount = mFreq.get(mTerm.slice(0, len));
+          if (prefixMCount !== undefined) {
+            prefixSum -= qExact * prefixMCount;
           }
+        }
+      }
+
+      const qSuperWeight = strictPrefixWeights.get(mTerm);
+      if (qSuperWeight !== undefined) {
+        prefixSum += qSuperWeight * mCount;
+      }
+
+      for (let i = 0; i < qTermLengths.length; i++) {
+        const len = qTermLengths[i];
+        if (len >= mTerm.length) break;
+        const prefix = mTerm.slice(0, len);
+        const qPrefixCount = qFreq.get(prefix);
+        if (qPrefixCount !== undefined && !mFreq.has(prefix)) {
+          prefixSum += qPrefixCount * mCount;
         }
       }
     }
 
-    for (const count of mFreq.values()) {
-      mNorm += count * count;
-    }
-
-    const denom = Math.sqrt(qNorm) * Math.sqrt(mNorm);
+    const denom = qNormSqrt * Math.sqrt(mNorm);
+    const dotProduct = exactSum + 0.6 * prefixSum;
     return denom > 0 ? Math.min(1, dotProduct / denom) : 0;
+  }
+
+  /**
+   * Compute cosine similarity + partial stem overlap between two strings
+   */
+  computeSimilarity(query, memoryText) {
+    return this.computeSimilarityPrepared(this.prepareQuery(query), memoryText);
   }
 
   /**
@@ -99,10 +175,12 @@ export class SemanticMemoryService {
 
     // Deduplicate ONLY within the same session (or global canon scope when sessionId is null)
     const scopedMemories = await this.repository.findForContext(characterId, sessionId);
+    const cleanLower = cleanContent.toLowerCase();
+    const preparedQuery = this.prepareQuery(cleanContent);
     const isDuplicate = scopedMemories.some(
       m => ((m.sessionId || null) === (sessionId || null)) && (
-        m.content.toLowerCase() === cleanContent.toLowerCase() ||
-        this.computeSimilarity(cleanContent, m.content) > 0.85
+        m.content.toLowerCase() === cleanLower ||
+        this.computeSimilarityPrepared(preparedQuery, m.content) > 0.85
       )
     );
     if (isDuplicate) return null;
@@ -164,8 +242,9 @@ export class SemanticMemoryService {
 
     if (charMemories.length === 0) return [];
 
+    const preparedQuery = this.prepareQuery(query);
     const scored = charMemories.map((mem, idx) => {
-      const sim = this.computeSimilarity(query, mem.content);
+      const sim = this.computeSimilarityPrepared(preparedQuery, mem.content);
       const recencyBoost = ((idx + 1) / charMemories.length) * 0.12;
       const json = mem.toJSON();
       json.similarity = Number((sim + recencyBoost).toFixed(3));
