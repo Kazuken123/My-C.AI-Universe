@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { config } from '../../config/index.js';
 import { enforceProviderAccess } from '../../ai/index.js';
 import { normalizeReasoningLevel } from '../../ai/providers/colabGlm.js';
@@ -8,6 +9,48 @@ import { withSpan, OpenInferenceSpanKind, SemanticConventions } from '../../core
 import { createStreamSanitizer } from '../relationship.service.js';
 import { ChatSession, ChatMessage, snapshot } from '../../models/ChatSession.js';
 import { resolveActivePersona } from './turn-context.js';
+
+const VALID_STORY_MEMORY_KINDS = new Set(['event', 'fact', 'npc_update', 'divergence']);
+
+function normalizeTurnStoryMemories(memories = [], { storyId, sessionId, createdAt } = {}) {
+  if (!Array.isArray(memories) || memories.length === 0) return [];
+  const stamp = createdAt || new Date().toISOString();
+  const normalized = [];
+  for (const mem of memories) {
+    if (!mem || typeof mem !== 'object') continue;
+    const content = String(mem.content || '').trim();
+    if (!content) continue;
+    const kind = VALID_STORY_MEMORY_KINDS.has(mem.kind) ? mem.kind : 'event';
+    normalized.push({
+      id: mem.id || `smem_${Date.now()}_${crypto.randomBytes(4).toString('hex')}`,
+      storyId: mem.storyId || storyId || null,
+      sessionId: mem.sessionId || sessionId || null,
+      kind,
+      content,
+      createdAt: mem.createdAt || stamp
+    });
+  }
+  return normalized;
+}
+
+function filterOutTurnMemories(storyMemories = [], turnVariants = []) {
+  if (!Array.isArray(storyMemories) || storyMemories.length === 0) return [];
+  const excludedIds = new Set();
+  const excludedPairs = new Set();
+  for (const variant of (Array.isArray(turnVariants) ? turnVariants : [])) {
+    for (const mem of (Array.isArray(variant?.storyMemories) ? variant.storyMemories : [])) {
+      if (mem?.id) excludedIds.add(String(mem.id));
+      if (mem?.content) excludedPairs.add(`${mem.kind || 'event'}::${String(mem.content).trim()}`);
+    }
+  }
+  if (excludedIds.size === 0 && excludedPairs.size === 0) return storyMemories;
+  return storyMemories.filter(m => {
+    if (!m) return false;
+    if (m.id && excludedIds.has(String(m.id))) return false;
+    const pair = `${m.kind || 'event'}::${String(m.content || '').trim()}`;
+    return !excludedPairs.has(pair);
+  });
+}
 
 /**
  * Execute an interactive multi-cast Story Mode turn (including regenerate, slash commands, and auto-play).
@@ -124,12 +167,19 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
       narrativeState: { story: initialStoryState }
     });
 
+    const openingMetadata = { speakers: [], directorBeat: null };
     const openingMsg = session.addMessage(new ChatMessage({
       sessionId: session.id,
       role: 'model',
       content: openingText,
       position: 0,
-      metadata: { speakers: [], directorBeat: null }
+      metadata: openingMetadata,
+      variants: [{
+        text: openingText,
+        metadata: openingMetadata,
+        storyState: structuredClone(initialStoryState),
+        storyMemories: []
+      }]
     }));
 
     initialEvent = {
@@ -212,46 +262,177 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
       : (targetModelMsg.variants ? targetModelMsg.variants.map(v => v.text) : (previousResponse ? [previousResponse] : []));
     const existingVariants = rawVariants.filter(t => t && typeof t === 'string').slice(-3);
 
-    const currentStoryState = session.narrativeState?.story || pipeline.storyDirector.initStoryState(story, session.storyConfig);
+    const preTurnLookup = typeof pipeline.sessionsRepo.findStateAtPosition === 'function'
+      ? await pipeline.sessionsRepo.findStateAtPosition(session.id, targetModelIdx - 1)
+      : null;
+    const hasPreTurnSnapshot = Boolean(
+      preTurnLookup?.state?.narrativeState?.story &&
+      typeof preTurnLookup.state.narrativeState.story === 'object'
+    );
+    const preTurnStory = hasPreTurnSnapshot
+      ? structuredClone(preTurnLookup.state.narrativeState.story)
+      : (session.narrativeState?.story
+          ? structuredClone(session.narrativeState.story)
+          : pipeline.storyDirector.initStoryState(story, session.storyConfig));
+    const beforeState = hasPreTurnSnapshot ? structuredClone(preTurnLookup.state) : snapshot(session);
+
+    const slashCommand = (!isAutoOrigin && typeof pipeline.storyDirector.parseStoryCommand === 'function')
+      ? pipeline.storyDirector.parseStoryCommand(promptInput)
+      : null;
+    const isEmptyRecap = Boolean(slashCommand?.command === 'recap' && !slashCommand.args);
+
+    let postBeatState = preTurnStory;
+    let directorBeat = null;
+    let deterministicRecap = null;
+    if (typeof pipeline.storyDirector.evaluateStoryBeat === 'function') {
+      const beatRes = await pipeline.storyDirector.evaluateStoryBeat({
+        story,
+        session,
+        storyState: preTurnStory,
+        userText: isAutoOrigin ? '' : promptInput,
+        recentHistory: historyBeforeTarget,
+        slashCommand,
+        autoPlay: isAutoOrigin,
+        provider: resolvedProvider,
+        storySummary: ''
+      });
+      postBeatState = beatRes.storyState;
+      directorBeat = beatRes.directorBeat;
+      deterministicRecap = beatRes.deterministicRecap;
+    }
+
+    const slashWithDirective = slashCommand
+      ? { ...slashCommand, directive: directorBeat?.directorDirective || slashCommand.args || slashCommand.command }
+      : null;
+
+    const preTurnStoryMemories = filterOutTurnMemories(storyMemories, targetModelMsg.variants);
+    let triggeredLoreIds = [];
     const regenAiOptions = {
       mode: 'story',
       storyMode: true,
       story,
       session,
-      storyState: currentStoryState,
+      storyState: postBeatState,
       storyConfig: session.storyConfig,
+      directorBeat,
+      slashCommand: slashWithDirective,
       persona: personaContext,
       pinnedMessages,
-      storyMemories,
-      memories: storyMemories,
+      storyMemories: preTurnStoryMemories,
+      memories: preTurnStoryMemories,
+      userMsg: isAutoOrigin ? '' : promptInput,
       provider: resolvedProvider,
       reasoningLevel,
       fallbackContinuationPrompt: isAutoOrigin,
       isRegenerate: true,
       excludeVariants: existingVariants,
-      failOnProviderError: true
+      failOnProviderError: true,
+      onLorebookResolved: (res) => {
+        triggeredLoreIds = Array.isArray(res?.triggeredLoreIds) ? res.triggeredLoreIds : [];
+      }
     };
 
     const rawReply = await pipeline.ai.chat(storySubject, promptInput, historyBeforeTarget, regenAiOptions);
-    const { cleanText } = pipeline.relationshipService.extractAndStripStateTag(rawReply);
-    if (!cleanText.trim()) throw new Error('Empty story response');
 
-    const newVar = targetModelMsg.addVariant(cleanText);
+    let reduced;
+    if (typeof pipeline.storyDirector.applyStoryTurnState === 'function') {
+      reduced = await pipeline.storyDirector.applyStoryTurnState({
+        story,
+        session,
+        storyState: postBeatState,
+        rawReply,
+        directorBeat,
+        slashCommand,
+        triggeredLoreIds,
+        storyRepo: null,
+        persistMemories: false
+      });
+
+      if (isEmptyRecap) {
+        reduced.nextState.turnIndex = preTurnStory.turnIndex;
+        reduced.nextState.turnsSinceLastBeat = preTurnStory.turnsSinceLastBeat;
+        reduced.nextState.activeEvents = structuredClone(preTurnStory.activeEvents || []);
+        reduced.nextState.canonDivergence = preTurnStory.canonDivergence;
+        reduced.nextState.tensionLevel = preTurnStory.tensionLevel;
+      }
+
+      if (!reduced.cleanText.trim()) {
+        if (deterministicRecap) {
+          reduced.cleanText = deterministicRecap;
+        } else {
+          throw new Error('Empty story response');
+        }
+      }
+    } else {
+      const { cleanText } = pipeline.relationshipService.extractAndStripStateTag(rawReply);
+      if (!cleanText.trim()) throw new Error('Empty story response');
+      reduced = {
+        nextState: postBeatState,
+        cleanText,
+        messageMetadata: {},
+        memoriesToRecord: []
+      };
+    }
+
+    const previousTurnMemories = [];
+    for (const variant of (Array.isArray(targetModelMsg.variants) ? targetModelMsg.variants : [])) {
+      if (Array.isArray(variant?.storyMemories) && variant.storyMemories.length > 0) {
+        previousTurnMemories.push(...variant.storyMemories);
+      }
+    }
+
+    const variantCreatedAt = new Date().toISOString();
+    const nextTurnMemories = normalizeTurnStoryMemories(reduced.memoriesToRecord, {
+      storyId: story.id,
+      sessionId: session.id,
+      createdAt: variantCreatedAt
+    });
+
+    const newVar = targetModelMsg.addVariant(reduced.cleanText, {
+      metadata: reduced.messageMetadata,
+      storyState: reduced.nextState,
+      storyMemories: nextTurnMemories,
+      createdAt: variantCreatedAt
+    });
+
+    session.narrativeState = {
+      ...(session.narrativeState || {}),
+      story: reduced.nextState,
+      lastChange: reduced.messageMetadata?.directorBeat?.label || 'Story turn regenerated.'
+    };
     session.touch();
-    await pipeline.sessionsRepo.appendVariant(session, targetModelMsg, newVar);
+
+    const regenStateOptions = {
+      updateStateEvent: {
+        messageId: targetModelMsg.id,
+        position: targetModelIdx,
+        kind: isAutoOrigin ? 'autoplay' : 'turn',
+        before: beforeState,
+        after: snapshot(session)
+      },
+      replaceTurnStoryMemories: {
+        storyId: story.id,
+        previousMemories: previousTurnMemories,
+        nextMemories: nextTurnMemories
+      }
+    };
+
+    await pipeline.sessionsRepo.appendVariant(session, targetModelMsg, newVar, regenStateOptions);
 
     turnSpan.setAttributes({
       'turn.latency_ms': Date.now() - turnStartedAt,
-      'turn.output_chars': cleanText.length,
-      'turn.regenerated': true
+      'turn.output_chars': reduced.cleanText.length,
+      'turn.regenerated': true,
+      'story.director_beat_type': directorBeat?.beatType || 'none'
     });
 
     return {
-      response: cleanText,
+      response: reduced.cleanText,
       regenerated: true,
       sessionId: session.id,
       message: targetModelMsg.toJSON(),
-      storyState: currentStoryState
+      storyState: reduced.nextState,
+      messageMetadata: reduced.messageMetadata
     };
   }
 
@@ -376,7 +557,8 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
     directorBeat,
     slashCommand,
     triggeredLoreIds,
-    storyRepo: pipeline.storiesRepo
+    storyRepo: null,
+    persistMemories: false
   });
 
   if (isEmptyRecap) {
@@ -400,10 +582,24 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
   }
 
   const userMsgObj = !isAutoAdvance ? session.addMessage({ role: 'user', content: trimmedMessage }) : null;
+  const aiMsgCreatedAt = new Date().toISOString();
+  const variant0Memories = normalizeTurnStoryMemories(reduced.memoriesToRecord, {
+    storyId: story.id,
+    sessionId: session.id,
+    createdAt: aiMsgCreatedAt
+  });
   const aiMsgObj = session.addMessage({
     role: 'model',
     content: reduced.cleanText,
-    metadata: reduced.messageMetadata
+    metadata: reduced.messageMetadata,
+    createdAt: aiMsgCreatedAt,
+    variants: [{
+      text: reduced.cleanText,
+      metadata: reduced.messageMetadata,
+      storyState: reduced.nextState,
+      storyMemories: variant0Memories,
+      createdAt: aiMsgCreatedAt
+    }]
   });
   if (autoAgreeMessageId && prevModelMsg) prevModelMsg.rating = 4;
   session.touch();
@@ -426,7 +622,19 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
     ? session.messages
     : (userMsgObj ? [userMsgObj, aiMsgObj] : [aiMsgObj]);
 
-  await pipeline.sessionsRepo.appendMessages(session, newlyAdded, { events, autoAgreeMessageId });
+  await pipeline.sessionsRepo.appendMessages(session, newlyAdded, {
+    events,
+    autoAgreeMessageId,
+    ...(variant0Memories.length > 0
+      ? {
+          replaceTurnStoryMemories: {
+            storyId: story.id,
+            previousMemories: [],
+            nextMemories: variant0Memories
+          }
+        }
+      : {})
+  });
   backgroundTaskRegistry.track(
     pipeline.storiesRepo.incrementInteractions(story.id).catch(err => {
       console.warn('[CHAT PIPELINE] Failed to increment story interactions:', err?.message || err);

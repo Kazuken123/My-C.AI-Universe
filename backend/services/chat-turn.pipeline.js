@@ -173,9 +173,13 @@ export class ChatTurnPipeline {
 
     const updateFields = {};
     const hasContentEdit = typeof content === 'string' && content.trim().length > 0;
+    const isStorySession = Boolean(session.mode === 'story' || (!session.characterId && session.storyId));
+    const hasVariantSwipe = typeof selectedVariantIndex === 'number';
+    const previousVariant = hasVariantSwipe ? (msg.variants[msg.selectedVariantIndex] || null) : null;
+    let selectedVariant = null;
 
-    if (typeof selectedVariantIndex === 'number') {
-      msg.selectVariant(selectedVariantIndex);
+    if (hasVariantSwipe) {
+      selectedVariant = msg.selectVariant(selectedVariantIndex);
       updateFields.selectedVariantIndex = msg.selectedVariantIndex;
       updateFields.content = msg.content;
     }
@@ -201,6 +205,57 @@ export class ChatTurnPipeline {
       const position = session.messages.indexOf(msg);
       const restored = await this.sessionsRepo.restoreStateAt(session, msg.role === 'user' ? position - 1 : position);
       stateOptions = { ...restored, syncVariantText: true };
+    } else if (isStorySession && hasVariantSwipe && selectedVariant?.hasStorySnapshot?.()) {
+      updateFields.metadata = msg.metadata;
+
+      const msgPosition = session.messages.indexOf(msg);
+      const lastModelIdx = session.messages.map(m => m.role).lastIndexOf('model');
+      const isLatestModelMsg = msgPosition === lastModelIdx;
+      const selectedStoryState = structuredClone(selectedVariant.storyState);
+
+      if (isLatestModelMsg) {
+        session.narrativeState = {
+          ...(session.narrativeState || {}),
+          story: selectedStoryState,
+          lastChange: selectedVariant.metadata?.directorBeat?.label || session.narrativeState?.lastChange || 'Switched story variant.'
+        };
+      }
+
+      const eventAfterState = isLatestModelMsg
+        ? snapshot(session)
+        : {
+            ...snapshot(session),
+            narrativeState: {
+              ...(session.narrativeState || {}),
+              story: selectedStoryState
+            }
+          };
+
+      const previousMemories = [];
+      for (const variant of (Array.isArray(msg.variants) ? msg.variants : [])) {
+        if (variant !== selectedVariant && Array.isArray(variant?.storyMemories) && variant.storyMemories.length > 0) {
+          previousMemories.push(...variant.storyMemories);
+        }
+      }
+      if (previousMemories.length === 0 && previousVariant && previousVariant !== selectedVariant && Array.isArray(previousVariant.storyMemories)) {
+        previousMemories.push(...previousVariant.storyMemories);
+      }
+
+      stateOptions = {
+        syncVariantText: false,
+        updateStateEvent: {
+          messageId: msg.id,
+          position: msgPosition,
+          kind: 'turn',
+          before: snapshot(session),
+          after: eventAfterState
+        },
+        replaceTurnStoryMemories: {
+          storyId: session.storyId,
+          previousMemories,
+          nextMemories: Array.isArray(selectedVariant.storyMemories) ? selectedVariant.storyMemories : []
+        }
+      };
     }
 
     await this.sessionsRepo.updateMessageFields(sessionId, messageId, updateFields, session, stateOptions);

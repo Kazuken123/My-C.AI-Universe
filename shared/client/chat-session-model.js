@@ -178,7 +178,53 @@ export class ChatSessionModel {
     const run = async () => {
       this._pendingVariantSyncs.delete(msgId);
       try {
-        await this.client.updateChatMessage(sessionId, msgId, { selectedVariantIndex });
+        const res = await this.client.updateChatMessage(sessionId, msgId, { selectedVariantIndex });
+        const curr = this.state.session;
+        if (!curr || curr.id !== sessionId || !Array.isArray(curr.messages)) return;
+        const msgIdx = curr.messages.findIndex((m) => m.id === msgId);
+        if (msgIdx === -1) return;
+        const currMsg = curr.messages[msgIdx];
+        if (currMsg.selectedVariantIndex !== selectedVariantIndex) return;
+
+        const nextStoryState = res?.session?.narrativeState?.story;
+        const nextMetadata = res?.message?.metadata;
+        const isStory = this._isStoryMode(curr);
+        let changed = false;
+
+        const nextMessages = curr.messages.slice();
+        if (nextMetadata && typeof nextMetadata === 'object' && !Array.isArray(nextMetadata)) {
+          nextMessages[msgIdx] = {
+            ...currMsg,
+            metadata: nextMetadata,
+          };
+          changed = true;
+        }
+
+        let nextNarrativeState = curr.narrativeState;
+        let nextStateStoryState = this.state.storyState;
+        if (nextStoryState && typeof nextStoryState === 'object' && !Array.isArray(nextStoryState)) {
+          nextNarrativeState = {
+            ...(curr.narrativeState || {}),
+            story: nextStoryState,
+          };
+          if (isStory) {
+            nextStateStoryState = nextStoryState;
+          }
+          changed = true;
+        }
+
+        if (changed) {
+          this.state = {
+            ...this.state,
+            storyState: nextStateStoryState,
+            session: {
+              ...curr,
+              ...(nextNarrativeState !== undefined ? { narrativeState: nextNarrativeState } : {}),
+              messages: nextMessages,
+            },
+          };
+          this._emit();
+        }
       } catch (err) {
         console.warn('Background variant sync error:', err?.message || err);
       }

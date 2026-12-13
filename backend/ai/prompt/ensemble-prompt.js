@@ -90,7 +90,7 @@ function resolveActiveArcOrHook(story = {}, storyConfig = {}, storyState = {}) {
  */
 export function compileStorySystemPrompt(story = {}, session = {}, context = {}) {
   const storyConfig = session?.storyConfig || context?.storyConfig || {};
-  const storyState = session?.narrativeState?.story || context?.storyState || {};
+  const storyState = context?.storyState || session?.narrativeState?.story || {};
   const mergedOverrides = mergeCanonOverrides(story, { storyConfig });
   const sections = [];
 
@@ -289,6 +289,22 @@ export function compileStorySystemPrompt(story = {}, session = {}, context = {})
   if (memories.length > 0) {
     const memText = memories.map(m => `- ${m.content || m}`).join('\n');
     sections.push(`[STORY MEMORIES]\n${memText}`);
+  }
+
+  if (context.isRegenerate && Array.isArray(context.excludeVariants) && context.excludeVariants.length > 0) {
+    const excluded = context.excludeVariants
+      .filter(v => typeof v === 'string' && v.trim().length > 0)
+      .slice(-3);
+    if (excluded.length > 0) {
+      const excludedLines = excluded
+        .map(v => `- "${String(v).trim().slice(0, 180)}"`)
+        .join('\n');
+      sections.push(
+        `[ALTERNATIVE TAKE DIRECTIVE]\n` +
+        `Generate a fresh, distinct alternative scene continuation that respects the current world state, active cast, and overrides, using a different narrative beat, NPC reaction, physical action, or phrasing. Do NOT repeat or closely paraphrase these previous takes:\n` +
+        excludedLines
+      );
+    }
   }
 
   // 7. STRUCTURED TAIL TAG CONTRACT

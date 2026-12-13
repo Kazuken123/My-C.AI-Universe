@@ -875,7 +875,8 @@ export class StoryDirectorService {
     directorBeat = null,
     slashCommand = null,
     triggeredLoreIds = [],
-    storyRepo = null
+    storyRepo = null,
+    persistMemories = true
   } = {}) {
     const storyConfig = session?.storyConfig || {};
     const nextState = cloneState(storyState ?? session?.narrativeState?.story ?? initStoryState(story, storyConfig));
@@ -1044,7 +1045,7 @@ export class StoryDirectorService {
     }
 
     const repo = storyRepo || this.storyRepo;
-    if (repo && memoriesToRecord.length > 0 && story?.id && session?.id) {
+    if (persistMemories && repo && memoriesToRecord.length > 0 && story?.id && session?.id) {
       const saveFn = repo.addMemory?.bind(repo) || repo.saveStoryMemory?.bind(repo);
       if (typeof saveFn === 'function') {
         for (const mem of memoriesToRecord) {
