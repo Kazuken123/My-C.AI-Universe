@@ -1,11 +1,23 @@
-export { OllamaPort, OllamaProvider, ollamaProvider, chatWithOllama } from './ollama.js';
-export { GeminiPort, GeminiProvider, geminiProvider, chatWithGemini, generateCharacterFromConcept } from './gemini.js';
-export { ModalGemmaPort, ModalGemmaProvider, modalGemmaProvider, chatWithModalGemma } from './modalGemma.js';
+export { OllamaPort, OllamaProvider, ollamaProvider, buildOllamaOptions } from './ollama.js';
+export {
+  GeminiPort,
+  GeminiProvider,
+  geminiProvider,
+  generateCharacterFromConcept,
+  getGeminiModelCapabilities,
+  buildGeminiConfig
+} from './gemini.js';
+export { ModalGemmaPort, ModalGemmaProvider, modalGemmaProvider } from './modalGemma.js';
+export {
+  OpenAICompatiblePort,
+  OpenAICompatibleProvider,
+  cloudOssProvider,
+  chatWithCloudOss
+} from './openaiCompatible.js';
 export {
   ColabGlmPort,
   ColabGlmProvider,
   colabGlmProvider,
-  chatWithColabGlm,
   GLM_REASONING_LEVELS,
   normalizeReasoningLevel,
   stripThinkingTags,

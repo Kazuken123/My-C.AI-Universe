@@ -8,7 +8,7 @@
     "build:app": "node scripts/build-app.mjs",
     "start": "next start -p 3001",
     "lint": "eslint .",
-    "test": "node --experimental-strip-types --test tests/unit/core.test.mjs tests/unit/routes-and-lab.test.mjs tests/unit/accent-contrast.test.mjs",
+    "test": "node --experimental-strip-types --test \"tests/unit/*.test.mjs\"",
     "typecheck": "tsc --noEmit --incremental false"
   },
   "engines": {
@@ -30,11 +30,17 @@
     "@types/react-dom": "^18.3.1",
     "autoprefixer": "^10.4.20",
     "eslint": "^10.16.0",
+    "eslint-plugin-jsx-a11y": "^6.10.2",
     "eslint-plugin-react-hooks": "^7.1.1",
     "globals": "^17.15.0",
     "postcss": "^8.4.47",
     "tailwindcss": "^3.4.14",
     "typescript": "^5.6.3",
     "typescript-eslint": "^8.75.0"
+  },
+  "overrides": {
+    "eslint-plugin-jsx-a11y": {
+      "eslint": "$eslint"
+    }
   }
 }
