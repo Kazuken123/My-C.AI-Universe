@@ -1,10 +1,10 @@
 'use client';
 
 import React, { useState, useEffect, useRef, useCallback, Suspense } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
-import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
+import { AuthStage, WorkspaceLink } from '@/components/auth/auth-stage';
 import { useAuth } from '@/hooks/use-auth';
-import { DoubleBezel } from '@/components/ui/double-bezel';
+import { useCosmosTransition } from '@/components/layout/cosmos-backdrop';
 import { Tabs, TabList, Tab, TabPanel } from '@/components/ui/tabs';
 import { LoginForm } from '@/components/auth/login-form';
 import { RegisterForm } from '@/components/auth/register-form';
@@ -14,28 +14,30 @@ import {
   formatGoogleAuthError,
   type GoogleOAuthSession,
 } from '@/lib/google-auth';
-import { AlertCircle, ArrowLeft, ArrowRight, LogOut, Loader2 } from 'lucide-react';
-import { cn } from '@/lib/utils';
+import { ArrowRight, LogOut, Loader2 } from 'lucide-react';
+import { StatusBanner } from '@/components/ui/status-banner';
 import { sanitizeReturnUrl, isSafeImageUrl } from '@/lib/url-safety';
 
 function AuthPageSkeleton() {
   return (
-    <div className="w-full max-w-md mx-auto animate-pulse flex flex-col gap-5">
-      <div className="h-9 w-32 bg-white/5 rounded-full" />
-      <div className="h-[480px] w-full rounded-2xl bg-white/5 border border-border-hairline" />
-    </div>
+    <div className="auth-session-check" role="status">Loading account…</div>
   );
 }
 
 function AuthContent() {
-  const router = useRouter();
+  const { beginAuthExitTransition, onSubmittingChange, exiting } = useCosmosTransition();
+  const [leavingForm, setLeavingForm] = useState(false);
+  const onAuthSuccess = useCallback((targetUrl: string) => {
+    setLeavingForm(true);
+    beginAuthExitTransition(targetUrl);
+  }, [beginAuthExitTransition]);
   const searchParams = useSearchParams();
   const { user, isAuthenticated, loading, socialAuth, logout } = useAuth();
 
   const modeParam = searchParams.get('mode');
   const returnUrl = sanitizeReturnUrl(searchParams.get('return'));
 
-  const [activeTab, setActiveTab] = useState<'signin' | 'signup'>('signin');
+  const [activeTab, setActiveTab] = useState<'signin' | 'signup'>(modeParam === 'signup' ? 'signup' : 'signin');
   const [socialNotice, setSocialNotice] = useState<string | null>(null);
   const [socialError, setSocialError] = useState<string | null>(null);
   const [googleLoading, setGoogleLoading] = useState<boolean>(false);
@@ -76,12 +78,13 @@ function AuthContent() {
       setSocialError(null);
       setSocialNotice(null);
       setGoogleLoading(true);
+      onSubmittingChange(true);
       try {
         await socialAuth({
           provider: 'google',
           token,
         });
-        router.push(returnUrl || '/');
+        onAuthSuccess(returnUrl || '/');
       } catch (err: unknown) {
         if (err instanceof ApiError) {
           setSocialError(err.message || 'Google sign-in failed.');
@@ -89,9 +92,11 @@ function AuthContent() {
           setSocialError(formatGoogleAuthError(err));
         }
         setGoogleLoading(false);
+      } finally {
+        onSubmittingChange(false);
       }
     },
-    [returnUrl, router, socialAuth]
+    [returnUrl, onAuthSuccess, onSubmittingChange, socialAuth]
   );
 
   const handleGoogleTokenRef = useRef(handleGoogleToken);
@@ -134,6 +139,14 @@ function AuthContent() {
   const handleGoogleAuth = async () => {
     setSocialError(null);
     setSocialNotice(null);
+    if (googleSessionRef.current) {
+      try {
+        googleSessionRef.current.triggerSignIn();
+      } catch (err: unknown) {
+        setSocialError(formatGoogleAuthError(err));
+      }
+      return;
+    }
     setGoogleLoading(true);
     try {
       const session = await ensureGoogleSession(false);
@@ -149,167 +162,65 @@ function AuthContent() {
     showTemporarySocialNotice('Facebook OAuth requires an active Facebook App ID configuration.');
   };
 
+  const signingIn = activeTab === 'signin';
+  const formProps = { returnUrl, onAuthSuccess, onSubmittingChange };
+
   return (
-    <div className="atlas-account w-full max-w-[480px] mx-auto flex flex-col gap-5 py-6 px-3 sm:px-0">
-      {/* Top Bar: Back & Brand Navigation */}
-      <div className="flex items-center justify-between">
-        <Link
-          href="/"
-          className="inline-flex items-center gap-2 text-xs font-semibold text-text-secondary hover:text-white px-3.5 py-1.5 rounded-full bg-white/[0.03] border border-border-hairline hover:border-white/20 transition-all duration-200"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          <span>Workspace</span>
-        </Link>
-
-        <Link href="/" className="inline-flex items-center gap-2.5 text-text-primary no-underline group">
-          <div className="flex h-7 w-7 items-center justify-center rounded-lg border border-border-subtle bg-core font-mono text-xs font-extrabold text-accent group-hover:scale-105 transition-transform">
-            C
+    <AuthStage>
+      {loading ? (
+        <div className="auth-session-check" role="status">
+          <Loader2 size={20} className="motion-safe:animate-spin" aria-hidden="true" />
+          Checking your session…
+        </div>
+      ) : isAuthenticated && user && !(exiting && leavingForm) ? (
+        <div className="auth-session">
+          <header>
+            <h1>You are signed in</h1>
+            <p>Pick up where you left off.</p>
+          </header>
+          <div className="auth-profile">
+            <div className="auth-profile-avatar" aria-hidden="true">
+              {isSafeImageUrl(user.avatar) ? (
+                /* eslint-disable-next-line @next/next/no-img-element */
+                <img src={user.avatar} alt="" width={56} height={56} />
+              ) : user.avatar || user.displayName?.[0] || user.username[0]}
+            </div>
+            <div className="auth-profile-details">
+              <strong>{user.displayName || user.username}</strong>
+              <span>@{user.username}</span>
+              {user.email && <span>{user.email}</span>}
+            </div>
+            <span className="auth-role">{user.role}</span>
           </div>
-          <span className="font-display text-base font-extrabold tracking-tight">C.AI Universe</span>
-        </Link>
-      </div>
-
-      {/* Main Double-Bezel Card */}
-      <DoubleBezel
-        shellClassName="w-full"
-        coreClassName="p-6 sm:p-8 flex flex-col gap-5"
-      >
-        {/* Loading session check */}
-        {loading ? (
-          <div className="flex flex-col items-center justify-center py-16 gap-3 text-text-muted">
-            <Loader2 className="h-6 w-6 animate-spin text-accent" />
-            <span className="text-xs font-mono">Verifying session security...</span>
-          </div>
-        ) : isAuthenticated && user ? (
-          /* ========================================================== */
-          /* State B: Active Authenticated Session Card                 */
-          /* ========================================================== */
-          <div className="flex flex-col gap-6 animate-fadeIn">
-            <header className="flex flex-col gap-1.5 text-left">
-              <h1 className="font-display text-2xl font-extrabold text-white tracking-tight">
-                You are Signed In
-              </h1>
-              <p className="text-xs text-text-secondary leading-relaxed">
-                Your session is authenticated via scrypt + JWT token.
-              </p>
+          <WorkspaceLink href={returnUrl || '/'} className="btn-island">
+            Enter Studio
+            <span className="btn-island-icon" aria-hidden="true"><ArrowRight size={16} /></span>
+          </WorkspaceLink>
+          <button type="button" onClick={() => logout()} className="auth-sign-out">
+            <LogOut size={15} aria-hidden="true" />Sign Out
+          </button>
+        </div>
+      ) : (
+        <Tabs value={activeTab} onValueChange={setActiveTab} idPrefix="auth-mode">
+          <div className="auth-gateway" data-mode={activeTab}>
+            <header>
+              <h1>{signingIn ? 'Welcome back' : 'Create your account'}</h1>
+              <p>{signingIn ? 'Sign in to return to your stories and chats.' : 'Save your personas, chats and stories in one place.'}</p>
             </header>
-
-            {/* User Profile Summary Card */}
-            <div className="flex items-center gap-4 p-4 rounded-xl bg-white/[0.025] border border-border-hairline">
-              <div className="relative h-14 w-14 shrink-0 rounded-full bg-accent/20 border border-border-subtle overflow-hidden flex items-center justify-center text-xl font-bold text-accent">
-                {isSafeImageUrl(user.avatar) ? (
-                  /* eslint-disable-next-line @next/next/no-img-element */
-                  <img src={user.avatar} alt={user.displayName} className="h-full w-full object-cover" />
-                ) : (
-                  user.avatar || user.displayName?.[0] || user.username[0]
-                )}
-              </div>
-              <div className="flex flex-col min-w-0">
-                <span className="font-display text-base font-bold text-white truncate">
-                  {user.displayName || user.username}
-                </span>
-                <span className="font-mono text-xs text-text-muted truncate">
-                  @{user.username}
-                </span>
-                {user.email && (
-                  <span className="text-[11px] text-text-muted/70 truncate">
-                    {user.email}
-                  </span>
-                )}
-                <div className="mt-1">
-                  <span className="inline-block px-2 py-0.5 rounded-full text-[9px] font-mono font-bold tracking-wider uppercase bg-accent/15 text-accent border border-accent/30">
-                    {user.role}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            {/* Actions */}
-            <div className="flex flex-col gap-3 pt-2">
-              <Link
-                href={returnUrl}
-                className="btn-island w-full justify-between"
-              >
-                <span>Enter Studio</span>
-                <span className="btn-island-icon">
-                  <ArrowRight className="h-4 w-4" />
-                </span>
-              </Link>
-
+            <TabList className="auth-tabs" aria-label="Authentication Mode">
+              <span className="auth-tab-thumb" aria-hidden="true" />
+              <Tab value="signin" className="auth-tab">Sign In</Tab>
+              <Tab value="signup" className="auth-tab">Create Account</Tab>
+            </TabList>
+            <div className="auth-social">
               <button
-                type="button"
-                onClick={() => logout()}
-                className="flex items-center justify-center gap-2 w-full py-2.5 px-4 rounded-xl border border-border-hairline bg-white/[0.02] text-xs font-semibold text-text-muted hover:text-red-400 hover:border-red-500/30 hover:bg-red-500/5 transition-all cursor-pointer"
-              >
-                <LogOut className="h-3.5 w-3.5" />
-                <span>Sign Out of Account</span>
-              </button>
-            </div>
-          </div>
-        ) : (
-          /* ========================================================== */
-          /* State A: Login / Register Tabbed Gateway                   */
-          /* ========================================================== */
-          <Tabs value={activeTab} onValueChange={setActiveTab} idPrefix="auth-mode">
-            <div className="flex flex-col gap-5 animate-fadeIn">
-              <header className="flex flex-col gap-1.5 text-left">
-                <h1 className="font-display text-2xl font-extrabold text-white tracking-tight transition-all duration-200">
-                  {activeTab === 'signin' ? 'Sign In to Universe' : 'Create Universe Account'}
-                </h1>
-                <p className="text-xs text-text-secondary leading-relaxed transition-all duration-200">
-                  {activeTab === 'signin'
-                    ? 'Access your custom personas and branching storyline chats.'
-                    : 'Create an account to store custom personas and branching storyline chats.'}
-                </p>
-              </header>
-
-              {/* Sliding Spring Pill Mode Switcher Tabs */}
-              <TabList
-                className="relative flex p-1 rounded-xl bg-canvas border border-border-hairline shadow-inner"
-                aria-label="Authentication Mode"
-              >
-                {/* Sliding Pill Indicator */}
-                <div
-                  className={cn(
-                    'absolute top-1 bottom-1 w-[calc(50%-4px)] rounded-lg bg-core-elevated border border-accent/40 shadow-card transition-transform duration-300 ease-spring pointer-events-none',
-                    activeTab === 'signin' ? 'left-1 translate-x-0' : 'left-1 translate-x-full'
-                  )}
-                  aria-hidden="true"
-                />
-
-                <Tab
-                  value="signin"
-                  className={cn(
-                    'relative z-10 flex-1 py-2 text-center text-xs sm:text-sm font-bold transition-colors duration-200 cursor-pointer',
-                    activeTab === 'signin' ? 'text-white' : 'text-text-muted hover:text-text-primary'
-                  )}
-                >
-                  Sign In
-                </Tab>
-
-                <Tab
-                  value="signup"
-                  className={cn(
-                    'relative z-10 flex-1 py-2 text-center text-xs sm:text-sm font-bold transition-colors duration-200 cursor-pointer',
-                    activeTab === 'signup' ? 'text-white' : 'text-text-muted hover:text-text-primary'
-                  )}
-                >
-                  Create Account
-                </Tab>
-              </TabList>
-
-            {/* Social Authentication Buttons */}
-            <div className="flex flex-col gap-2.5 pt-1">
-              <button
-                type="button"
-                onClick={handleGoogleAuth}
-                disabled={googleLoading}
-                className="flex items-center justify-center gap-3 w-full py-2.5 px-4 rounded-xl bg-white/[0.04] border border-border-subtle hover:bg-white/[0.08] hover:border-white/25 disabled:opacity-60 disabled:cursor-not-allowed text-xs font-semibold text-text-primary transition-all duration-200 cursor-pointer"
+                type="button" onClick={handleGoogleAuth} disabled={googleLoading}
+                aria-label={googleLoading ? 'Connecting with Google' : 'Continue with Google'}
               >
                 {googleLoading ? (
-                  <Loader2 className="h-4 w-4 shrink-0 animate-spin text-accent" />
+                  <Loader2 size={16} aria-hidden="true" className="motion-safe:animate-spin" />
                 ) : (
-                  <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24">
+                  <svg aria-hidden="true" className="h-4 w-4 shrink-0" viewBox="0 0 24 24">
                     <path
                       fill="#4285F4"
                       d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.66-5.17 3.66-9.17z"
@@ -328,70 +239,34 @@ function AuthContent() {
                     />
                   </svg>
                 )}
-                <span>{googleLoading ? 'Connecting with Google...' : 'Continue with Google'}</span>
+                {googleLoading ? 'Connecting…' : 'Google'}
               </button>
-
-              <button
-                type="button"
-                onClick={handleFacebookAuth}
-                className="flex items-center justify-center gap-3 w-full py-2.5 px-4 rounded-xl bg-white/[0.04] border border-border-subtle hover:bg-white/[0.08] hover:border-white/25 text-xs font-semibold text-text-primary transition-all duration-200 cursor-pointer"
-              >
-                <svg className="h-4 w-4 shrink-0 fill-[#1877F2]" viewBox="0 0 24 24">
+              <button type="button" onClick={handleFacebookAuth} aria-label="Continue with Facebook">
+                <svg aria-hidden="true" className="h-4 w-4 shrink-0 fill-[#1877F2]" viewBox="0 0 24 24">
                   <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z" />
                 </svg>
-                <span>Continue with Facebook</span>
+                Facebook
               </button>
             </div>
-
-            {socialError && (
-              <div
-                className="flex items-center gap-2.5 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-300"
-                role="alert"
-              >
-                <AlertCircle className="h-4 w-4 shrink-0 text-red-400" />
-                <span>{socialError}</span>
-              </div>
-            )}
-
-            {socialNotice && (
-              <div className="p-3 rounded-lg border border-accent/30 bg-accent/10 text-xs text-accent">
-                {socialNotice}
-              </div>
-            )}
-
-            {/* Divider */}
-            <div className="flex items-center gap-3 my-1">
-              <span className="flex-1 h-px bg-border-hairline" />
-              <span className="font-mono text-[10px] font-bold tracking-widest text-text-muted uppercase">
-                Or Continue With
-              </span>
-              <span className="flex-1 h-px bg-border-hairline" />
-            </div>
-
-              {/* Active Mode Form */}
-              <TabPanel value="signin">
-                <LoginForm
-                  returnUrl={returnUrl}
-                  onSwitchToSignUp={() => setActiveTab('signup')}
-                />
-              </TabPanel>
-              <TabPanel value="signup">
-                <RegisterForm
-                  returnUrl={returnUrl}
-                  onSwitchToSignIn={() => setActiveTab('signin')}
-                />
-              </TabPanel>
-            </div>
-          </Tabs>
-        )}
-      </DoubleBezel>
-    </div>
+            {socialError && <StatusBanner variant="error">{socialError}</StatusBanner>}
+            {socialNotice && <StatusBanner variant="info">{socialNotice}</StatusBanner>}
+            <div className="auth-divider">or use your username</div>
+            <TabPanel value="signin">
+              <LoginForm {...formProps} onSwitchToSignUp={() => setActiveTab('signup')} />
+            </TabPanel>
+            <TabPanel value="signup">
+              <RegisterForm {...formProps} onSwitchToSignIn={() => setActiveTab('signin')} />
+            </TabPanel>
+          </div>
+        </Tabs>
+      )}
+    </AuthStage>
   );
 }
 
 export default function AuthPage() {
   return (
-    <Suspense fallback={<AuthPageSkeleton />}>
+    <Suspense fallback={<AuthStage><AuthPageSkeleton /></AuthStage>}>
       <AuthContent />
     </Suspense>
   );
