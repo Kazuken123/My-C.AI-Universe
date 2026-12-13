@@ -148,6 +148,12 @@ export class ChatTurnPipeline {
       typeof this.memoryService?.preloadContextMemories === 'function'
     );
 
+    const canPreloadStoryPrefs = Boolean(
+      preloadStoryMode &&
+      userId &&
+      typeof this.preferencesService?.loadUserRows === 'function'
+    );
+
     const [
       sessionRes,
       charRes,
@@ -156,7 +162,8 @@ export class ChatTurnPipeline {
       storyRes,
       storyMemoriesRes,
       storyChronicleRes,
-      personaRes
+      personaRes,
+      storyPreferenceRowsRes
     ] = await Promise.allSettled([
       sessionId ? this.sessionsRepo.findById(sessionId, userId) : Promise.resolve(null),
       preloadCharacterMode ? this.charsRepo.findById(charId) : Promise.resolve(undefined),
@@ -171,7 +178,8 @@ export class ChatTurnPipeline {
       (preloadStoryMode && sessionId && typeof this.memoryService?.getStoryChronicle === 'function')
         ? this.memoryService.getStoryChronicle(sessionId, this.storiesRepo)
         : Promise.resolve(undefined),
-      canPreloadPersona ? this.personasRepo.findById(personaId, userId) : Promise.resolve(undefined)
+      canPreloadPersona ? this.personasRepo.findById(personaId, userId) : Promise.resolve(undefined),
+      canPreloadStoryPrefs ? this.preferencesService.loadUserRows({ userId }) : Promise.resolve(undefined)
     ]);
 
     if (sessionRes.status === 'rejected') {
@@ -203,7 +211,9 @@ export class ChatTurnPipeline {
         storyChronicle: preloadStoryMode && sessionId && storyChronicleRes.status === 'fulfilled' ? storyChronicleRes.value : undefined,
         sessionId: sessionId || null,
         persona: canPreloadPersona && personaRes.status === 'fulfilled' ? personaRes.value : undefined,
-        personaError: canPreloadPersona && personaRes.status === 'rejected' ? personaRes.reason : null
+        personaError: canPreloadPersona && personaRes.status === 'rejected' ? personaRes.reason : null,
+        storyPreferenceRows: canPreloadStoryPrefs && storyPreferenceRowsRes.status === 'fulfilled' ? storyPreferenceRowsRes.value : undefined,
+        storyPreferenceRowsError: canPreloadStoryPrefs && storyPreferenceRowsRes.status === 'rejected' ? storyPreferenceRowsRes.reason : null
       };
       return await executeStoryTurn(
         this,

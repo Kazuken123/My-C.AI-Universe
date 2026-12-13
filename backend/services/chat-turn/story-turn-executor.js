@@ -271,8 +271,21 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
     }
   }
   const prefsService = pipeline.preferencesService || responsePreferencesService;
+  const hasPreloadedStoryPrefs = Boolean(
+    preloaded &&
+    preloaded.storyPreferenceRows !== undefined &&
+    !preloaded.storyPreferenceRowsError &&
+    typeof prefsService?.selectUserFromRows === 'function'
+  );
   const loadStoryPreferences = async (queryText) => {
-    if (!userId || !prefsService || typeof prefsService.forUser !== 'function') return null;
+    if (!userId || !prefsService) return null;
+    if (hasPreloadedStoryPrefs) {
+      return prefsService.selectUserFromRows(preloaded.storyPreferenceRows, {
+        message: queryText || '',
+        setup: story.worldPremise || ''
+      });
+    }
+    if (typeof prefsService.forUser !== 'function') return null;
     return prefsService.forUser({
       userId,
       message: queryText || '',
@@ -281,7 +294,10 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
   };
 
   if (regenerate) {
-    const storyMemories = await loadStoryMemories();
+    const [storyMemories, writingPreferences] = await Promise.all([
+      loadStoryMemories(),
+      loadStoryPreferences(trimmedMessage)
+    ]);
     const { sessionMsgs, targetModelIdx, targetModelMsg } = resolveRegenerationTarget(
       session,
       messageId,
@@ -306,7 +322,9 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
     });
 
     const currentStoryState = session.narrativeState?.story || pipeline.storyDirector.initStoryState(story, session.storyConfig);
-    const writingPreferences = await loadStoryPreferences(promptInput);
+    const resolvedRegenPrefs = (isAutoOrigin && trimmedMessage) || (!isAutoOrigin && promptInput !== trimmedMessage)
+      ? (hasPreloadedStoryPrefs ? await loadStoryPreferences(promptInput) : writingPreferences)
+      : writingPreferences;
     const regenAiOptions = {
       mode: 'story',
       storyMode: true,
@@ -319,7 +337,7 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
       storySummary,
       storyMemories,
       memories: storyMemories,
-      writingPreferences,
+      writingPreferences: resolvedRegenPrefs,
       provider: resolvedProvider,
       ...(storyRoute.modelOverride ? { modelOverride: storyRoute.modelOverride } : {}),
       reasoningLevel,
@@ -368,7 +386,7 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
   const slashCommand = !isAutoAdvance ? pipeline.storyDirector.parseStoryCommand(trimmedMessage) : null;
   const isEmptyRecap = Boolean(slashCommand?.command === 'recap' && !slashCommand.args);
 
-  const [storyMemories, beatResult] = await Promise.all([
+  const [storyMemories, beatResult, writingPreferences] = await Promise.all([
     loadStoryMemories(),
     pipeline.storyDirector.evaluateStoryBeat({
       story,
@@ -381,7 +399,8 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
       provider: resolvedProvider,
       storySummary,
       directorEffort: effectiveDirectorEffort
-    })
+    }),
+    loadStoryPreferences(isAutoAdvance ? '' : trimmedMessage)
   ]);
   const { storyState: postBeatState, directorBeat, deterministicRecap } = beatResult;
 
@@ -408,7 +427,6 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
     : null;
 
   let triggeredLoreIds = [];
-  const writingPreferences = await loadStoryPreferences(isAutoAdvance ? '' : trimmedMessage);
   const aiOptions = {
     mode: 'story',
     storyMode: true,

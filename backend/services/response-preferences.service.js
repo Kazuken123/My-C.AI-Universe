@@ -131,11 +131,21 @@ export class ResponsePreferencesService {
     return this.selectFromRows(rows, { stage, mood, message, setup });
   }
 
-  async forUser({ userId, message = '', setup = '' } = {}) {
-    if (!userId) return null;
-    const rows = await this.repo.reviewedForPreferences({ userId });
+  async loadUserRows({ userId } = {}) {
+    if (!userId) return [];
+    return await this.repo.reviewedForPreferences({ userId });
+  }
+
+  selectUserFromRows(rows, { message = '', setup = '' } = {}) {
+    if (!Array.isArray(rows) || rows.length === 0) return null;
     const sorted = [...rows].sort((a, b) => Date.parse(b.feedback?.reviewedAt || '') - Date.parse(a.feedback?.reviewedAt || ''));
     return this.#selectBudgetedGroups(sorted, { message, setup });
+  }
+
+  async forUser({ userId, message = '', setup = '' } = {}) {
+    if (!userId) return null;
+    const rows = await this.loadUserRows({ userId });
+    return this.selectUserFromRows(rows, { message, setup });
   }
 }
 
