@@ -15,7 +15,7 @@ import {
 } from '../repositories/index.js';
 import { wikiScraperService } from '../services/wiki.service.js';
 import { wikiUniverseService } from '../services/wiki-universe.service.js';
-import { AuthService } from '../services/auth.service.js';
+import { isSafeImageRef } from '../../shared/domain/image-ref.js';
 import { normalizeProviderName, enforceProviderAccess } from '../ai/index.js';
 import { config } from '../config/index.js';
 import { ValidationError, NotFoundError } from '../core/errors.js';
@@ -60,7 +60,7 @@ function validateAndBuildCast(rawCast, storyId, allowedExistingIds = new Set()) 
       throw new ValidationError(`Invalid cast entry at index ${idx}`, 'cast');
     }
     const avatar = String(item.avatar || '').trim();
-    if (avatar && !AuthService.isSafeAvatar(avatar)) {
+    if (avatar && !isSafeImageRef(avatar)) {
       throw new ValidationError('Invalid cast member avatar format', 'avatar');
     }
     const safeId = typeof item.id === 'string' && allowedExistingIds.has(item.id) ? item.id : undefined;
@@ -189,7 +189,7 @@ export class StoryController extends BaseController {
 
       const body = req.body || {};
       const coverImage = typeof body.coverImage === 'string' ? body.coverImage.trim() : '';
-      if (coverImage && !AuthService.isSafeAvatar(coverImage)) {
+      if (coverImage && !isSafeImageRef(coverImage)) {
         throw new ValidationError('Invalid cover image format', 'coverImage');
       }
 
@@ -246,7 +246,7 @@ export class StoryController extends BaseController {
       const body = req.body || {};
       if (body.coverImage !== undefined) {
         const nextCover = typeof body.coverImage === 'string' ? body.coverImage.trim() : '';
-        if (nextCover && !AuthService.isSafeAvatar(nextCover)) {
+        if (nextCover && !isSafeImageRef(nextCover)) {
           throw new ValidationError('Invalid cover image format', 'coverImage');
         }
         story.coverImage = nextCover;

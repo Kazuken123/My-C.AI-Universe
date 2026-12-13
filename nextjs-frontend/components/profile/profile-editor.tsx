@@ -7,6 +7,7 @@ import { DoubleBezel } from '@/components/ui/double-bezel';
 import { AvatarUploader } from '@/components/profile/avatar-uploader';
 import { ApiError } from '@/types/api';
 import { cn } from '@/lib/utils';
+import { USERNAME_MAX_LENGTH, validateUsername } from '../../../shared/domain/username.js';
 import type { User } from '@/types/auth';
 
 export interface ProfileEditorProps {
@@ -85,13 +86,9 @@ export function ProfileEditor({ user, onProfileUpdated }: ProfileEditorProps) {
     }
 
     // 2. Validate Username
-    if (!cleanUsername) {
-      setErrorMessage('Username is required.');
-      setErrorField('username');
-      return;
-    }
-    if (!/^[a-zA-Z0-9_]{3,25}$/.test(cleanUsername)) {
-      setErrorMessage('Username must be 3 to 25 characters and contain only letters, numbers, and underscores.');
+    const usernameCheck = validateUsername(cleanUsername);
+    if (!usernameCheck.valid) {
+      setErrorMessage(`${usernameCheck.message}.`);
       setErrorField('username');
       return;
     }
@@ -216,7 +213,7 @@ export function ProfileEditor({ user, onProfileUpdated }: ProfileEditorProps) {
             <label htmlFor="username" className="font-sans text-xs font-semibold text-text-primary">
               Username Handle <span className="text-rose-400">*</span>
             </label>
-            <span className="font-mono text-[11px] text-text-muted">{username.length}/25</span>
+            <span className="font-mono text-[11px] text-text-muted">{username.length}/{USERNAME_MAX_LENGTH}</span>
           </div>
           <div className="relative">
             <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 font-mono text-sm text-text-muted">
@@ -226,9 +223,9 @@ export function ProfileEditor({ user, onProfileUpdated }: ProfileEditorProps) {
               id="username"
               type="text"
               required
-              maxLength={25}
+              maxLength={USERNAME_MAX_LENGTH}
               value={username}
-              onChange={(e) => setUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ''))}
+              onChange={(e) => setUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_.-]/g, ''))}
               disabled={isSubmitting}
               placeholder="e.g. vanguard_pilot"
               className={cn(
@@ -240,7 +237,7 @@ export function ProfileEditor({ user, onProfileUpdated }: ProfileEditorProps) {
             />
           </div>
           <p className="text-[11px] text-text-muted">
-            Unique handle identifier (3-25 alphanumeric characters and underscores only).
+            Unique handle identifier (3-50 letters, numbers, underscores, dashes, and dots).
           </p>
         </div>
 

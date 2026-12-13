@@ -6,6 +6,7 @@ import { useAuth } from '@/hooks/use-auth';
 import { ApiError } from '@/types/api';
 import { ArrowRight, AlertCircle, Loader2, Check } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { USERNAME_MAX_LENGTH, validateUsername } from '../../../shared/domain/username.js';
 
 export interface RegisterFormProps {
   returnUrl?: string;
@@ -40,19 +41,12 @@ export function RegisterForm({ returnUrl = '/', onSwitchToSignIn }: RegisterForm
       return 'Please choose a username.';
     }
 
-    if (trimmedUser.length < 3) {
-      return 'Username must be at least 3 characters.';
+    const usernameCheck = validateUsername(trimmedUser);
+    if (!usernameCheck.valid) {
+      return `${usernameCheck.message}.`;
     }
 
-    if (trimmedUser.length > 50) {
-      return 'Username must not exceed 50 characters.';
-    }
-
-    if (!/^[a-zA-Z0-9_]+$/.test(trimmedUser)) {
-      return 'Username may only contain letters, numbers, and underscores.';
-    }
-
-    const lowerUser = trimmedUser.toLowerCase();
+    const lowerUser = usernameCheck.username;
     const RESERVED_NAMES = new Set(['admin', 'community', 'system', 'administrator', 'moderator', 'root', 'support', 'kazuken', 'guest', 'you', 'universe']);
     if (RESERVED_NAMES.has(lowerUser)) {
       return 'This username is reserved. Please choose another.';
@@ -225,13 +219,13 @@ export function RegisterForm({ returnUrl = '/', onSwitchToSignIn }: RegisterForm
           onChange={(e) => setUsername(e.target.value)}
           placeholder="e.g. nova_pilot"
           required
-          maxLength={50}
+          maxLength={USERNAME_MAX_LENGTH}
           autoComplete="username"
           disabled={loading}
           className="w-full h-11 px-4 rounded-xl bg-input border border-border-hairline text-text-primary placeholder:text-text-muted/60 text-sm focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft focus:bg-input-focus transition-all duration-200 disabled:opacity-50 font-mono"
         />
         <span className="text-[10px] text-text-muted">
-          3-50 characters. Letters, numbers, and underscores only.
+          3-50 characters. Letters, numbers, underscores, dashes, and dots.
         </span>
       </div>
 

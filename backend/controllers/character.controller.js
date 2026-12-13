@@ -6,7 +6,7 @@ import { memoryService } from '../services/memory.service.js';
 import { geminiProvider } from '../ai/providers/index.js';
 import { imageGenerationService } from '../services/image-generation.service.js';
 import { ValidationError, NotFoundError } from '../core/errors.js';
-import { AuthService } from '../services/auth.service.js';
+import { isSafeImageRef } from '../../shared/domain/image-ref.js';
 
 /**
  * CharacterController Class (extends BaseController)
@@ -57,7 +57,7 @@ export class CharacterController extends BaseController {
           throw new ValidationError('Wiki URL must start with http:// or https://', 'wiki');
         }
       }
-      if (avatar && typeof avatar === 'string' && !AuthService.isSafeAvatar(avatar.trim())) {
+      if (avatar && typeof avatar === 'string' && !isSafeImageRef(avatar.trim())) {
         throw new ValidationError('Invalid avatar image format', 'avatar');
       }
       const expressions = req.body?.expressions !== undefined
@@ -185,7 +185,7 @@ export class CharacterController extends BaseController {
             if (field === 'wiki' && val && !/^https?:\/\//i.test(val)) {
               throw new ValidationError('Wiki URL must start with http:// or https://', 'wiki');
             }
-            if (field === 'avatar' && val && !AuthService.isSafeAvatar(val)) {
+            if (field === 'avatar' && val && !isSafeImageRef(val)) {
               throw new ValidationError('Invalid avatar image format', 'avatar');
             }
             character[field] = val;

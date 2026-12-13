@@ -6,9 +6,9 @@ import { wikiScraperService } from './wiki.service.js';
 import {
   ALLOWED_LORE_CATEGORIES,
   ALLOWED_OVERRIDE_TYPES,
-  ALLOWED_ROLE_TIERS,
-  isSafeImageRef
+  ALLOWED_ROLE_TIERS
 } from '../models/Story.js';
+import { isSafeImageRef } from '../../shared/domain/image-ref.js';
 
 const BROWSER_USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36';
 const META_TITLE_PREFIXES = ['Category:', 'File:', 'Template:', 'User:', 'Talk:', 'Special:', 'MediaWiki:', 'Module:', 'Help:', 'List of '];
