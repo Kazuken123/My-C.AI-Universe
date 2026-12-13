@@ -1,5 +1,20 @@
 # 📈 Project Progress & Architecture Log — My C.AI Universe
 
+## 2026-12-13 - Space Atlas Auth Redesign & Continuous WebGL Cosmos Transition
+
+- **Continuous WebGL Cosmos Handoff (`/auth` ↔ `/`)**:
+  - Extended `nextjs-frontend/lib/scene/universe-scene.js` (and `universe-scene.d.ts`) backward-compatibly with `seedUniverseScene()`, `setPose({ center, radiusScale, immediate })`, `getSnapshot()`, optional `followSnapshot` live-clock synchronization, and `--spiral-delay` scrubbing so the WebGL Gargantua black hole, 3D starfield, and Whirlpool spiral galaxy maintain exact phase continuity across route transitions while preserving all default composition and GPU-lifecycle invariants.
+  - Added `nextjs-frontend/lib/cosmos-transition.ts` and persistent `<CosmosBackdrop />` (`nextjs-frontend/components/layout/cosmos-backdrop.tsx`) wrapped around `ShellLayout` (`nextjs-frontend/components/layout/shell-layout.tsx`) so the live WebGL sky never unmounts or flashes during navigation between `/auth*` and `/`.
+  - Wired `OrbitHero` (`nextjs-frontend/components/characters/orbit-hero.tsx`) to consume the live handoff snapshot (`data-universe-warm="true"` for instant zero-fade first frame), follow the outgoing animation clock during the 280 ms bounds alignment and 260 ms cross-dissolve, and record a reverse snapshot on unmount when returning to `/auth`.
+  - Aligned reduced-motion handling across `cosmos-backdrop.tsx`, `atlas-scene.css`, and `auth.css` to honor the explicit display Play/Pause orb (`isPaused` / `:root:not([data-orbit-motion="running"])`) alongside OS `prefers-reduced-motion: reduce`, with fail-safe timeout safeguards (`1100ms` dashboard / `280ms` non-dashboard).
+- **Space Atlas Account Screens (`/auth`, `/reset-password`, `/profile-setup`)**:
+  - Added shared `<AuthStage />` (`nextjs-frontend/components/auth/auth-stage.tsx`) and accessible `<PasswordInput />` (`nextjs-frontend/components/auth/password-input.tsx`) with `Eye`/`EyeOff` visibility toggles (`aria-controls`, `aria-pressed`).
+  - Redesigned `nextjs-frontend/app/auth/page.tsx`, `nextjs-frontend/app/reset-password/page.tsx`, `nextjs-frontend/components/auth/login-form.tsx`, `nextjs-frontend/components/auth/register-form.tsx`, `nextjs-frontend/components/auth/reset-password-flow.tsx`, `nextjs-frontend/components/profile/profile-setup-view.tsx`, and `nextjs-frontend/styles/auth.css` to match the smoked-obsidian glass, monochrome `/favicon.svg` brand mark, Newsreader/Manrope editorial typography, sliding pill switcher, compact registration layout (`fits 1440×900`), ivory starter-avatar selection rings, and zero-purple visual system of Discover, while keeping submit state calm during the 240 ms exit dissolve and anchoring `.display-motion-toggle--auth` cleanly in the mobile bottom gutter (`nextjs-frontend/styles/atlas.css`) to prevent overlap with password controls at `390×844`.
+- **Verification**:
+  - Added regression coverage in `nextjs-frontend/tests/unit/cosmos-transition.test.mjs` and expanded `tests/universe-scene.test.js`.
+  - Visually verified live in Chromium on an isolated local SQLite preview (`1440×900` Sign In, Create Account, Reset Password, Enter-key registration transition frames, Signed In -> `Enter Studio` transition, Windows `prefers-reduced-motion: reduce` + Play override, and `390×844` mobile Sign In/Create Account).
+  - Verified `npm run lint` (`0` errors), `npm run check` (`315/315` JS files, `320` modules / `890` edges, `0` failed), `npm test` (`115/115` root test files passed), and `nextjs-frontend` (`80/80` unit tests, `next lint` `0` warnings/errors, `tsc --noEmit` `0` errors, `build:app` `22/22` static pages).
+
 ## 2026-12-13 - Google OAuth Client/Server Split-Brain Fix (`503 Social authentication failed` on Render)
 
 - **Root Cause Diagnosis (`https://my-c-ai-universe.onrender.com/auth`)**:

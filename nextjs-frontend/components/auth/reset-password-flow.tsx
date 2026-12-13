@@ -4,12 +4,12 @@ import React, { useState, useEffect } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { api } from '@/lib/api';
+import { PasswordInput } from './password-input';
 import { StatusBanner } from '@/components/ui/status-banner';
 import { getFieldA11yProps, getFormErrorId } from '@/lib/form-a11y';
 import { ApiError } from '@/types/api';
 import {
   Send,
-  CheckCircle2,
   ArrowRight,
   AlertCircle,
   KeyRound,
@@ -162,63 +162,44 @@ export function ResetPasswordFlow() {
   };
 
   return (
-    <div className="flex flex-col gap-5">
-      {/* Dynamic Header */}
-      <header className="flex flex-col gap-1.5 text-left">
-        <h1 className="font-display text-2xl font-extrabold text-white tracking-tight">
-          {step === 'request' && 'Reset Password'}
-          {step === 'reset' && 'Enter New Password'}
-          {step === 'success' && 'Password Reset Successful'}
+    <div className="auth-reset">
+      <header aria-live="polite" aria-atomic="true">
+        <h1>
+          {step === 'request' && 'Reset password'}
+          {step === 'reset' && 'Choose a new password'}
+          {step === 'success' && 'Password updated'}
         </h1>
-        <p className="text-xs text-text-secondary leading-relaxed">
-          {step === 'request' &&
-            'Receive a 6-digit verification code via email to securely reset your password.'}
-          {step === 'reset' &&
-            'Enter the 6-digit code sent to your email and set a new password for your account.'}
-          {step === 'success' &&
-            'Your account password has been updated. You can now sign in with your new credentials.'}
+        <p>
+          {step === 'request' && 'Enter your account email to receive a 6-digit verification code.'}
+          {step === 'reset' && 'Enter the code from your email and choose a password with at least 6 characters.'}
+          {step === 'success' && 'You can now sign in with your new password.'}
         </p>
       </header>
 
-      {/* Error Alert */}
       {error && (
-        <StatusBanner id={RESET_ERROR_ID} variant="error" className="animate-fadeIn">
-          <AlertCircle className="h-4 w-4 shrink-0 text-red-400" />
+        <StatusBanner id={RESET_ERROR_ID} variant="error">
+          <AlertCircle aria-hidden="true" className="h-4 w-4 shrink-0" />
           <span>{error}</span>
         </StatusBanner>
       )}
 
-      {/* Info Alert */}
       {info && (
-        <StatusBanner variant="info" className="animate-fadeIn">
-          <Mail className="h-4 w-4 shrink-0 text-accent" />
+        <StatusBanner variant="info" unstyled className="flex items-center gap-2 text-xs">
+          <Mail aria-hidden="true" className="h-4 w-4 shrink-0" />
           <span>{info}</span>
         </StatusBanner>
       )}
 
-      {/* Developer Sandbox Preview Banner */}
       {devPreviewCode && step === 'reset' && (
-        <div className="flex items-center justify-between p-2.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-xs text-emerald-300">
-          <span className="font-mono">
-            Dev Preview OTP:{' '}
-            <strong className="tracking-widest text-white">{devPreviewCode}</strong>
-          </span>
-          <span className="text-[10px] uppercase font-bold text-emerald-400/80">Dev Mode</span>
-        </div>
+        <p className="text-xs">
+          Dev preview code <strong className="font-mono tracking-widest">{devPreviewCode}</strong>
+        </p>
       )}
 
-      {/* ========================================================== */}
-      {/* Step 1: Request Verification Code Form                     */}
-      {/* ========================================================== */}
       {step === 'request' && (
-        <form onSubmit={handleRequestCode} className="flex flex-col gap-4 animate-fadeIn">
-          <div className="flex flex-col gap-1.5">
-            <label
-              htmlFor="req-email"
-              className="text-[11px] font-bold uppercase tracking-wider text-text-secondary"
-            >
-              Account Email
-            </label>
+        <form onSubmit={handleRequestCode} className="auth-form" aria-busy={loading}>
+          <div className="auth-field">
+            <label htmlFor="req-email">Account Email</label>
             <input
               id="req-email"
               type="email"
@@ -227,41 +208,27 @@ export function ResetPasswordFlow() {
                 setEmail(e.target.value);
                 if (errorField === 'email' || errorField === 'email-code') setErrorField(null);
               }}
-              placeholder="e.g. pilot@universe.ai"
+              placeholder="you@example.com"
               required
               autoComplete="email"
               disabled={loading}
               {...getFieldA11yProps({
                 invalid: Boolean(error && (errorField === 'email' || errorField === 'email-code')),
                 errorId: RESET_ERROR_ID,
+                describedBy: 'req-email-hint',
               })}
-              className="w-full h-11 px-4 rounded-xl bg-input border border-border-hairline text-text-primary placeholder:text-text-muted/60 text-sm focus:border-accent focus:bg-input-focus transition-all duration-200 disabled:opacity-50"
             />
-            <span className="text-[10px] text-text-muted">
-              A 6-digit security verification code will be sent, valid for 15 minutes.
+            <small id="req-email-hint">The code expires after 15 minutes.</small>
+          </div>
+
+          <button type="submit" disabled={loading} className="btn-island">
+            <span>{loading ? 'Sending Code...' : 'Send Verification Code'}</span>
+            <span className="btn-island-icon" aria-hidden="true">
+              {loading ? <Loader2 size={16} className="motion-safe:animate-spin" /> : <Send size={16} />}
             </span>
-          </div>
+          </button>
 
-          <div className="pt-2">
-            <button
-              type="submit"
-              disabled={loading}
-              className="btn-island w-full justify-between disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-            >
-              <span className="font-semibold">
-                {loading ? 'Sending Code...' : 'Send Verification Code'}
-              </span>
-              <span className="btn-island-icon">
-                {loading ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <Send className="h-4 w-4" />
-                )}
-              </span>
-            </button>
-          </div>
-
-          <div className="text-center pt-1">
+          <div className="auth-form-footer">
             <button
               type="button"
               onClick={() => {
@@ -269,7 +236,8 @@ export function ResetPasswordFlow() {
                 setErrorField(null);
                 setStep('reset');
               }}
-              className="text-xs text-text-muted hover:text-text-primary underline transition-colors cursor-pointer"
+              className="auth-link"
+              disabled={loading}
             >
               I already have a verification code
             </button>
@@ -277,19 +245,10 @@ export function ResetPasswordFlow() {
         </form>
       )}
 
-      {/* ========================================================== */}
-      {/* Step 2: Verify Code and Submit New Password Form          */}
-      {/* ========================================================== */}
       {step === 'reset' && (
-        <form onSubmit={handleResetPassword} className="flex flex-col gap-3.5 animate-fadeIn">
-          {/* Email */}
-          <div className="flex flex-col gap-1">
-            <label
-              htmlFor="reset-email"
-              className="text-[11px] font-bold uppercase tracking-wider text-text-secondary"
-            >
-              Account Email
-            </label>
+        <form onSubmit={handleResetPassword} className="auth-form" aria-busy={loading}>
+          <div className="auth-field">
+            <label htmlFor="reset-email">Account Email</label>
             <input
               id="reset-email"
               type="email"
@@ -298,7 +257,7 @@ export function ResetPasswordFlow() {
                 setEmail(e.target.value);
                 if (errorField === 'email' || errorField === 'email-code') setErrorField(null);
               }}
-              placeholder="e.g. pilot@universe.ai"
+              placeholder="you@example.com"
               required
               autoComplete="email"
               disabled={loading}
@@ -306,20 +265,14 @@ export function ResetPasswordFlow() {
                 invalid: Boolean(error && (errorField === 'email' || errorField === 'email-code')),
                 errorId: RESET_ERROR_ID,
               })}
-              className="w-full h-11 px-4 rounded-xl bg-input border border-border-hairline text-text-primary placeholder:text-text-muted/60 text-sm focus:border-accent focus:bg-input-focus transition-all duration-200 disabled:opacity-50"
             />
           </div>
 
-          {/* 6-Digit OTP Code */}
-          <div className="flex flex-col gap-1">
-            <label
-              htmlFor="reset-code"
-              className="text-[11px] font-bold uppercase tracking-wider text-text-secondary"
-            >
-              6-Digit Verification Code
-            </label>
+          <div className="auth-field">
+            <label htmlFor="reset-code">6-Digit Verification Code</label>
             <input
               id="reset-code"
+              inputMode="numeric"
               type="text"
               value={code}
               onChange={(e) => {
@@ -334,25 +287,16 @@ export function ResetPasswordFlow() {
               {...getFieldA11yProps({
                 invalid: Boolean(error && (errorField === 'code' || errorField === 'email-code')),
                 errorId: RESET_ERROR_ID,
+                describedBy: 'reset-code-hint',
               })}
-              className="w-full h-12 text-center font-mono font-bold text-lg tracking-[0.35em] rounded-xl bg-input border border-border-hairline text-text-primary placeholder:text-text-muted/40 text-sm focus:border-accent focus:bg-input-focus transition-all duration-200 disabled:opacity-50"
             />
-            <span className="text-[10px] text-text-muted">
-              Check your inbox or spam folder for the 6-digit security code.
-            </span>
+            <small id="reset-code-hint">Check your spam folder if the code hasn&apos;t arrived.</small>
           </div>
 
-          {/* New Password */}
-          <div className="flex flex-col gap-1">
-            <label
-              htmlFor="reset-newpassword"
-              className="text-[11px] font-bold uppercase tracking-wider text-text-secondary"
-            >
-              New Password
-            </label>
-            <input
+          <div className="auth-field">
+            <label htmlFor="reset-newpassword">New Password</label>
+            <PasswordInput
               id="reset-newpassword"
-              type="password"
               value={newPassword}
               onChange={(e) => {
                 setNewPassword(e.target.value);
@@ -366,21 +310,13 @@ export function ResetPasswordFlow() {
                 invalid: Boolean(error && errorField === 'newPassword'),
                 errorId: RESET_ERROR_ID,
               })}
-              className="w-full h-11 px-4 rounded-xl bg-input border border-border-hairline text-text-primary placeholder:text-text-muted/60 text-sm focus:border-accent focus:bg-input-focus transition-all duration-200 disabled:opacity-50"
             />
           </div>
 
-          {/* Confirm New Password */}
-          <div className="flex flex-col gap-1">
-            <label
-              htmlFor="reset-confirmpassword"
-              className="text-[11px] font-bold uppercase tracking-wider text-text-secondary"
-            >
-              Confirm New Password
-            </label>
-            <input
+          <div className="auth-field">
+            <label htmlFor="reset-confirmpassword">Confirm New Password</label>
+            <PasswordInput
               id="reset-confirmpassword"
-              type="password"
               value={confirmPassword}
               onChange={(e) => {
                 setConfirmPassword(e.target.value);
@@ -394,39 +330,27 @@ export function ResetPasswordFlow() {
                 invalid: Boolean(error && errorField === 'confirmPassword'),
                 errorId: RESET_ERROR_ID,
               })}
-              className="w-full h-11 px-4 rounded-xl bg-input border border-border-hairline text-text-primary placeholder:text-text-muted/60 text-sm focus:border-accent focus:bg-input-focus transition-all duration-200 disabled:opacity-50"
             />
           </div>
 
-          {/* Submit Reset Button */}
-          <div className="pt-2">
-            <button
-              type="submit"
-              disabled={loading}
-              className="btn-island w-full justify-between disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-            >
-              <span className="font-semibold">
-                {loading ? 'Updating Password...' : 'Save New Password'}
-              </span>
-              <span className="btn-island-icon">
-                {loading ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <KeyRound className="h-4 w-4" />
-                )}
-              </span>
-            </button>
-          </div>
+          <button type="submit" disabled={loading} className="btn-island">
+            <span>{loading ? 'Updating Password...' : 'Save New Password'}</span>
+            <span className="btn-island-icon" aria-hidden="true">
+              {loading ? <Loader2 size={16} className="motion-safe:animate-spin" /> : <KeyRound size={16} />}
+            </span>
+          </button>
 
-          <div className="text-center pt-1">
+          <div className="auth-form-footer">
             <button
               type="button"
               onClick={() => {
                 setError(null);
                 setErrorField(null);
+                setInfo(null);
                 setStep('request');
               }}
-              className="text-xs text-text-muted hover:text-text-primary underline transition-colors cursor-pointer"
+              className="auth-link"
+              disabled={loading}
             >
               Need a new code? Send again
             </button>
@@ -434,36 +358,13 @@ export function ResetPasswordFlow() {
         </form>
       )}
 
-      {/* ========================================================== */}
-      {/* Step 3: Success Confirmation Screen                        */}
-      {/* ========================================================== */}
       {step === 'success' && (
-        <div className="flex flex-col items-center text-center py-4 gap-4 animate-fadeIn">
-          <div className="h-16 w-16 rounded-full bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400">
-            <CheckCircle2 className="h-8 w-8" />
-          </div>
-
-          <div className="flex flex-col gap-1 max-w-sm">
-            <h2 className="font-display text-lg font-bold text-white">
-              Password Successfully Updated
-            </h2>
-            <p className="text-xs text-text-secondary leading-relaxed">
-              Your password has been changed securely. You can now use your new password to access your custom personas and chat storylines.
-            </p>
-          </div>
-
-          <div className="w-full pt-3">
-            <Link
-              href="/auth?mode=signin"
-              className="btn-island w-full justify-between"
-            >
-              <span>Sign In Now</span>
-              <span className="btn-island-icon">
-                <ArrowRight className="h-4 w-4" />
-              </span>
-            </Link>
-          </div>
-        </div>
+        <Link href="/auth?mode=signin" className="btn-island">
+          <span>Sign In</span>
+          <span className="btn-island-icon" aria-hidden="true">
+            <ArrowRight size={16} />
+          </span>
+        </Link>
       )}
     </div>
   );
