@@ -1,3 +1,5 @@
+import { validateUsername } from '../../shared/domain/username.js';
+
 export const RESERVED_USERNAMES: ReadonlySet<string> = new Set([
   'admin',
   'community',
@@ -19,12 +21,24 @@ export interface LoginValidationFields {
   password?: string | null;
 }
 
+export interface LoginValidationError {
+  field: 'username' | 'password';
+  message: string;
+}
+
 export interface RegisterValidationFields {
   username?: string | null;
   password?: string | null;
   confirmPassword?: string | null;
   displayName?: string | null;
   email?: string | null;
+}
+
+export type RegisterErrorField = 'displayName' | 'email' | 'username' | 'password' | 'confirmPassword';
+
+export interface RegisterValidationError {
+  field: RegisterErrorField;
+  message: string;
 }
 
 export interface ProfileValidationFields {
@@ -42,20 +56,26 @@ export function isReservedUsername(username: string): boolean {
   return RESERVED_USERNAMES.has(username.trim().toLowerCase());
 }
 
-export function validateLoginFields(fields: LoginValidationFields): string | null {
+export function validateLoginFields(fields: LoginValidationFields): LoginValidationError | null {
   const trimmedUsername = (fields.username || '').trim();
   if (!trimmedUsername) {
-    return 'Please enter your username.';
+    return {
+      field: 'username',
+      message: 'Please enter your username.',
+    };
   }
 
   if (!fields.password) {
-    return 'Please enter your password.';
+    return {
+      field: 'password',
+      message: 'Please enter your password.',
+    };
   }
 
   return null;
 }
 
-export function validateRegisterFields(fields: RegisterValidationFields): string | null {
+export function validateRegisterFields(fields: RegisterValidationFields): RegisterValidationError | null {
   const trimmedUser = (fields.username || '').trim();
   const displayName = fields.displayName || '';
   const email = fields.email || '';
@@ -63,43 +83,60 @@ export function validateRegisterFields(fields: RegisterValidationFields): string
   const confirmPassword = fields.confirmPassword || '';
 
   if (!trimmedUser) {
-    return 'Please choose a username.';
+    return {
+      field: 'username',
+      message: 'Please choose a username.',
+    };
   }
 
-  if (trimmedUser.length < 3) {
-    return 'Username must be at least 3 characters.';
+  const usernameCheck = validateUsername(trimmedUser);
+  if (!usernameCheck.valid) {
+    return {
+      field: 'username',
+      message: `${usernameCheck.message}.`,
+    };
   }
 
-  if (trimmedUser.length > 50) {
-    return 'Username must not exceed 50 characters.';
-  }
-
-  if (!/^[a-zA-Z0-9_]+$/.test(trimmedUser)) {
-    return 'Username may only contain letters, numbers, and underscores.';
-  }
-
-  if (isReservedUsername(trimmedUser)) {
-    return 'This username is reserved. Please choose another.';
+  if (isReservedUsername(usernameCheck.username)) {
+    return {
+      field: 'username',
+      message: 'This username is reserved. Please choose another.',
+    };
   }
 
   if (displayName && displayName.trim().length > 50) {
-    return 'Display name must not exceed 50 characters.';
+    return {
+      field: 'displayName',
+      message: 'Display name must not exceed 50 characters.',
+    };
   }
 
   if (email && !EMAIL_REGEX.test(email.trim())) {
-    return 'Please enter a valid email address.';
+    return {
+      field: 'email',
+      message: 'Please enter a valid email address.',
+    };
   }
 
   if (!password) {
-    return 'Please enter a password.';
+    return {
+      field: 'password',
+      message: 'Please enter a password.',
+    };
   }
 
   if (password.length < 6) {
-    return 'Password must contain at least 6 characters.';
+    return {
+      field: 'password',
+      message: 'Password must contain at least 6 characters.',
+    };
   }
 
   if (password !== confirmPassword) {
-    return 'Passwords do not match.';
+    return {
+      field: 'confirmPassword',
+      message: 'Passwords do not match.',
+    };
   }
 
   return null;
@@ -123,17 +160,11 @@ export function validateProfileFields(fields: ProfileValidationFields): ProfileV
     };
   }
 
-  if (!cleanUsername) {
+  const usernameCheck = validateUsername(cleanUsername);
+  if (!usernameCheck.valid) {
     return {
       field: 'username',
-      message: 'Username is required.',
-    };
-  }
-
-  if (!/^[a-zA-Z0-9_]{3,25}$/.test(cleanUsername)) {
-    return {
-      field: 'username',
-      message: 'Username must be 3 to 25 characters and contain only letters, numbers, and underscores.',
+      message: `${usernameCheck.message}.`,
     };
   }
 

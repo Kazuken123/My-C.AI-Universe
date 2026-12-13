@@ -1,11 +1,34 @@
 'use client';
 
-import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { Camera, Upload, RotateCw, RotateCcw, ZoomIn, ZoomOut, X, Check, Image as ImageIcon } from 'lucide-react';
+import React, { useState, useRef, useEffect, useCallback, useId } from 'react';
+import {
+  Camera,
+  Upload,
+  RotateCw,
+  RotateCcw,
+  ZoomIn,
+  ZoomOut,
+  X,
+  Check,
+  Image as ImageIcon,
+  ArrowUp,
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  Crosshair,
+} from 'lucide-react';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
-import { computeAvatarCropMetrics, isImageUrl } from '@/lib/avatar-cropper';
+import {
+  applyPanDelta,
+  BUTTON_NUDGE_STEP,
+  computeAvatarCropMetrics,
+  getPanDeltaForKey,
+  isImageUrl,
+} from '@/lib/avatar-cropper';
 import { DoubleBezel } from '@/components/ui/double-bezel';
+import { StatusBanner } from '@/components/ui/status-banner';
+import { ModalDialog } from '@/components/ui/modal-dialog';
 
 export interface AvatarUploaderProps {
   currentAvatar: string;
@@ -24,6 +47,7 @@ export function AvatarUploader({
   disabled = false,
   className,
 }: AvatarUploaderProps) {
+  const titleId = useId();
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -204,6 +228,25 @@ export function AvatarUploader({
     setZoom((prev) => Math.max(1, Math.min(4, Number((prev + delta).toFixed(2)))));
   };
 
+  // Keyboard & single-pointer pan helpers
+  const nudgeOffset = (dx: number, dy: number) => {
+    setOffset((prev) => applyPanDelta(prev, { x: dx, y: dy }));
+  };
+
+  const handleCanvasKeyDown = (e: React.KeyboardEvent<HTMLCanvasElement>) => {
+    if (!imgElement) return;
+    const delta = getPanDeltaForKey(e.key, e.shiftKey);
+    if (delta) {
+      e.preventDefault();
+      setOffset((prev) => applyPanDelta(prev, delta));
+      return;
+    }
+    if (e.key === '0' || e.key === 'Home') {
+      e.preventDefault();
+      setOffset({ x: 0, y: 0 });
+    }
+  };
+
   // Crop & Export to Server
   const handleSaveCrop = async () => {
     if (!imgElement || !canvasRef.current) return;
@@ -276,7 +319,7 @@ export function AvatarUploader({
           }}
           className={cn(
             'group relative flex h-24 w-24 shrink-0 items-center justify-center rounded-full border-2 border-accent/40 bg-core p-1 shadow-card transition-all duration-280 cursor-pointer overflow-hidden',
-            'hover:border-accent hover:shadow-accent-glow focus:outline-none focus:ring-2 focus:ring-accent',
+            'hover:border-accent hover:shadow-accent-glow',
             disabled && 'pointer-events-none opacity-60'
           )}
           title="Click to crop or upload portrait image"
@@ -296,8 +339,8 @@ export function AvatarUploader({
               <span className="select-none text-4xl">{currentAvatar || '👤'}</span>
             )}
 
-            {/* Hover overlay */}
-            <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/60 opacity-0 backdrop-blur-xs transition-opacity duration-200 group-hover:opacity-100">
+            {/* Hover & focus overlay */}
+            <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/60 opacity-0 backdrop-blur-xs transition-opacity duration-200 group-hover:opacity-100 group-focus:opacity-100 group-focus-visible:opacity-100 group-focus-within:opacity-100">
               <Camera className="h-6 w-6 text-white" />
               <span className="text-[10px] font-semibold text-white/90">Change</span>
             </div>
@@ -352,45 +395,50 @@ export function AvatarUploader({
       </div>
 
       {/* Interactive Cropper Modal */}
-      {isModalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4 transition-opacity animate-in fade-in"
-          role="dialog"
-          aria-modal="true"
-        >
-          <div className="w-full max-w-lg">
-            <DoubleBezel coreClassName="p-6 space-y-5">
-              {/* Header */}
-              <div className="flex items-center justify-between border-b border-border-hairline pb-4">
-                <div className="flex items-center gap-2.5">
-                  <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent/15 text-accent">
-                    <Camera className="h-4 w-4" />
-                  </div>
-                  <div>
-                    <h3 className="font-display text-base font-bold text-text-primary">Adjust Avatar Framing</h3>
-                    <p className="text-xs text-text-muted">Drag to position, wheel or slider to zoom</p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleCloseModal}
-                  className="icon-btn h-8 w-8 text-text-muted hover:text-text-primary"
-                  aria-label="Close modal"
-                >
-                  <X className="h-4 w-4" />
-                </button>
+      <ModalDialog
+        isOpen={isModalOpen}
+        onClose={handleCloseModal}
+        variant="modal"
+        labelledBy={titleId}
+        className="w-full max-w-lg"
+      >
+        <DoubleBezel coreClassName="p-6 space-y-5">
+          {/* Header */}
+          <div className="flex items-center justify-between border-b border-border-hairline pb-4">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-accent/15 text-accent">
+                <Camera className="h-4 w-4" />
               </div>
+              <div>
+                <h3 id={titleId} className="font-display text-base font-bold text-text-primary">Adjust Avatar Framing</h3>
+                <p className="text-xs text-text-muted">Drag, use Arrow keys, or tap controls to position and zoom</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleCloseModal}
+              className="icon-btn h-8 w-8 text-text-muted hover:text-text-primary"
+              aria-label="Close modal"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
 
               {/* Error notice */}
               {uploadError && (
-                <div className="rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-200">
+                <StatusBanner
+                  variant="error"
+                  unstyled
+                  className="rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-200"
+                >
                   {uploadError}
-                </div>
+                </StatusBanner>
               )}
 
               {/* Dropzone (shown when no image loaded) */}
               {!imageSrc ? (
-                <div
+                <button
+                  type="button"
                   onClick={() => fileInputRef.current?.click()}
                   onDragOver={(e) => {
                     e.preventDefault();
@@ -405,7 +453,7 @@ export function AvatarUploader({
                     }
                   }}
                   className={cn(
-                    'flex flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed p-8 text-center cursor-pointer transition-all',
+                    'flex w-full flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed p-8 text-center cursor-pointer transition-all',
                     isDragOverDropzone
                       ? 'border-accent bg-accent/10'
                       : 'border-border-subtle bg-shell hover:border-accent/60 hover:bg-white/5'
@@ -415,10 +463,10 @@ export function AvatarUploader({
                     <ImageIcon className="h-6 w-6" />
                   </div>
                   <div className="space-y-1">
-                    <p className="text-sm font-semibold text-text-primary">Click or drag image file here</p>
+                    <p className="text-sm font-semibold text-text-primary">Click, press Enter, or drag image file here</p>
                     <p className="text-xs text-text-muted">Supports PNG, JPG, WebP, or GIF (up to 10MB)</p>
                   </div>
-                </div>
+                </button>
               ) : (
                 /* Interactive Canvas Stage */
                 <div className="space-y-4">
@@ -430,6 +478,11 @@ export function AvatarUploader({
                       ref={canvasRef}
                       width={360}
                       height={360}
+                      tabIndex={0}
+                      role="application"
+                      aria-roledescription="interactive image cropper"
+                      aria-label="Avatar cropper canvas. Use Arrow keys to pan, Shift plus Arrow keys for fine adjustments, or use the position buttons below."
+                      onKeyDown={handleCanvasKeyDown}
                       onMouseDown={(e) => handlePointerDown(e.clientX, e.clientY)}
                       onMouseMove={(e) => handlePointerMove(e.clientX, e.clientY)}
                       onMouseUp={handlePointerUp}
@@ -444,28 +497,84 @@ export function AvatarUploader({
                       className="max-h-[360px] max-w-full cursor-grab active:cursor-grabbing rounded-xl touch-none"
                     />
                     <div className="pointer-events-none absolute bottom-3 rounded-full bg-black/70 px-3 py-1 font-mono text-[10px] text-text-muted backdrop-blur-xs">
-                      Drag image to reposition
+                      Drag or use Arrow keys to reposition (Shift for fine nudge)
                     </div>
                   </div>
 
                   {/* Zoom and Transform Controls */}
                   <div className="space-y-3 rounded-xl border border-border-hairline bg-core/80 p-3">
-                    <div className="flex items-center gap-3">
-                      <ZoomOut className="h-4 w-4 text-text-muted shrink-0" />
-                      <input
-                        type="range"
-                        min="1"
-                        max="4"
-                        step="0.05"
-                        value={zoom}
-                        onChange={(e) => setZoom(parseFloat(e.target.value))}
-                        className="h-1.5 w-full cursor-pointer appearance-none rounded-lg bg-white/10 accent-accent"
-                        aria-label="Zoom slider"
-                      />
-                      <ZoomIn className="h-4 w-4 text-text-muted shrink-0" />
-                      <span className="font-mono text-xs text-text-muted min-w-[42px] text-right">
-                        {Math.round(zoom * 100)}%
-                      </span>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <div className="flex flex-1 min-w-[180px] items-center gap-3">
+                        <ZoomOut className="h-4 w-4 text-text-muted shrink-0" />
+                        <input
+                          type="range"
+                          min="1"
+                          max="4"
+                          step="0.05"
+                          value={zoom}
+                          onChange={(e) => setZoom(parseFloat(e.target.value))}
+                          className="h-1.5 w-full cursor-pointer appearance-none rounded-lg bg-white/10 accent-accent"
+                          aria-label="Zoom slider"
+                        />
+                        <ZoomIn className="h-4 w-4 text-text-muted shrink-0" />
+                        <span className="font-mono text-xs text-text-muted min-w-[42px] text-right">
+                          {Math.round(zoom * 100)}%
+                        </span>
+                      </div>
+
+                      {/* Single-pointer position nudge controls (WCAG 2.5.7) */}
+                      <div
+                        className="flex items-center gap-1"
+                        role="group"
+                        aria-label="Image position controls"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => nudgeOffset(0, -BUTTON_NUDGE_STEP)}
+                          className="icon-btn h-7 w-7"
+                          aria-label="Pan image up"
+                          title="Move up"
+                        >
+                          <ArrowUp className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => nudgeOffset(0, BUTTON_NUDGE_STEP)}
+                          className="icon-btn h-7 w-7"
+                          aria-label="Pan image down"
+                          title="Move down"
+                        >
+                          <ArrowDown className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => nudgeOffset(-BUTTON_NUDGE_STEP, 0)}
+                          className="icon-btn h-7 w-7"
+                          aria-label="Pan image left"
+                          title="Move left"
+                        >
+                          <ArrowLeft className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => nudgeOffset(BUTTON_NUDGE_STEP, 0)}
+                          className="icon-btn h-7 w-7"
+                          aria-label="Pan image right"
+                          title="Move right"
+                        >
+                          <ArrowRight className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setOffset({ x: 0, y: 0 })}
+                          className="icon-btn h-7 px-2 text-[11px] gap-1"
+                          aria-label="Center image"
+                          title="Center image"
+                        >
+                          <Crosshair className="h-3 w-3" />
+                          <span>Center</span>
+                        </button>
+                      </div>
                     </div>
 
                     <div className="flex items-center justify-between pt-1">
@@ -537,10 +646,8 @@ export function AvatarUploader({
                   </span>
                 </button>
               </div>
-            </DoubleBezel>
-          </div>
-        </div>
-      )}
+        </DoubleBezel>
+      </ModalDialog>
     </div>
   );
 }

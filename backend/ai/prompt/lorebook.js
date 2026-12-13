@@ -5,7 +5,7 @@ import {
   DynamicLorebookResolver,
   dynamicLorebookResolver,
   resolveStoryLorebook,
-  matchesKeyword
+  matchesNormalizedText
 } from './dynamic-lorebook.js';
 
 export { DynamicLorebookResolver, dynamicLorebookResolver, resolveStoryLorebook };
@@ -107,7 +107,7 @@ export function resolveLorebookEntries(characterIdentifier = '', textToScan = ''
   const matched = [];
 
   for (const item of loreEntries) {
-    const hitsKeyword = item.keywords.some(kw => matchesKeyword(lowerText, kw));
+    const hitsKeyword = item.keywords.some(kw => matchesNormalizedText(lowerText, kw));
 
     if (hitsKeyword) {
       matched.push(item.entry);

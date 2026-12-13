@@ -130,86 +130,122 @@ test('M2 Reset Flow: Step 2 (Reset Password) input validations & success transit
     applyResetPasswordSuccess,
   } = await import('../../lib/reset-password-state.ts');
 
-  // 1. Missing email
-  assert.equal(
+  // 1. Missing email / code
+  assert.deepEqual(
+    validateResetPasswordSubmission({
+      email: '',
+      code: '',
+      newPassword: 'newPassword123',
+      confirmPassword: 'newPassword123',
+    }),
+    {
+      field: 'email-code',
+      message: 'Please enter both your email and the 6-digit verification code.',
+    }
+  );
+  assert.deepEqual(
     validateResetPasswordSubmission({
       email: '',
       code: '123456',
       newPassword: 'newPassword123',
       confirmPassword: 'newPassword123',
     }),
-    'Please enter both your email and the 6-digit verification code.'
+    {
+      field: 'email',
+      message: 'Please enter both your email and the 6-digit verification code.',
+    }
   );
 
   // 2. Missing code
-  assert.equal(
+  assert.deepEqual(
     validateResetPasswordSubmission({
       email: 'pilot@universe.ai',
       code: '',
       newPassword: 'newPassword123',
       confirmPassword: 'newPassword123',
     }),
-    'Please enter both your email and the 6-digit verification code.'
+    {
+      field: 'code',
+      message: 'Please enter both your email and the 6-digit verification code.',
+    }
   );
 
   // 3. Code length boundaries: 5 digits, 7 digits, non-numeric
-  assert.equal(
+  assert.deepEqual(
     validateResetPasswordSubmission({
       email: 'pilot@universe.ai',
       code: '12345',
       newPassword: 'newPassword123',
       confirmPassword: 'newPassword123',
     }),
-    'Verification code must be exactly 6 digits.'
+    {
+      field: 'code',
+      message: 'Verification code must be exactly 6 digits.',
+    }
   );
-  assert.equal(
+  assert.deepEqual(
     validateResetPasswordSubmission({
       email: 'pilot@universe.ai',
       code: '1234567',
       newPassword: 'newPassword123',
       confirmPassword: 'newPassword123',
     }),
-    'Verification code must be exactly 6 digits.'
+    {
+      field: 'code',
+      message: 'Verification code must be exactly 6 digits.',
+    }
   );
-  assert.equal(
+  assert.deepEqual(
     validateResetPasswordSubmission({
       email: 'pilot@universe.ai',
       code: '12a456',
       newPassword: 'newPassword123',
       confirmPassword: 'newPassword123',
     }),
-    'Verification code must be exactly 6 digits.'
+    {
+      field: 'code',
+      message: 'Verification code must be exactly 6 digits.',
+    }
   );
 
   // 4. Short password (< 6 chars)
-  assert.equal(
+  assert.deepEqual(
     validateResetPasswordSubmission({
       email: 'pilot@universe.ai',
       code: '123456',
       newPassword: '12345',
       confirmPassword: '12345',
     }),
-    'New password must contain at least 6 characters.'
+    {
+      field: 'newPassword',
+      message: 'New password must contain at least 6 characters.',
+    }
   );
 
   // 5. Password mismatch (including case sensitivity)
-  assert.equal(
+  assert.deepEqual(
     validateResetPasswordSubmission({
       email: 'pilot@universe.ai',
       code: '123456',
       newPassword: 'newPassword123',
       confirmPassword: 'mismatchPassword',
     }),
-    'Passwords do not match. Please verify.'
+    {
+      field: 'confirmPassword',
+      message: 'Passwords do not match. Please verify.',
+    }
   );
-  assert.equal(
+  assert.deepEqual(
     validateResetPasswordSubmission({
       email: 'pilot@universe.ai',
       code: '123456',
       newPassword: 'Password123',
       confirmPassword: 'password123',
     }),
-    'Passwords do not match. Please verify.'
+    {
+      field: 'confirmPassword',
+      message: 'Passwords do not match. Please verify.',
+    }
   );
 
   // 6. Valid submission & transition to 'success'
@@ -238,14 +274,14 @@ test('M2 Register Validation: Enforces all 11 shared reserved usernames case-ins
   assert.equal(RESERVED_USERNAMES.size, 11);
   for (const reserved of EXPECTED_RESERVED_USERNAMES) {
     assert.ok(RESERVED_USERNAMES.has(reserved), `RESERVED_USERNAMES must contain "${reserved}"`);
-    assert.equal(
+    assert.deepEqual(
       validateRegisterFields({ username: reserved, password: 'password123', confirmPassword: 'password123' }),
-      'This username is reserved. Please choose another.',
+      { field: 'username', message: 'This username is reserved. Please choose another.' },
       `Expected lowercase reserved handle "${reserved}" to be rejected`
     );
-    assert.equal(
+    assert.deepEqual(
       validateRegisterFields({ username: reserved.toUpperCase(), password: 'password123', confirmPassword: 'password123' }),
-      'This username is reserved. Please choose another.',
+      { field: 'username', message: 'This username is reserved. Please choose another.' },
       `Expected uppercase reserved handle "${reserved.toUpperCase()}" to be rejected`
     );
   }
@@ -259,59 +295,103 @@ test('M2 Register Validation: Username length boundary values (2, 3, 50, 51 char
   const { validateRegisterFields } = await import('../../lib/auth-validation.ts');
   const pass = 'Password123!';
 
-  assert.equal(validateRegisterFields({ username: '', password: pass, confirmPassword: pass }), 'Please choose a username.');
-  assert.equal(validateRegisterFields({ username: '   ', password: pass, confirmPassword: pass }), 'Please choose a username.');
-  assert.equal(validateRegisterFields({ username: 'a', password: pass, confirmPassword: pass }), 'Username must be at least 3 characters.');
-  assert.equal(validateRegisterFields({ username: 'ab', password: pass, confirmPassword: pass }), 'Username must be at least 3 characters.');
+  assert.deepEqual(validateRegisterFields({ username: '', password: pass, confirmPassword: pass }), {
+    field: 'username',
+    message: 'Please choose a username.',
+  });
+  assert.deepEqual(validateRegisterFields({ username: '   ', password: pass, confirmPassword: pass }), {
+    field: 'username',
+    message: 'Please choose a username.',
+  });
+  assert.deepEqual(validateRegisterFields({ username: 'a', password: pass, confirmPassword: pass }), {
+    field: 'username',
+    message: 'Username must be between 3 and 50 characters.',
+  });
+  assert.deepEqual(validateRegisterFields({ username: 'ab', password: pass, confirmPassword: pass }), {
+    field: 'username',
+    message: 'Username must be between 3 and 50 characters.',
+  });
   assert.equal(validateRegisterFields({ username: 'abc', password: pass, confirmPassword: pass }), null);
   assert.equal(validateRegisterFields({ username: 'a'.repeat(50), password: pass, confirmPassword: pass }), null);
-  assert.equal(validateRegisterFields({ username: 'a'.repeat(51), password: pass, confirmPassword: pass }), 'Username must not exceed 50 characters.');
+  assert.deepEqual(validateRegisterFields({ username: 'a'.repeat(51), password: pass, confirmPassword: pass }), {
+    field: 'username',
+    message: 'Username must be between 3 and 50 characters.',
+  });
 });
 
 test('M2 Register Validation: Special characters & charset enforcement', async () => {
   const { validateRegisterFields } = await import('../../lib/auth-validation.ts');
   const pass = 'Password123!';
+  const expectedCharsetError = {
+    field: 'username',
+    message: 'Username may only contain letters, numbers, underscores, dashes, and dots.',
+  };
 
   assert.equal(validateRegisterFields({ username: 'pilot_007', password: pass, confirmPassword: pass }), null);
   assert.equal(validateRegisterFields({ username: 'ALPHA_OMEGA_99', password: pass, confirmPassword: pass }), null);
+  assert.equal(validateRegisterFields({ username: 'pilot.alpha-01', password: pass, confirmPassword: pass }), null);
 
-  assert.equal(validateRegisterFields({ username: 'user name', password: pass, confirmPassword: pass }), 'Username may only contain letters, numbers, and underscores.');
+  assert.deepEqual(validateRegisterFields({ username: 'user name', password: pass, confirmPassword: pass }), expectedCharsetError);
   assert.equal(validateRegisterFields({ username: ' user', password: pass, confirmPassword: pass }), null, 'Leading space gets trimmed, "user" is valid');
-  assert.equal(validateRegisterFields({ username: ' u ser ', password: pass, confirmPassword: pass }), 'Username may only contain letters, numbers, and underscores.');
+  assert.deepEqual(validateRegisterFields({ username: ' u ser ', password: pass, confirmPassword: pass }), expectedCharsetError);
 
-  const forbiddenChars = ['-', '.', '@', '!', '#', '$', '%', '^', '&', '*', '(', ')', '+', '=', '[', ']', '{', '}', ';', ':', ',', '<', '>', '/', '?', '\\', '|', '~', '`'];
+  const forbiddenChars = ['@', '!', '#', '$', '%', '^', '&', '*', '(', ')', '+', '=', '[', ']', '{', '}', ';', ':', ',', '<', '>', '/', '?', '\\', '|', '~', '`'];
   for (const char of forbiddenChars) {
     const u = `user${char}name`;
-    assert.equal(
+    assert.deepEqual(
       validateRegisterFields({ username: u, password: pass, confirmPassword: pass }),
-      'Username may only contain letters, numbers, and underscores.',
+      expectedCharsetError,
       `Expected symbol "${char}" in "${u}" to be rejected`
     );
   }
 
-  assert.equal(validateRegisterFields({ username: 'pilot🚀', password: pass, confirmPassword: pass }), 'Username may only contain letters, numbers, and underscores.');
-  assert.equal(validateRegisterFields({ username: 'user👤', password: pass, confirmPassword: pass }), 'Username may only contain letters, numbers, and underscores.');
-  assert.equal(validateRegisterFields({ username: 'user\nname', password: pass, confirmPassword: pass }), 'Username may only contain letters, numbers, and underscores.');
-  assert.equal(validateRegisterFields({ username: 'user\tname', password: pass, confirmPassword: pass }), 'Username may only contain letters, numbers, and underscores.');
+  assert.deepEqual(validateRegisterFields({ username: 'pilot🚀', password: pass, confirmPassword: pass }), expectedCharsetError);
+  assert.deepEqual(validateRegisterFields({ username: 'user👤', password: pass, confirmPassword: pass }), expectedCharsetError);
+  assert.deepEqual(validateRegisterFields({ username: 'user\nname', password: pass, confirmPassword: pass }), expectedCharsetError);
+  assert.deepEqual(validateRegisterFields({ username: 'user\tname', password: pass, confirmPassword: pass }), expectedCharsetError);
 });
 
 test('M2 Register Validation: Password, display name, and email boundaries', async () => {
   const { validateRegisterFields } = await import('../../lib/auth-validation.ts');
 
-  assert.equal(validateRegisterFields({ username: 'pilot', password: '', confirmPassword: '' }), 'Please enter a password.');
-  assert.equal(validateRegisterFields({ username: 'pilot', password: '12345', confirmPassword: '12345' }), 'Password must contain at least 6 characters.');
+  assert.deepEqual(validateRegisterFields({ username: 'pilot', password: '', confirmPassword: '' }), {
+    field: 'password',
+    message: 'Please enter a password.',
+  });
+  assert.deepEqual(validateRegisterFields({ username: 'pilot', password: '12345', confirmPassword: '12345' }), {
+    field: 'password',
+    message: 'Password must contain at least 6 characters.',
+  });
   assert.equal(validateRegisterFields({ username: 'pilot', password: '123456', confirmPassword: '123456' }), null);
-  assert.equal(validateRegisterFields({ username: 'pilot', password: 'password123', confirmPassword: 'password456' }), 'Passwords do not match.');
-  assert.equal(validateRegisterFields({ username: 'pilot', displayName: 'D'.repeat(51), password: 'password123', confirmPassword: 'password123' }), 'Display name must not exceed 50 characters.');
-  assert.equal(validateRegisterFields({ username: 'pilot', email: 'invalid-email', password: 'password123', confirmPassword: 'password123' }), 'Please enter a valid email address.');
+  assert.deepEqual(validateRegisterFields({ username: 'pilot', password: 'password123', confirmPassword: 'password456' }), {
+    field: 'confirmPassword',
+    message: 'Passwords do not match.',
+  });
+  assert.deepEqual(validateRegisterFields({ username: 'pilot', displayName: 'D'.repeat(51), password: 'password123', confirmPassword: 'password123' }), {
+    field: 'displayName',
+    message: 'Display name must not exceed 50 characters.',
+  });
+  assert.deepEqual(validateRegisterFields({ username: 'pilot', email: 'invalid-email', password: 'password123', confirmPassword: 'password123' }), {
+    field: 'email',
+    message: 'Please enter a valid email address.',
+  });
 });
 
 test('M2 Login Validation: Boundary conditions', async () => {
   const { validateLoginFields } = await import('../../lib/auth-validation.ts');
 
-  assert.equal(validateLoginFields({ username: '', password: 'password123' }), 'Please enter your username.');
-  assert.equal(validateLoginFields({ username: '   ', password: 'password123' }), 'Please enter your username.');
-  assert.equal(validateLoginFields({ username: 'pilot', password: '' }), 'Please enter your password.');
+  assert.deepEqual(validateLoginFields({ username: '', password: 'password123' }), {
+    field: 'username',
+    message: 'Please enter your username.',
+  });
+  assert.deepEqual(validateLoginFields({ username: '   ', password: 'password123' }), {
+    field: 'username',
+    message: 'Please enter your username.',
+  });
+  assert.deepEqual(validateLoginFields({ username: 'pilot', password: '' }), {
+    field: 'password',
+    message: 'Please enter your password.',
+  });
   assert.equal(validateLoginFields({ username: 'pilot', password: 'password123' }), null);
 });
 
@@ -333,15 +413,16 @@ test('M2 Profile Editor: Display name, username length/charset, and all 11 reser
     message: 'Display name must not exceed 50 characters.',
   });
 
-  // 2. Profile username: 3-25 chars
+  // 2. Profile username: canonical 3-50 chars allowing underscores, dashes, and dots
   assert.deepEqual(validateProfileFields({ displayName: 'Pilot', username: '' }), {
     field: 'username',
     message: 'Username is required.',
   });
-  assert.equal(validateProfileFields({ displayName: 'Pilot', username: 'u'.repeat(25) }), null);
-  assert.deepEqual(validateProfileFields({ displayName: 'Pilot', username: 'u'.repeat(26) }), {
+  assert.equal(validateProfileFields({ displayName: 'Pilot', username: 'pilot.alpha-01' }), null);
+  assert.equal(validateProfileFields({ displayName: 'Pilot', username: 'u'.repeat(50) }), null);
+  assert.deepEqual(validateProfileFields({ displayName: 'Pilot', username: 'u'.repeat(51) }), {
     field: 'username',
-    message: 'Username must be 3 to 25 characters and contain only letters, numbers, and underscores.',
+    message: 'Username must be between 3 and 50 characters.',
   });
 
   // 3. Profile username: all 11 reserved handles blocked for normal users (case-insensitive)

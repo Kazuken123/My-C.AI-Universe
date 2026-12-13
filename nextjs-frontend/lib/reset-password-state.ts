@@ -1,5 +1,12 @@
 export type ResetStep = 'request' | 'reset' | 'success';
 
+export type ResetErrorField = 'email' | 'code' | 'email-code' | 'newPassword' | 'confirmPassword';
+
+export interface ResetValidationError {
+  field: ResetErrorField;
+  message: string;
+}
+
 export interface ResetPasswordQueryParams {
   email?: string | null;
   code?: string | null;
@@ -98,26 +105,38 @@ export function validateResetCodeRequest(email: string | null | undefined): stri
 
 export function validateResetPasswordSubmission(
   fields: ResetPasswordSubmissionFields
-): string | null {
+): ResetValidationError | null {
   const trimmedEmail = (fields.email || '').trim();
   const trimmedCode = (fields.code || '').trim();
   const newPassword = fields.newPassword || '';
   const confirmPassword = fields.confirmPassword || '';
 
   if (!trimmedEmail || !trimmedCode) {
-    return 'Please enter both your email and the 6-digit verification code.';
+    return {
+      field: !trimmedEmail && !trimmedCode ? 'email-code' : !trimmedEmail ? 'email' : 'code',
+      message: 'Please enter both your email and the 6-digit verification code.',
+    };
   }
 
   if (!/^\d{6}$/.test(trimmedCode)) {
-    return 'Verification code must be exactly 6 digits.';
+    return {
+      field: 'code',
+      message: 'Verification code must be exactly 6 digits.',
+    };
   }
 
   if (!newPassword || newPassword.length < 6) {
-    return 'New password must contain at least 6 characters.';
+    return {
+      field: 'newPassword',
+      message: 'New password must contain at least 6 characters.',
+    };
   }
 
   if (newPassword !== confirmPassword) {
-    return 'Passwords do not match. Please verify.';
+    return {
+      field: 'confirmPassword',
+      message: 'Passwords do not match. Please verify.',
+    };
   }
 
   return null;
