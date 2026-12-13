@@ -20,7 +20,6 @@ import {
   Settings,
 } from 'lucide-react';
 import { DynamicIsland } from './dynamic-island';
-import { MotionToggleButton } from './motion-toggle-button';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/context/auth-context';
 import { api } from '@/lib/api';
@@ -502,7 +501,6 @@ export function Sidebar({
             <Settings size="1em" strokeWidth={1.6} aria-hidden="true" />
             <span>Settings</span>
           </button>
-          <MotionToggleButton variant="sidebar" />
         </div>
       </div>
     </aside>

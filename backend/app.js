@@ -33,7 +33,7 @@ const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..');
 
 const PROTECTED_ADMIN_WEB_PATH_RE =
-  /^\/(?:admin(?:\.html|\/.*)?|response-lab(?:\.html|\/.*)?|js\/admin-page\.js|css\/admin\.css)$/i;
+  /^\/(?:admin(?:\.(?:html|txt)|\/.*)?|response-lab(?:\.(?:html|txt)|\/.*)?|js\/admin-page\.js|css\/admin\.css)$/i;
 
 function stripTrailingSlashes(value) {
   let end = value.length;
@@ -295,7 +295,12 @@ export class ApplicationServer {
         if (!req.user || req.user.role !== 'admin') {
           const canonicalPath = canonicalizeWebPath(req.path) || String(req.path || '');
           const lowerPath = canonicalPath.toLowerCase();
-          if (req.accepts('html') && !lowerPath.endsWith('.js') && !lowerPath.endsWith('.css')) {
+          if (
+            req.accepts('html') &&
+            !lowerPath.endsWith('.js') &&
+            !lowerPath.endsWith('.css') &&
+            !lowerPath.endsWith('.txt')
+          ) {
             return res.redirect('/');
           }
           return res.status(403).json({ error: { message: 'Forbidden: Admin access required', code: 403 } });
@@ -543,8 +548,8 @@ export class ApplicationServer {
     const normalized = decoded.replace(/\\/g, '/');
     const segments = normalized.split('/');
     for (const seg of segments) {
-      const lower = seg.trim().toLowerCase();
-      if (lower === '_shell' || lower === '_shell.html') {
+      const lower = stripTrailingDotsAndWhitespace(seg.trim()).toLowerCase();
+      if (lower === '_shell' || lower === '_shell.html' || lower === '_shell.txt') {
         return true;
       }
     }
