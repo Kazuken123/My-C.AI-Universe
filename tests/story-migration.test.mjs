@@ -669,3 +669,72 @@ test('Slice C: ChatSession & ChatMessage Story persistence, findAllLean, findAll
   const remainingEvents = await chatSessionRepository.listStateEvents(storySession.id);
   assert.equal(remainingEvents.some(e => e.position > t1Model.position), false);
 });
+
+test('StoryRepository.deleteStoryMemoriesAfter exclusive mode and transactional rollback of story_memories on rewind', async () => {
+  const { ChatSession, ChatMessage } = await import('../backend/models/ChatSession.js');
+  const { Story } = await import('../backend/models/Story.js');
+  const { storyRepository, chatSessionRepository } = await import('../backend/repositories/index.js');
+
+  await db.prepare(
+    "INSERT OR IGNORE INTO users (id, username, password_hash, display_name, created_at, updated_at) VALUES ('u_sm_tx', 'sm_tx_u', 'h', 'SmTx', 'now', 'now')"
+  ).run();
+
+  const story = await storyRepository.save(new Story({
+    originType: 'original',
+    title: 'Rollback Story',
+    visibility: 'public',
+    ownerUserId: 'u_sm_tx',
+    creator: '@sm_tx_u'
+  }));
+
+  const session = new ChatSession({
+    userId: 'u_sm_tx',
+    characterId: null,
+    mode: 'story',
+    storyId: story.id,
+    title: 'Rollback Session'
+  });
+  const m0 = session.addMessage(new ChatMessage({ role: 'model', content: 'Opening.', createdAt: '2026-12-02T10:00:00.000Z' }));
+  await chatSessionRepository.save(session);
+
+  // Direct test of deleteStoryMemoriesAfter inclusive (>=) vs exclusive (>)
+  await storyRepository.addStoryMemory({ storyId: story.id, sessionId: session.id, kind: 'event', content: 'At T0', createdAt: '2026-12-02T10:00:00.000Z' });
+  await storyRepository.addStoryMemory({ storyId: story.id, sessionId: session.id, kind: 'event', content: 'At T1', createdAt: '2026-12-02T10:00:01.000Z' });
+  await storyRepository.addStoryMemory({ storyId: story.id, sessionId: session.id, kind: 'event', content: 'At T2', createdAt: '2026-12-02T10:00:02.000Z' });
+
+  const deletedExclusive = await storyRepository.deleteStoryMemoriesAfter(session.id, '2026-12-02T10:00:01.000Z', null, { exclusive: true });
+  assert.equal(deletedExclusive, 1);
+  assert.deepEqual(
+    (await storyRepository.getStoryMemories(session.id)).map(m => m.content).sort(),
+    ['At T0', 'At T1']
+  );
+
+  const deletedInclusive = await storyRepository.deleteStoryMemoriesAfter(session.id, '2026-12-02T10:00:01.000Z');
+  assert.equal(deletedInclusive, 1);
+  assert.deepEqual(
+    (await storyRepository.getStoryMemories(session.id)).map(m => m.content),
+    ['At T0']
+  );
+
+  // Rewind fallback (no events/messages at invalidateEventsFrom) uses exclusive '>' so memory at lastKeptMsg.createdAt survives
+  await storyRepository.addStoryMemory({ storyId: story.id, sessionId: session.id, kind: 'event', content: 'After T0', createdAt: '2026-12-02T10:00:05.000Z' });
+
+  // First, verify a failing transaction rolls back the delegated story_memories deletion
+  const loadedFail = await chatSessionRepository.findById(session.id, 'u_sm_tx');
+  await assert.rejects(
+    chatSessionRepository.save(loadedFail, null, { invalidateEventsFrom: 1, events: [{ kind: null, position: 0 }] })
+  );
+  assert.deepEqual(
+    (await storyRepository.getStoryMemories(session.id)).map(m => m.content).sort(),
+    ['After T0', 'At T0']
+  );
+
+  // Next, verify successful rewind fallback deletes only > m0.createdAt and keeps 'At T0'
+  const loadedOk = await chatSessionRepository.findById(session.id, 'u_sm_tx');
+  assert.equal(loadedOk.messages[0].id, m0.id);
+  await chatSessionRepository.save(loadedOk, null, { invalidateEventsFrom: 1 });
+  assert.deepEqual(
+    (await storyRepository.getStoryMemories(session.id)).map(m => m.content),
+    ['At T0']
+  );
+});

@@ -1,7 +1,68 @@
 import { randomUUID } from 'node:crypto';
 import { BaseRepository } from './BaseRepository.js';
+import { memoryRepository as defaultMemoryRepository } from './MemoryRepository.js';
+import { storyRepository as defaultStoryRepository } from './StoryRepository.js';
 import { ChatSession, ChatMessage, snapshot, activeMemories } from '../models/ChatSession.js';
 import { ConflictError } from '../core/errors.js';
+
+const UPSERT_CHAT_SESSION_SQL = `
+  INSERT INTO chat_sessions (
+    id, user_id, character_id, mode, story_id, story_config_json,
+    persona_id, title, provider,
+    affinity, trust, strain, relationship_stage, relationship_mood,
+    voice_id_override, voice_name_override,
+    created_at, updated_at
+  )
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  ON CONFLICT(id) DO UPDATE SET
+    user_id = COALESCE(excluded.user_id, chat_sessions.user_id),
+    character_id = excluded.character_id,
+    mode = excluded.mode,
+    story_id = excluded.story_id,
+    story_config_json = excluded.story_config_json,
+    persona_id = excluded.persona_id,
+    title = excluded.title,
+    provider = excluded.provider,
+    affinity = excluded.affinity,
+    trust = excluded.trust,
+    strain = excluded.strain,
+    relationship_stage = excluded.relationship_stage,
+    relationship_mood = excluded.relationship_mood,
+    voice_id_override = excluded.voice_id_override,
+    voice_name_override = excluded.voice_name_override,
+    updated_at = excluded.updated_at
+`;
+
+const UPSERT_CHAT_MESSAGE_PREFIX = `
+  INSERT INTO chat_messages (
+    id, session_id, role, content, selected_variant_index, is_pinned, rating, position, metadata_json, created_at
+  )
+`;
+
+const UPSERT_CHAT_MESSAGE_SUFFIX = `
+  ON CONFLICT(id) DO UPDATE SET
+    role = excluded.role,
+    content = excluded.content,
+    selected_variant_index = excluded.selected_variant_index,
+    is_pinned = excluded.is_pinned,
+    rating = excluded.rating,
+    position = excluded.position,
+    metadata_json = excluded.metadata_json
+`;
+
+const UPSERT_MESSAGE_VARIANT_PREFIX = 'INSERT INTO message_variants (id, message_id, variant_index, text, created_at)';
+
+const UPSERT_MESSAGE_VARIANT_SUFFIX = `
+  ON CONFLICT(id) DO UPDATE SET
+    variant_index = excluded.variant_index,
+    text = excluded.text
+`;
+
+const UPSERT_MESSAGE_VARIANT_SQL = `
+  ${UPSERT_MESSAGE_VARIANT_PREFIX}
+  VALUES (?, ?, ?, ?, ?)
+  ${UPSERT_MESSAGE_VARIANT_SUFFIX}
+`;
 
 const MAX_UPSERT_BIND_PARAMS = 500;
 
@@ -24,8 +85,10 @@ async function runChunkedUpsert(db, { prefix, suffix, columnsPerRow, params }) {
  * Manages relational SQL persistence across `chat_sessions`, `chat_messages`, and `message_variants`.
  */
 export class ChatSessionRepository extends BaseRepository {
-  constructor() {
+  constructor({ memoryRepository = defaultMemoryRepository, storyRepository = defaultStoryRepository } = {}) {
     super('chat_sessions');
+    this.memoryRepository = memoryRepository;
+    this.storyRepository = storyRepository;
   }
 
 
@@ -63,21 +126,21 @@ export class ChatSessionRepository extends BaseRepository {
       cutoffAt = candidates[0] || null;
 
       await db.prepare('DELETE FROM chat_state_events WHERE session_id = ? AND position >= ?').run(session.id, invalidateEventsFrom);
-      await db.prepare("DELETE FROM character_memories WHERE session_id = ? AND source IN ('conversation','story_summary')").run(session.id);
+      await this.memoryRepository.deleteBySessionAndSources(session.id, ['conversation', 'story_summary'], db);
       await db.prepare('DELETE FROM chat_summary_checkpoints WHERE session_id = ?').run(session.id);
 
       if (invalidateEventsFrom <= 0) {
-        await db.prepare('DELETE FROM story_memories WHERE session_id = ?').run(session.id);
+        await this.storyRepository.deleteStoryMemoriesBySession(session.id, db);
       } else if (cutoffAt) {
-        await db.prepare('DELETE FROM story_memories WHERE session_id = ? AND created_at >= ?').run(session.id, cutoffAt);
+        await this.storyRepository.deleteStoryMemoriesAfter(session.id, cutoffAt, db);
       } else {
         const lastKeptMsg = Array.isArray(session.messages) ? session.messages[invalidateEventsFrom - 1] : null;
         if (lastKeptMsg?.createdAt) {
-          await db.prepare('DELETE FROM story_memories WHERE session_id = ? AND created_at > ?').run(session.id, lastKeptMsg.createdAt);
+          await this.storyRepository.deleteStoryMemoriesAfter(session.id, lastKeptMsg.createdAt, db, { exclusive: true });
         }
       }
     } else if (invalidateSummary) {
-      await db.prepare("DELETE FROM character_memories WHERE session_id = ? AND source = 'story_summary'").run(session.id);
+      await this.memoryRepository.deleteBySessionAndSources(session.id, ['story_summary'], db);
       await db.prepare('DELETE FROM chat_summary_checkpoints WHERE session_id = ?').run(session.id);
     }
 
@@ -414,6 +477,76 @@ export class ChatSessionRepository extends BaseRepository {
     return await this._hydrateSession(row, conn);
   }
 
+  async _upsertSessionRow(db, session) {
+    await db.prepare(UPSERT_CHAT_SESSION_SQL).run(
+      session.id,
+      session.userId || null,
+      session.mode === 'story' ? null : (session.characterId || null),
+      session.mode || 'character',
+      session.storyId || null,
+      JSON.stringify(session.storyConfig || {}),
+      session.personaId || null,
+      session.title,
+      session.provider,
+      Number(session.affinity ?? 0),
+      Number(session.trust ?? session.affinity ?? 0),
+      Number(session.strain ?? 0),
+      String(session.relationshipStage || 'Stranger / Neutral'),
+      String(session.relationshipMood || 'Calm'),
+      String(session.voiceIdOverride || ''),
+      String(session.voiceNameOverride || ''),
+      session.createdAt,
+      session.updatedAt
+    );
+  }
+
+  async _upsertMessagesWithVariants(db, sessionId, messageEntries) {
+    const messageParams = [];
+    const variantParams = [];
+
+    for (const { msg, position } of messageEntries) {
+      messageParams.push(
+        msg.id,
+        sessionId,
+        msg.role,
+        msg.content,
+        msg.selectedVariantIndex,
+        msg.isPinned ? 1 : 0,
+        msg.rating,
+        position,
+        JSON.stringify(msg.metadata || {}),
+        msg.createdAt
+      );
+
+      if (Array.isArray(msg.variants)) {
+        for (let varIdx = 0; varIdx < msg.variants.length; varIdx++) {
+          const v = msg.variants[varIdx];
+          variantParams.push(
+            v.id || `${msg.id}_v${varIdx + 1}`,
+            msg.id,
+            varIdx,
+            v.text,
+            v.createdAt
+          );
+        }
+      }
+    }
+
+    await runChunkedUpsert(db, {
+      prefix: UPSERT_CHAT_MESSAGE_PREFIX,
+      suffix: UPSERT_CHAT_MESSAGE_SUFFIX,
+      columnsPerRow: 10,
+      params: messageParams
+    });
+
+    await runChunkedUpsert(db, {
+      prefix: UPSERT_MESSAGE_VARIANT_PREFIX,
+      suffix: UPSERT_MESSAGE_VARIANT_SUFFIX,
+      columnsPerRow: 5,
+      params: variantParams
+    });
+  }
+
   /**
    * Save a single ChatSession and its composed ChatMessages and MessageVariants in an ACID transaction
    * @param {ChatSession|Object} sessionObj
@@ -429,52 +562,7 @@ export class ChatSessionRepository extends BaseRepository {
 
     const persistInConn = async (db) => {
       await this.claimRevision(db, session);
-      await db.prepare(`
-        INSERT INTO chat_sessions (
-          id, user_id, character_id, mode, story_id, story_config_json,
-          persona_id, title, provider,
-          affinity, trust, strain, relationship_stage, relationship_mood,
-          voice_id_override, voice_name_override,
-          created_at, updated_at
-        )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(id) DO UPDATE SET
-          user_id = COALESCE(excluded.user_id, chat_sessions.user_id),
-          character_id = excluded.character_id,
-          mode = excluded.mode,
-          story_id = excluded.story_id,
-          story_config_json = excluded.story_config_json,
-          persona_id = excluded.persona_id,
-          title = excluded.title,
-          provider = excluded.provider,
-          affinity = excluded.affinity,
-          trust = excluded.trust,
-          strain = excluded.strain,
-          relationship_stage = excluded.relationship_stage,
-          relationship_mood = excluded.relationship_mood,
-          voice_id_override = excluded.voice_id_override,
-          voice_name_override = excluded.voice_name_override,
-          updated_at = excluded.updated_at
-      `).run(
-        session.id,
-        session.userId || null,
-        session.mode === 'story' ? null : (session.characterId || null),
-        session.mode || 'character',
-        session.storyId || null,
-        JSON.stringify(session.storyConfig || {}),
-        session.personaId || null,
-        session.title,
-        session.provider,
-        Number(session.affinity ?? 0),
-        Number(session.trust ?? session.affinity ?? 0),
-        Number(session.strain ?? 0),
-        String(session.relationshipStage || 'Stranger / Neutral'),
-        String(session.relationshipMood || 'Calm'),
-        String(session.voiceIdOverride || ''),
-        String(session.voiceNameOverride || ''),
-        session.createdAt,
-        session.updatedAt
-      );
+      await this._upsertSessionRow(db, session);
 
       let storyMemoryCutoffAt = resolvedStateOptions?.storyMemoryCutoffAt ?? null;
       const invFrom = resolvedStateOptions?.invalidateEventsFrom ?? session.invalidateEventsFrom;
@@ -494,62 +582,11 @@ export class ChatSessionRepository extends BaseRepository {
         await db.prepare('DELETE FROM chat_messages WHERE session_id = ?').run(session.id);
       }
 
-      const messageParams = [];
-      const variantParams = [];
-
-      for (let posIdx = 0; posIdx < session.messages.length; posIdx++) {
-        const msg = session.messages[posIdx];
-        messageParams.push(
-          msg.id,
-          session.id,
-          msg.role,
-          msg.content,
-          msg.selectedVariantIndex,
-          msg.isPinned ? 1 : 0,
-          msg.rating,
-          posIdx,
-          JSON.stringify(msg.metadata || {}),
-          msg.createdAt
-        );
-
-        if (Array.isArray(msg.variants)) {
-          for (let varIdx = 0; varIdx < msg.variants.length; varIdx++) {
-            const v = msg.variants[varIdx];
-            variantParams.push(
-              v.id || `${msg.id}_v${varIdx + 1}`,
-              msg.id,
-              varIdx,
-              v.text,
-              v.createdAt
-            );
-          }
-        }
-      }
-
-      await runChunkedUpsert(db, {
-        prefix: `INSERT INTO chat_messages (
-          id, session_id, role, content, selected_variant_index, is_pinned, rating, position, metadata_json, created_at
-        )`,
-        suffix: `ON CONFLICT(id) DO UPDATE SET
-          role = excluded.role,
-          content = excluded.content,
-          selected_variant_index = excluded.selected_variant_index,
-          is_pinned = excluded.is_pinned,
-          rating = excluded.rating,
-          position = excluded.position,
-          metadata_json = excluded.metadata_json`,
-        columnsPerRow: 10,
-        params: messageParams
-      });
-
-      await runChunkedUpsert(db, {
-        prefix: 'INSERT INTO message_variants (id, message_id, variant_index, text, created_at)',
-        suffix: `ON CONFLICT(id) DO UPDATE SET
-          variant_index = excluded.variant_index,
-          text = excluded.text`,
-        columnsPerRow: 5,
-        params: variantParams
-      });
+      await this._upsertMessagesWithVariants(
+        db,
+        session.id,
+        session.messages.map((msg, position) => ({ msg, position }))
+      );
       await this.writeState(db, session, { ...resolvedStateOptions, storyMemoryCutoffAt });
     };
 
@@ -579,105 +616,16 @@ export class ChatSessionRepository extends BaseRepository {
 
     await this.runInTransaction(async (db) => {
       await this.claimRevision(db, session);
-      await db.prepare(`
-        INSERT INTO chat_sessions (
-          id, user_id, character_id, mode, story_id, story_config_json,
-          persona_id, title, provider,
-          affinity, trust, strain, relationship_stage, relationship_mood,
-          voice_id_override, voice_name_override,
-          created_at, updated_at
-        )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(id) DO UPDATE SET
-          user_id = COALESCE(excluded.user_id, chat_sessions.user_id),
-          character_id = excluded.character_id,
-          mode = excluded.mode,
-          story_id = excluded.story_id,
-          story_config_json = excluded.story_config_json,
-          persona_id = excluded.persona_id,
-          title = excluded.title,
-          provider = excluded.provider,
-          affinity = excluded.affinity,
-          trust = excluded.trust,
-          strain = excluded.strain,
-          relationship_stage = excluded.relationship_stage,
-          relationship_mood = excluded.relationship_mood,
-          voice_id_override = excluded.voice_id_override,
-          voice_name_override = excluded.voice_name_override,
-          updated_at = excluded.updated_at
-      `).run(
-        session.id,
-        session.userId || null,
-        session.mode === 'story' ? null : (session.characterId || null),
-        session.mode || 'character',
-        session.storyId || null,
-        JSON.stringify(session.storyConfig || {}),
-        session.personaId || null,
-        session.title,
-        session.provider,
-        Number(session.affinity ?? 0),
-        Number(session.trust ?? session.affinity ?? 0),
-        Number(session.strain ?? 0),
-        String(session.relationshipStage || 'Stranger / Neutral'),
-        String(session.relationshipMood || 'Calm'),
-        String(session.voiceIdOverride || ''),
-        String(session.voiceNameOverride || ''),
-        session.createdAt,
-        session.updatedAt
-      );
+      await this._upsertSessionRow(db, session);
 
-      const upsertMsgStmt = db.prepare(`
-        INSERT INTO chat_messages (
-          id, session_id, role, content, selected_variant_index, is_pinned, rating, position, metadata_json, created_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON CONFLICT(id) DO UPDATE SET
-          role = excluded.role,
-          content = excluded.content,
-          selected_variant_index = excluded.selected_variant_index,
-          is_pinned = excluded.is_pinned,
-          rating = excluded.rating,
-          position = excluded.position,
-          metadata_json = excluded.metadata_json
-      `);
-
-      const upsertVarStmt = db.prepare(`
-        INSERT INTO message_variants (id, message_id, variant_index, text, created_at)
-        VALUES (?, ?, ?, ?, ?)
-        ON CONFLICT(id) DO UPDATE SET
-          variant_index = excluded.variant_index,
-          text = excluded.text
-      `);
-
-      for (const msg of newMessages) {
+      const messageEntries = newMessages.map((msg) => {
         const posIdx = session.messages.indexOf(msg);
-        const finalPos = posIdx !== -1 ? posIdx : Math.max(0, session.messages.length - 1);
-
-        await upsertMsgStmt.run(
-          msg.id,
-          session.id,
-          msg.role,
-          msg.content,
-          msg.selectedVariantIndex,
-          msg.isPinned ? 1 : 0,
-          msg.rating,
-          finalPos,
-          JSON.stringify(msg.metadata || {}),
-          msg.createdAt
-        );
-
-        if (Array.isArray(msg.variants)) {
-          for (let varIdx = 0; varIdx < msg.variants.length; varIdx++) {
-            const v = msg.variants[varIdx];
-            await upsertVarStmt.run(
-              v.id || `${msg.id}_v${varIdx + 1}`,
-              msg.id,
-              varIdx,
-              v.text,
-              v.createdAt
-            );
-          }
-        }
-      }
+        return {
+          msg,
+          position: posIdx !== -1 ? posIdx : Math.max(0, session.messages.length - 1)
+        };
+      });
+      await this._upsertMessagesWithVariants(db, session.id, messageEntries);
       await this.writeState(db, session, stateOptions);
     });
 
@@ -695,13 +643,7 @@ export class ChatSessionRepository extends BaseRepository {
   async appendVariant(session, message, newVariant, stateOptions = {}) {
     await this.runInTransaction(async (db) => {
       await this.claimRevision(db, session);
-      await db.prepare(`
-        INSERT INTO message_variants (id, message_id, variant_index, text, created_at)
-        VALUES (?, ?, ?, ?, ?)
-        ON CONFLICT(id) DO UPDATE SET
-          variant_index = excluded.variant_index,
-          text = excluded.text
-      `).run(
+      await db.prepare(UPSERT_MESSAGE_VARIANT_SQL).run(
         newVariant.id || `${message.id}_v${message.variants.length}`,
         message.id,
         newVariant.variantIndex ?? (message.variants.length - 1),
@@ -806,25 +748,6 @@ export class ChatSessionRepository extends BaseRepository {
     });
     if (session) this.committed(session);
     return true;
-  }
-
-  /**
-   * Bulk synchronize chat sessions
-   * @param {ChatSession[]} sessions
-   */
-  async saveAll(sessions) {
-    return await this.runInTransaction(async (db) => {
-      const keepIds = sessions.map(s => s.id);
-      if (keepIds.length === 0) {
-        await db.prepare('DELETE FROM chat_sessions').run();
-        return;
-      }
-      const placeholders = keepIds.map(() => '?').join(',');
-      await db.prepare(`DELETE FROM chat_sessions WHERE id NOT IN (${placeholders})`).run(...keepIds);
-      for (const s of sessions) {
-        await this.save(s, db);
-      }
-    });
   }
 
   /**
