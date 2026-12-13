@@ -1,5 +1,20 @@
 # 📈 Project Progress & Architecture Log — My C.AI Universe
 
+## 2026-12-13 - Post-Merge Security Audit & Vulnerability Remediation (54-PR Delta `be23a1ee..1bee99ae`)
+
+- **Audit Scope & Methodology**:
+  - Conducted an evidence-based security audit across all 192 files modified in the 54-PR integration (`be23a1ee..1bee99ae`): auth/RBAC/IDOR seams, Express static/security guards, SSRF/AI providers/webhooks, DB/migrations, Python sidecar, Next.js frontend XSS/open-redirect surfaces, and GitHub Actions workflows.
+- **Confirmed & Remediated Vulnerabilities (Red -> Green TDD)**:
+  - **S01 (High) — Server-Side Prototype Pollution in Story Mode World Ledger (`backend/services/story-director.service.js`, PR `#89`)**:
+    - *Root Cause*: `normalizeFactionKey` allowed `__proto__`, `constructor`, and `prototype`, and `applyWorldLedgerUpdates` resolved `worldLedger.factions[fkey] || { ... }` on a plain object, allowing `/meanwhile __proto__` or crafted `[[STORY_STATE:{"offscreenDeltas":...}]]` payloads to mutate `Object.prototype` / `Object` process-wide.
+    - *Fix*: Added `FORBIDDEN_LEDGER_KEYS` + `isSafeLedgerKey()`, filtered unsafe keys in `normalizeFactionKey`, `pruneFactions`, `initWorldLedger`, `ensureWorldLedger`, `applyWorldLedgerUpdates`, `/meanwhile` fallback, `runTier1Pacing`, and `applyStoryTurnState`, and switched dynamic dictionary lookups to `Object.hasOwn(...)` + `isPlainObject(...)`. Added regression coverage in `tests/story-world-ledger.test.mjs`.
+  - **S02 (Low) — Admin Web Gatekeeper & `_shell` Guard Bypass for Next.js `.txt` RSC Payloads (`backend/app.js`, PR `#68`)**:
+    - *Root Cause*: `PROTECTED_ADMIN_WEB_PATH_RE` omitted `.txt` sibling Flight payloads (`/admin.txt`, `/response-lab.txt`) emitted by Next.js `output: 'export'`, and `#isInternalShellPath` omitted `_shell.txt` and trailing-dot path variants.
+    - *Fix*: Extended `PROTECTED_ADMIN_WEB_PATH_RE` to cover `.txt`, returned `403` JSON for unauthenticated `.txt` admin assets in `requireAdminWebAccess`, and normalized trailing dots/whitespace plus `_shell.txt` in `#isInternalShellPath`. Added regression coverage in `tests/static-export-serving.test.mjs`.
+- **Verification & Ledger Sync**:
+  - Updated `docs/audit-history.md` with **S01**, **S02**, and 10 verified-clean / dismissed hypotheses.
+  - Verified `npm run check` (`313/313` JS files, `313` modules / `874` edges, `0` new violations), `npm run lint` (`0` errors), `npm test` (`115/115` root test files passed), and `nextjs-frontend` (`76/76` unit tests, `next lint` `0` warnings/errors, `tsc --noEmit` `0` errors).
+
 ## 2026-12-13 - 76-PR Audit & Selective Integration (#11–#101) onto origin/main (be23a1ee)
 
 - **Clean Integration Baseline**:
