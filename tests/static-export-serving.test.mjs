@@ -628,11 +628,16 @@ test('Catalog image tags declare explicit dimensions and async decoding, and bun
 });
 
 test('Render postinstall builds the static frontend only on Render and can be skipped', async () => {
-  const { shouldBuildFrontend } = await import('../scripts/render-postinstall.mjs');
+  const { shouldBuildFrontend, getFrontendBuildEnv } = await import('../scripts/render-postinstall.mjs');
   assert.equal(shouldBuildFrontend({}), false);
   assert.equal(shouldBuildFrontend({ CI: 'true' }), false);
   assert.equal(shouldBuildFrontend({ RENDER: 'true' }), true);
   assert.equal(shouldBuildFrontend({ RENDER: 'true', SKIP_FRONTEND_BUILD: '1' }), false);
+
+  const buildEnv = getFrontendBuildEnv({ RENDER: 'true', PATH: '/usr/bin' });
+  assert.equal(buildEnv.RENDER, 'true');
+  assert.equal(buildEnv.PATH, '/usr/bin');
+  assert.equal(buildEnv.SKIP_NEXT_BUILD_CHECKS, '1');
 });
 
 function walkFiles(dir, predicate, results = []) {
