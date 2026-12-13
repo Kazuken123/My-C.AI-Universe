@@ -99,7 +99,7 @@ export const StoryMessageRow = React.memo(function StoryMessageRow({
 
   if (isUser) {
     return (
-      <div className="flex justify-end gap-3 group">
+      <div data-turn-id={msg.id} tabIndex={-1} className="flex justify-end gap-3 group">
         <div className="flex flex-col items-end max-w-xl space-y-1">
           <span className="font-mono text-[11px] text-text-muted px-1">{userPersonaName}</span>
           {isEditing ? (
@@ -108,7 +108,7 @@ export const StoryMessageRow = React.memo(function StoryMessageRow({
                 value={editText}
                 onChange={(e) => onEditTextChange(e.target.value)}
                 rows={3}
-                className="w-full rounded-lg border border-border-hairline bg-input p-2 text-xs text-text-primary focus:outline-none"
+                className="w-full rounded-lg border border-border-hairline bg-input p-2 text-xs text-text-primary"
               />
               <div className="flex justify-end gap-2">
                 <button type="button" className="btn-ghost btn-sm" onClick={onCancelEdit}>
@@ -130,7 +130,7 @@ export const StoryMessageRow = React.memo(function StoryMessageRow({
           )}
 
           {!isEditing && (
-            <div className="atlas-turn-actions opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-2 pt-0.5 text-text-muted text-[11px]">
+            <div className="atlas-turn-actions opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-within:opacity-100 transition-opacity flex items-center gap-2 pt-0.5 text-text-muted text-[11px]">
               <button
                 type="button"
                 onClick={() => onStartEdit(msg.id, displayText)}
@@ -156,7 +156,7 @@ export const StoryMessageRow = React.memo(function StoryMessageRow({
   }
 
   return (
-    <div className="flex justify-start gap-3 group">
+    <div data-turn-id={msg.id} tabIndex={-1} className="flex justify-start gap-3 group">
       <div className="h-8 w-8 shrink-0 overflow-hidden rounded-full border border-border-subtle bg-core-elevated">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={safeStoryImgSrc(story.coverImage)} alt={story.title} className="h-full w-full object-cover" />
@@ -174,7 +174,7 @@ export const StoryMessageRow = React.memo(function StoryMessageRow({
               value={editText}
               onChange={(e) => onEditTextChange(e.target.value)}
               rows={4}
-              className="w-full rounded-lg border border-border-hairline bg-input p-2 text-xs text-text-primary focus:outline-none"
+              className="w-full rounded-lg border border-border-hairline bg-input p-2 text-xs text-text-primary"
             />
             <div className="flex justify-end gap-2">
               <button type="button" className="btn-ghost btn-sm" onClick={onCancelEdit}>
@@ -201,7 +201,7 @@ export const StoryMessageRow = React.memo(function StoryMessageRow({
         )}
 
         {!isEditing && (
-          <div className="atlas-turn-actions opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-2 pt-0.5 text-text-muted text-[11px]">
+          <div className="atlas-turn-actions opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-within:opacity-100 transition-opacity flex items-center gap-2 pt-0.5 text-text-muted text-[11px]">
             {variants.length > 1 && (
               <div className="flex items-center gap-1 rounded-md border border-border-hairline bg-input px-1.5 py-0.5 text-[10px]">
                 <button

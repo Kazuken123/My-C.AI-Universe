@@ -85,7 +85,11 @@
 }
 
 .search-box:focus-within {
-  border-color: var(--accent);
+  border-color: var(--focus-ring-outer, #fdba74);
+  box-shadow:
+    0 0 0 2px var(--focus-ring-inner, #090b18),
+    0 0 0 4.5px var(--focus-ring-outer, #fdba74),
+    0 0 12px 2px var(--focus-ring-glow, rgba(253, 186, 116, 0.35));
 }
 
 .search-icon {
@@ -96,11 +100,15 @@
 .search-box input {
   background: transparent;
   border: none;
-  outline: none;
   color: var(--text-primary);
   font-family: var(--font-sans);
   font-size: 0.85rem;
   width: 100%;
+}
+
+.search-box input:focus-visible {
+  outline: 2px solid transparent;
+  box-shadow: none;
 }
 
 .search-box input::placeholder {

@@ -235,7 +235,7 @@ export function ResetPasswordFlow() {
                 invalid: Boolean(error && (errorField === 'email' || errorField === 'email-code')),
                 errorId: RESET_ERROR_ID,
               })}
-              className="w-full h-11 px-4 rounded-xl bg-input border border-border-hairline text-text-primary placeholder:text-text-muted/60 text-sm focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft focus:bg-input-focus transition-all duration-200 disabled:opacity-50"
+              className="w-full h-11 px-4 rounded-xl bg-input border border-border-hairline text-text-primary placeholder:text-text-muted/60 text-sm focus:border-accent focus:bg-input-focus transition-all duration-200 disabled:opacity-50"
             />
             <span className="text-[10px] text-text-muted">
               A 6-digit security verification code will be sent, valid for 15 minutes.
@@ -306,7 +306,7 @@ export function ResetPasswordFlow() {
                 invalid: Boolean(error && (errorField === 'email' || errorField === 'email-code')),
                 errorId: RESET_ERROR_ID,
               })}
-              className="w-full h-11 px-4 rounded-xl bg-input border border-border-hairline text-text-primary placeholder:text-text-muted/60 text-sm focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft focus:bg-input-focus transition-all duration-200 disabled:opacity-50"
+              className="w-full h-11 px-4 rounded-xl bg-input border border-border-hairline text-text-primary placeholder:text-text-muted/60 text-sm focus:border-accent focus:bg-input-focus transition-all duration-200 disabled:opacity-50"
             />
           </div>
 
@@ -335,7 +335,7 @@ export function ResetPasswordFlow() {
                 invalid: Boolean(error && (errorField === 'code' || errorField === 'email-code')),
                 errorId: RESET_ERROR_ID,
               })}
-              className="w-full h-12 text-center font-mono font-bold text-lg tracking-[0.35em] rounded-xl bg-input border border-border-hairline text-text-primary placeholder:text-text-muted/40 text-sm focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft focus:bg-input-focus transition-all duration-200 disabled:opacity-50"
+              className="w-full h-12 text-center font-mono font-bold text-lg tracking-[0.35em] rounded-xl bg-input border border-border-hairline text-text-primary placeholder:text-text-muted/40 text-sm focus:border-accent focus:bg-input-focus transition-all duration-200 disabled:opacity-50"
             />
             <span className="text-[10px] text-text-muted">
               Check your inbox or spam folder for the 6-digit security code.
@@ -366,7 +366,7 @@ export function ResetPasswordFlow() {
                 invalid: Boolean(error && errorField === 'newPassword'),
                 errorId: RESET_ERROR_ID,
               })}
-              className="w-full h-11 px-4 rounded-xl bg-input border border-border-hairline text-text-primary placeholder:text-text-muted/60 text-sm focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft focus:bg-input-focus transition-all duration-200 disabled:opacity-50"
+              className="w-full h-11 px-4 rounded-xl bg-input border border-border-hairline text-text-primary placeholder:text-text-muted/60 text-sm focus:border-accent focus:bg-input-focus transition-all duration-200 disabled:opacity-50"
             />
           </div>
 
@@ -394,7 +394,7 @@ export function ResetPasswordFlow() {
                 invalid: Boolean(error && errorField === 'confirmPassword'),
                 errorId: RESET_ERROR_ID,
               })}
-              className="w-full h-11 px-4 rounded-xl bg-input border border-border-hairline text-text-primary placeholder:text-text-muted/60 text-sm focus:outline-none focus:border-accent focus:ring-2 focus:ring-accent-soft focus:bg-input-focus transition-all duration-200 disabled:opacity-50"
+              className="w-full h-11 px-4 rounded-xl bg-input border border-border-hairline text-text-primary placeholder:text-text-muted/60 text-sm focus:border-accent focus:bg-input-focus transition-all duration-200 disabled:opacity-50"
             />
           </div>
 
