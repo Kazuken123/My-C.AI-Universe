@@ -178,15 +178,15 @@ test('Chat prompt and Depth-0 recency anchor surface agenda, proactivity, anti-h
     relationship: { stage: 'Stranger / Neutral', affinity: 0, trust: 0, strain: 0, mood: 'Calm' }
   });
 
-  // Agenda fields in [CURRENT RESPONSE DIRECTION]
-  assert.ok(prompt.includes('[CURRENT RESPONSE DIRECTION]'));
+  // Agenda fields in consolidated [ACTIVE RELATIONSHIP & RESPONSE DIRECTION]
+  assert.ok(prompt.includes('[ACTIVE RELATIONSHIP & RESPONSE DIRECTION]'));
   assert.ok(prompt.includes(appraisal.characterAgenda));
   assert.ok(prompt.includes(appraisal.nextBeat));
   assert.ok(prompt.includes(appraisal.turningPoint));
-  // Proactivity + anti-tie-breaker + option-menu ban + Rule 11 anti-godmodding
+  // Proactivity + anti-tie-breaker + option-menu ban + user-agency grounding
   assert.match(prompt, /Proactive Character Agency/i);
   assert.match(prompt, /Ban Assistant Tie-Breaker Hand-Offs & Option Menus/i);
-  assert.match(prompt, /Never narrate or write Linh's actions, thoughts, feelings, dialogue, or unmade decisions/i);
+  assert.match(prompt, /Never write dialogue, thoughts, or actions for Linh/i);
   // Legacy prompt neutralization still intact
   assert.ok(!prompt.includes('Legacy franchise text'));
   assert.ok(!prompt.includes('80/20 Natural Distribution Rule'));

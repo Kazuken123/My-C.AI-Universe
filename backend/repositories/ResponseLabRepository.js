@@ -90,18 +90,24 @@ export class ResponseLabRepository {
     if (!row) throw new NotFoundError('Trial not found');
     return trialFromRow(row);
   }
-  async reviewedForPreferences({ userId, characterId, personaId }) {
-    if (!userId || !characterId) return [];
+  async reviewedForPreferences({ userId, characterId = null, personaId = null } = {}) {
+    if (!userId) return [];
     // Project only reviewed writing examples. Full trial payloads contain large prompts,
     // private story inputs and unused candidates that must not become preference evidence.
+    const whereClause = characterId
+      ? 'WHERE user_id = ? AND character_id = ? AND persona_id = ?'
+      : 'WHERE user_id = ?';
+    const params = characterId
+      ? [userId, characterId, personaId || '']
+      : [userId];
     const rows = await this.db.prepare(`
       SELECT trial_id AS trialId, batch_id AS batchId, context_hash AS contextHash,
         prompt, setup, stage, mood, feedback_json, candidates_json
       FROM response_lab_reviewed_batches
-      WHERE user_id = ? AND character_id = ? AND persona_id = ?
+      ${whereClause}
       ORDER BY reviewed_at DESC, trial_created_at DESC, batch_index DESC
       LIMIT 60
-    `).all(userId, characterId, personaId || '');
+    `).all(...params);
     return rows.flatMap(({ feedback_json, candidates_json, ...row }) => {
       try { return [{ ...row, feedback: JSON.parse(feedback_json), candidates: JSON.parse(candidates_json) }]; }
       catch { return []; }

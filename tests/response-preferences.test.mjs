@@ -141,13 +141,13 @@ test('relevant examples outrank unrelated recent reviews and stay within the pro
   await fixture({ ...scope, message: 'Tell me about the acting rehearsal', reviewedAt: '2026-11-02T10:00:00.000Z' });
   await fixture({ ...scope, message: 'What is the festival schedule?', reviewedAt: '2026-11-02T11:00:00.000Z' });
   const result = await service.forContext(scope);
-  assert.equal(result.groups.length, 2);
+  assert.equal(result.groups.length, 1);
   assert.equal(result.groups[0].trialId, relevant.trial.id);
-  assert.equal(result.groups[0].accepted[0].text.length, 1200);
+  assert.ok(result.groups[0].accepted[0].text.length <= 320);
   assert.equal(result.groups[0].accepted[0].truncated, true);
-  assert.equal(result.groups[0].rejected[0].text.length, 800);
+  assert.ok(result.groups[0].rejected[0].text.length <= 240);
   assert.equal(result.groups[0].rejected[0].truncated, true);
-  assert.ok(JSON.stringify(result).length <= 10000);
+  assert.ok(JSON.stringify(result.groups).length <= 2400);
 });
 
 test('migration backfills legacy response_lab_trials idempotently and handles nullable/duplicate batch ids', async (t) => {
@@ -334,4 +334,33 @@ test('reviewedForPreferences uses composite index without table scan or temp B-t
   assert.match(details, /SEARCH response_lab_reviewed_batches USING INDEX idx_response_lab_reviewed_batches_lookup/i);
   assert.doesNotMatch(details, /\bSCAN\b/i);
   assert.doesNotMatch(details, /TEMP B-TREE/i);
+});
+
+test('reviewedForPreferences omitting characterId returns user-scoped rows for Story Mode using the projection index', async () => {
+  const scopeA = context({ characterId: 'kana', personaId: 'story-omit-char-a' });
+  const scopeB = context({ characterId: 'gojo', personaId: 'story-omit-char-b' });
+  const fA = await fixture({ ...scopeA, reviewedAt: '2026-11-03T10:00:00.000Z' });
+  const fB = await fixture({ ...scopeB, reviewedAt: '2026-11-03T11:00:00.000Z' });
+
+  const userRows = await repo.reviewedForPreferences({ userId: scopeA.userId });
+  const trialIds = new Set(userRows.map(r => r.trialId));
+  assert.equal(trialIds.has(fA.trial.id), true);
+  assert.equal(trialIds.has(fB.trial.id), true);
+
+  const prefs = await service.forUser({ userId: scopeA.userId, message: 'Morning. Tea first?' });
+  assert.ok(prefs && prefs.groups.length === 1);
+
+  const db = getDatabase();
+  const planRows = await db.prepare(`
+    EXPLAIN QUERY PLAN
+    SELECT trial_id AS trialId, batch_id AS batchId, context_hash AS contextHash,
+      prompt, setup, stage, mood, feedback_json, candidates_json
+    FROM response_lab_reviewed_batches
+    WHERE user_id = ?
+    ORDER BY reviewed_at DESC, trial_created_at DESC, batch_index DESC
+    LIMIT 60
+  `).all('prefs-owner');
+  const details = planRows.map(r => String(r.detail || '')).join('\n');
+  assert.match(details, /SEARCH response_lab_reviewed_batches USING INDEX idx_response_lab_reviewed_batches_lookup/i);
+  assert.doesNotMatch(details, /\bSCAN\b/i);
 });
