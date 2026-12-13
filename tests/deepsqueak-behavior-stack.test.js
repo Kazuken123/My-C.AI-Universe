@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { createStreamSanitizer, relationshipService } from '../backend/services/relationship.service.js';
+import { createStreamSanitizer, extractAndStripStateTag } from '../backend/core/llm-state-tags.js';
 import { resolveLorebookEntries } from '../backend/ai/prompt/lorebook.js';
 import { getCharacterManyShotExemplars } from '../backend/ai/prompt/manyShotExemplars.js';
 import { generateCharacterPrompt } from '../backend/ai/prompt/characterPrompt.js';
@@ -89,7 +89,7 @@ Kana Arima: "Tea first, definitely."
 
 [[REL_STATE: {"intent": "affection_or_support", "userEffort": "low", "contextStakes": "mundane", "affinityDelta": 1, "trustDelta": 1, "strainDelta": -2, "mood": "Warm"}]]`;
 
-      const result = relationshipService.extractAndStripStateTag(rawText);
+      const result = extractAndStripStateTag(rawText);
 
       assert.ok(result.thought, 'Thought must be extracted');
       assert.ok(result.thought.includes('Guarded affection'));

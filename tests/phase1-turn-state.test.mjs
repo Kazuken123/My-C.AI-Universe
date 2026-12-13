@@ -12,6 +12,7 @@ const { Character } = await import('../backend/models/Character.js');
 const { ChatController } = await import('../backend/controllers/chat.controller.js');
 const { AppraisalService, validateAppraisal } = await import('../backend/services/appraisal.service.js');
 const { relationshipService: rel } = await import('../backend/services/relationship.service.js');
+const { extractAndStripStateTag } = await import('../backend/core/llm-state-tags.js');
 const { snapshot, prepareNarrativeState, textFingerprint, narrativeContext } = await import('../backend/services/chat-turn.pipeline.js');
 const { generateCharacterPrompt } = await import('../backend/ai/prompt/characterPrompt.js');
 const db = getDatabase();
@@ -60,7 +61,7 @@ test('mood remains independent at high bond, with bounded verified growth', () =
     const next = rel.evaluateAppraisal({ session: { affinity: 80, trust: 80, strain: 0, relationshipStage: 'Deep Love / Devoted' }, userText: 'I brought the notes', appraisal: { ...base, mood: 'Guarded' } });
     assert.equal(next.relationshipMood, 'Guarded');
     assert.ok(next.affinity <= 86);
-    assert.equal(rel.extractAndStripStateTag('[[REL_STATE: {"intent":"neutral"}]]').cleanText, '');
+    assert.equal(extractAndStripStateTag('[[REL_STATE: {"intent":"neutral"}]]').cleanText, '');
 });
 test('atomic turns save sourced memory and appraisal before generation; ignore forged client history', async () => {
     const f = await fixture();
