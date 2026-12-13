@@ -24,6 +24,7 @@ export function generateMetadata({ params }: StoryLobbyPageProps): Metadata {
       description:
         'Choose your role, starting chapter, and story settings before stepping into an interactive AI story world.',
       path: canonical,
+      noIndex: true,
     }),
     alternates: {
       canonical,

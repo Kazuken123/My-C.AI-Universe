@@ -24,6 +24,7 @@ export function generateMetadata({ params }: StoryChatPageProps): Metadata {
       description:
         'Play through a real-time multi-character interactive story where your choices shape the unfolding scene.',
       path: canonical,
+      noIndex: true,
     }),
     alternates: {
       canonical,
