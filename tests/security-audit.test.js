@@ -56,7 +56,13 @@ assert.equal(sanitizeReturnUrl('javascript:alert(1)'), '/');
 assert.equal(sanitizeReturnUrl('https://evil.com'), '/');
 assert.equal(sanitizeReturnUrl('//evil.com'), '/');
 assert.equal(sanitizeReturnUrl('/\\evil.com'), '/');
+assert.equal(sanitizeReturnUrl('/\t/example.com'), '/');
+assert.equal(sanitizeReturnUrl('/\n/example.com'), '/');
+assert.equal(sanitizeReturnUrl('/\r/example.com'), '/');
+assert.equal(sanitizeReturnUrl('/\t\\example.com'), '/');
+assert.equal(sanitizeReturnUrl('/.//example.com'), '/');
 assert.equal(sanitizeReturnUrl('/chat.html?id=123'), '/chat.html?id=123');
+assert.equal(sanitizeReturnUrl('/chat.html?id=123#latest'), '/chat.html?id=123#latest');
 assert.equal(sanitizeReturnUrl('/'), '/');
 
 assert.equal(isSafeImageSrc('javascript:alert(1)'), false);
