@@ -472,16 +472,22 @@ describe('SSE stream writer & client disconnect abort resilience', () => {
       }
     });
 
-    await assert.rejects(async () => {
-      for await (const _chunk of gateway.chatStream(
-        { name: 'Frieren' },
-        'Hi',
-        [],
-        { provider: 'gemini', signal: controller.signal }
-      )) {
-        // no-op
-      }
-    }, /Client disconnected/);
+    await assert.rejects(
+      async () => {
+        for await (const _chunk of gateway.chatStream(
+          { name: 'Frieren' },
+          'Hi',
+          [],
+          { provider: 'gemini', signal: controller.signal }
+        )) {
+          // no-op
+        }
+      },
+      (err) =>
+        err?.status === 499 &&
+        /AI request cancelled by client/.test(err?.message) &&
+        /Client disconnected/.test(String(err?.originalError?.message || ''))
+    );
 
     assert.equal(fallbackCalled, false);
   });

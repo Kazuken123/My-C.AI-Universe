@@ -134,7 +134,7 @@ export function CharacterCard({
               {canModify && (
                 <Link
                   href={`/create?edit=${encodeURIComponent(character.id)}`}
-                  className="icon-btn"
+                  className="icon-btn cai-card-action-elevated"
                   title="Edit character"
                   aria-label={`Edit ${character.name}`}
                 >

@@ -1,5 +1,27 @@
 # 📈 Project Progress & Architecture Log — My C.AI Universe
 
+## 2026-12-13 - 76-PR Audit & Selective Integration (#11–#101) onto origin/main (be23a1ee)
+
+- **Clean Integration Baseline**:
+  - Re-anchored cleanly from `origin/main` (`be23a1ee`) and retired the stale local `integrate/pr-review` branch without merging.
+- **54 Integrated PRs Across 7 Milestones**:
+  - **M1 Security & Access Control**: `#24`, `#26`, `#29`, `#30`, `#101`, `#100`, `#42`, `#50`
+  - **M2 DB, Persistence, Python Sidecar & Resilience**: `#41`, `#40`, `#33`, `#64`, `#65`, `#48`
+  - **M3 SQL & Algorithmic Perf Projections**: `#11`, `#13`, `#15`, `#16`, `#83`
+  - **M4 AI Gateway, Sampling, Cloud OSS, World Ledger & Eval**: `#38`, `#34`, `#35`, `#46`, `#85`, `#91`, `#94`, `#84`, `#86`, `#87`, `#89`, `#93`, `#90`, `#92`, `#95`, `#98`
+  - **M5 SEO, Static Export Routing & Caching**: `#20`, `#68`, `#71`, `#76`
+  - **M6 Frontend Architecture, Perf, Studio UX & A11y**: `#31`, `#43`, `#45`, `#49`, `#18`, `#54`, `#70`, `#72`, `#78`, `#80`, `#75`
+  - **M7 CI, Dev Ergonomics & Architecture Ratchet**: `#47`, `#52`, `#69`, `#44`
+- **22 Excluded PRs (Left Open on GitHub)**:
+  - Excluded `#22`, `#32`, `#36`, `#37`, `#39`, `#51`, `#53`, `#55`, `#56`, `#57`, `#58`, `#59`, `#60`, `#61`, `#62`, `#63`, `#67`, `#74`, `#79`, `#81`, `#88`, `#97` to preserve `scripts/render-postinstall.mjs`, Space Atlas visual parity and typography (`Cabinet Grotesk`, `Satoshi`, `JetBrains Mono`), Node 24 CI, Next 14.2.35 / React 18, and Google Search Console meta verification.
+- **Integration & Gate Fixups**:
+  - `nextjs-frontend/components/characters/character-card.tsx`: elevated the `canModify` Edit `<Link>` with `cai-card-action-elevated` above `.cai-card-primary-link::after` (`[F-01]` plus regression coverage in `nextjs-frontend/tests/unit/a11y-controls.test.mjs`).
+  - `tests/backend-error-resilience.test.mjs`: aligned `AIGateway.chatStream` caller abort assertion with `#85` `AIError(499, callerSignal.reason)` while verifying `originalError` `'Client disconnected'` and `fallbackCalled === false`.
+- **Verified Gate Results**:
+  - Root: `npm run check` (`313` JS files, `0` failed; `8` baselined legacy violations), `npm run lint` (`0` errors), `npm test` (`115/115` files passed).
+  - Frontend (`nextjs-frontend/`): `npm test` (`76/76` passed), `npm run lint` (`0` warnings/errors), `npm run typecheck` (`0` errors), `npm run build:app` (`22/22` static pages exported).
+  - Python `memory-service`: `py_compile` passed (`unittest` requires CI `flask numpy` venv).
+
 ## 2026-12-13 - Google Search Console `/stories` Soft 404 Fix (`robots.txt` Catalog API Allowlist & `/api` `X-Robots-Tag`)
 
 - **Root Cause Diagnosis (`https://my-c-ai-universe.onrender.com/stories`)**:

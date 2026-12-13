@@ -1,5 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const FRONTEND_ROOT = path.resolve(__dirname, '../..');
 
 test('keyboard shortcut preference reads, validates, and persists modes', async () => {
   const {
@@ -95,4 +101,26 @@ test('avatar cropper keyboard pan helpers apply standard and fine Shift+Arrow st
   offset = applyPanDelta(offset, getPanDeltaForKey('ArrowRight', false));
   offset = applyPanDelta(offset, getPanDeltaForKey('ArrowUp', true));
   assert.deepEqual(offset, { x: 10, y: -2 });
+});
+
+test('CharacterCard elevates canModify Edit link and LikeButton above primary card overlay', () => {
+  const cardSource = fs.readFileSync(
+    path.join(FRONTEND_ROOT, 'components/characters/character-card.tsx'),
+    'utf8'
+  );
+
+  assert.match(
+    cardSource,
+    /<LikeButton[\s\S]*?className="[^"]*\bcai-card-action-elevated\b[^"]*"/,
+    'LikeButton must keep cai-card-action-elevated above .cai-card-primary-link::after'
+  );
+  const editLinkMatch = cardSource.match(
+    /<Link\b[\s\S]*?href=\{`\/create\?edit=\$\{encodeURIComponent\(character\.id\)\}`\}[\s\S]*?>/
+  );
+  assert.ok(editLinkMatch, 'CharacterCard must render canModify Edit Link');
+  assert.match(
+    editLinkMatch[0],
+    /\bclassName="[^"]*\bcai-card-action-elevated\b[^"]*"/,
+    'canModify Edit Link must include cai-card-action-elevated so .cai-card-primary-link::after does not cover pointer clicks'
+  );
 });
