@@ -423,6 +423,25 @@ export class StoryRepository extends BaseRepository {
     const res = await conn.prepare('DELETE FROM story_memories WHERE session_id = ? AND created_at >= ?').run(sessionId, cutoffIso);
     return res.changes || 0;
   }
+
+  async deleteDraftsByOwnerUserId(ownerUserId, targetDb = null) {
+    if (!ownerUserId) return 0;
+    const conn = targetDb || this.db;
+    const res = await conn
+      .prepare("DELETE FROM stories WHERE owner_user_id = ? AND visibility = 'draft'")
+      .run(ownerUserId);
+    return res.changes || 0;
+  }
+
+  async anonymizeCreatorByOwnerUserId(ownerUserId, creator = '@deleted', targetDb = null) {
+    if (!ownerUserId) return 0;
+    const conn = targetDb || this.db;
+    const updatedAt = new Date().toISOString();
+    const res = await conn
+      .prepare('UPDATE stories SET creator = ?, owner_user_id = NULL, updated_at = ? WHERE owner_user_id = ?')
+      .run(creator, updatedAt, ownerUserId);
+    return res.changes || 0;
+  }
 }
 
 export const storyRepository = new StoryRepository();

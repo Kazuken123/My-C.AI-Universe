@@ -2,6 +2,7 @@ import { BaseController } from './BaseController.js';
 import {
   userRepository,
   characterRepository,
+  storyRepository,
   chatSessionRepository,
   personaRepository,
   memoryRepository
@@ -77,6 +78,7 @@ export class AdminController extends BaseController {
     super();
     this.userRepo = userRepository;
     this.charRepo = characterRepository;
+    this.storyRepo = storyRepository;
     this.sessionRepo = chatSessionRepository;
     this.personaRepo = personaRepository;
     this.memoryRepo = memoryRepository;
@@ -287,7 +289,12 @@ export class AdminController extends BaseController {
         }
       }
 
-      await this.userRepo.deleteById(id);
+      await this.userRepo.runInTransaction(async (tx) => {
+        await this.storyRepo.deleteDraftsByOwnerUserId(id, tx);
+        await this.storyRepo.anonymizeCreatorByOwnerUserId(id, '@deleted', tx);
+        await this.charRepo.anonymizeCreatorByOwnerUserId(id, '@deleted', tx);
+        await this.userRepo.deleteById(id, tx);
+      });
 
       return this.sendJson(res, {
         success: true,
