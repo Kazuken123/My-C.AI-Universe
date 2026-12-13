@@ -1,10 +1,7 @@
 import assert from 'node:assert/strict';
 import {
   RelationshipService,
-  STAGE_GATES,
-  PERSONA_RECEPTIVITY,
-  computeContextualProgression,
-  isPassiveOrMaintenanceTurn
+  computeContextualProgression
 } from '../backend/services/relationship.service.js';
 import {
   createStreamTailFilter,
@@ -513,7 +510,7 @@ Kana Arima: "Idiot..."
 // Test 18: Trust Lead Conversion Retention
 // =========================================================================
 {
-  const leadResult = computeContextualProgression({
+  computeContextualProgression({
     characterId: kanaChar.id,
     currentAffinity: 10,
     currentTrust: 0,

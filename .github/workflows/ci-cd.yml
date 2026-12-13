@@ -52,8 +52,10 @@ jobs:
             ${{ runner.os }}-nextjs-node${{ inputs.node_version || '24' }}-
       - name: Check JavaScript syntax and architecture boundaries
         run: npm run check
-      - name: Lint backend, shared, and scripts
+      - name: Lint JavaScript packages and tests
         run: npm run lint
+      - name: Check Python syntax
+        run: python3 -c "import ast, pathlib; [ast.parse(pathlib.Path(p).read_text(encoding='utf-8')) for p in ['memory-service/memory_service.py', 'cloud_training/kaggle_unsloth_gemma4.py', 'cloud_training/modal_gemma4_server.py']]"
       - name: Run Python memory-service unit tests
         run: |
           python3 -m venv "${{ runner.temp }}/memory-service-venv"

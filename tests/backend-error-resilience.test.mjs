@@ -314,6 +314,7 @@ describe('SSE stream writer & client disconnect abort resilience', () => {
       },
       {
         async *chatStream(_char, _msg, _hist, opts) {
+          yield* [];
           receivedSignal = opts.signal;
           assert.ok(receivedSignal instanceof AbortSignal);
           assert.equal(receivedSignal.aborted, false);
@@ -405,6 +406,7 @@ describe('SSE stream writer & client disconnect abort resilience', () => {
       },
       {
         async *chatStream(_subject, _msg, _hist, opts) {
+          yield* [];
           receivedSignal = opts.signal;
           res.emit('close');
           throw new Error('Story stream aborted');
@@ -455,6 +457,7 @@ describe('SSE stream writer & client disconnect abort resilience', () => {
       ports: {
         gemini: {
           async *generateChatStream(_char, _msg, _mem, opts) {
+            yield* [];
             controller.abort(new Error('Client disconnected'));
             assert.equal(opts.signal.aborted, true);
             throw opts.signal.reason;

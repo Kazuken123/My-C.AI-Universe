@@ -162,7 +162,7 @@ test('Req 3: scheduleCharacterPostTurn runs detectAndStoreFromTurn on turns 1, 2
   });
 
   const t1 = await pipeline.executeTurn({ userId, charId, message: 'My name is Haru.' });
-  const t2 = await pipeline.executeTurn({ userId, charId, sessionId: t1.sessionId, message: 'I love classical piano.' });
+  await pipeline.executeTurn({ userId, charId, sessionId: t1.sessionId, message: 'I love classical piano.' });
   const t3 = await pipeline.executeTurn({ userId, charId, sessionId: t1.sessionId, message: 'Remember that my birthday is in October.' });
 
   // Wait for background tasks to flush

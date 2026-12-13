@@ -8,7 +8,6 @@ const nextConfig = {
   ...(IS_STATIC_EXPORT ? { output: 'export' } : {}),
   ...(SKIP_NEXT_BUILD_CHECKS
     ? {
-        eslint: { ignoreDuringBuilds: true },
         typescript: { ignoreBuildErrors: true },
       }
     : {}),
@@ -70,6 +69,10 @@ const nextConfig = {
       }),
   images: {
     unoptimized: true,
+  },
+  eslint: {
+    dirs: ['app', 'components', 'context', 'hooks', 'lib', 'scripts', 'tests', 'types'],
+    ...(SKIP_NEXT_BUILD_CHECKS ? { ignoreDuringBuilds: true } : {}),
   },
 };
 

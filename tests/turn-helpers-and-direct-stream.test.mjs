@@ -192,6 +192,7 @@ describe('turn-helpers unit tests', () => {
         streamOrChatReply({
           ai: {
             async *chatStream() {
+              yield* [];
               throw new AIError(`Provider failed with ${status}`, status);
             },
             async chat() {
@@ -247,6 +248,7 @@ describe('turn-helpers unit tests', () => {
     const result = await streamOrChatReply({
       ai: {
         async *chatStream() {
+          yield* [];
           throw new AIError('Service unavailable', 503);
         },
         async chat() {
@@ -371,6 +373,7 @@ describe('Direct chat & Story Mode executor integration with shared turn helpers
         onAppendMessages: () => { appended = true; },
         ai: {
           async *chatStream() {
+            yield* [];
             throw new AIError(`Upstream status ${status}`, status);
           },
           async chat() {
@@ -408,6 +411,7 @@ describe('Direct chat & Story Mode executor integration with shared turn helpers
         session,
         ai: {
           async *chatStream() {
+            yield* [];
             throw new AIError('Temporarily unavailable', 503);
           },
           async chat() {
@@ -444,6 +448,7 @@ describe('Direct chat & Story Mode executor integration with shared turn helpers
         session,
         ai: {
           async *chatStream() {
+            yield* [];
             throw new AIError('Temporarily unavailable', 503);
           },
           async chat() {

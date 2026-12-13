@@ -382,6 +382,7 @@ describe('Cloud OSS Port — Fast Failover, Budget & Per-Stage Service Integrati
       ports: {
         gemini: {
           async *generateChatStream() {
+            yield* [];
             throw new Error('Gemini 503');
           },
           async generateRaw() {
