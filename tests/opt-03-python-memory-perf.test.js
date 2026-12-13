@@ -5,30 +5,35 @@ import path from 'node:path';
 const pyPath = path.resolve(process.cwd(), 'memory-service/memory_service.py');
 const pySource = fs.readFileSync(pyPath, 'utf8');
 
-// 1. Đảm bảo save_memories dùng compact JSON separators=(',', ':') thay vì indent=2
-assert.equal(
-  pySource.includes("separators=(',', ':')"),
-  true,
-  'memory_service.py phải lưu JSON ở chế độ compact để giảm dung lượng đĩa và thời gian I/O'
+// 1. Ensure save_memories uses compact JSON separators=(',', ':')
+assert.match(
+  pySource,
+  /separators\s*=\s*\(\s*['"],['"]\s*,\s*['"]:['"]\s*\)/,
+  'memory_service.py must serialize JSON compactly to minimize disk I/O'
 );
 
-// 2. Đảm bảo tính toán vector sử dụng dtype=np.float32
-assert.equal(
-  pySource.includes('dtype=np.float32'),
-  true,
-  'memory_service.py phải sử dụng np.float32 cho ma trận embedding để giảm 50% RAM và tăng tốc SIMD'
+// 2. Ensure embedding calculations use np.float32
+assert.match(
+  pySource,
+  /dtype\s*=\s*np\.float32/,
+  'memory_service.py must use np.float32 for embedding arrays'
 );
 
-// 3. Đảm bảo retrieve_relevant_memories không trả mảng vector embedding 384 chiều ra ngoài payload HTTP
+// 3. Ensure unused get_all_memories is removed and retrieve_relevant_memories omits embedding vectors
 assert.equal(
   pySource.includes('def get_all_memories'),
   false,
-  'get_all_memories không dùng trong production phải được loại bỏ'
+  'unused get_all_memories method must remain removed'
 );
-assert.equal(
-  pySource.includes("'similarity': similarity") && !pySource.includes("'embedding': item"),
-  true,
-  'retrieve_relevant_memories không được trả mảng vector embedding 384 chiều ra ngoài payload HTTP'
+assert.match(
+  pySource,
+  /def\s+retrieve_relevant_memories\b[\s\S]*?['"]similarity['"]\s*:\s*similarity/,
+  'retrieve_relevant_memories must return compact memory payloads with similarity scores'
+);
+assert.doesNotMatch(
+  pySource,
+  /relevant_memories\.append\s*\(\s*\{[\s\S]*?['"]embedding['"]/,
+  'retrieve_relevant_memories must omit raw embedding vectors from returned memory payloads'
 );
 
-console.log('✅ [PASS] TASK-03: Đã tối ưu hóa ma trận float32, compact I/O và payload JSON trong memory_service.py.');
+console.log('✅ [PASS] TASK-03: Verified float32 embeddings, compact JSON I/O, and embedding stripping in memory_service.py.');

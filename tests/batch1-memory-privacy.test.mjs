@@ -68,7 +68,8 @@ for (const parent of ['chat_sessions', 'users', 'characters']) {
     const expected = parent === 'characters' ? [] : [f.publicMemory.id];
     assert.deepEqual(await publicRead(service, f), expected);
     assert.deepEqual(await publicRead(service, f, stranger), expected);
-    assert.deepEqual((await service.retrieveRelevantMemories('Private fact', f.character, 4, f.session)).map(m => m.id), expected);
+    assert.deepEqual((await service.retrieveRelevantMemories('Private fact', f.character, 4, f.session)).map(m => m.id), []);
+    assert.deepEqual((await service.retrieveRelevantMemories('Intentional public lore', f.character, 4, f.session)).map(m => m.id), expected);
   });
 }
 
@@ -90,7 +91,8 @@ test('Python results cannot revive deleted, foreign, or changed SQL memory conte
 test('SQL is authoritative even when Python mislabels a private memory as global', async () => {
   const f = await fixture();
   const service = serviceWithPython([{ id: f.privateMemory.id, session_id: null, content: 'Private fact', similarity: 1 }]);
-  const result = await service.retrieveRelevantMemories('fact', f.character);
+  assert.deepEqual(await service.retrieveRelevantMemories('fact', f.character), []);
+  const result = await service.retrieveRelevantMemories('Intentional public lore', f.character);
   assert.deepEqual(result.map(m => m.id), [f.publicMemory.id]);
 });
 
@@ -102,7 +104,8 @@ test('a late Python response cannot revive a session deleted during retrieval', 
       return [{ id: f.privateMemory.id, content: 'Private fact', similarity: 1 }];
     }
   });
-  assert.deepEqual((await service.retrieveRelevantMemories('fact', f.character, 4, f.session)).map(m => m.id), [f.publicMemory.id]);
+  assert.deepEqual(await service.retrieveRelevantMemories('fact', f.character, 4, f.session), []);
+  assert.deepEqual((await service.retrieveRelevantMemories('Intentional public lore', f.character, 4, f.session)).map(m => m.id), [f.publicMemory.id]);
 });
 
 test('background extraction cannot create public facts without a live session', async () => {

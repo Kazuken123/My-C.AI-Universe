@@ -1,5 +1,9 @@
 import crypto from 'node:crypto';
+import { promisify } from 'node:util';
 import { ValidationError } from '../core/errors.js';
+import { validateUsername } from '../../shared/domain/username.js';
+
+const scryptAsync = promisify(crypto.scrypt);
 
 /**
  * User Entity Model Class (OOP Encapsulation for Authentication & User Profile)
@@ -39,11 +43,9 @@ export class User {
    * Validate user constraints
    */
   validate() {
-    if (!this.username || this.username.length < 3 || this.username.length > 50) {
-      throw new ValidationError('Username must be between 3 and 50 characters', 'username');
-    }
-    if (!/^[a-zA-Z0-9_.-]+$/.test(this.username)) {
-      throw new ValidationError('Username may only contain letters, numbers, underscores, dashes, and dots', 'username');
+    const usernameCheck = validateUsername(this.username);
+    if (!usernameCheck.valid) {
+      throw new ValidationError(usernameCheck.message, 'username');
     }
     if (this.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(this.email)) {
       throw new ValidationError('Invalid email format', 'email');
@@ -56,30 +58,40 @@ export class User {
   /**
    * Cryptographically hash a plaintext password with a random salt (scrypt)
    * @param {string} password
-   * @returns {string} salt:hash format
+   * @returns {Promise<string>} salt:hash format
    */
-  static hashPassword(password) {
+  static async hashPassword(password) {
     if (!password || typeof password !== 'string' || password.length < 6) {
       throw new ValidationError('Password must be at least 6 characters long', 'password');
     }
     const salt = crypto.randomBytes(16).toString('hex');
-    const derivedKey = crypto.scryptSync(password, salt, 64);
+    const derivedKey = await scryptAsync(password, salt, 64);
     return `${salt}:${derivedKey.toString('hex')}`;
   }
 
   /**
    * Verify plaintext password against the stored salt:hash in timing-safe manner
    * @param {string} password
-   * @returns {boolean}
+   * @returns {Promise<boolean>}
    */
-  verifyPassword(password) {
-    if (!password || !this.passwordHash || !this.passwordHash.includes(':')) {
+  async verifyPassword(password) {
+    if (!password || typeof password !== 'string' || !this.passwordHash || !this.passwordHash.includes(':')) {
       return false;
     }
     try {
-      const [salt, originalHash] = this.passwordHash.split(':');
-      const testKey = crypto.scryptSync(password, salt, 64);
+      const parts = this.passwordHash.split(':');
+      if (parts.length !== 2) {
+        return false;
+      }
+      const [salt, originalHash] = parts;
+      if (!salt || !originalHash) {
+        return false;
+      }
+      const testKey = await scryptAsync(password, salt, 64);
       const originalKeyBuf = Buffer.from(originalHash, 'hex');
+      if (originalKeyBuf.length !== testKey.length) {
+        return false;
+      }
       return crypto.timingSafeEqual(originalKeyBuf, testKey);
     } catch {
       return false;

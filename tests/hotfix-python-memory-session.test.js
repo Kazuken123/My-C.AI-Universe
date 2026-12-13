@@ -3,28 +3,39 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const pyPath = path.resolve(process.cwd(), 'memory-service/memory_service.py');
+const pyTestPath = path.resolve(process.cwd(), 'memory-service/tests/test_memory_service.py');
 const pySource = fs.readFileSync(pyPath, 'utf8');
+const pyTestSource = fs.readFileSync(pyTestPath, 'utf8');
 
-// 1. Đảm bảo save_memories ghi file nguyên tử qua os.replace
-assert.equal(
-  pySource.includes('os.replace('),
-  true,
-  'save_memories phải dùng os.replace để đảm bảo ghi file nguyên tử'
+// 1. Ensure save_memories performs atomic writes via unique NamedTemporaryFile + os.replace
+assert.match(
+  pySource,
+  /tempfile\.NamedTemporaryFile\s*\(/,
+  'save_memories must write via a unique tempfile.NamedTemporaryFile'
+);
+assert.match(
+  pySource,
+  /\bos\.replace\s*\(/,
+  'save_memories must atomically swap files via os.replace'
 );
 
-// 2. Đảm bảo retrieve_relevant_memories loại bỏ story_summary
-assert.equal(
-  pySource.includes("if mem_source == 'story_summary':"),
-  true,
-  'retrieve_relevant_memories phải loại bỏ các bản ghi nội bộ story_summary'
+// 2. Ensure story_summary filtering is case-insensitive
+assert.match(
+  pySource,
+  /\.lower\(\)\s*==\s*['"]story_summary['"]/,
+  'memory_service.py must filter story_summary records case-insensitively'
 );
 
-// 3. Đảm bảo retrieve_relevant_memories cô lập session_id (chỉ lấy None khi không truyền session_id, và giữ None hoặc session_id khi có truyền)
-assert.equal(
-  pySource.includes('if mem_session_id is not None and mem_session_id != session_id:') &&
-    pySource.includes('if mem_session_id is not None:'),
-  true,
-  'retrieve_relevant_memories phải giữ cả ký ức gốc (None) và ký ức của phiên hiện tại (session_id)'
+// 3. Ensure session isolation is enforced in retrieve_relevant_memories and exercised by Python unit tests
+assert.match(
+  pySource,
+  /def\s+retrieve_relevant_memories\b[\s\S]*?if\s+mem_session_id\s+is\s+not\s+None\s+and\s+mem_session_id\s*!=\s*session_id\s*:[\s\S]*?if\s+mem_session_id\s+is\s+not\s+None\s*:/,
+  'retrieve_relevant_memories must preserve global (None) and active session_id memories'
+);
+assert.match(
+  pyTestSource,
+  /def\s+test_session_isolation/,
+  'Python unittest suite must test session isolation at runtime'
 );
 
-console.log('✅ [PASS] HOTFIX: memory_service.py đảm bảo cô lập session và tối ưu hiệu năng.');
+console.log('✅ [PASS] HOTFIX: memory_service.py ensures session isolation, case-insensitive filtering, and atomic writes.');

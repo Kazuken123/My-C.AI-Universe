@@ -5,24 +5,26 @@ import path from 'node:path';
 const pyPath = path.resolve(process.cwd(), 'memory-service/memory_service.py');
 const pySource = fs.readFileSync(pyPath, 'utf8');
 
-// 1. Đảm bảo không còn trả trực tiếp str(e) ra JSON response
-assert.equal(
-  pySource.includes("jsonify({'error': str(e)})"),
-  false,
-  'memory_service.py không được phép trả trực tiếp str(e) ra HTTP 500 response'
+// 1. Ensure raw exception strings str(e) are never returned in JSON responses
+assert.doesNotMatch(
+  pySource,
+  /jsonify\s*\(\s*\{[^}]*str\s*\(\s*e\s*\)/,
+  'memory_service.py must not leak raw str(e) exception text in HTTP responses'
 );
 
-// 2. Đảm bảo GET /memories đã bị loại bỏ và POST /memories, POST /memories/retrieve bắt buộc phải có character_id
+// 2. Ensure unused GET /memories is removed and POST /memories + POST /memories/retrieve require character_id
 assert.equal(
   pySource.includes("@app.route('/memories', methods=['GET'])"),
   false,
-  'Endpoint GET /memories không dùng trong production phải được loại bỏ'
+  'Unused GET /memories endpoint must remain removed'
 );
-const charIdCheck = "if not character_id or not isinstance(character_id, str):\n            return jsonify({'error': 'character_id is required'}), 400";
+const charIdChecks = pySource.match(
+  /if\s+not\s+character_id\s+or\s+not\s+isinstance\s*\(\s*character_id\s*,\s*str\s*\)\s*:\s*return\s+jsonify\s*\(\s*\{['"]error['"]\s*:\s*['"]character_id is required['"]\}\s*\)\s*,\s*400/g
+) || [];
 assert.equal(
-  pySource.split(charIdCheck).length - 1 >= 2,
+  charIdChecks.length >= 2,
   true,
-  'POST /memories và POST /memories/retrieve phải bắt buộc tham số character_id hợp lệ'
+  'POST /memories and POST /memories/retrieve must require a valid character_id and return 400 when omitted'
 );
 
-console.log('✅ [PASS] TASK-04: Dịch vụ Python Memory Service đã chặn rò rỉ dữ liệu liên phiên và ẩn lỗi nội bộ.');
+console.log('✅ [PASS] TASK-04: Python Memory Service prevents internal error leakage and enforces character_id scoping.');

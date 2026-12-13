@@ -1,16 +1,17 @@
 import crypto from 'node:crypto';
 import { BaseEntity } from './BaseEntity.js';
 import { ValidationError } from '../core/errors.js';
-import { RESERVED_USERNAMES } from '../config/index.js';
+import { isSafeImageRef } from '../../shared/domain/image-ref.js';
+
+export { isSafeImageRef };
 
 export const ALLOWED_ORIGIN_TYPES = new Set(['wiki', 'original']);
 export const ALLOWED_VISIBILITIES = new Set(['public', 'draft']);
 export const ALLOWED_ROLE_TIERS = new Set(['lead', 'supporting', 'antagonist', 'minor']);
 export const ALLOWED_LORE_CATEGORIES = new Set(['location', 'faction', 'rule', 'event', 'arc', 'item', 'lore']);
-export const ALLOWED_MEMORY_KINDS = new Set(['event', 'fact', 'npc_update', 'divergence']);
+export const ALLOWED_MEMORY_KINDS = new Set(['event', 'fact', 'npc_update', 'divergence', 'chronicle']);
 export const ALLOWED_OVERRIDE_TYPES = new Set(['delete_event', 'alter_event', 'add_fact', 'alter_relationship']);
 
-const SAFE_IMAGE_URL_REGEX = /^(https?:\/\/|\/(?!\/)|data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$)/i;
 const ALLOWED_CAST_EXPRESSION_KEYS = new Set(['neutral', 'happy', 'blushing', 'angry', 'sad', 'surprised']);
 
 export function parseJsonArray(value, fallback = []) {
@@ -28,16 +29,35 @@ export function parseJsonArray(value, fallback = []) {
   return [...fallback];
 }
 
-export function isSafeImageRef(value) {
-  if (typeof value !== 'string') return false;
-  const str = value.trim();
-  if (!str) return false;
-  if (str.length <= 8 && !/[<>"'\/\\&;:]/.test(str)) {
-    return true;
+export function sanitizeCanonOverrides(rawOverrides, { allowUndefined = false, fieldName = 'canonOverrides' } = {}) {
+  if (rawOverrides === undefined) {
+    if (allowUndefined) return [];
+    throw new ValidationError(`${fieldName} must be an array`, fieldName);
   }
-  return SAFE_IMAGE_URL_REGEX.test(str);
+  if (!Array.isArray(rawOverrides)) {
+    throw new ValidationError(`${fieldName} must be an array`, fieldName);
+  }
+  return rawOverrides.map((ov, idx) => {
+    if (!ov || typeof ov !== 'object' || Array.isArray(ov)) {
+      throw new ValidationError(`Invalid canonOverride at index ${idx}`, fieldName);
+    }
+    if (!ALLOWED_OVERRIDE_TYPES.has(ov.type)) {
+      throw new ValidationError(`Invalid canonOverride type: ${ov.type}`, fieldName);
+    }
+    const target = String(ov.target || '').trim();
+    const replacement = String(ov.replacement || '').trim();
+    if (!target && !replacement) {
+      throw new ValidationError('Each canonOverride requires a target or replacement', fieldName);
+    }
+    return {
+      id: String(ov.id || `ov_${idx + 1}`),
+      type: ov.type,
+      target,
+      replacement,
+      note: String(ov.note || '').trim()
+    };
+  });
 }
-
 /**
  * StoryCastMember Domain Entity (`story_cast`)
  */
@@ -360,18 +380,7 @@ export class Story extends BaseEntity {
     if (!user) return false;
     if (typeof user.isAdmin === 'function' && user.isAdmin()) return true;
     if (user.role === 'admin') return true;
-    if (this.ownerUserId) {
-      return Boolean(user.id && this.ownerUserId === user.id);
-    }
-    const creatorHandle = String(this.creator || '').trim().toLowerCase();
-    const cleanHandle = creatorHandle.startsWith('@') ? creatorHandle.slice(1) : creatorHandle;
-    if (RESERVED_USERNAMES.has(cleanHandle)) {
-      return false;
-    }
-    if (creatorHandle && user.username && creatorHandle === `@${user.username.toLowerCase()}`) {
-      return true;
-    }
-    return false;
+    return Boolean(this.ownerUserId && user.id && this.ownerUserId === user.id);
   }
 
   validate() {
@@ -407,22 +416,7 @@ export class Story extends BaseEntity {
     if (!ALLOWED_VISIBILITIES.has(this.visibility)) {
       throw new ValidationError(`Invalid visibility: ${this.visibility}`, 'visibility');
     }
-    if (!Array.isArray(this.canonOverrides)) {
-      throw new ValidationError('canonOverrides must be an array', 'canonOverrides');
-    }
-    for (const override of this.canonOverrides) {
-      if (!override || typeof override !== 'object') {
-        throw new ValidationError('Each canonOverride must be an object', 'canonOverrides');
-      }
-      if (!ALLOWED_OVERRIDE_TYPES.has(override.type)) {
-        throw new ValidationError(`Invalid canonOverride type: ${override.type}`, 'canonOverrides');
-      }
-      const target = String(override.target || '').trim();
-      const replacement = String(override.replacement || '').trim();
-      if (!target && !replacement) {
-        throw new ValidationError('Each canonOverride requires a target or replacement', 'canonOverrides');
-      }
-    }
+    this.canonOverrides = sanitizeCanonOverrides(this.canonOverrides);
     return true;
   }
 

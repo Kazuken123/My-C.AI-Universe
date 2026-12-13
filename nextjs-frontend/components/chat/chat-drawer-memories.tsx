@@ -15,7 +15,10 @@ import type { Character } from '@/types/character';
 import type { ChatSession } from '@/types/chat';
 import type { CharacterMemory } from '@/types/memory';
 import { api } from '@/lib/api';
+import { getErrorMessage } from '@/lib/client-resilience';
 import { cn } from '@/lib/utils';
+import { FormField } from '@/components/ui/form-field';
+import { AccentButton } from '@/components/ui/accent-button';
 
 export interface ChatDrawerMemoriesProps {
   isOpen: boolean;
@@ -38,6 +41,7 @@ export function ChatDrawerMemories({
   const [fetchError, setFetchError] = useState(false);
   const [newMemoryText, setNewMemoryText] = useState('');
   const [addingMemory, setAddingMemory] = useState(false);
+  const [addError, setAddError] = useState('');
 
   const fetchMemories = useCallback(async () => {
     if (!character.id) return;
@@ -55,6 +59,7 @@ export function ChatDrawerMemories({
 
   useEffect(() => {
     if (isOpen) {
+      setAddError('');
       fetchMemories();
     }
   }, [isOpen, fetchMemories]);
@@ -63,11 +68,14 @@ export function ChatDrawerMemories({
     e.preventDefault();
     if (!newMemoryText.trim()) return;
 
+    setAddError('');
     setAddingMemory(true);
     try {
       await api.addMemory(character.id, newMemoryText.trim());
       setNewMemoryText('');
       fetchMemories();
+    } catch (err: unknown) {
+      setAddError(getErrorMessage(err, 'Could not add memory. Please try again.'));
     } finally {
       setAddingMemory(false);
     }
@@ -182,30 +190,37 @@ export function ChatDrawerMemories({
             <div className="space-y-4">
               {/* Add Memory Form */}
               <form onSubmit={handleAddMemory} className="space-y-2">
-                <label className="font-mono text-xs text-text-secondary">
-                  Inject Narrative Anchor:
-                </label>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={newMemoryText}
-                    onChange={(e) => setNewMemoryText(e.target.value)}
-                    placeholder="e.g. Promised to return to the clock tower at sunset"
-                    className="flex-1 rounded-lg border border-border-hairline bg-input px-3 py-1.5 text-xs text-text-primary focus:border-accent focus:outline-none"
-                  />
-                  <button
-                    type="submit"
-                    disabled={addingMemory || !newMemoryText.trim()}
-                    className="inline-flex items-center gap-1 rounded-lg bg-accent px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50 shrink-0"
-                  >
-                    {addingMemory ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : (
-                      <Plus className="h-3.5 w-3.5" />
-                    )}
-                    <span>Add</span>
-                  </button>
-                </div>
+                <FormField label="Inject Narrative Anchor:" className="space-y-2">
+                  {({ id }) => (
+                    <div className="flex gap-2">
+                      <input
+                        id={id}
+                        type="text"
+                        value={newMemoryText}
+                        onChange={(e) => setNewMemoryText(e.target.value)}
+                        placeholder="e.g. Promised to return to the clock tower at sunset"
+                        className="flex-1 rounded-lg border border-border-hairline bg-input px-3 py-1.5 text-xs text-text-primary focus:border-accent"
+                      />
+                      <AccentButton
+                        type="submit"
+                        disabled={addingMemory || !newMemoryText.trim()}
+                        className="gap-1 rounded-lg px-3 py-1.5 text-xs font-semibold shrink-0"
+                      >
+                        {addingMemory ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Plus className="h-3.5 w-3.5" />
+                        )}
+                        <span>Add</span>
+                      </AccentButton>
+                    </div>
+                  )}
+                </FormField>
+                {addError && (
+                  <p className="text-xs text-rose-400" role="alert">
+                    {addError}
+                  </p>
+                )}
               </form>
 
               {/* Memory List */}
@@ -241,7 +256,8 @@ export function ChatDrawerMemories({
                       <button
                         type="button"
                         onClick={() => handleDeleteMemory(mem.id)}
-                        className="opacity-0 group-hover:opacity-100 text-text-muted hover:text-rose-400 p-1 shrink-0 transition-opacity"
+                        className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus:opacity-100 focus-visible:opacity-100 text-text-muted hover:text-rose-400 p-1 rounded shrink-0 transition-opacity"
+                        aria-label="Delete memory"
                         title="Delete memory"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
