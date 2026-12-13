@@ -17,7 +17,11 @@ import { memoryService } from './memory.service.js';
 import { appraisalService } from './appraisal.service.js';
 import { relationshipService } from './relationship.service.js';
 import { responsePreferencesService } from './response-preferences.service.js';
-import { storyDirectorService } from './story-director.service.js';
+import {
+  storyDirectorService,
+  normalizeDirectorEffort,
+  resolveDirectorEffort
+} from './story-director.service.js';
 import { ValidationError, NotFoundError } from '../core/errors.js';
 import { config } from '../config/index.js';
 import { normalizeProviderName, resolveProviderForCharacter } from '../ai/providerSelection.js';
@@ -82,8 +86,9 @@ export class ChatTurnPipeline {
     });
   }
 
-  async createSession({ userId = null, user = null, characterId, personaId = null, provider: requestedProvider, title = '' }) {
+  async createSession({ userId = null, user = null, characterId, personaId = null, provider: requestedProvider, title = '', directorEffort: rawDirectorEffort }) {
     const provider = requestedProvider === undefined ? undefined : normalizeProviderName(requestedProvider);
+    const directorEffort = normalizeDirectorEffort(rawDirectorEffort, { defaultValue: 'low', strict: true });
     if (!characterId) {
       throw new ValidationError('characterId is required', 'characterId');
     }
@@ -105,27 +110,82 @@ export class ChatTurnPipeline {
       title,
       userId
     );
+    session.storyConfig = { ...(session.storyConfig || {}), directorEffort };
 
     await this.sessionsRepo.save(session, null, { events: [initialEvent] });
     return session;
   }
 
-  async executeTurn(input, { onReady, onToken, onThought, onDirector } = {}) {
+  async executeTurn(input, { onReady, onToken, onThought, onDirector, signal } = {}) {
     const {
       user = null,
       userId = user?.id ?? null,
       charId,
       storyId,
       sessionId,
+      personaId,
+      message,
       provider: requestedProvider,
       reasoningLevel: rawReasoningLevel,
+      directorEffort: rawDirectorEffort,
       autoPlay = false
     } = input;
 
     const provider = requestedProvider === undefined ? undefined : normalizeProviderName(requestedProvider);
     const reasoningLevel = normalizeReasoningLevel(rawReasoningLevel);
+    const hasExplicitDirectorEffort = rawDirectorEffort !== undefined && rawDirectorEffort !== null && rawDirectorEffort !== '';
+    const validatedDirectorEffort = hasExplicitDirectorEffort
+      ? normalizeDirectorEffort(rawDirectorEffort, { strict: true })
+      : undefined;
 
-    const sessionById = sessionId ? await this.sessionsRepo.findById(sessionId, userId) : null;
+    const isSlashCommand = typeof message === 'string' && message.trim().startsWith('/update ');
+    const preloadCharacterMode = typeof charId === 'string' && charId.length > 0 && !isSlashCommand;
+    const preloadStoryMode = Boolean(!charId && storyId);
+    const canPreloadPersona = Boolean(personaId && !isSlashCommand);
+    const canPreloadContextMemories = Boolean(
+      preloadCharacterMode &&
+      sessionId &&
+      typeof this.memoryService?.preloadContextMemories === 'function'
+    );
+
+    const canPreloadStoryPrefs = Boolean(
+      preloadStoryMode &&
+      userId &&
+      typeof this.preferencesService?.loadUserRows === 'function'
+    );
+
+    const [
+      sessionRes,
+      charRes,
+      storySummaryRes,
+      contextMemoriesRes,
+      storyRes,
+      storyMemoriesRes,
+      storyChronicleRes,
+      personaRes,
+      storyPreferenceRowsRes
+    ] = await Promise.allSettled([
+      sessionId ? this.sessionsRepo.findById(sessionId, userId) : Promise.resolve(null),
+      preloadCharacterMode ? this.charsRepo.findById(charId) : Promise.resolve(undefined),
+      (preloadCharacterMode && sessionId) ? this.memoryService.getSessionStorySummary(sessionId) : Promise.resolve(undefined),
+      canPreloadContextMemories ? this.memoryService.preloadContextMemories(charId, sessionId) : Promise.resolve(undefined),
+      preloadStoryMode ? this.storiesRepo.findById(storyId) : Promise.resolve(undefined),
+      (preloadStoryMode && sessionId)
+        ? (typeof this.storiesRepo?.getStoryMemories === 'function'
+            ? this.storiesRepo.getStoryMemories(sessionId, { excludeKinds: ['chronicle'], limit: 200 })
+            : this.storiesRepo.findMemoriesBySession(sessionId, 10))
+        : Promise.resolve(undefined),
+      (preloadStoryMode && sessionId && typeof this.memoryService?.getStoryChronicle === 'function')
+        ? this.memoryService.getStoryChronicle(sessionId, this.storiesRepo)
+        : Promise.resolve(undefined),
+      canPreloadPersona ? this.personasRepo.findById(personaId, userId) : Promise.resolve(undefined),
+      canPreloadStoryPrefs ? this.preferencesService.loadUserRows({ userId }) : Promise.resolve(undefined)
+    ]);
+
+    if (sessionRes.status === 'rejected') {
+      throw sessionRes.reason;
+    }
+    const sessionById = sessionRes.value;
     if (sessionId && !sessionById) {
       throw new NotFoundError('Chat session not found');
     }
@@ -135,7 +195,26 @@ export class ChatTurnPipeline {
       (!charId && storyId)
     );
 
+    const effectiveDirectorEffort = resolveDirectorEffort(
+      validatedDirectorEffort,
+      sessionById,
+      { mode: isStoryMode ? 'story' : 'character' }
+    );
+
     if (isStoryMode) {
+      const preloadedStory = {
+        story: preloadStoryMode && storyRes.status === 'fulfilled' ? storyRes.value : undefined,
+        storyError: preloadStoryMode && storyRes.status === 'rejected' ? storyRes.reason : null,
+        storyId: preloadStoryMode ? storyId : null,
+        storyMemories: preloadStoryMode && sessionId && storyMemoriesRes.status === 'fulfilled' ? storyMemoriesRes.value : undefined,
+        storyMemoriesError: preloadStoryMode && sessionId && storyMemoriesRes.status === 'rejected' ? storyMemoriesRes.reason : null,
+        storyChronicle: preloadStoryMode && sessionId && storyChronicleRes.status === 'fulfilled' ? storyChronicleRes.value : undefined,
+        sessionId: sessionId || null,
+        persona: canPreloadPersona && personaRes.status === 'fulfilled' ? personaRes.value : undefined,
+        personaError: canPreloadPersona && personaRes.status === 'rejected' ? personaRes.reason : null,
+        storyPreferenceRows: canPreloadStoryPrefs && storyPreferenceRowsRes.status === 'fulfilled' ? storyPreferenceRowsRes.value : undefined,
+        storyPreferenceRowsError: canPreloadStoryPrefs && storyPreferenceRowsRes.status === 'rejected' ? storyPreferenceRowsRes.reason : null
+      };
       return await executeStoryTurn(
         this,
         {
@@ -146,27 +225,53 @@ export class ChatTurnPipeline {
           sessionId,
           provider,
           reasoningLevel,
+          directorEffort: effectiveDirectorEffort,
+          directorEffortExplicit: hasExplicitDirectorEffort,
           autoPlay: Boolean(autoPlay)
         },
         sessionById,
-        { onReady, onToken, onThought, onDirector }
+        { onReady, onToken, onThought, onDirector, signal, preloaded: preloadedStory }
       );
     }
 
+    const preloadedCharacter = {
+      character: preloadCharacterMode && charRes.status === 'fulfilled' ? charRes.value : undefined,
+      characterError: preloadCharacterMode && charRes.status === 'rejected' ? charRes.reason : null,
+      charId: preloadCharacterMode ? charId : null,
+      storySummary: preloadCharacterMode && sessionId && storySummaryRes.status === 'fulfilled' ? storySummaryRes.value : undefined,
+      storySummaryError: preloadCharacterMode && sessionId && storySummaryRes.status === 'rejected' ? storySummaryRes.reason : null,
+      contextMemories: canPreloadContextMemories && contextMemoriesRes.status === 'fulfilled' ? contextMemoriesRes.value : undefined,
+      contextMemoriesError: canPreloadContextMemories && contextMemoriesRes.status === 'rejected' ? contextMemoriesRes.reason : null,
+      sessionId: sessionId || null,
+      persona: canPreloadPersona && personaRes.status === 'fulfilled' ? personaRes.value : undefined,
+      personaError: canPreloadPersona && personaRes.status === 'rejected' ? personaRes.reason : null
+    };
+
     return await executeCharacterTurn(
       this,
-      { ...input, user, userId },
-      { sessionById, provider, reasoningLevel, onReady, onToken, onThought }
+      {
+        ...input,
+        user,
+        userId,
+        directorEffort: effectiveDirectorEffort,
+        directorEffortExplicit: hasExplicitDirectorEffort
+      },
+      { sessionById, provider, reasoningLevel, directorEffort: effectiveDirectorEffort, onReady, onToken, onThought, onDirector, signal, preloaded: preloadedCharacter }
     );
   }
 
   async updateMessage({ userId = null, sessionId, messageId, content, selectedVariantIndex, isPinned, rating }) {
-    const session = await this.sessionsRepo.findById(sessionId, userId);
+    const session = typeof this.sessionsRepo.findMetaById === 'function'
+      ? await this.sessionsRepo.findMetaById(sessionId, userId)
+      : await this.sessionsRepo.findById(sessionId, userId);
     if (!session) {
       throw new NotFoundError('Chat session not found');
     }
 
-    const msg = session.messages.find(m => m.id === messageId);
+    const usedTargetedLookup = typeof this.sessionsRepo.findMessageById === 'function';
+    const msg = usedTargetedLookup
+      ? await this.sessionsRepo.findMessageById(sessionId, messageId)
+      : session.messages.find(m => m.id === messageId);
     if (!msg) {
       throw new NotFoundError('Message not found');
     }
@@ -201,24 +306,45 @@ export class ChatTurnPipeline {
 
     session.touch();
     let stateOptions = { syncVariantText: hasContentEdit };
+    let didReconcileStoryVariant = false;
     if (hasContentEdit) {
-      const position = session.messages.indexOf(msg);
+      const position = usedTargetedLookup ? msg.position : session.messages.indexOf(msg);
       const restored = await this.sessionsRepo.restoreStateAt(session, msg.role === 'user' ? position - 1 : position);
+      if (session.narrativeState && typeof session.narrativeState === 'object') {
+        delete session.narrativeState.directorPreplan;
+        if (session.narrativeState.story && typeof session.narrativeState.story === 'object') {
+          delete session.narrativeState.story.preplannedBeat;
+        }
+      }
       stateOptions = { ...restored, syncVariantText: true };
     } else if (isStorySession && hasVariantSwipe && selectedVariant?.hasStorySnapshot?.()) {
+      didReconcileStoryVariant = true;
       updateFields.metadata = msg.metadata;
 
-      const msgPosition = session.messages.indexOf(msg);
-      const lastModelIdx = session.messages.map(m => m.role).lastIndexOf('model');
-      const isLatestModelMsg = msgPosition === lastModelIdx;
+      const msgPosition = usedTargetedLookup ? Number(msg.position ?? 0) : session.messages.indexOf(msg);
+      let isLatestModelMsg = false;
+      if (usedTargetedLookup) {
+        if (typeof this.sessionsRepo.findLastModelMessagePosition === 'function') {
+          const lastModel = await this.sessionsRepo.findLastModelMessagePosition(sessionId);
+          isLatestModelMsg = lastModel.messageId === msg.id || lastModel.position === msgPosition;
+        } else if (typeof this.sessionsRepo.findLastMessagePosition === 'function') {
+          const lastMsg = await this.sessionsRepo.findLastMessagePosition(sessionId);
+          isLatestModelMsg = lastMsg.messageId === msg.id || lastMsg.position === msgPosition;
+        }
+      } else {
+        const lastModelIdx = session.messages.map(m => m.role).lastIndexOf('model');
+        isLatestModelMsg = msgPosition === lastModelIdx;
+      }
       const selectedStoryState = structuredClone(selectedVariant.storyState);
 
       if (isLatestModelMsg) {
-        session.narrativeState = {
+        const nextNarrativeState = {
           ...(session.narrativeState || {}),
           story: selectedStoryState,
           lastChange: selectedVariant.metadata?.directorBeat?.label || session.narrativeState?.lastChange || 'Switched story variant.'
         };
+        delete nextNarrativeState.directorPreplan;
+        session.narrativeState = nextNarrativeState;
       }
 
       const eventAfterState = isLatestModelMsg
@@ -260,10 +386,25 @@ export class ChatTurnPipeline {
 
     await this.sessionsRepo.updateMessageFields(sessionId, messageId, updateFields, session, stateOptions);
 
-    return {
+    const response = {
+      sessionId: session.id,
       message: msg.toJSON(),
-      session: session.toJSON()
+      revision: session.revision,
+      updatedAt: session.updatedAt
     };
+    if (hasContentEdit) {
+      response.relationship = {
+        affinity: session.affinity,
+        trust: session.trust,
+        strain: session.strain,
+        relationshipStage: session.relationshipStage,
+        relationshipMood: session.relationshipMood
+      };
+      response.narrativeState = session.narrativeState;
+    } else if (didReconcileStoryVariant || (isStorySession && hasVariantSwipe)) {
+      response.narrativeState = session.narrativeState;
+    }
+    return response;
   }
 
   async rewindSession({ userId = null, sessionId, messageId }) {
@@ -277,12 +418,20 @@ export class ChatTurnPipeline {
     }
 
     const stateOptions = await this.sessionsRepo.restoreStateAt(session, session.messages.length - 1);
+    if (session.narrativeState && typeof session.narrativeState === 'object') {
+      delete session.narrativeState.directorPreplan;
+      if (session.narrativeState.story && typeof session.narrativeState.story === 'object') {
+        delete session.narrativeState.story.preplannedBeat;
+      }
+    }
     await this.sessionsRepo.save(session, null, stateOptions);
     return session.toJSON();
   }
 
   async updateRelationship({ userId = null, sessionId, affinity, trust, strain, relationshipStage, relationshipMood }) {
-    const session = await this.sessionsRepo.findById(sessionId, userId);
+    const session = typeof this.sessionsRepo.findMetaById === 'function'
+      ? await this.sessionsRepo.findMetaById(sessionId, userId)
+      : await this.sessionsRepo.findById(sessionId, userId);
     if (!session) {
       throw new NotFoundError('Chat session not found');
     }
@@ -339,18 +488,28 @@ export class ChatTurnPipeline {
       emotion: { mood: targetMood, intensity: 0.5, cause: 'Director override' }
     };
 
+    session.touch();
+    const lastMsg = typeof this.sessionsRepo.findLastMessagePosition === 'function'
+      ? await this.sessionsRepo.findLastMessagePosition(sessionId)
+      : {
+          position: session.messages.length - 1,
+          messageId: session.messages.at(-1)?.id || null
+        };
     const event = {
       kind: 'director',
-      position: Math.max(0, session.messages.length - 1),
-      messageId: session.messages.at(-1)?.id || null,
+      position: Math.max(0, lastMsg.position),
+      messageId: lastMsg.messageId || null,
       before
     };
     await this.sessionsRepo.updateRelationshipState(sessionId, updatedState, session, { events: [event] });
 
     return {
       success: true,
+      sessionId: session.id,
       relationship: updatedState,
-      session: session.toJSON()
+      narrativeState: session.narrativeState,
+      revision: session.revision,
+      updatedAt: session.updatedAt
     };
   }
 
@@ -367,17 +526,25 @@ export class ChatTurnPipeline {
   }
 
   async forgetStateMemory({ userId = null, sessionId, memoryKey: key }) {
-    const session = await this.sessionsRepo.findById(sessionId, userId);
+    const session = typeof this.sessionsRepo.findMetaById === 'function'
+      ? await this.sessionsRepo.findMetaById(sessionId, userId)
+      : await this.sessionsRepo.findById(sessionId, userId);
     if (!session || !activeMemories(session.narrativeState).some(m => memoryKey(m) === key)) {
       throw new NotFoundError('Memory not found');
     }
     const before = snapshot(session);
     session.narrativeState.forgottenMemoryKeys = [...new Set([...(session.narrativeState.forgottenMemoryKeys || []), key])];
     session.narrativeState.memories = activeMemories(session.narrativeState);
+    const lastMsg = typeof this.sessionsRepo.findLastMessagePosition === 'function'
+      ? await this.sessionsRepo.findLastMessagePosition(sessionId)
+      : {
+          position: session.messages.length - 1,
+          messageId: session.messages.at(-1)?.id || null
+        };
     const event = {
       kind: 'forget',
-      position: session.messages.length - 1,
-      messageId: session.messages.at(-1)?.id || null,
+      position: lastMsg.position,
+      messageId: lastMsg.messageId || null,
       before
     };
     await this.sessionsRepo.updateRelationshipState(sessionId, {}, session, {

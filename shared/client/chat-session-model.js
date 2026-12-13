@@ -180,37 +180,51 @@ export class ChatSessionModel {
       try {
         const res = await this.client.updateChatMessage(sessionId, msgId, { selectedVariantIndex });
         const curr = this.state.session;
-        if (!curr || curr.id !== sessionId || !Array.isArray(curr.messages)) return;
-        const msgIdx = curr.messages.findIndex((m) => m.id === msgId);
-        if (msgIdx === -1) return;
-        const currMsg = curr.messages[msgIdx];
-        if (currMsg.selectedVariantIndex !== selectedVariantIndex) return;
+        if (!curr || curr.id !== sessionId) return;
 
-        const nextStoryState = res?.session?.narrativeState?.story;
-        const nextMetadata = res?.message?.metadata;
-        const isStory = this._isStoryMode(curr);
         let changed = false;
-
-        const nextMessages = curr.messages.slice();
-        if (nextMetadata && typeof nextMetadata === 'object' && !Array.isArray(nextMetadata)) {
-          nextMessages[msgIdx] = {
-            ...currMsg,
-            metadata: nextMetadata,
-          };
+        const sessionPatch = {};
+        if (res?.revision !== undefined) {
+          sessionPatch.revision = res.revision;
+          changed = true;
+        }
+        if (res?.updatedAt !== undefined) {
+          sessionPatch.updatedAt = res.updatedAt;
           changed = true;
         }
 
+        let nextMessages = curr.messages;
         let nextNarrativeState = curr.narrativeState;
         let nextStateStoryState = this.state.storyState;
-        if (nextStoryState && typeof nextStoryState === 'object' && !Array.isArray(nextStoryState)) {
-          nextNarrativeState = {
-            ...(curr.narrativeState || {}),
-            story: nextStoryState,
-          };
-          if (isStory) {
-            nextStateStoryState = nextStoryState;
+
+        if (Array.isArray(curr.messages)) {
+          const msgIdx = curr.messages.findIndex((m) => m.id === msgId);
+          if (msgIdx !== -1 && curr.messages[msgIdx].selectedVariantIndex === selectedVariantIndex) {
+            const currMsg = curr.messages[msgIdx];
+            const nextStoryState = res?.narrativeState?.story || res?.session?.narrativeState?.story;
+            const nextMetadata = res?.message?.metadata;
+            const isStory = this._isStoryMode(curr);
+
+            if (nextMetadata && typeof nextMetadata === 'object' && !Array.isArray(nextMetadata)) {
+              nextMessages = curr.messages.slice();
+              nextMessages[msgIdx] = {
+                ...currMsg,
+                metadata: nextMetadata,
+              };
+              changed = true;
+            }
+
+            if (nextStoryState && typeof nextStoryState === 'object' && !Array.isArray(nextStoryState)) {
+              nextNarrativeState = {
+                ...(curr.narrativeState || {}),
+                story: nextStoryState,
+              };
+              if (isStory) {
+                nextStateStoryState = nextStoryState;
+              }
+              changed = true;
+            }
           }
-          changed = true;
         }
 
         if (changed) {
@@ -219,6 +233,7 @@ export class ChatSessionModel {
             storyState: nextStateStoryState,
             session: {
               ...curr,
+              ...sessionPatch,
               ...(nextNarrativeState !== undefined ? { narrativeState: nextNarrativeState } : {}),
               messages: nextMessages,
             },
@@ -586,11 +601,53 @@ export class ChatSessionModel {
     return { ...res, message: finalAiMsg };
   }
 
+  _applyMessageUpdateDelta(sessionId, messageId, res) {
+    const curr = this.state.session;
+    if (!curr || curr.id !== sessionId) return null;
+    const nextMessages = res?.message && Array.isArray(curr.messages)
+      ? curr.messages.map((m) => (m.id === messageId ? res.message : m))
+      : curr.messages;
+    const rel = res?.relationship;
+    const nextNarrativeState = res?.narrativeState !== undefined ? res.narrativeState : curr.narrativeState;
+    const nextSession = {
+      ...curr,
+      messages: nextMessages,
+      ...(res?.revision !== undefined ? { revision: res.revision } : {}),
+      ...(res?.updatedAt !== undefined ? { updatedAt: res.updatedAt } : {}),
+      ...(nextNarrativeState !== undefined ? { narrativeState: nextNarrativeState } : {}),
+      ...(rel
+        ? {
+            affinity: rel.affinity ?? curr.affinity,
+            trust: rel.trust ?? curr.trust,
+            strain: rel.strain ?? curr.strain,
+            relationshipStage: rel.relationshipStage ?? curr.relationshipStage,
+            relationshipMood: rel.relationshipMood ?? curr.relationshipMood,
+            relationship: rel,
+          }
+        : {}),
+    };
+    const isStory = this._isStoryMode(nextSession);
+    const nextStoryState = isStory
+      ? (nextSession.narrativeState?.story ?? this.state.storyState ?? null)
+      : null;
+    this.state = {
+      ...this.state,
+      session: nextSession,
+      storyState: nextStoryState,
+    };
+    this._emit();
+    return nextSession;
+  }
+
   async editMessage(messageId, content) {
     const session = this.state.session;
     if (!session) return null;
     const res = await this.client.updateChatMessage(session.id, messageId, { content });
-    if (res?.session) this.setSession(res.session);
+    if (res?.session) {
+      this.setSession(res.session);
+    } else if (res?.message) {
+      this._applyMessageUpdateDelta(session.id, messageId, res);
+    }
     return res;
   }
 
@@ -600,7 +657,11 @@ export class ChatSessionModel {
     const msg = session.messages?.find((m) => m.id === messageId);
     if (!msg) return null;
     const res = await this.client.updateChatMessage(session.id, messageId, { isPinned: !msg.isPinned });
-    if (res?.session) this.setSession(res.session);
+    if (res?.session) {
+      this.setSession(res.session);
+    } else if (res?.message) {
+      this._applyMessageUpdateDelta(session.id, messageId, res);
+    }
     return res;
   }
 
@@ -610,7 +671,11 @@ export class ChatSessionModel {
     const nextMessages = session.messages.map((m) => (m.id === messageId ? { ...m, rating } : m));
     this.state = { ...this.state, session: { ...session, messages: nextMessages } };
     this._emit();
-    return await this.client.updateChatMessage(session.id, messageId, { rating });
+    const res = await this.client.updateChatMessage(session.id, messageId, { rating });
+    if (res?.message) {
+      this._applyMessageUpdateDelta(session.id, messageId, res);
+    }
+    return res;
   }
 
   async rewindToMessage(messageId) {
@@ -628,7 +693,17 @@ export class ChatSessionModel {
     if (res?.session) {
       this.setSession(res.session);
     } else if (res?.relationship) {
-      this.setSession({ ...session, ...res.relationship, relationship: res.relationship });
+      const curr = this.state.session;
+      if (curr && curr.id === session.id) {
+        this.setSession({
+          ...curr,
+          ...res.relationship,
+          relationship: res.relationship,
+          ...(res.narrativeState !== undefined ? { narrativeState: res.narrativeState } : {}),
+          ...(res.revision !== undefined ? { revision: res.revision } : {}),
+          ...(res.updatedAt !== undefined ? { updatedAt: res.updatedAt } : {}),
+        });
+      }
     }
     return res;
   }

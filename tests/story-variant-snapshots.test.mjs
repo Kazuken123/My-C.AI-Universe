@@ -309,9 +309,9 @@ test('3. End-to-end Story Mode turn -> regenerate -> swipe back -> follow-up tur
 
   assert.equal(swipeRes.message.selectedVariantIndex, 0);
   assert.deepEqual(swipeRes.message.metadata.speakers, ['Kana Arima']);
-  assert.equal(swipeRes.session.narrativeState.story.location, 'Green Room');
-  assert.equal(swipeRes.session.narrativeState.story.npcRelations.cast_kana.trust, 4);
-  assert.equal(swipeRes.session.narrativeState.story.npcRelations.cast_ruby.trust, 0);
+  assert.equal(swipeRes.narrativeState.story.location, 'Green Room');
+  assert.equal(swipeRes.narrativeState.story.npcRelations.cast_kana.trust, 4);
+  assert.equal(swipeRes.narrativeState.story.npcRelations.cast_ruby.trust, 0);
 
   // Verify SQLite rows atomically restored to Variant 0
   const msgRowAfterSwipe = await db.prepare('SELECT metadata_json, selected_variant_index FROM chat_messages WHERE id = ?').get(turn1MsgId);
@@ -411,7 +411,7 @@ test('4. Legacy Story Mode session without variant snapshots loads and swipes cl
   assert.equal(swipeRes.message.content, 'Legacy take 1');
   assert.equal(swipeRes.message.selectedVariantIndex, 1);
   // Legacy text-only fallback preserves existing session state and message metadata
-  assert.equal(swipeRes.session.narrativeState.story.location, 'Legacy Stage');
+  assert.equal(swipeRes.narrativeState.story.location, 'Legacy Stage');
   assert.deepEqual(swipeRes.message.metadata, { speakers: ['Kana Arima'] });
 });
 

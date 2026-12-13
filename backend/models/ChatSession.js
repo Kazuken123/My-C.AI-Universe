@@ -209,6 +209,13 @@ export class ChatMessage extends BaseEntity {
   }
 
   /**
+   * Retrieve the text of the active swipe variant, falling back to content
+   */
+  getSelectedText() {
+    return (this.variants && this.variants[this.selectedVariantIndex]?.text) || this.content;
+  }
+
+  /**
    * Edit the active message content in place
    */
   updateContent(newText) {
@@ -368,6 +375,7 @@ export class ChatSession extends BaseEntity {
       mode: this.mode,
       storyId: this.storyId,
       storyConfig: this.storyConfig,
+      directorEffort: this.storyConfig?.directorEffort || (this.mode === 'story' ? 'medium' : 'low'),
       personaId: this.personaId,
       title: this.title,
       provider: this.provider,
