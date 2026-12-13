@@ -76,7 +76,9 @@ test.describe.serial('Core Universe E2E Journeys', () => {
     await chatInput.fill('Status report, Astra!');
     await chatInput.press('Enter');
 
-    await expect(page.getByText(/deterministic offline/i)).toBeVisible();
+    await expect(
+      page.locator('#main-workspace').getByText(/deterministic offline/i).first()
+    ).toBeVisible();
 
     // Verify Saved Chats (/chats) lists the persisted conversation
     await page.goto('/chats');

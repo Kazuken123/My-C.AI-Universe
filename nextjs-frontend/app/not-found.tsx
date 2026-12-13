@@ -1,6 +1,13 @@
 import React from 'react';
 import Link from 'next/link';
+import type { Metadata } from 'next';
 import { Compass, ArrowLeft } from 'lucide-react';
+
+export const metadata: Metadata = {
+  title: 'Page Not Found · My C.AI Universe',
+  description: 'The requested character, story world, or page could not be found in My C.AI Universe.',
+  robots: { index: false, follow: false },
+};
 
 export default function NotFound() {
   return (
@@ -22,15 +29,21 @@ export default function NotFound() {
           Page not found
         </h1>
         <p className="mt-3 text-sm leading-relaxed text-text-secondary">
-          The page or character coordinate you requested does not exist in this universe. Return to Discover to browse characters and story worlds.
+          The page, character, or story world coordinate you requested does not exist or is no longer public in this universe. Return to Discover to browse characters and story worlds.
         </p>
-        <div className="mt-6 flex items-center justify-center">
+        <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
           <Link
             href="/"
             className="btn-island inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold"
           >
             <ArrowLeft className="h-4 w-4" aria-hidden="true" />
             <span>Back to Discover</span>
+          </Link>
+          <Link
+            href="/stories"
+            className="inline-flex items-center justify-center gap-2 rounded-full border border-border-subtle bg-white/5 px-5 py-2.5 text-sm font-semibold text-text-primary transition hover:bg-white/10"
+          >
+            Explore Story Worlds
           </Link>
         </div>
       </div>

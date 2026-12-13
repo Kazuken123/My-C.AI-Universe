@@ -53,14 +53,14 @@ export default defineConfig({
         headless: true,
         launchOptions: {
           ...(executablePath ? { executablePath } : {}),
-          args: ['--no-sandbox', '--disable-dev-shm-usage'],
+          args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu', '--disable-webgl'],
         },
       },
     },
   ],
   webServer: [
     {
-      command: 'node tests/e2e/helpers/backend-server.mjs',
+      command: 'node ../tests/e2e/helpers/playwright-backend-server.mjs',
       url: `${BACKEND_URL}/healthz`,
       reuseExistingServer: false,
       timeout: 30_000,

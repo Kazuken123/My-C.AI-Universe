@@ -15,7 +15,7 @@ if (process.env.NODE_ENV !== 'test' || !process.env.SQLITE_PATH || process.env.T
 }
 
 const { serverInstance } = await import('../server.js');
-const { getDatabase, runTransaction } = await import('../backend/db/database.js');
+const { getDatabase } = await import('../backend/db/database.js');
 const { runtimeSettingsRepository, userRepository, storyRepository, chatSessionRepository } = await import('../backend/repositories/index.js');
 const { colabGlmService, validateEndpointUrl } = await import('../backend/services/colab-glm.service.js');
 const {

@@ -128,19 +128,15 @@ export class MemoryRepository extends BaseRepository {
     return memory;
   }
 
-  async saveAll(memories) {
-    return await this.runInTransaction(async (db) => {
-      const keepIds = memories.map(m => m.id);
-      if (keepIds.length === 0) {
-        await db.prepare('DELETE FROM character_memories').run();
-        return;
-      }
-      const placeholders = keepIds.map(() => '?').join(',');
-      await db.prepare(`DELETE FROM character_memories WHERE id NOT IN (${placeholders})`).run(...keepIds);
-      for (const m of memories) {
-        await this.save(m, db);
-      }
-    });
+  async deleteBySessionAndSources(sessionId, sources = [], targetDb = null) {
+    const list = Array.isArray(sources) ? sources.filter(Boolean) : (sources ? [sources] : []);
+    if (!sessionId || list.length === 0) return 0;
+    const conn = targetDb || this.db;
+    const placeholders = list.map(() => '?').join(', ');
+    const res = await conn
+      .prepare(`DELETE FROM character_memories WHERE session_id = ? AND source IN (${placeholders})`)
+      .run(sessionId, ...list);
+    return res.changes || 0;
   }
 }
 

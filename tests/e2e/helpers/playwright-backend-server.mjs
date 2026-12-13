@@ -61,11 +61,11 @@ function registerOfflineAiFixtures(aiOrchestrator) {
   aiOrchestrator.registerProvider('ollama', fixture);
 }
 
-const { aiOrchestrator } = await import('../../../../backend/ai/index.js');
+const { aiOrchestrator } = await import('../../../backend/ai/index.js');
 registerOfflineAiFixtures(aiOrchestrator);
 
-const { httpServer } = await import('../../../../server.js');
-const { closeDatabase } = await import('../../../../backend/db/database.js');
+const { httpServer } = await import('../../../server.js');
+const { closeDatabase } = await import('../../../backend/db/database.js');
 
 if (!httpServer.listening) {
   await once(httpServer, 'listening');

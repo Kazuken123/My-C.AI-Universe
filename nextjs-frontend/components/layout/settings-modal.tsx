@@ -6,10 +6,27 @@ import { usePathname } from 'next/navigation';
 import { useAuth } from '@/context/auth-context';
 import { api } from '@/lib/api';
 import { AvatarUploader } from '@/components/profile/avatar-uploader';
+import { Tabs, TabList, Tab, TabPanel } from '@/components/ui/tabs';
+import { ModalDialog } from '@/components/ui/modal-dialog';
 import { cn } from '@/lib/utils';
+import {
+  getShortcutMode,
+  setShortcutMode,
+  type ShortcutMode,
+} from '@/lib/keyboard-shortcuts';
 import type { UserPersona } from '@/types/persona';
 
 const AVATAR_PRESETS = ['👤', '🚀', '🌟', '🛡️', '⚔️', '🎭', '🧙', '🐺'];
+
+const SHORTCUT_MODE_OPTIONS: Array<{
+  value: ShortcutMode;
+  label: string;
+  description: string;
+}> = [
+  { value: 'single', label: 'Single key', description: '1–4, [, /' },
+  { value: 'modifier', label: 'Alt + Key', description: 'Requires Alt' },
+  { value: 'off', label: 'Off', description: 'Disabled' },
+];
 
 export interface SettingsModalProps {
   isOpen: boolean;
@@ -34,11 +51,18 @@ export function SettingsModal({ isOpen, onClose, onSaved }: SettingsModalProps) 
   const [isSaving, setIsSaving] = useState(false);
   const [alertMsg, setAlertMsg] = useState<string | null>(null);
   const [alertType, setAlertType] = useState<'error' | 'success'>('error');
+  const [shortcutMode, setShortcutModeState] = useState<ShortcutMode>('single');
+
+  const handleShortcutModeChange = (mode: ShortcutMode) => {
+    setShortcutModeState(mode);
+    setShortcutMode(mode);
+  };
 
   useEffect(() => {
     if (!isOpen) return;
     setAlertMsg(null);
     setActiveTab('account');
+    setShortcutModeState(getShortcutMode());
 
     if (!user) return;
     setDisplayName(user.displayName || user.username || '');
@@ -70,20 +94,6 @@ export function SettingsModal({ isOpen, onClose, onSaved }: SettingsModalProps) 
       cancelled = true;
     };
   }, [isOpen, user]);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, onClose]);
-
-  if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -151,28 +161,22 @@ export function SettingsModal({ isOpen, onClose, onSaved }: SettingsModalProps) 
   };
 
   return (
-    <div
+    <ModalDialog
       id="globalSettingsModal"
-      className="settings-modal-backdrop"
-      role="presentation"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+      isOpen={isOpen}
+      onClose={onClose}
+      variant="modal"
+      labelledBy="settingsModalTitle"
+      className="settings-modal-dialog"
     >
-      <div
-        className="settings-modal-dialog"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="settingsModalTitle"
-      >
         <header className="settings-modal-header">
           <div className="settings-modal-title-group">
             <span className="settings-modal-icon" aria-hidden="true">
-              <i className="ph-light ph-gear" />
+              <i className="ph-light ph-gear" aria-hidden="true" />
             </span>
             <div>
               <h2 className="settings-modal-title" id="settingsModalTitle">Settings</h2>
-              <p className="settings-modal-subtitle">Account identity &amp; active roleplay persona</p>
+              <p className="settings-modal-subtitle">Account identity, persona &amp; keyboard preferences</p>
             </div>
           </div>
           <button
@@ -182,7 +186,7 @@ export function SettingsModal({ isOpen, onClose, onSaved }: SettingsModalProps) 
             aria-label="Close Settings"
             onClick={onClose}
           >
-            <i className="ph-light ph-x" />
+            <i className="ph-light ph-x" aria-hidden="true" />
           </button>
         </header>
 
@@ -190,7 +194,7 @@ export function SettingsModal({ isOpen, onClose, onSaved }: SettingsModalProps) 
           <div className="settings-modal-body">
             <div className="settings-modal-guest">
               <span className="settings-modal-icon" aria-hidden="true" style={{ width: 44, height: 44, fontSize: '1.35rem' }}>
-                <i className="ph-light ph-user-circle" />
+                <i className="ph-light ph-user-circle" aria-hidden="true" />
               </span>
               <p>Sign in to customize your display name, avatar, username handle, and active roleplay persona.</p>
               <Link
@@ -200,35 +204,55 @@ export function SettingsModal({ isOpen, onClose, onSaved }: SettingsModalProps) 
               >
                 <span>Sign In / Register</span>
                 <span className="btn-island-icon" aria-hidden="true">
-                  <i className="ph-light ph-arrow-right" />
+                  <i className="ph-light ph-arrow-right" aria-hidden="true" />
                 </span>
               </Link>
             </div>
+
+            <div className="settings-modal-shortcuts" role="group" aria-labelledby="guestShortcutsLabel">
+              <div className="settings-modal-field">
+                <span id="guestShortcutsLabel" className="settings-modal-label">Keyboard Shortcuts</span>
+                <div className="settings-modal-shortcuts-group">
+                  {SHORTCUT_MODE_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      aria-pressed={shortcutMode === opt.value}
+                      className={cn(
+                        'settings-modal-shortcut-btn',
+                        shortcutMode === opt.value && 'active'
+                      )}
+                      onClick={() => handleShortcutModeChange(opt.value)}
+                    >
+                      <span>{opt.label}</span>
+                      <span className="settings-modal-shortcut-sub">{opt.description}</span>
+                    </button>
+                  ))}
+                </div>
+                <span className="settings-modal-hint">
+                  Controls navigation keys (1–4, [, /). Saved automatically on this device.
+                </span>
+              </div>
+            </div>
           </div>
         ) : (
-          <>
-            <div className="settings-modal-tabs" role="tablist" aria-label="Settings sections">
-              <button
-                type="button"
+          <Tabs value={activeTab} onValueChange={setActiveTab} idPrefix="settings-modal">
+            <TabList className="settings-modal-tabs" aria-label="Settings sections">
+              <Tab
+                value="account"
                 className={cn('settings-modal-tab', activeTab === 'account' && 'active')}
-                role="tab"
-                aria-selected={activeTab === 'account'}
-                onClick={() => setActiveTab('account')}
               >
-                <i className="ph-light ph-user" />
+                <i className="ph-light ph-user" aria-hidden="true" />
                 <span>Account</span>
-              </button>
-              <button
-                type="button"
+              </Tab>
+              <Tab
+                value="persona"
                 className={cn('settings-modal-tab', activeTab === 'persona' && 'active')}
-                role="tab"
-                aria-selected={activeTab === 'persona'}
-                onClick={() => setActiveTab('persona')}
               >
-                <i className="ph-light ph-identification-card" />
+                <i className="ph-light ph-identification-card" aria-hidden="true" />
                 <span>Active Persona</span>
-              </button>
-            </div>
+              </Tab>
+            </TabList>
 
             <form onSubmit={handleSubmit} noValidate>
               <div className="settings-modal-body">
@@ -238,8 +262,7 @@ export function SettingsModal({ isOpen, onClose, onSaved }: SettingsModalProps) 
                   </div>
                 )}
 
-                {activeTab === 'account' ? (
-                  <div className="settings-modal-panel">
+                <TabPanel value="account" className="settings-modal-panel">
                     <div className="settings-modal-field" style={{ marginBottom: 14 }}>
                       <label htmlFor="settingsAvatarInput">Account Avatar</label>
                       <AvatarUploader
@@ -290,9 +313,33 @@ export function SettingsModal({ isOpen, onClose, onSaved }: SettingsModalProps) 
                         <span className="settings-modal-hint">3–25 letters, numbers, or underscores.</span>
                       </div>
                     </div>
-                  </div>
-                ) : (
-                  <div className="settings-modal-panel">
+                    <div className="settings-modal-shortcuts" role="group" aria-labelledby="accountShortcutsLabel">
+                      <div className="settings-modal-field">
+                        <span id="accountShortcutsLabel" className="settings-modal-label">Keyboard Shortcuts</span>
+                        <div className="settings-modal-shortcuts-group">
+                          {SHORTCUT_MODE_OPTIONS.map((opt) => (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              aria-pressed={shortcutMode === opt.value}
+                              className={cn(
+                                'settings-modal-shortcut-btn',
+                                shortcutMode === opt.value && 'active'
+                              )}
+                              onClick={() => handleShortcutModeChange(opt.value)}
+                            >
+                              <span>{opt.label}</span>
+                              <span className="settings-modal-shortcut-sub">{opt.description}</span>
+                            </button>
+                          ))}
+                        </div>
+                        <span className="settings-modal-hint">
+                          Controls navigation keys (1–4, [, /). Saved automatically on this device.
+                        </span>
+                      </div>
+                    </div>
+                </TabPanel>
+                <TabPanel value="persona" className="settings-modal-panel">
                     <div className="settings-modal-grid" style={{ marginBottom: 12 }}>
                       <div className="settings-modal-field">
                         <label htmlFor="settingsPersonaName">Persona Name</label>
@@ -332,18 +379,17 @@ export function SettingsModal({ isOpen, onClose, onSaved }: SettingsModalProps) 
                         placeholder="Describe who you are in roleplay scenes so AI characters adapt naturally."
                       />
                     </div>
-                  </div>
-                )}
+                  </TabPanel>
               </div>
 
               <footer className="settings-modal-footer">
                 <div className="settings-modal-footer-links">
                   <Link href="/personas" className="settings-modal-link" onClick={onClose}>
-                    <i className="ph-light ph-identification-card" />
+                    <i className="ph-light ph-identification-card" aria-hidden="true" />
                     <span>All Personas</span>
                   </Link>
                   <Link href="/profile" className="settings-modal-link" onClick={onClose}>
-                    <i className="ph-light ph-arrow-square-out" />
+                    <i className="ph-light ph-arrow-square-out" aria-hidden="true" />
                     <span>Full Page</span>
                   </Link>
                 </div>
@@ -364,15 +410,14 @@ export function SettingsModal({ isOpen, onClose, onSaved }: SettingsModalProps) 
                   >
                     <span>{isSaving ? 'Saving...' : 'Save Changes'}</span>
                     <span className="btn-island-icon" aria-hidden="true">
-                      <i className="ph-light ph-check" />
+                      <i className="ph-light ph-check" aria-hidden="true" />
                     </span>
                   </button>
                 </div>
               </footer>
             </form>
-          </>
+          </Tabs>
         )}
-      </div>
-    </div>
+    </ModalDialog>
   );
 }

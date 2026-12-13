@@ -113,8 +113,8 @@ describe('ChatView', () => {
     ]);
     vi.spyOn(api, 'getChatSession').mockResolvedValue(sessionFixture);
     vi.spyOn(api, 'updateChatMessage').mockResolvedValue({
+      sessionId: sessionFixture.id,
       message: sessionFixture.messages[0],
-      session: sessionFixture,
     });
 
     const synthSpy = vi

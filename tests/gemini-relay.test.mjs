@@ -175,4 +175,83 @@ describe('Gemini relay handler', () => {
     assert.equal(res.status, 405);
     assert.equal(calls.length, 0);
   });
+
+  it('returns JSON 502 when upstream fetch fails with a network error', async () => {
+    const fetchImpl = async () => {
+      throw new TypeError('fetch failed');
+    };
+    const res = await handleRelay(
+      relayRequest('v1beta/models/m:generateContent', { headers: { 'x-relay-secret': secret } }),
+      { secret, fetchImpl }
+    );
+    assert.equal(res.status, 502);
+    assert.equal(res.headers.get('content-type'), 'application/json');
+    const payload = await res.json();
+    assert.equal(payload.error.code, 502);
+    assert.match(payload.error.message, /failed/i);
+  });
+
+  it('returns JSON 504 when upstream stalls past timeoutMs', async () => {
+    let seenSignal = null;
+    const fetchImpl = (_url, options) => {
+      seenSignal = options?.signal;
+      return new Promise((_resolve, reject) => {
+        const pendingSocket = setTimeout(() => {}, 10000);
+        options?.signal?.addEventListener('abort', () => {
+          clearTimeout(pendingSocket);
+          reject(options.signal.reason || new DOMException('Timed out', 'TimeoutError'));
+        }, { once: true });
+      });
+    };
+
+    const startedAt = Date.now();
+    const res = await handleRelay(
+      relayRequest('v1beta/models/m:generateContent', { headers: { 'x-relay-secret': secret } }),
+      { secret, fetchImpl, timeoutMs: 35 }
+    );
+    const elapsedMs = Date.now() - startedAt;
+
+    assert.ok(seenSignal instanceof AbortSignal);
+    assert.equal(seenSignal.aborted, true);
+    assert.equal(res.status, 504);
+    assert.equal(res.headers.get('content-type'), 'application/json');
+    const payload = await res.json();
+    assert.equal(payload.error.code, 504);
+    assert.match(payload.error.message, /timed out/i);
+    assert.ok(elapsedMs < 1000, `Expected fast timeout, took ${elapsedMs}ms`);
+  });
+
+  it('propagates client request.signal abort to upstream fetch and returns JSON 502', async () => {
+    const controller = new AbortController();
+    let seenSignal = null;
+    const fetchImpl = (_url, options) => {
+      seenSignal = options?.signal;
+      return new Promise((_resolve, reject) => {
+        if (options?.signal?.aborted) {
+          reject(options.signal.reason || new DOMException('Aborted', 'AbortError'));
+          return;
+        }
+        options?.signal?.addEventListener('abort', () => {
+          reject(options.signal.reason || new DOMException('Aborted', 'AbortError'));
+        }, { once: true });
+      });
+    };
+
+    const req = new Request('https://relay.example.com/v1beta/models/m:generateContent', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-relay-secret': secret },
+      body: '{}',
+      signal: controller.signal
+    });
+
+    setTimeout(() => controller.abort(new DOMException('Client disconnected', 'AbortError')), 20);
+    const res = await handleRelay(req, { secret, fetchImpl, timeoutMs: 5000 });
+
+    assert.ok(seenSignal instanceof AbortSignal);
+    assert.equal(seenSignal.aborted, true);
+    assert.equal(res.status, 502);
+    assert.equal(res.headers.get('content-type'), 'application/json');
+    const payload = await res.json();
+    assert.equal(payload.error.code, 502);
+  });
 });

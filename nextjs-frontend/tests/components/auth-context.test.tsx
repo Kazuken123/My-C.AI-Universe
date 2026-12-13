@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { AuthProvider, useAuth } from '@/context/auth-context';
 import { TOKEN_STORAGE_KEY } from '@/lib/auth';
 import { api } from '@/lib/api';
+import { ApiError } from '@/types/api';
 
 function createValidJwt(sub = 'u1'): string {
   const header = btoa(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
@@ -90,7 +91,7 @@ describe('AuthProvider', () => {
   it('clears stale tokens when getMe fails and allows signing in', async () => {
     const user = userEvent.setup();
     localStorage.setItem(TOKEN_STORAGE_KEY, createValidJwt());
-    vi.spyOn(api, 'getMe').mockRejectedValue(new Error('Unauthorized'));
+    vi.spyOn(api, 'getMe').mockRejectedValue(new ApiError('Unauthorized', 401));
     vi.spyOn(api, 'login').mockResolvedValue({
       token: createValidJwt(),
       user: { ...baseUser, id: 'u2', displayName: 'Nova Reauthed' },
