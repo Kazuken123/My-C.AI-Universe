@@ -23,7 +23,7 @@ export interface StorySlashBarProps {
   isStreaming: boolean;
 }
 
-export function StorySlashBar({
+export const StorySlashBar = React.memo(function StorySlashBar({
   story,
   presentCastNames,
   value,
@@ -189,4 +189,4 @@ export function StorySlashBar({
       </div>
     </div>
   );
-}
+});

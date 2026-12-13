@@ -15,7 +15,7 @@ export interface StoryHudProps {
   onPrefillSummon: (castName: string) => void;
 }
 
-export function StoryHud({
+export const StoryHud = React.memo(function StoryHud({
   story,
   session,
   storyState,
@@ -207,4 +207,4 @@ export function StoryHud({
       )}
     </div>
   );
-}
+});

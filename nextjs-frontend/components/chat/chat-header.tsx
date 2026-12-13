@@ -50,7 +50,7 @@ export interface ChatHeaderProps {
   onOpenVoiceModal?: () => void;
 }
 
-export function ChatHeader({
+export const ChatHeader = React.memo(function ChatHeader({
   character,
   relationship,
   personas,
@@ -336,4 +336,4 @@ export function ChatHeader({
       </div>
     </header>
   );
-}
+});
