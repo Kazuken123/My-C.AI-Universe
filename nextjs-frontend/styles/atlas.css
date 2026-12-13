@@ -780,6 +780,7 @@
     bottom: calc(78px + var(--safe-bottom, 0px));
   }
   .display-motion-toggle--auth {
+    position: absolute;
     right: 20px;
     bottom: max(20px, env(safe-area-inset-bottom));
   }

@@ -1,20 +1,39 @@
 'use client';
 
-import { useEffect, useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import Link from 'next/link';
 import { Brain, GitBranch, Infinity as InfinityIcon } from 'lucide-react';
 import '@/app/atlas-scene.css';
-import { mountUniverseScene } from '@/lib/scene/universe-scene';
+import { useCosmosTransition } from '@/components/layout/cosmos-backdrop';
+import { consumeCosmosSnapshot, recordCosmosSnapshot } from '@/lib/cosmos-transition';
+import { mountUniverseScene, seedUniverseScene } from '@/lib/scene/universe-scene';
 
 export function OrbitHero() {
   const sceneRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
+  const { readLiveScene, notifyDashboardCosmosReady } = useCosmosTransition();
+
+  useLayoutEffect(() => {
     const host = sceneRef.current;
     if (!host) return;
+    const snapshot = consumeCosmosSnapshot('/') ?? readLiveScene();
+    if (snapshot) {
+      host.dataset.universeWarm = 'true';
+      seedUniverseScene(host, {
+        initialElapsed: snapshot.elapsed,
+        initialPointer: snapshot.pointer,
+        followSnapshot: readLiveScene,
+      });
+    }
     const scene = mountUniverseScene(host);
-    return () => scene.destroy();
-  }, []);
+    const art = host.parentElement;
+    if (snapshot && art) notifyDashboardCosmosReady(art.getBoundingClientRect());
+    return () => {
+      const lastFrame = scene.getSnapshot();
+      recordCosmosSnapshot('/auth', () => lastFrame);
+      scene.destroy();
+    };
+  }, [notifyDashboardCosmosReady, readLiveScene]);
 
   return (
     <>
@@ -22,11 +41,7 @@ export function OrbitHero() {
         <div className="orbit-art universe-art" aria-hidden="true">
           <div ref={sceneRef} className="universe-scene">
             <div className="universe-fallback">
-              <span className="universe-fallback-nebula" />
-              <span className="universe-fallback-galaxy" />
-              <span className="universe-fallback-core" />
-              <span className="universe-fallback-world" />
-              <span className="universe-fallback-horizon" />
+              <video muted playsInline loop preload="none" />
             </div>
             <canvas className="universe-canvas" aria-hidden="true" />
           </div>
