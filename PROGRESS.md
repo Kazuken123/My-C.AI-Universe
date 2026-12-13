@@ -1,5 +1,16 @@
 # 📈 Project Progress & Architecture Log — My C.AI Universe
 
+## 2026-12-13 - Homepage-Only Search Indexing (Hide `/stories` from Google Search)
+
+- **Decision & Scope**:
+  - Per user direction to keep `/stories` hidden and surface only the main page (`https://my-c-ai-universe.onrender.com/`) in Google Search.
+- **Changes Implemented (`backend/routes/discovery.routes.js`, `nextjs-frontend/app/stories/page.tsx`, `tests/static-export-serving.test.mjs`, `nextjs-frontend/tests/unit/seo.test.mjs`)**:
+  - Set `noIndex: true` in `nextjs-frontend/app/stories/page.tsx` (`<meta name="robots" content="noindex, nofollow" />`) while keeping `/stories` crawlable in `robots.txt` so Googlebot reads the `noindex` directive and keeps `/stories` out of search results.
+  - Restricted `PUBLIC_INDEXABLE_ROUTES` in `backend/routes/discovery.routes.js` to `/` only (so `/sitemap.xml`, `/llms.txt`, and `/llms-full.txt` advertise only the homepage) and restricted `ALLOWED_PUBLIC_API_ROBOTS_PATHS` to `['/api/characters']` so Googlebot renders the homepage's live character catalog while `/api/stories` stays under `Disallow: /api/`.
+- **Verification**:
+  - Updated `tests/static-export-serving.test.mjs` (`6/6`) and `nextjs-frontend/tests/unit/seo.test.mjs` (`7/7`).
+  - Verified `npm run lint` (`0` errors), `node scripts/check-architecture.mjs` (`313` modules, `874` edges), `nextjs-frontend` `typecheck` (`0` errors) and unit tests (`76/76`), and full root `npm test` (`115/115` test files passed, `0` failed).
+
 ## 2026-12-13 - Post-Merge Security Audit & Vulnerability Remediation (54-PR Delta `be23a1ee..1bee99ae`)
 
 - **Audit Scope & Methodology**:
