@@ -15,53 +15,28 @@ export class AmbientMotionCanvas {
     this.lastTime = 0;
     this.currentTheme = 'higgsfield';
     this.isRunning = false;
+    this.reducedMotion = false;
+    this.controller = null;
+    this.destroyed = false;
 
     // Simulation states
     this.stars = [];
     this.shootingStars = [];
     this.shootingStarCooldown = 2.5;
     this.auroraPhase = 0;
-
-    if (typeof window !== 'undefined' && typeof document !== 'undefined') {
-      this.#init();
-    }
-  }
-
-  #init() {
-    // Keep ambient motion active in browser even when OS animations are turned off.
-    this.reducedMotion = false;
-    try { localStorage.removeItem('ambient_motion_disabled'); } catch {}
-
-    this.#initDom();
-    this.#resize();
-    this.#initParticles();
-
-    window.addEventListener('resize', () => {
-      this.#resize();
-      this.#initParticles();
-    }, { passive: true });
-
-    document.addEventListener('visibilitychange', () => {
-      if (document.hidden) {
-        this.pause();
-      } else if (!this.reducedMotion) {
-        this.resume();
-      }
-    });
-
-    this.resume();
   }
 
   // Compatibility for callers that toggle or force-start ambient motion.
   toggleMotion() { this.forceStart(); return true; }
 
   forceStart() {
+    if (this.destroyed) return;
     this.reducedMotion = false;
     try { localStorage.removeItem('ambient_motion_disabled'); } catch {}
     this.resume();
   }
 
-  #initDom() {
+  #initDom(signal) {
     let el = document.getElementById('ambient-canvas');
     if (!el) {
       el = document.createElement('canvas');
@@ -74,11 +49,12 @@ export class AmbientMotionCanvas {
         document.body.prepend(el);
       } else {
         document.addEventListener('DOMContentLoaded', () => {
+          if (this.destroyed) return;
           if (!document.getElementById('ambient-canvas')) {
             document.body.prepend(el);
           }
           this.#resize();
-        }, { once: true });
+        }, signal ? { once: true, signal } : { once: true });
       }
     } else {
       el.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:0;display:block;';
@@ -126,7 +102,7 @@ export class AmbientMotionCanvas {
   }
 
   resume() {
-    if (this.isRunning || this.reducedMotion || document.hidden || !this.ctx) return;
+    if (this.destroyed || this.isRunning || this.reducedMotion || document.hidden || !this.ctx) return;
     this.isRunning = true;
     this.lastTime = performance.now();
     const loop = (now) => {
@@ -319,28 +295,63 @@ export class AmbientMotionCanvas {
   }
   mount() {
     if (typeof window === 'undefined' || typeof document === 'undefined') return this;
-    this.#initDom();
+    if (this.controller) {
+      this.controller.abort();
+      this.controller = null;
+    }
+    this.destroyed = false;
+    // Keep ambient motion active in browser even when OS animations are turned off.
+    this.reducedMotion = false;
+    try { localStorage.removeItem('ambient_motion_disabled'); } catch {}
+
+    this.controller = typeof AbortController === 'function' ? new AbortController() : null;
+    const signal = this.controller?.signal;
+
+    this.#initDom(signal);
     this.#resize();
     if (!this.stars.length) this.#initParticles();
-    this.forceStart();
+
+    window.addEventListener('resize', () => {
+      if (this.destroyed) return;
+      this.#resize();
+      this.#initParticles();
+    }, signal ? { passive: true, signal } : { passive: true });
+
+    document.addEventListener('visibilitychange', () => {
+      if (this.destroyed) return;
+      if (document.hidden) {
+        this.pause();
+      } else if (!this.reducedMotion) {
+        this.resume();
+      }
+    }, signal ? { signal } : undefined);
+
+    window.ambientCanvas = this;
+    this.resume();
     return this;
   }
 
   destroy() {
+    this.destroyed = true;
     this.isRunning = false;
+    if (this.controller) {
+      this.controller.abort();
+      this.controller = null;
+    }
     if (this.animId !== null && typeof cancelAnimationFrame === 'function') {
       cancelAnimationFrame(this.animId);
       this.animId = null;
     }
+    if (typeof window !== 'undefined' && window.ambientCanvas === this) {
+      delete window.ambientCanvas;
+    }
   }
 }
 
-// Auto-initialize browser singleton
 export const ambientCanvas = new AmbientMotionCanvas();
+
 export function mountAmbientCanvas() {
-  ambientCanvas.mount();
-  return { instance: ambientCanvas, destroy: () => ambientCanvas.destroy() };
-}
-if (typeof window !== 'undefined') {
-  window.ambientCanvas = ambientCanvas;
+  const instance = new AmbientMotionCanvas();
+  instance.mount();
+  return { instance, destroy: () => instance.destroy() };
 }
