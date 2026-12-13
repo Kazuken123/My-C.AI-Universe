@@ -29,6 +29,35 @@ export function parseJsonArray(value, fallback = []) {
   return [...fallback];
 }
 
+export function sanitizeCanonOverrides(rawOverrides, { allowUndefined = false, fieldName = 'canonOverrides' } = {}) {
+  if (rawOverrides === undefined) {
+    if (allowUndefined) return [];
+    throw new ValidationError(`${fieldName} must be an array`, fieldName);
+  }
+  if (!Array.isArray(rawOverrides)) {
+    throw new ValidationError(`${fieldName} must be an array`, fieldName);
+  }
+  return rawOverrides.map((ov, idx) => {
+    if (!ov || typeof ov !== 'object' || Array.isArray(ov)) {
+      throw new ValidationError(`Invalid canonOverride at index ${idx}`, fieldName);
+    }
+    if (!ALLOWED_OVERRIDE_TYPES.has(ov.type)) {
+      throw new ValidationError(`Invalid canonOverride type: ${ov.type}`, fieldName);
+    }
+    const target = String(ov.target || '').trim();
+    const replacement = String(ov.replacement || '').trim();
+    if (!target && !replacement) {
+      throw new ValidationError('Each canonOverride requires a target or replacement', fieldName);
+    }
+    return {
+      id: String(ov.id || `ov_${idx + 1}`),
+      type: ov.type,
+      target,
+      replacement,
+      note: String(ov.note || '').trim()
+    };
+  });
+}
 /**
  * StoryCastMember Domain Entity (`story_cast`)
  */
@@ -477,22 +506,7 @@ export class Story extends BaseEntity {
     if (!ALLOWED_VISIBILITIES.has(this.visibility)) {
       throw new ValidationError(`Invalid visibility: ${this.visibility}`, 'visibility');
     }
-    if (!Array.isArray(this.canonOverrides)) {
-      throw new ValidationError('canonOverrides must be an array', 'canonOverrides');
-    }
-    for (const override of this.canonOverrides) {
-      if (!override || typeof override !== 'object') {
-        throw new ValidationError('Each canonOverride must be an object', 'canonOverrides');
-      }
-      if (!ALLOWED_OVERRIDE_TYPES.has(override.type)) {
-        throw new ValidationError(`Invalid canonOverride type: ${override.type}`, 'canonOverrides');
-      }
-      const target = String(override.target || '').trim();
-      const replacement = String(override.replacement || '').trim();
-      if (!target && !replacement) {
-        throw new ValidationError('Each canonOverride requires a target or replacement', 'canonOverrides');
-      }
-    }
+    this.canonOverrides = sanitizeCanonOverrides(this.canonOverrides);
     return true;
   }
 

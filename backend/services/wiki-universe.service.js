@@ -5,8 +5,8 @@ import { ValidationError, AIError } from '../core/errors.js';
 import { wikiScraperService } from './wiki.service.js';
 import {
   ALLOWED_LORE_CATEGORIES,
-  ALLOWED_OVERRIDE_TYPES,
-  ALLOWED_ROLE_TIERS
+  ALLOWED_ROLE_TIERS,
+  sanitizeCanonOverrides
 } from '../models/Story.js';
 import { isSafeImageRef } from '../../shared/domain/image-ref.js';
 
@@ -814,27 +814,7 @@ Rules:
     if (!draft || typeof draft !== 'object' || Array.isArray(draft)) {
       throw new ValidationError('draft must be an object', 'draft');
     }
-    if (!Array.isArray(canonOverrides)) {
-      throw new ValidationError('canonOverrides must be an array', 'canonOverrides');
-    }
-
-    const sanitizedOverrides = canonOverrides.map((ov, idx) => {
-      if (!ov || typeof ov !== 'object' || !ALLOWED_OVERRIDE_TYPES.has(ov.type)) {
-        throw new ValidationError(`Invalid canonOverride at index ${idx}`, 'canonOverrides');
-      }
-      const target = String(ov.target || '').trim();
-      const replacement = String(ov.replacement || '').trim();
-      if (!target && !replacement) {
-        throw new ValidationError('Each canonOverride requires a target or replacement', 'canonOverrides');
-      }
-      return {
-        id: String(ov.id || `ov_${idx + 1}`),
-        type: ov.type,
-        target,
-        replacement,
-        note: String(ov.note || '').trim()
-      };
-    });
+    const sanitizedOverrides = sanitizeCanonOverrides(canonOverrides);
 
     if (sanitizedOverrides.length === 0) {
       return {
