@@ -9,7 +9,7 @@ import { ResponseLabService } from '../backend/services/response-lab.service.js'
 function referenceComputeSimilarity(service, query, memoryText) {
   const qTokens = service.tokenize(query);
   const mTokens = service.tokenize(memoryText);
-  if (qTokens.length === 0 || mTokens.length === 0) return 0.1;
+  if (qTokens.length === 0 || mTokens.length === 0) return 0;
 
   const qFreq = new Map();
   const mFreq = new Map();
@@ -132,7 +132,7 @@ test('computeSimilarityPrepared matches reference across randomized prefix-heavy
   }
 });
 
-test('empty or stop-word-only prepared query returns 0.1 immediately without tokenizing memory', () => {
+test('empty or stop-word-only prepared query returns 0 immediately without tokenizing memory', () => {
   const service = new SemanticMemoryService({}, {});
   let tokenizeCalls = 0;
   const origTokenize = service.tokenize.bind(service);
@@ -145,8 +145,8 @@ test('empty or stop-word-only prepared query returns 0.1 immediately without tok
   assert.equal(prepared.empty, true);
   assert.equal(tokenizeCalls, 1);
 
-  assert.equal(service.computeSimilarityPrepared(prepared, 'important memory content'), 0.1);
-  assert.equal(service.computeSimilarityPrepared(prepared, 'another memory content'), 0.1);
+  assert.equal(service.computeSimilarityPrepared(prepared, 'important memory content'), 0);
+  assert.equal(service.computeSimilarityPrepared(prepared, 'another memory content'), 0);
   assert.equal(tokenizeCalls, 1, 'memory texts must not be tokenized when prepared query is empty');
 });
 

@@ -29,7 +29,8 @@ function scheduleCharacterPostTurn(pipeline, {
   session,
   directorEffort = 'low',
   storySummary = '',
-  provider = 'gemini'
+  provider = 'gemini',
+  appraisal = null
 }) {
   character.incrementInteractions();
   backgroundTaskRegistry.track(
@@ -46,11 +47,15 @@ function scheduleCharacterPostTurn(pipeline, {
         content: (m.variants && m.variants[m.selectedVariantIndex]?.text) || m.content
       }))
     : [];
+  const existingMemories = [
+    ...(Array.isArray(appraisal?.memories) ? appraisal.memories : []),
+    ...(Array.isArray(session?.narrativeState?.memories) ? session.narrativeState.memories : [])
+  ];
 
   pipeline.scheduleBackground(() => {
-    if (aiText && !session.narrativeState?.version) {
+    if (aiText && typeof pipeline.memoryService?.detectAndStoreFromTurn === 'function') {
       backgroundTaskRegistry.track(
-        pipeline.memoryService.detectAndStoreFromTurn(userText, aiText, character.id, session.id).catch(err => {
+        pipeline.memoryService.detectAndStoreFromTurn(userText, aiText, character.id, session.id, { existingMemories }).catch(err => {
           console.warn('[CHAT PIPELINE] Background memory extraction warning:', err.message);
         }),
         'memory.detectAndStoreFromTurn'
@@ -651,7 +656,8 @@ Rules:
     session,
     directorEffort: effectiveDirectorEffort,
     storySummary,
-    provider: effectiveProvider
+    provider: effectiveProvider,
+    appraisal
   });
 
   const memoriesUsed = relevantMemories.length + context.memories.length;

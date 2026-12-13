@@ -95,10 +95,10 @@ export class SemanticMemoryService {
    * Compute cosine similarity + partial stem overlap against a prepared query in one pass over memory terms
    */
   computeSimilarityPrepared(preparedQuery, memoryText) {
-    if (!preparedQuery || preparedQuery.empty) return 0.1;
+    if (!preparedQuery || preparedQuery.empty) return 0;
 
     const mTokens = this.tokenize(memoryText);
-    if (mTokens.length === 0) return 0.1;
+    if (mTokens.length === 0) return 0;
 
     const mFreq = new Map();
     for (const t of mTokens) mFreq.set(t, (mFreq.get(t) || 0) + 1);
@@ -252,15 +252,20 @@ export class SemanticMemoryService {
 
     if (charMemories.length === 0) return [];
 
+    const MIN_FALLBACK_SIMILARITY = 0.2;
     const preparedQuery = this.prepareQuery(query);
-    const scored = charMemories.map((mem, idx) => {
+    const scored = [];
+    for (let idx = 0; idx < charMemories.length; idx++) {
+      const mem = charMemories[idx];
       const sim = this.computeSimilarityPrepared(preparedQuery, mem.content);
+      if (sim < MIN_FALLBACK_SIMILARITY) continue;
       const recencyBoost = ((idx + 1) / charMemories.length) * 0.12;
       const json = mem.toJSON();
       json.similarity = Number((sim + recencyBoost).toFixed(3));
-      return json;
-    });
+      scored.push(json);
+    }
 
+    if (scored.length === 0) return [];
     scored.sort((a, b) => b.similarity - a.similarity);
     return scored.slice(0, topK);
   }
@@ -268,11 +273,39 @@ export class SemanticMemoryService {
   /**
    * Automatically detect and store memorable facts from a conversation turn
    */
-  async detectAndStoreFromTurn(userMessage, aiResponse, characterId, sessionId = null) {
+  async detectAndStoreFromTurn(userMessage, aiResponse, characterId, sessionId = null, options = {}) {
     try {
       // Extracted conversation facts must never be created as global lore.
       if (!sessionId) return;
       if (!userMessage && !aiResponse) return;
+
+      const existingTexts = [];
+      if (Array.isArray(options?.existingMemories)) {
+        for (const item of options.existingMemories) {
+          if (typeof item === 'string' && item.trim()) {
+            existingTexts.push(item.trim());
+          } else if (item && typeof item === 'object') {
+            if (typeof item.content === 'string' && item.content.trim()) existingTexts.push(item.content.trim());
+            if (typeof item.evidence === 'string' && item.evidence.trim() && item.evidence.trim() !== item.content?.trim()) {
+              existingTexts.push(item.evidence.trim());
+            }
+          }
+        }
+      }
+
+      const isAlreadyCaptured = (rawText, formattedText = rawText) => {
+        if (existingTexts.length === 0) return false;
+        const rawLower = String(rawText || '').trim().toLowerCase();
+        const formattedLower = String(formattedText || '').trim().toLowerCase();
+        if (!rawLower) return true;
+        return existingTexts.some(existing => {
+          const existingLower = existing.toLowerCase();
+          if (existingLower === rawLower || existingLower === formattedLower) return true;
+          if (rawLower.length >= 6 && existingLower.includes(rawLower)) return true;
+          if (existingLower.length >= 6 && rawLower.includes(existingLower)) return true;
+          return this.computeSimilarity(rawText, existing) > 0.85;
+        });
+      };
 
       if (userMessage) {
         const userFactPatterns = [
@@ -284,7 +317,12 @@ export class SemanticMemoryService {
         for (const pattern of userFactPatterns) {
           const match = userMessage.match(pattern);
           if (match) {
-            await this.addMemory(`User shared: "${match[0].trim()}"`, characterId, 'conversation', sessionId);
+            const rawFact = match[0].trim();
+            const formatted = `User shared: "${rawFact}"`;
+            if (!isAlreadyCaptured(rawFact, formatted)) {
+              await this.addMemory(formatted, characterId, 'conversation', sessionId);
+              existingTexts.push(rawFact);
+            }
           }
         }
       }
@@ -307,7 +345,7 @@ export class SemanticMemoryService {
             memoryKeywords.some(k => s.toLowerCase().includes(k))
           );
 
-          if (matchingSentence) {
+          if (matchingSentence && !isAlreadyCaptured(matchingSentence)) {
             await this.addMemory(matchingSentence, characterId, 'conversation', sessionId);
           }
         }

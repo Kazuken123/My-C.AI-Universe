@@ -17,6 +17,44 @@ export const APPRAISAL_SCHEMA = {
         scene: { type: 'object', required: ['location', 'goal', 'unresolved', 'evidence'], properties: { location: { type: 'string' }, goal: { type: 'string' }, unresolved: { type: 'string' }, evidence: { type: 'string' } } }
     }
 };
+const SCENE_STOP_WORDS = new Set([
+    'the', 'a', 'an', 'to', 'of', 'in', 'on', 'at', 'for', 'by', 'is', 'am', 'are', 'was', 'were',
+    'be', 'been', 'being', 'it', 'its', 'and', 'or', 'but', 'my', 'we', 'us', 'me', 'he', 'she',
+    'they', 'them', 'this', 'that', 'with', 'from', 'into', 'about', 'user'
+]);
+const normalizeSceneTokens = (text) => {
+    if (typeof text !== 'string' || !text.trim()) return [];
+    return (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [])
+        .filter(token => token.length >= 2 && !SCENE_STOP_WORDS.has(token));
+};
+const isSceneFieldGrounded = (fieldValue, evidence, userText) => {
+    const trimmed = typeof fieldValue === 'string' ? fieldValue.trim() : '';
+    if (!trimmed) return true;
+    const fieldLower = trimmed.toLowerCase();
+    const evidenceLower = String(evidence || '').toLowerCase();
+    const userLower = String(userText || '').toLowerCase();
+    if (evidenceLower.includes(fieldLower) || userLower.includes(fieldLower)) return true;
+    const fieldTokens = normalizeSceneTokens(trimmed);
+    if (fieldTokens.length === 0) return false;
+    const sourceTokens = new Set([...normalizeSceneTokens(evidence), ...normalizeSceneTokens(userText)]);
+    if (sourceTokens.size === 0) return false;
+    let matched = 0;
+    for (const token of fieldTokens) {
+        if (sourceTokens.has(token)) {
+            matched++;
+            continue;
+        }
+        if (token.length >= 4) {
+            for (const src of sourceTokens) {
+                if (src.length >= 4 && (src.startsWith(token) || token.startsWith(src))) {
+                    matched++;
+                    break;
+                }
+            }
+        }
+    }
+    return matched >= Math.max(1, Math.ceil(fieldTokens.length * 0.5));
+};
 export function validateAppraisal(value, userText, existingMemories = []) {
     if (!value || !INTENTS.includes(value.intent) || !['none', 'low', 'meaningful', 'milestone'].includes(value.userEffort) ||
         !['mundane', 'shared_moment', 'high_stakes'].includes(value.contextStakes) || !RELATIONSHIP_MOODS.includes(value.mood))
@@ -34,10 +72,26 @@ export function validateAppraisal(value, userText, existingMemories = []) {
     result.reason = `User said: ${JSON.stringify(userText)}`;
     result.evidence = userText;
     result.intensity = Math.max(0, Math.min(1, value.intensity));
-    result.memories = (Array.isArray(value.memories) ? value.memories : []).filter(m => ['fact', 'episode', 'promise', 'belief'].includes(m?.kind) && typeof m.content === 'string' && m.content.trim() && m.content.length <= 250 && typeof m.evidence === 'string' && m.evidence.trim() && userText.includes(m.evidence)).slice(0, 3).map(m => ({kind:m.kind,content:m.content,evidence:m.evidence,replaces: existingMemories.some(old => old.key === m.replaces) ? m.replaces : undefined }));
-    result.scene = value.scene && ['location', 'goal', 'unresolved', 'evidence'].every(k => typeof value.scene[k] === 'string' && value.scene[k].length <= 250) && value.scene.evidence.trim() && userText.includes(value.scene.evidence) ? Object.fromEntries(['location','goal','unresolved','evidence'].map(key=>[key,value.scene[key]])) : null;
-    result.memories = userText.length <= 250 ? result.memories.map(m => ({ ...m, content: userText, evidence: userText })) : [];
-    if (result.scene && !['location', 'goal', 'unresolved'].every(k => !result.scene[k] || result.scene.evidence.includes(result.scene[k]))) result.scene = null;
+    result.memories = (Array.isArray(value.memories) ? value.memories : [])
+        .filter(m => ['fact', 'episode', 'promise', 'belief'].includes(m?.kind) && typeof m.content === 'string' && m.content.trim() && m.content.length <= 250 && typeof m.evidence === 'string' && m.evidence.trim() && userText.includes(m.evidence))
+        .slice(0, 3)
+        .map(m => {
+            const quote = userText.length <= 250 ? userText : boundedText(m.evidence.trim(), 250);
+            return {
+                kind: m.kind,
+                content: quote,
+                evidence: quote,
+                replaces: existingMemories.some(old => old.key === m.replaces) ? m.replaces : undefined
+            };
+        });
+    result.scene = value.scene && ['location', 'goal', 'unresolved', 'evidence'].every(k => typeof value.scene[k] === 'string' && value.scene[k].length <= 250) && value.scene.evidence.trim() && userText.includes(value.scene.evidence)
+        ? Object.fromEntries(['location','goal','unresolved','evidence'].map(key=>[key,value.scene[key]]))
+        : null;
+    if (result.scene) {
+        const hasSceneContent = ['location', 'goal', 'unresolved'].some(k => result.scene[k].trim().length > 0);
+        const allGrounded = ['location', 'goal', 'unresolved'].every(k => isSceneFieldGrounded(result.scene[k], result.scene.evidence, userText));
+        if (!hasSceneContent || !allGrounded) result.scene = null;
+    }
     return result;
 }
 export class AppraisalService {
