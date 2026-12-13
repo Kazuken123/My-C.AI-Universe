@@ -58,6 +58,10 @@ async function ok(url, method, body, token) {
 }
 const owner = await ok('/api/auth/register', 'POST', { username: 'tournament_owner', password: 'FixturePassword123', displayName: 'Tournament Owner' });
 const stranger = await ok('/api/auth/register', 'POST', { username: 'tournament_other', password: 'FixturePassword123', displayName: 'Other' });
+const standard = await ok('/api/auth/register', 'POST', { username: 'tournament_standard', password: 'FixturePassword123', displayName: 'Standard User' });
+await getDatabase().prepare("UPDATE users SET role = 'admin' WHERE id IN (?, ?)").run(owner.user.id, stranger.user.id);
+assert.equal((await api(prefix, 'GET', null, standard.token)).status, 403);
+assert.equal((await api(prefix, 'POST', { characterId: '1766394139616', title: 'blocked-tournament' }, standard.token)).status, 403);
 const persona = await ok('/api/personas', 'POST', { name: 'Tony', description: 'A longtime partner.' }, owner.token);
 const lab = await ok(prefix, 'POST', { characterId: '1766394139616', personaId: persona.id, stage: 'Deep Love / Devoted', title: 'Tournament fixture', setup: 'A quiet morning together at home.' }, owner.token);
 const read = trial => service.repo.trial(trial.id, owner.user.id);
@@ -256,9 +260,9 @@ test('exact-context rejections from another trial are remembered without leaking
   const earlierCandidates = earlier.batches.at(-1).candidates;
   earlier = await rate(earlier, [earlierCandidates[0].id]);
   const acceptedId = earlierCandidates[0].id, rejectedIds = earlierCandidates.slice(1).map(c => c.id);
-  let unrelated = await start(await newTrial('Why did you dismiss my opinion?'));
+  const unrelated = await start(await newTrial('Why did you dismiss my opinion?'));
   const unrelatedIds = unrelated.batches.at(-1).candidates.map(c => c.id);
-  unrelated = await rate(unrelated, []);
+  await rate(unrelated, []);
   const foreignLab = await service.repo.create({ ...structuredClone(lab), id: 'foreign-context-collision' }, stranger.user.id);
   await service.repo.createTrial({ id: 'foreign-context-collision-trial', labId: foreignLab.id,
     context: foreignLab.snapshot, contextHash: earlier.contextHash, message, prepared: null, createdAt: new Date().toISOString(),

@@ -19,8 +19,8 @@ A full-stack **Character.AI (`c.ai`)** roleplay and interactive story platform b
 - **Isomorphic Shared Kernel (`shared/`)**:
   - `shared/domain/`: Pure domain contracts and helpers (`character-expressions`, `relationship-contract`, `text-sanitize`, `story-role`, `story-catalog`, `ui-helpers`) shared identically between Node.js services and TypeScript UI components.
   - `shared/client/`: Framework-agnostic client SDK (`UniverseClient`, `ChatSessionModel`, `SessionStore`, `SSEStream`, `GoogleAuth`, `ResponseLabController`).
-- **Strictly Enforced Backend Layers (`backend/`)**:
-  - Verified statically by `scripts/check-architecture.mjs` (`routes` -> `controllers` -> `services`/`ai` -> `repositories` -> `models` -> `core`/`shared`, zero cycles):
+- **Strictly Enforced Backend & Frontend Boundaries (`backend/`, `shared/`, `nextjs-frontend/`)**:
+  - Verified statically by `scripts/check-architecture.mjs` across all 11 backend layers, `app`, `shared/*`, and `nextjs-frontend/` (`routes` -> `controllers` -> `services`/`ai` -> `repositories`/`db` -> `models` -> `core`/`config`/`shared`, `nextjs-frontend/` isolated to `nextjs-frontend/` + `shared/*`, zero cycles), with legacy debt locked down by the shrinking ratchet allowlist in `scripts/architecture-baseline.json`:
   - `backend/core/`: Shared infrastructure primitives (`errors`, structured JSON `logger`, graceful `BackgroundTaskRegistry`, `character-defaults`, `provider-policy`, `r2-client`).
   - `backend/app.js` & slim `server.js`: Side-effect-free `createApp()` factory exposing zero-DB `/healthz`, 5s cached `/api/health`, API routers, and graceful task drain on shutdown.
   - `backend/db/`: `DatabaseConnection`, indexed `schema.sql`, and unified versioned `migration-runner.js` (`backend/db/migrations/`).
@@ -76,15 +76,15 @@ My C.AI Universe/
    npm --prefix nextjs-frontend install
    ```
 
-2. **Initialize / Inspect the SQL Database**:
+2. **Initialize local `.env` and SQL Database**:
    ```bash
-   npm run db:init
+   npm run dev:setup
    ```
+   This creates `.env` from `.env.example` (if absent) with `NODE_ENV=development` and initializes local SQLite via `scripts/init-database.js`.
 
-3. **Run the API backend & unified Next.js frontend**:
+3. **Run the API backend (`:3000`) & unified Next.js frontend (`:3001`)**:
    ```bash
-   npm start
-   npm --prefix nextjs-frontend run dev
+   npm run dev
    ```
 
 4. **Verify all automated checks & builds**:
@@ -98,6 +98,21 @@ My C.AI Universe/
    npm --prefix nextjs-frontend run build:app
    npm --prefix nextjs-frontend run build
    ```
+
+---
+
+## 🔭 Observability & Arize AX Tracing (Optional)
+
+The backend supports **OpenTelemetry + OpenInference** tracing targeting **Arize AX** to measure end-to-end turn latency (`p95-turn-generation-latency`) and stage breakdowns (memory retrieval, appraisal, Plot Director, dynamic lorebook resolution, and LLM generation calls) across both **Chat** and **Story** modes.
+
+Configure via environment variables (see `.env.example`):
+
+- `ARIZE_SPACE_ID`: Your Arize AX Space ID (required to enable tracing).
+- `ARIZE_API_KEY`: Your Arize AX API key (required to enable tracing).
+- `ARIZE_PROJECT_NAME`: Arize AX project name (default: `my-cai-universe`).
+- `ARIZE_OTLP_ENDPOINT`: Optional OTLP/protobuf traces endpoint override (default: `https://otlp.arize.com/v1/traces`).
+
+When `ARIZE_SPACE_ID` or `ARIZE_API_KEY` is omitted, tracing safely no-ops with zero network overhead, and any tracing error is isolated so it never degrades user turn generation.
 
 ---
 

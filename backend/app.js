@@ -1,31 +1,89 @@
 import express from 'express';
 import cors from 'cors';
+import { rateLimit } from 'express-rate-limit';
 import path from 'node:path';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { config, validateEnvironment } from './config/index.js';
 import apiRoutes from './routes/index.js';
+import discoveryRoutes from './routes/discovery.routes.js';
 import { mediaAssetStore } from './services/media-asset.store.js';
 import { DatabaseConnection } from './db/database.js';
 import {
   securityHeadersMiddleware,
   globalRateLimiter,
+  adminWebRateLimiter,
   authRateLimiter,
   sensitiveEndpointLimiter
 } from './middlewares/security.js';
 import { optionalAuth } from './middlewares/auth.js';
 import { logger, requestContextMiddleware } from './core/logger.js';
 import { backgroundTaskRegistry } from './core/background-tasks.js';
+import { initTracing, shutdownTracing } from './core/tracing.js';
 import {
   characterRepository,
   chatSessionRepository,
   personaRepository,
-  memoryRepository
+  memoryRepository,
+  storyRepository
 } from './repositories/index.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..');
+
+const PROTECTED_ADMIN_WEB_PATH_RE =
+  /^\/(?:admin(?:\.(?:html|txt)|\/.*)?|response-lab(?:\.(?:html|txt)|\/.*)?|js\/admin-page\.js|css\/admin\.css)$/i;
+
+function stripTrailingSlashes(value) {
+  let end = value.length;
+  while (end > 0 && value.charCodeAt(end - 1) === 47) {
+    end -= 1;
+  }
+  return end === value.length ? value : value.slice(0, end);
+}
+
+function stripTrailingDotsAndWhitespace(value) {
+  let end = value.length;
+  while (end > 0) {
+    const ch = value[end - 1];
+    if (ch === '.' || ch.trim() === '') {
+      end -= 1;
+    } else {
+      break;
+    }
+  }
+  return end === value.length ? value : value.slice(0, end);
+}
+
+export function canonicalizeWebPath(rawPath) {
+  let decoded;
+  try {
+    decoded = decodeURIComponent(String(rawPath || '/'));
+  } catch {
+    return null;
+  }
+  if (decoded.includes('\0')) {
+    return null;
+  }
+  const posixNormalized = path.posix
+    .normalize(decoded.replace(/\\/g, '/'))
+    .replace(/\/+/g, '/');
+  const ensuredLeadingSlash = posixNormalized.startsWith('/')
+    ? posixNormalized
+    : `/${posixNormalized}`;
+  if (ensuredLeadingSlash === '/') return '/';
+  const stripped = stripTrailingSlashes(
+    stripTrailingDotsAndWhitespace(stripTrailingSlashes(ensuredLeadingSlash))
+  );
+  return stripped || '/';
+}
+
+export function isProtectedAdminWebPath(rawPath) {
+  const canonicalPath = canonicalizeWebPath(rawPath);
+  if (!canonicalPath) return false;
+  return PROTECTED_ADMIN_WEB_PATH_RE.test(canonicalPath);
+}
 
 function resolveDefaultStaticWebDir() {
   if (process.env.STATIC_WEB_DIR) {
@@ -52,7 +110,10 @@ export class ApplicationServer {
         : resolveDefaultStaticWebDir();
     this.healthCacheMs = Math.max(0, Number(healthCacheMs) || 0);
     this.healthCache = { expiresAt: 0, payload: null, inFlight: null };
+    this.staticHtmlPages = new Map();
+    this.notFoundHtml = null;
 
+    this.#preloadStaticPages();
     this.#initializeDatabase();
     this.#configureMiddleware();
     this.#configureRoutes();
@@ -61,6 +122,7 @@ export class ApplicationServer {
 
   #initializeDatabase() {
     validateEnvironment();
+    initTracing();
     this.dbConnection.connect();
   }
 
@@ -95,6 +157,12 @@ export class ApplicationServer {
       allowedHeaders: ['Content-Type', 'Authorization', 'x-auth-token']
     }));
 
+    // Prevent standalone indexing of JSON API endpoints while allowing crawler rendering of public catalog APIs
+    this.app.use('/api', (_req, res, next) => {
+      res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+      next();
+    });
+
     // Attach optional auth to populate req.user before per-user rate limiters
     this.app.use('/api', optionalAuth);
 
@@ -108,6 +176,19 @@ export class ApplicationServer {
     ], authRateLimiter.middleware());
 
     // Apply global rate limiting and sensitive AI limiter
+    const testRateScale = process.env.NODE_ENV === 'test'
+      ? Math.max(1, Math.min(100, Number(process.env.TEST_RATE_LIMIT_MULTIPLIER) || 1))
+      : 1;
+    const apiRateLimiter = rateLimit({
+      windowMs: 60 * 1000,
+      limit: (process.env.NODE_ENV === 'test' ? 10000 : 120) * testRateScale,
+      standardHeaders: 'draft-7',
+      legacyHeaders: false,
+      message: {
+        error: 'API rate limit exceeded. Please wait a moment before sending more requests.'
+      }
+    });
+    this.app.use('/api', apiRateLimiter);
     this.app.use('/api', globalRateLimiter.middleware());
     this.app.use([
       '/api/chat',
@@ -117,6 +198,7 @@ export class ApplicationServer {
       '/api/character/generate-expressions',
       '/api/character/parse-wiki'
     ], sensitiveEndpointLimiter.middleware());
+    this.app.post('/api/response-lab/trials/:id/batches', sensitiveEndpointLimiter.middleware());
 
     this.app.use(express.json({ limit: '7mb' }));
   }
@@ -208,25 +290,49 @@ export class ApplicationServer {
     });
 
     const requireAdminWebAccess = (req, res, next) => {
-      optionalAuth(req, res, () => {
+      return optionalAuth(req, res, (err) => {
+        if (err) return next(err);
         if (!req.user || req.user.role !== 'admin') {
-          if (req.accepts('html') && !req.path.endsWith('.js') && !req.path.endsWith('.css')) {
+          const canonicalPath = canonicalizeWebPath(req.path) || String(req.path || '');
+          const lowerPath = canonicalPath.toLowerCase();
+          if (
+            req.accepts('html') &&
+            !lowerPath.endsWith('.js') &&
+            !lowerPath.endsWith('.css') &&
+            !lowerPath.endsWith('.txt')
+          ) {
             return res.redirect('/');
           }
           return res.status(403).json({ error: { message: 'Forbidden: Admin access required', code: 403 } });
         }
         return next();
-      });
+      }).catch(next);
     };
 
-    this.app.use((req, res, next) => {
-      const normalizedPath = path.posix
-        .normalize(String(req.path || '/').replace(/\\/g, '/'))
-        .replace(/\/+/g, '/')
-        .replace(/[.\s]+$/, '');
+    const adminWebRateLimitMiddleware = adminWebRateLimiter.middleware();
 
-      if (/^\/(admin(\.html)?|js\/admin-page\.js|css\/admin\.css|response-lab(\.html)?)$/i.test(normalizedPath)) {
-        return requireAdminWebAccess(req, res, next);
+    const webRateLimiter = rateLimit({
+      windowMs: 60 * 1000,
+      limit: process.env.NODE_ENV === 'test' ? 10000 : 300,
+      standardHeaders: 'draft-7',
+      legacyHeaders: false,
+      message: {
+        error: {
+          message: 'Too many requests. Please wait a moment before trying again.',
+          code: 429
+        }
+      }
+    });
+
+    this.app.use(webRateLimiter);
+
+    this.app.use((req, res, next) => {
+      const canonicalPath = canonicalizeWebPath(req.path);
+      if (canonicalPath === null) {
+        return res.status(400).json({ error: { message: 'Malformed request path', code: 400 } });
+      }
+      if (isProtectedAdminWebPath(canonicalPath)) {
+        return adminWebRateLimitMiddleware(req, res, () => requireAdminWebAccess(req, res, next));
       }
       return next();
     });
@@ -262,53 +368,265 @@ export class ApplicationServer {
       );
     });
 
+    this.app.use(discoveryRoutes);
+
     if (this.staticWebDir && fs.existsSync(this.staticWebDir)) {
+      const nextStaticDir = path.resolve(this.staticWebDir, '_next', 'static') + path.sep;
+
+      // Block internal Next.js static-export _shell placeholder routes before static serving.
       this.app.use((req, res, next) => {
-        if (req.path.endsWith('.js') || req.path.endsWith('.css') || req.path.endsWith('.html')) {
-          res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+        if (!req.path.startsWith('/api/') && this.#isInternalShellPath(req.path)) {
+          res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+          return this.#sendNotFound(req, res);
+        }
+        return next();
+      });
+
+      // Validate explicit .html entity query routes before express.static serves them directly.
+      this.app.use(async (req, res, next) => {
+        try {
+          if (req.method === 'GET' && !req.path.startsWith('/api/') && req.path.toLowerCase().endsWith('.html')) {
+            const allowed = await this.#validateStaticQueryEntity(req.path, req, res);
+            if (!allowed) {
+              return this.#sendNotFound(req, res);
+            }
+          }
+          return next();
+        } catch (err) {
+          return next(err);
+        }
+      });
+
+      this.app.use((req, res, next) => {
+        let rawPath = String(req.path || '/');
+        try {
+          rawPath = decodeURIComponent(rawPath);
+        } catch {
+          // Keep rawPath when percent-encoding is malformed.
+        }
+        const normalizedPath = this.#stripTrailingDotsAndSpaces(
+          this.#stripTrailingSlashes(
+            path.posix
+              .normalize(rawPath.replace(/\\/g, '/'))
+              .replace(/\/+/g, '/')
+          )
+        );
+
+        if (/^\/(auth|chats|personas|profile|profile-setup|reset-password|login|setup|forgot-password)(\.html|\/index\.html)?$/i.test(normalizedPath)) {
+          res.setHeader('X-Robots-Tag', 'noindex, nofollow');
         }
         next();
       });
 
       // Directories such as out/stories/ coexist with out/stories.html in a Next export,
       // so directory redirects are disabled and clean URLs are resolved below.
-      this.app.use(express.static(this.staticWebDir, { redirect: false, index: 'index.html' }));
+      this.app.use(express.static(this.staticWebDir, {
+        redirect: false,
+        index: 'index.html',
+        setHeaders: (res, filePath) => {
+          const resolvedFilePath = path.resolve(filePath);
+          if (resolvedFilePath.startsWith(nextStaticDir)) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          } else if (
+            resolvedFilePath.endsWith('.js')
+            || resolvedFilePath.endsWith('.css')
+            || resolvedFilePath.endsWith('.html')
+          ) {
+            res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+          }
+        }
+      }));
 
-      const pageAliases = {
-        '/dashboard': '/',
-        '/login': '/auth',
-        '/setup': '/profile-setup',
-        '/forgot-password': '/reset-password',
-        '/create-story': '/stories/create',
-        '/story': '/stories'
-      };
+      const pageAliases = new Map([
+        ['/dashboard', '/'],
+        ['/login', '/auth'],
+        ['/setup', '/profile-setup'],
+        ['/forgot-password', '/reset-password'],
+        ['/create-story', '/stories/create'],
+        ['/story', '/stories']
+      ]);
 
-      this.app.get(/.*/, (req, res, next) => {
-        if (req.path.startsWith('/api/')) return next();
-        const page = this.#resolveStaticPage(pageAliases[req.path] || req.path);
-        if (page) return res.sendFile(page);
-        const redirectTarget = this.#resolveDynamicExportRedirect(req);
-        if (redirectTarget) return res.redirect(302, redirectTarget);
-        return next();
+      this.app.get(/.*/, async (req, res, next) => {
+        try {
+          if (req.path.startsWith('/api/')) return next();
+          const normalizedPath = req.path.length > 1 ? this.#stripTrailingSlashes(req.path) : req.path;
+          const aliasTarget = pageAliases.get(normalizedPath);
+          if (aliasTarget) {
+            const queryIndex = req.originalUrl.indexOf('?');
+            const search = queryIndex >= 0 ? req.originalUrl.slice(queryIndex) : '';
+            return res.redirect(301, `${aliasTarget}${search}`);
+          }
+          const pageHtml = this.#getPreloadedStaticPage(req.path);
+          if (pageHtml !== null) {
+            const allowed = await this.#validateStaticQueryEntity(req.path, req, res);
+            if (!allowed) return next();
+            res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+            return res.type('html').send(pageHtml);
+          }
+          const redirectTarget = await this.#resolveDynamicExportRedirect(req, res);
+          if (redirectTarget) return res.redirect(302, redirectTarget);
+          return next();
+        } catch (err) {
+          return next(err);
+        }
       });
     }
   }
 
-  #resolveDynamicExportRedirect(req) {
+  #stripTrailingSlashes(value) {
+    let end = value.length;
+    while (end > 0 && value.charCodeAt(end - 1) === 47) {
+      end -= 1;
+    }
+    return value.slice(0, end);
+  }
+
+  #stripTrailingDotsAndSpaces(value) {
+    let end = value.length;
+    while (end > 0) {
+      const code = value.charCodeAt(end - 1);
+      if (code === 46 || code === 32 || code === 9 || code === 10 || code === 13 || code === 11 || code === 12) {
+        end -= 1;
+      } else {
+        break;
+      }
+    }
+    return value.slice(0, end);
+  }
+
+  #preloadStaticPages() {
+    this.staticHtmlPages.clear();
+    this.notFoundHtml = null;
+    if (!this.staticWebDir || !fs.existsSync(this.staticWebDir)) {
+      return;
+    }
+
+    const notFoundPath = path.join(this.staticWebDir, '404.html');
+    if (fs.existsSync(notFoundPath) && fs.statSync(notFoundPath).isFile()) {
+      this.notFoundHtml = fs.readFileSync(notFoundPath, 'utf8');
+    }
+
+    const indexPages = [];
+    const walk = (dir, relPrefix = '') => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (entry.isSymbolicLink()) continue;
+        const relPosix = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
+        const fullPath = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          if (entry.name === '_next') continue;
+          walk(fullPath, relPosix);
+        } else if (entry.isFile() && entry.name.toLowerCase().endsWith('.html')) {
+          const lowerName = entry.name.toLowerCase();
+          if (lowerName === '_shell.html') continue;
+          const html = fs.readFileSync(fullPath, 'utf8');
+          if (relPosix === 'index.html') {
+            this.staticHtmlPages.set('/', html);
+          } else if (lowerName === 'index.html') {
+            indexPages.push([`/${relPrefix}`, html]);
+          } else {
+            this.staticHtmlPages.set(`/${relPosix.slice(0, -5)}`, html);
+          }
+        }
+      }
+    };
+
+    walk(this.staticWebDir);
+    for (const [routePath, html] of indexPages) {
+      if (!this.staticHtmlPages.has(routePath)) {
+        this.staticHtmlPages.set(routePath, html);
+      }
+    }
+  }
+
+  #isInternalShellPath(urlPath) {
+    let decoded;
+    try {
+      decoded = decodeURIComponent(String(urlPath || ''));
+    } catch {
+      return false;
+    }
+    const normalized = decoded.replace(/\\/g, '/');
+    const segments = normalized.split('/');
+    for (const seg of segments) {
+      const lower = stripTrailingDotsAndWhitespace(seg.trim()).toLowerCase();
+      if (lower === '_shell' || lower === '_shell.html' || lower === '_shell.txt') {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  async #resolveOptionalUser(req, res) {
+    if (req.user !== undefined) {
+      return req.user;
+    }
+    await new Promise((resolve, reject) => {
+      Promise.resolve(optionalAuth(req, res, (err) => (err ? reject(err) : resolve()))).catch(reject);
+    });
+    return req.user || null;
+  }
+
+  async #canAccessStory(id, req, res) {
+    const info = await storyRepository.findAccessInfoById(id);
+    if (!info) return false;
+    if (info.visibility !== 'draft') return true;
+    const user = await this.#resolveOptionalUser(req, res);
+    if (!user) return false;
+    if (user.role === 'admin' || (typeof user.isAdmin === 'function' && user.isAdmin())) {
+      return true;
+    }
+    return Boolean(info.ownerUserId && user.id && info.ownerUserId === user.id);
+  }
+
+  async #validateStaticQueryEntity(routePath, req, res) {
+    const rawId = Array.isArray(req.query?.id) ? req.query.id[0] : req.query?.id;
+    const id = typeof rawId === 'string' ? rawId.trim() : '';
+    if (!id) return true;
+
+    let decoded;
+    try {
+      decoded = decodeURIComponent(String(routePath || ''));
+    } catch {
+      return false;
+    }
+    let clean = this.#stripTrailingSlashes(decoded).toLowerCase();
+    if (clean.endsWith('.html')) {
+      clean = clean.slice(0, -5);
+    }
+
+    if (clean === '/chat') {
+      return await characterRepository.existsById(id);
+    }
+    if (clean === '/stories' || clean === '/chat/story') {
+      return await this.#canAccessStory(id, req, res);
+    }
+    return true;
+  }
+
+  async #resolveDynamicExportRedirect(req, res) {
     const storyChatMatch = req.path.match(/^\/chat\/story\/([^/]+)\/?$/);
     if (storyChatMatch) {
       const id = this.#safeDecodeSegment(storyChatMatch[1]);
-      if (id && id !== '_shell') return this.#buildQueryRedirect('/chat/story', id, req.query);
+      if (id && id !== '_shell' && (await this.#canAccessStory(id, req, res))) {
+        return this.#buildQueryRedirect('/chat/story', id, req.query);
+      }
+      return null;
     }
     const charChatMatch = req.path.match(/^\/chat\/([^/]+)\/?$/);
     if (charChatMatch) {
       const id = this.#safeDecodeSegment(charChatMatch[1]);
-      if (id && id !== 'story' && id !== '_shell') return this.#buildQueryRedirect('/chat', id, req.query);
+      if (id && id !== 'story' && id !== '_shell' && (await characterRepository.existsById(id))) {
+        return this.#buildQueryRedirect('/chat', id, req.query);
+      }
+      return null;
     }
     const storyLobbyMatch = req.path.match(/^\/stories\/([^/]+)\/?$/);
     if (storyLobbyMatch) {
       const id = this.#safeDecodeSegment(storyLobbyMatch[1]);
-      if (id && id !== 'create' && id !== '_shell') return this.#buildQueryRedirect('/stories', id, req.query);
+      if (id && id !== 'create' && id !== '_shell' && (await this.#canAccessStory(id, req, res))) {
+        return this.#buildQueryRedirect('/stories', id, req.query);
+      }
+      return null;
     }
     return null;
   }
@@ -335,46 +653,48 @@ export class ApplicationServer {
     }
   }
 
-  #resolveStaticPage(urlPath) {
+  #getPreloadedStaticPage(urlPath) {
     let decoded;
     try {
-      decoded = decodeURIComponent(urlPath);
+      decoded = decodeURIComponent(String(urlPath || ''));
     } catch {
       return null;
     }
-    const clean = decoded.replace(/\/+$/, '');
-    const candidates = clean ? [`${clean}.html`, `${clean}/index.html`] : ['index.html'];
-    for (const rel of candidates) {
-      const fullPath = path.resolve(this.staticWebDir, `.${path.posix.sep}${rel.replace(/^\/+/, '')}`);
-      if (!fullPath.startsWith(this.staticWebDir + path.sep)) continue;
-      if (fs.existsSync(fullPath) && fs.statSync(fullPath).isFile()) return fullPath;
+    if (decoded.includes('\0') || decoded.includes('..')) {
+      return null;
     }
-    return null;
+    const normalized = path.posix.normalize(decoded.replace(/\\/g, '/'));
+    const clean = this.#stripTrailingSlashes(normalized) || '/';
+    return this.staticHtmlPages.get(clean) ?? null;
+  }
+
+  #sendNotFound(req, res) {
+    const wantsPage = req.method === 'GET' && !req.path.startsWith('/api/') && req.accepts(['html', 'json']) === 'html';
+    if (wantsPage && this.notFoundHtml !== null) {
+      res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+      return res.status(404).type('html').send(this.notFoundHtml);
+    }
+    return res.status(404).json({
+      error: { message: 'Route not found', code: 404 }
+    });
   }
 
   #configureErrorHandling() {
-    this.app.use((req, res, next) => {
-      const wantsPage = req.method === 'GET' && !req.path.startsWith('/api/') && req.accepts(['html', 'json']) === 'html';
-      const notFoundPage = this.staticWebDir ? path.join(this.staticWebDir, '404.html') : null;
-      if (wantsPage && notFoundPage && fs.existsSync(notFoundPage)) {
-        return res.status(404).sendFile(notFoundPage);
-      }
-      return next();
+    this.app.use((req, res) => {
+      return this.#sendNotFound(req, res);
     });
 
-    this.app.use((_req, res) => {
-      res.status(404).json({
-        error: { message: 'Route not found', code: 404 }
-      });
-    });
-
-    this.app.use((error, req, res, _next) => {
+    this.app.use((error, req, res, next) => {
       logger.error('Unhandled server error', {
         requestId: req.requestId || null,
-        message: error.message,
+        message: error?.message ?? String(error),
         url: req.url,
         method: req.method
       });
+
+      if (res.headersSent) {
+        return next(error);
+      }
 
       const rawCode = error?.statusCode ?? error?.status ?? error?.code;
       const statusCode =
@@ -387,7 +707,7 @@ export class ApplicationServer {
           ? 'Internal server error'
           : (error?.message || 'Internal server error');
 
-      res.status(statusCode).json({
+      return res.status(statusCode).json({
         error: {
           message: safeMessage,
           code: statusCode
@@ -414,6 +734,7 @@ export class ApplicationServer {
       this.httpServer = null;
     }
     await backgroundTaskRegistry.drain(5000);
+    await shutdownTracing();
     this.dbConnection.close();
   }
 }

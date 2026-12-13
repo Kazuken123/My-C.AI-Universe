@@ -85,10 +85,26 @@ async function runTests() {
   const createdChar = await assertResponse(createRes, 'Create Character');
   console.log(`✅ 3. Created character "${createdChar.name}" in SQL (ID: ${createdChar.id})`);
 
-  // 4. Like Character
-  const likeRes = await fetch(`${BASE_URL}/api/character/${createdChar.id}/like`, { method: 'POST' });
+  // 4. Like Character (enforce authentication)
+  const unauthLikeRes = await fetch(`${BASE_URL}/api/character/${createdChar.id}/like`, { method: 'POST' });
+  if (unauthLikeRes.status !== 401) {
+    throw new Error(`Expected HTTP 401 for unauthenticated character like, got ${unauthLikeRes.status}`);
+  }
+  const unchangedCharRes = await fetch(`${BASE_URL}/api/character/${createdChar.id}`);
+  const unchangedChar = await assertResponse(unchangedCharRes, 'Verify Character Unchanged After Unauthenticated Like');
+  if (Number(unchangedChar.likes || 0) !== 0 || Boolean(unchangedChar.isLiked)) {
+    throw new Error(`Expected character likes to remain unchanged after 401, got likes=${unchangedChar.likes}, isLiked=${unchangedChar.isLiked}`);
+  }
+
+  const likeRes = await fetch(`${BASE_URL}/api/character/${createdChar.id}/like`, {
+    method: 'POST',
+    headers: { 'Authorization': `Bearer ${pilotAuth.token}` }
+  });
   const liked = await assertResponse(likeRes, 'Like Character');
-  console.log(`✅ 4. Toggled character like in SQL -> likes: ${liked.likes}, isLiked: ${liked.isLiked}`);
+  if (liked.likes !== 1 || liked.isLiked !== true) {
+    throw new Error(`Expected authenticated character like to return { likes: 1, isLiked: true }, got ${JSON.stringify(liked)}`);
+  }
+  console.log(`✅ 4. Verified unauthenticated like blocked with 401; toggled character like in SQL -> likes: ${liked.likes}, isLiked: ${liked.isLiked}`);
 
   // 5. Personas CRUD (Positive Verification on Authenticated Owner's Persona)
   const myPersonasRes = await fetch(`${BASE_URL}/api/personas`, {

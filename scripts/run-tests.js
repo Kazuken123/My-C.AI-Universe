@@ -87,10 +87,12 @@ export function createTestEnvironment(directory, inherited = process.env) {
   // Never consume developer/cloud databases, email credentials, or paid AI keys.
   for (const key of [
     'TURSO_DATABASE_URL', 'TURSO_AUTH_TOKEN', 'GEMINI_API_KEY', 'GOOGLE_CLIENT_ID',
+    'FACEBOOK_APP_ID', 'FACEBOOK_APP_SECRET',
     'SMTP_HOST', 'SMTP_PORT', 'SMTP_USER', 'SMTP_PASS', 'GMAIL_USER', 'GMAIL_APP_PASS',
     'ADMIN_USERNAMES', 'ADMIN_EMAILS', 'TEST_BASE_URL', 'NODE_OPTIONS',
     'GLM_ENDPOINT_URL', 'GLM_API_KEY', 'GLM_WEBHOOK_SECRET', 'GLM_ALLOWED_HOSTS',
-    'GLM_ALLOW_LOCAL_HTTP', 'MODAL_GEMMA_ENDPOINT'
+    'GLM_ALLOW_LOCAL_HTTP', 'MODAL_GEMMA_ENDPOINT',
+    'ARIZE_SPACE_ID', 'ARIZE_API_KEY', 'ARIZE_PROJECT_NAME', 'ARIZE_OTLP_ENDPOINT'
   ]) env[key] = '';
   return {
     ...env,
@@ -218,11 +220,106 @@ export function runTestFileAsync(file, { root = projectRoot, timeout = DEFAULT_T
   });
 }
 
-export function runTests({ root = projectRoot, group = 'all', reportPath = '', quiet = false } = {}) {
-  const files = discoverTests(root, group);
-  if (files.length === 0) throw new Error('No tests found for group: ' + group);
+const USAGE = 'Usage: node scripts/run-tests.js [--unit|--api] [--list] [--filter <pattern>] [--concurrency=<n>] [test-file ...]';
+
+function normalizeTestPath(inputPath, root = projectRoot) {
+  const cleaned = String(inputPath || '').trim();
+  if (!cleaned) return '';
+  const resolved = path.isAbsolute(cleaned) ? path.relative(root, cleaned) : cleaned;
+  return path.normalize(resolved).replace(/^\.[\\/]/, '');
+}
+
+export function parseArgs(argv = []) {
+  let group = 'all';
+  let groupSet = false;
+  let list = false;
+  let filter = '';
+  let concurrency;
+  const files = [];
+
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--unit' || arg === '--api') {
+      const nextGroup = arg === '--unit' ? 'unit' : 'api';
+      if (groupSet && group !== nextGroup) {
+        throw new Error(`Cannot combine --unit and --api. ${USAGE}`);
+      }
+      group = nextGroup;
+      groupSet = true;
+    } else if (arg === '--list') {
+      list = true;
+    } else if (arg === '--filter') {
+      const value = argv[i + 1];
+      if (!value || value.startsWith('-')) {
+        throw new Error(`--filter requires a pattern argument. ${USAGE}`);
+      }
+      filter = value;
+      i += 1;
+    } else if (arg.startsWith('--filter=')) {
+      const value = arg.slice('--filter='.length);
+      if (!value) {
+        throw new Error(`--filter requires a pattern argument. ${USAGE}`);
+      }
+      filter = value;
+    } else if (arg === '--concurrency') {
+      const value = argv[i + 1];
+      if (!value || value.startsWith('-')) {
+        throw new Error(`--concurrency requires a positive integer argument. ${USAGE}`);
+      }
+      concurrency = resolveConcurrency(value, '');
+      i += 1;
+    } else if (arg.startsWith('--concurrency=')) {
+      concurrency = resolveConcurrency(arg.slice('--concurrency='.length), '');
+    } else if (arg.startsWith('-')) {
+      throw new Error(`Unknown option: ${arg}\n${USAGE}`);
+    } else {
+      files.push(arg);
+    }
+  }
+
+  const parsed = { group, list, filter, files };
+  if (concurrency !== undefined) parsed.concurrency = concurrency;
+  return parsed;
+}
+
+export function selectTests({ root = projectRoot, group = 'all', files = [], filter = '' } = {}) {
+  const discovered = discoverTests(root, group);
+  const discoveredByNorm = new Map(discovered.map(file => [normalizeTestPath(file, root), file]));
+  let selected = discovered;
+
+  if (files.length > 0) {
+    const matched = [];
+    const seen = new Set();
+    for (const rawFile of files) {
+      const norm = normalizeTestPath(rawFile, root);
+      const canonical = discoveredByNorm.get(norm);
+      if (!canonical) {
+        throw new Error(`Unknown or undiscovered test file: ${rawFile}`);
+      }
+      if (!seen.has(canonical)) {
+        seen.add(canonical);
+        matched.push(canonical);
+      }
+    }
+    selected = matched;
+  }
+
+  if (filter) {
+    const needle = String(filter).toLowerCase();
+    selected = selected.filter(file => file.toLowerCase().includes(needle));
+  }
+
+  return selected;
+}
+
+export function runTests({ root = projectRoot, group = 'all', files = [], filter = '', reportPath = '', quiet = false } = {}) {
+  const selectedFiles = selectTests({ root, group, files, filter });
+  if (selectedFiles.length === 0) {
+    const qualifier = filter ? ` matching filter "${filter}"` : '';
+    throw new Error(`No tests found for group: ${group}${qualifier}`);
+  }
   const results = [];
-  for (const file of files) {
+  for (const file of selectedFiles) {
     if (!quiet) console.log('\n--- ' + file + ' ---');
     const result = runTestFile(file, { root });
     results.push(result);
@@ -239,21 +336,26 @@ export function runTests({ root = projectRoot, group = 'all', reportPath = '', q
 export async function runTestsAsync({
   root = projectRoot,
   group = 'all',
+  files = [],
+  filter = '',
   reportPath = '',
   quiet = false,
   concurrency,
   timeout = DEFAULT_TIMEOUT_MS
 } = {}) {
-  const files = discoverTests(root, group);
-  if (files.length === 0) throw new Error('No tests found for group: ' + group);
-  const workerCount = Math.min(resolveConcurrency(concurrency), files.length);
-  const results = new Array(files.length);
+  const selectedFiles = selectTests({ root, group, files, filter });
+  if (selectedFiles.length === 0) {
+    const qualifier = filter ? ` matching filter "${filter}"` : '';
+    throw new Error(`No tests found for group: ${group}${qualifier}`);
+  }
+  const workerCount = Math.min(resolveConcurrency(concurrency), selectedFiles.length);
+  const results = new Array(selectedFiles.length);
   let nextIndex = 0;
 
   async function worker() {
-    while (nextIndex < files.length) {
+    while (nextIndex < selectedFiles.length) {
       const index = nextIndex++;
-      const file = files[index];
+      const file = selectedFiles[index];
       const result = await runTestFileAsync(file, { root, timeout });
       results[index] = result;
       if (!quiet) flushTestResultOutput(result);
@@ -264,36 +366,19 @@ export async function runTestsAsync({
   return writeTestReport({ group, results, root, reportPath, quiet });
 }
 
-function parseCliArgs(args) {
-  let mode = null;
-  let concurrency;
-  for (const arg of args) {
-    if (['--unit', '--api', '--list'].includes(arg)) {
-      if (mode) throw new Error('Usage: node scripts/run-tests.js [--unit|--api|--list] [--concurrency=<n>]');
-      mode = arg;
-    } else if (arg.startsWith('--concurrency=')) {
-      if (concurrency !== undefined) {
-        throw new Error('Usage: node scripts/run-tests.js [--unit|--api|--list] [--concurrency=<n>]');
-      }
-      concurrency = resolveConcurrency(arg.slice('--concurrency='.length), '');
-    } else {
-      throw new Error('Usage: node scripts/run-tests.js [--unit|--api|--list] [--concurrency=<n>]');
-    }
-  }
-  return { mode, concurrency };
-}
-
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    const { mode, concurrency } = parseCliArgs(process.argv.slice(2));
-    const group = mode === '--unit' ? 'unit' : mode === '--api' ? 'api' : 'all';
-    if (mode === '--list') {
-      console.log(discoverTests().join('\n'));
+    const parsed = parseArgs(process.argv.slice(2));
+    if (parsed.list) {
+      const selected = selectTests({ group: parsed.group, files: parsed.files, filter: parsed.filter });
+      console.log(selected.join('\n'));
     } else {
       const summary = await runTestsAsync({
-        group,
+        group: parsed.group,
+        files: parsed.files,
+        filter: parsed.filter,
         reportPath: process.env.TEST_REPORT_PATH || '',
-        concurrency
+        concurrency: parsed.concurrency
       });
       process.exitCode = summary.failed ? 1 : 0;
     }

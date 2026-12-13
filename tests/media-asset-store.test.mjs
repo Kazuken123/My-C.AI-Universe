@@ -352,3 +352,52 @@ test('Slice 4c: ChatSessionRepository.countVariants() returns accurate variant c
   const after = await repo.countVariants();
   assert.equal(after - before, 2);
 });
+
+test('Regression: MediaAssetStore uses async node:fs/promises with no fs.*Sync calls and handles ENOENT', async () => {
+  const storeSource = fs.readFileSync(path.resolve('backend/services/media-asset.store.js'), 'utf8');
+  assert.match(storeSource, /import\s+fs\s+from\s+['"]node:fs\/promises['"]/);
+  assert.doesNotMatch(storeSource, /import\s+fs\s+from\s+['"]node:fs['"]/);
+  assert.doesNotMatch(storeSource, /\bfs\.\w*Sync\b/);
+
+  const tempDir = makeTempAvatarsDir();
+  const seedDir = makeTempAvatarsDir();
+  try {
+    const pngBuf = Buffer.from(VALID_PNG_BASE64, 'base64');
+    fs.mkdirSync(path.join(seedDir, 'avatars'), { recursive: true });
+    fs.writeFileSync(path.join(seedDir, 'avatars', 'seeded.png'), pngBuf);
+
+    const store = new MediaAssetStore({
+      r2: null,
+      mediaAssetRepo: null,
+      avatarsDir: path.join(tempDir, 'avatars'),
+      assetsDir: tempDir,
+      seedAssetsDir: seedDir
+    });
+
+    // Missing disk and seed file (ENOENT) returns null cleanly
+    const missing = await store.resolveMedia('avatars', 'does_not_exist.png');
+    assert.equal(missing, null);
+
+    // Missing disk cache falls through to existing seed file
+    const fromSeed = await store.resolveMedia('avatars', 'seeded.png');
+    assert.ok(fromSeed);
+    assert.equal(fromSeed.source, 'seed');
+    assert.equal(fromSeed.mimeType, 'image/png');
+    assert.deepEqual(fromSeed.buffer, pngBuf);
+
+    // deleteAvatar on missing disk file leaves disk=false without throwing
+    const delRes = await store.deleteAvatar('does_not_exist.png');
+    assert.deepEqual(delRes, { r2: false, disk: false, sql: false });
+
+    // Non-ENOENT errors (e.g. EISDIR when target path is a directory) are rethrown
+    const dirCollisionPath = path.join(tempDir, 'avatars', 'dir_collision.png');
+    fs.mkdirSync(dirCollisionPath, { recursive: true });
+    await assert.rejects(
+      () => store.resolveMedia('avatars', 'dir_collision.png'),
+      (err) => err && err.code === 'EISDIR'
+    );
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+    fs.rmSync(seedDir, { recursive: true, force: true });
+  }
+});
