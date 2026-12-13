@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { CosmosBackdrop } from '@/components/layout/cosmos-backdrop';
 import { Sidebar } from '@/components/layout/sidebar';
 import { SettingsModal } from '@/components/layout/settings-modal';
 import { MotionToggleButton } from '@/components/layout/motion-toggle-button';
@@ -16,7 +17,17 @@ export function ShellLayout({ children }: { children: React.ReactNode }) {
     pathname?.startsWith('/auth') ||
     pathname?.startsWith('/reset-password') ||
     pathname?.startsWith('/profile-setup');
+  return (
+    <CosmosBackdrop active={isStandaloneAuth}>
+      <ShellContent isStandaloneAuth={isStandaloneAuth}>{children}</ShellContent>
+    </CosmosBackdrop>
+  );
+}
+
+function ShellContent({ isStandaloneAuth, children }: { isStandaloneAuth: boolean; children: React.ReactNode }) {
+  const pathname = usePathname();
   const isStandaloneWorkspace = pathname?.startsWith('/response-lab');
+  const isChatWorkspace = Boolean(pathname?.startsWith('/chat') && !pathname?.startsWith('/chats'));
 
   const [isDesktop, setIsDesktop] = useState(true);
   const [isMobileOpen, setIsMobileOpen] = useState(false);
@@ -104,7 +115,7 @@ export function ShellLayout({ children }: { children: React.ReactNode }) {
         <main
           id="main-workspace"
           tabIndex={-1}
-          className="relative min-h-screen w-full flex items-center justify-center p-4 md:p-8 overflow-y-auto"
+          className="auth-workspace"
         >
           <MotionToggleButton variant="auth" />
           {children}
@@ -139,7 +150,6 @@ export function ShellLayout({ children }: { children: React.ReactNode }) {
           <span className="brand-title">C.AI Universe</span>
         </Link>
         <div className="mobile-header-actions">
-          <MotionToggleButton variant="mobile" />
           <button
             type="button"
             className="icon-btn mobile-settings-btn"
@@ -168,6 +178,7 @@ export function ShellLayout({ children }: { children: React.ReactNode }) {
 
         <main ref={mainWorkspaceRef} className="main-workspace" id="main-workspace" tabIndex={-1}>
           {children}
+          {!isChatWorkspace && <MotionToggleButton variant="display" />}
         </main>
       </div>
 

@@ -49,8 +49,9 @@
   opacity: .88;
   will-change: transform, translate;
   animation: atlas-spiral-drift 16s ease-in-out infinite alternate paused;
+  animation-delay: var(--spiral-delay, 0s);
 }
-.universe-art .universe-scene[data-scene-active="true"]::after {
+.universe-art .universe-scene[data-scene-active="true"]:not([data-universe-ready="true"])::after {
   animation-play-state: running;
 }
 
@@ -71,5 +72,74 @@
     top: 28%;
     left: 17%;
     width: min(40%, 235px);
+  }
+}
+
+/* During route loading the outgoing camera stays above the placeholder. */
+.cosmos-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+  background: #050610;
+}
+.cosmos-frame {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  isolation: isolate;
+}
+.cosmos-backdrop[data-overlay="true"] { z-index: 500; }
+.cosmos-backdrop[data-overlay="true"] .cosmos-frame {
+  /* Resizing the projection preserves the circular lens on tall mobile heroes. */
+  transition: top .28s ease-out, left .28s ease-out, width .28s ease-out, height .28s ease-out;
+}
+.cosmos-backdrop[data-dissolve="true"] {
+  opacity: 0;
+  transition: opacity .26s ease-out;
+}
+.cosmos-backdrop[data-dissolve="true"][data-aligned="true"] { transition-delay: .28s; }
+
+.universe-scene[data-universe-warm="true"] :is(.universe-canvas, .universe-fallback) {
+  transition: none;
+}
+.universe-scene[data-universe-warm="true"][data-universe-ready="true"] .universe-canvas { opacity: 1; }
+.cosmos-backdrop:not([data-exiting="true"]) .universe-scene::after {
+  transform: translate(38%, -22%) scale(.91) perspective(520px)
+    rotateX(calc(var(--pointer-y, 0) * -38deg)) rotateY(calc(var(--pointer-x, 0) * 42deg));
+}
+.cosmos-frame .universe-scene::after { transition: transform .42s cubic-bezier(.32, .72, 0, 1); }
+
+.auth-workspace .auth-stage {
+  transition: opacity .24s ease-out, transform .24s cubic-bezier(.32, .72, 0, 1);
+}
+.cosmos-backdrop[data-exiting="true"] ~ .auth-workspace .auth-stage {
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(-10px) scale(.985);
+}
+.cosmos-backdrop[data-exiting="true"] ~ .auth-workspace .display-motion-toggle { opacity: 0; }
+[data-cosmos-enter="true"] :is(.orbit-hero-copy, .discover-topbar, .sidebar, .mobile-header, .mobile-bottom-nav) {
+  animation: cosmos-settle .36s .18s cubic-bezier(.22, .8, .22, 1) backwards;
+}
+@keyframes cosmos-settle {
+  from { opacity: 0; translate: 0 9px; }
+}
+[data-orbit-motion="paused"] :is(.auth-stage, .cosmos-frame, .cosmos-backdrop),
+[data-orbit-motion="paused"] .cosmos-frame .universe-scene::after {
+  transition: none;
+}
+[data-orbit-motion="paused"] :is(.orbit-hero-copy, .discover-topbar, .sidebar, .mobile-header, .mobile-bottom-nav) {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-orbit-motion="running"]) :is(.auth-workspace .auth-stage, .cosmos-backdrop, .cosmos-frame, .cosmos-frame .universe-scene::after) {
+    transition: none !important;
+  }
+  :root:not([data-orbit-motion="running"]) :is(.orbit-hero-copy, .discover-topbar, .sidebar, .mobile-header, .mobile-bottom-nav) {
+    animation: none !important;
   }
 }
