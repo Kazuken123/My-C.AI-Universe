@@ -49,12 +49,13 @@ describe('Hybrid Per-Character Routing & Universe Enhancements', () => {
       assert.equal(isKanaArima(gojoChar), false);
     });
 
-    it('routes Kana Arima to modal_gemma when MODAL_GEMMA_ENDPOINT is configured', () => {
+    it('routes Kana Arima to modal_gemma by default when MODAL_GEMMA_ENDPOINT is configured, while honoring explicit provider overrides', () => {
       process.env.MODAL_GEMMA_ENDPOINT = 'https://cai-universe--gemma4-fastapi.modal.run';
       assert.equal(hasValidModalEndpoint(), true);
       assert.equal(resolveProviderForCharacter(kanaChar), 'modal_gemma');
-      // Even if default session provider is gemini, Kana routes to modal_gemma
-      assert.equal(resolveProviderForCharacter(kanaChar, 'gemini'), 'modal_gemma');
+      // Explicit user provider selection is honored uniformly across characters
+      assert.equal(resolveProviderForCharacter(kanaChar, 'gemini'), 'gemini');
+      assert.equal(resolveProviderForCharacter(kanaChar, 'cloud_oss'), 'cloud_oss');
     });
 
     it('routes Kana Arima to modal_gemma when MODAL_ENDPOINT_URL is configured', () => {

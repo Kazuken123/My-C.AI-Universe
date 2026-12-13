@@ -2,6 +2,10 @@ import { config } from '../config/index.js';
 import { AIError, ServiceUnavailableError } from '../core/errors.js';
 import {
   ALLOWED_PROVIDERS,
+  STAGE_NAMES,
+  resolveCloudOssConfig,
+  isCloudOssConfigured,
+  resolveStageRoute,
   enforceProviderAccess,
   normalizeProvider,
   resolveStoredProvider,
@@ -39,6 +43,10 @@ import {
 
 export {
   ALLOWED_PROVIDERS,
+  STAGE_NAMES,
+  resolveCloudOssConfig,
+  isCloudOssConfigured,
+  resolveStageRoute,
   enforceProviderAccess,
   normalizeProvider,
   resolveStoredProvider,
@@ -86,6 +94,11 @@ export function resolveModel({ provider = 'gemini', task = 'chat', modelOverride
   if (modelOverride && typeof modelOverride === 'string') {
     return modelOverride;
   }
+  if (provider === 'cloud_oss') {
+    const cloud = resolveCloudOssConfig();
+    const isJsonTask = task === 'appraisal' || task === 'director' || task === 'json';
+    return isJsonTask ? cloud.jsonModel : cloud.proseModel;
+  }
   if (provider === 'colab_glm') {
     return process.env.GLM_MODEL || config.GLM_MODEL || 'glm-5.3-flash-uncensored-3.05bpw';
   }
@@ -95,7 +108,7 @@ export function resolveModel({ provider = 'gemini', task = 'chat', modelOverride
   if (provider === 'ollama') {
     return config.OLLAMA_MODEL || 'qwen2.5:1.5b';
   }
-  if (task === 'appraisal') {
+  if (task === 'appraisal' || task === 'director') {
     return config.GEMINI_APPRAISAL_MODEL || 'gemini-3.1-flash-lite';
   }
   if (task === 'translation') {
@@ -107,6 +120,11 @@ export function resolveModel({ provider = 'gemini', task = 'chat', modelOverride
 export function defaultTimeoutFor(provider, opts = {}) {
   if (typeof opts?.timeout === 'number' && opts.timeout > 0) {
     return opts.timeout;
+  }
+  if (provider === 'cloud_oss') {
+    const cloud = resolveCloudOssConfig();
+    const isJson = opts?.task === 'appraisal' || opts?.task === 'director' || opts?.task === 'json' || Boolean(opts?.schema);
+    return isJson ? cloud.jsonTimeout : cloud.proseTimeout;
   }
   if (provider === 'colab_glm') {
     return config.GLM_TIMEOUT || 120000;
@@ -569,14 +587,6 @@ function shouldSkipFailover(error, { callerSignal = null, signal = null, deadlin
   return false;
 }
 
-function buildFallbackOptions(options = {}, fallbackName) {
-  const { modelOverride: _removedModelOverride, ...rest } = options || {};
-  return {
-    ...rest,
-    provider: fallbackName
-  };
-}
-
 function invokeChat(port, character, userMsg, memory, options) {
   if (typeof port.generateChat === 'function') {
     return port.generateChat(character, userMsg, memory, options);
@@ -626,8 +636,47 @@ export class AIGateway {
   }
 
   #fallbackProviderFor(preferredName) {
-    if (preferredName === 'modal_gemma' || preferredName === 'colab_glm') return 'gemini';
-    return preferredName === 'ollama' ? 'gemini' : 'ollama';
+    if (
+      preferredName === 'cloud_oss' ||
+      preferredName === 'modal_gemma' ||
+      preferredName === 'colab_glm' ||
+      preferredName === 'ollama'
+    ) {
+      return 'gemini';
+    }
+    if (preferredName === 'gemini' && this.providers.has('cloud_oss') && isCloudOssConfigured()) {
+      return 'cloud_oss';
+    }
+    return 'ollama';
+  }
+
+  #buildFallbackOptions(options, fallbackName) {
+    const { modelOverride: _removedModelOverride, timeout: _removedTimeout, ...rest } = options || {};
+    return {
+      ...rest,
+      provider: fallbackName
+    };
+  }
+
+  #parseStructuredJson(raw) {
+    const rawStr = String(raw || '').trim();
+    const fenced = rawStr.match(/```(?:json)?\s*([\s\S]*?)```/i);
+    const cleaned = (fenced ? fenced[1] : rawStr)
+      .trim()
+      .replace(/^```(?:json)?\s*/i, '')
+      .replace(/\s*```$/, '');
+    try {
+      return JSON.parse(cleaned);
+    } catch (parseErr) {
+      const braceIdx = cleaned.indexOf('{');
+      if (braceIdx !== -1) {
+        const endIdx = findBalancedJsonEnd(cleaned, braceIdx);
+        if (endIdx !== -1) {
+          return JSON.parse(cleaned.slice(braceIdx, endIdx + 1));
+        }
+      }
+      throw parseErr;
+    }
   }
 
   async chat(character, userMsg, memory = null, options = {}) {
@@ -959,7 +1008,7 @@ export class AIGateway {
             }
             console.warn(`[AI GATEWAY] Primary streaming provider ${preferredName} failed before first token, falling back to ${fallbackName}:`, streamErr?.message);
             if (!fallbackProvider) throw streamErr;
-            const fallbackOptions = buildFallbackOptions(streamOptions, fallbackName);
+            const fallbackOptions = self.#buildFallbackOptions(streamOptions, fallbackName);
             llmSpan.setAttributes({
               'llm.fallback_used': true,
               [SemanticConventions.LLM_PROVIDER]: fallbackName,
@@ -1049,7 +1098,7 @@ export class AIGateway {
       throw new AIError(`Provider '${targetProvider}' does not support ${capabilityLabel}`, 500);
     }
     const targetModel = model || resolveModel({ provider: targetProvider, task, modelOverride });
-    const timeoutMs = timeout || defaultTimeoutFor(targetProvider);
+    const timeoutMs = timeout || defaultTimeoutFor(targetProvider, { task, schema });
     const resolvedSampling = resolveRawSamplingOptions({
       profile,
       samplingProfile,
@@ -1084,7 +1133,7 @@ export class AIGateway {
         }
       },
       async (llmSpan) => {
-        const raw = await port.generateRaw({
+        const rawPayload = {
           model: targetModel,
           prompt,
           contents,
@@ -1105,8 +1154,39 @@ export class AIGateway {
           signal,
           ...(requireComplete !== undefined ? { requireComplete } : {}),
           safetySettings: PERMISSIVE_SAFETY_SETTINGS
-        });
-        return parseResponse(raw, llmSpan);
+        };
+        try {
+          const raw = await port.generateRaw(rawPayload);
+          return parseResponse(raw, llmSpan);
+        } catch (primaryErr) {
+          if (!structured || shouldSkipFailover(primaryErr, { signal })) {
+            throw primaryErr;
+          }
+          const fallbackName = this.#fallbackProviderFor(targetProvider);
+          const fallbackPort = this.providers.get(fallbackName);
+          if (!fallbackPort || typeof fallbackPort.generateRaw !== 'function' || fallbackName === targetProvider) {
+            throw primaryErr;
+          }
+          console.warn(
+            `[AI GATEWAY] Structured provider ${targetProvider} failed, falling back to ${fallbackName}:`,
+            primaryErr?.message
+          );
+          const fallbackModel = resolveModel({ provider: fallbackName, task });
+          const fallbackTimeout = fallbackName === 'gemini'
+            ? Math.max(2500, Math.min(timeoutMs || 6000, 6000))
+            : defaultTimeoutFor(fallbackName, { task, schema });
+          llmSpan.setAttributes({
+            'llm.fallback_used': true,
+            [SemanticConventions.LLM_PROVIDER]: fallbackName,
+            [SemanticConventions.LLM_MODEL_NAME]: fallbackModel
+          });
+          const fallbackRaw = await fallbackPort.generateRaw({
+            ...rawPayload,
+            model: fallbackModel,
+            timeout: fallbackTimeout
+          });
+          return parseResponse(fallbackRaw, llmSpan);
+        }
       }
     );
   }
@@ -1227,25 +1307,8 @@ export class AIGateway {
       spanName: 'llm.generate_structured',
       structured: true,
       parseResponse: (raw, llmSpan) => {
-        const rawStr = String(raw || '').trim();
-        llmSpan.setAttribute('llm.output_chars', rawStr.length);
-        const fenced = rawStr.match(/```(?:json)?\s*([\s\S]*?)```/i);
-        const cleaned = (fenced ? fenced[1] : rawStr)
-          .trim()
-          .replace(/^```(?:json)?\s*/i, '')
-          .replace(/\s*```$/, '');
-        try {
-          return JSON.parse(cleaned);
-        } catch (parseErr) {
-          const braceIdx = cleaned.indexOf('{');
-          if (braceIdx !== -1) {
-            const endIdx = findBalancedJsonEnd(cleaned, braceIdx);
-            if (endIdx !== -1) {
-              return JSON.parse(cleaned.slice(braceIdx, endIdx + 1));
-            }
-          }
-          throw parseErr;
-        }
+        llmSpan.setAttribute('llm.output_chars', String(raw || '').trim().length);
+        return this.#parseStructuredJson(raw);
       }
     });
   }
@@ -1303,7 +1366,7 @@ export class AIGateway {
           throw primaryErr;
         }
         console.warn(`[AI GATEWAY] Primary provider ${preferredName} failed, trying fallback (${fallbackName}):`, primaryErr?.message);
-        const fallbackOptions = buildFallbackOptions(options, fallbackName);
+        const fallbackOptions = this.#buildFallbackOptions(options, fallbackName);
         llmSpan?.setAttributes({
           'llm.fallback_used': true,
           [SemanticConventions.LLM_PROVIDER]: fallbackName,

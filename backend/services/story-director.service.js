@@ -1,4 +1,4 @@
-import { aiGateway } from '../ai/index.js';
+import { aiGateway, resolveStageRoute } from '../ai/index.js';
 import { extractAndStripStateTag } from '../core/llm-state-tags.js';
 import { mergeCanonOverrides, formatCanonOverrideLine } from '../ai/prompt/ensemble-prompt.js';
 import { withSpan, OpenInferenceSpanKind, SemanticConventions } from '../core/tracing.js';
@@ -788,7 +788,7 @@ export class StoryDirectorService {
     const erasedMilestones = (Array.isArray(activeArc?.canonMilestones) ? activeArc.canonMilestones : [])
       .filter(m => m && isMilestoneErased(m, mergedOverrides));
 
-    const directorProvider = provider === 'ollama' ? 'ollama' : 'gemini';
+    const directorRoute = resolveStageRoute('director_json', { sessionProvider: provider });
     let rawBeat = null;
     let usedLlm = false;
     let fallbackUsed = false;
@@ -811,14 +811,15 @@ export class StoryDirectorService {
       try {
         usedLlm = true;
         rawBeat = await this.ai.generateStructured({
-          provider: directorProvider,
-          task: 'appraisal',
+          provider: directorRoute.provider,
+          task: 'director',
           profile: 'director_json',
+          model: directorRoute.model,
           prompt,
           schema: STORY_DIRECTOR_SCHEMA,
           maxOutputTokens: 600,
           reasoningLevel: storyConfig?.directorReasoningLevel || 'low',
-          timeout: 6000
+          timeout: directorRoute.timeout
         });
       } catch {
         rawBeat = null;
@@ -850,7 +851,7 @@ export class StoryDirectorService {
     });
 
     dirSpan.setAttributes({
-      'director.provider': directorProvider,
+      'director.provider': directorRoute.provider,
       'director.used_llm': usedLlm,
       'director.fallback_used': fallbackUsed,
       'director.beat_type': validatedBeat?.beatType || 'none',

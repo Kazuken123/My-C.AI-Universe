@@ -50,7 +50,8 @@ describe('AIGateway — Slice 1: Provider Routing, Model Resolution & Timeouts',
 
     process.env.MODAL_GEMMA_ENDPOINT = 'https://cai-universe--gemma4-fastapi.modal.run';
     assert.equal(resolveProviderForCharacter(kana), 'modal_gemma');
-    assert.equal(resolveProviderForCharacter(kana, 'gemini'), 'modal_gemma');
+    assert.equal(resolveProviderForCharacter(kana, 'gemini'), 'gemini');
+    assert.equal(resolveProviderForCharacter(kana, 'cloud_oss'), 'cloud_oss');
     assert.equal(resolveProviderForCharacter(kana, 'ollama'), 'ollama');
     assert.equal(resolveProviderForCharacter(gojo), 'gemini');
     assert.equal(resolveProviderForCharacter(gojo, 'ollama'), 'ollama');

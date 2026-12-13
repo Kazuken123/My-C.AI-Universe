@@ -9,6 +9,12 @@ export {
 } from './gemini.js';
 export { ModalGemmaPort, ModalGemmaProvider, modalGemmaProvider } from './modalGemma.js';
 export {
+  OpenAICompatiblePort,
+  OpenAICompatibleProvider,
+  cloudOssProvider,
+  chatWithCloudOss
+} from './openaiCompatible.js';
+export {
   ColabGlmPort,
   ColabGlmProvider,
   colabGlmProvider,

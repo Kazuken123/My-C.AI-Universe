@@ -7,5 +7,6 @@ export {
   resolveStoredProviderName,
   isKanaArima,
   hasValidModalEndpoint,
-  resolveProviderForCharacter
+  resolveProviderForCharacter,
+  resolveStageRoute
 } from './ai-gateway.js';
