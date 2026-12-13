@@ -3,7 +3,7 @@ import { enforceProviderAccess } from '../../ai/index.js';
 import { resolveStoredProviderName, resolveProviderForCharacter } from '../../ai/providerSelection.js';
 import { ValidationError, NotFoundError } from '../../core/errors.js';
 import { backgroundTaskRegistry } from '../../core/background-tasks.js';
-import { createStreamSanitizer, extractAndStripStateTag } from '../../core/llm-state-tags.js';
+import { extractAndStripStateTag } from '../../core/llm-state-tags.js';
 import { withSpan, OpenInferenceSpanKind, SemanticConventions } from '../../core/tracing.js';
 import { snapshot } from '../../models/ChatSession.js';
 import { tryHandleCharacterSlashCommand } from './slash-commands.js';
@@ -12,6 +12,15 @@ import {
   prepareNarrativeState,
   resolveActivePersona
 } from './turn-context.js';
+import {
+  applyAutoAgreeRating,
+  buildHistoryWindow,
+  collectExcludedVariants,
+  persistRegeneratedVariant,
+  resolveAutoAgreeTarget,
+  resolveRegenerationTarget,
+  streamOrChatReply
+} from './turn-helpers.js';
 
 function scheduleCharacterPostTurn(pipeline, { userText, aiText, character, session }) {
   character.incrementInteractions();
@@ -55,35 +64,20 @@ async function executeRegenerateTurn(pipeline, {
   effectiveHistory,
   aiOptions
 }) {
-  const sessionMsgs = session.messages;
-  const targetModelIdx = messageId
-    ? sessionMsgs.findIndex(m => m.id === messageId)
-    : sessionMsgs.map(m => m.role).lastIndexOf('model');
-  const targetModelMsg = targetModelIdx !== -1 ? sessionMsgs[targetModelIdx] : null;
-  if (!targetModelMsg || targetModelMsg.role !== 'model') {
-    throw new ValidationError('No character message found to regenerate', 'regenerate');
-  }
-  if (targetModelIdx !== sessionMsgs.length - 1) {
-    throw new ValidationError('Rewind to this message before regenerating it', 'messageId');
-  }
+  const { sessionMsgs, targetModelIdx, targetModelMsg } = resolveRegenerationTarget(
+    session,
+    messageId,
+    { notFoundMessage: 'No character message found to regenerate' }
+  );
 
   const isContinuationTurn = Boolean(isContinuation) ||
     (targetModelIdx > 0 && sessionMsgs[targetModelIdx - 1].role === 'model');
 
-  const rawVariants = Array.isArray(excludeVariants) && excludeVariants.length > 0
-    ? excludeVariants
-    : (targetModelMsg ? targetModelMsg.variants.map(v => v.text) : (previousResponse ? [previousResponse] : []));
-
-  const existingVariants = rawVariants
-    .filter(t =>
-      t &&
-      typeof t === 'string' &&
-      !t.includes('Directive') &&
-      !t.includes('pauses thoughtfully') &&
-      !t.includes('gather my thoughts') &&
-      !t.includes('Generate a fresh, distinct alternative reply')
-    )
-    .slice(-3);
+  const existingVariants = collectExcludedVariants({
+    targetModelMsg,
+    excludeVariants,
+    previousResponse
+  });
 
   const regenOptions = {
     ...aiOptions,
@@ -95,18 +89,13 @@ async function executeRegenerateTurn(pipeline, {
   let reply;
   if (isContinuationTurn) {
     const anchorMsg = targetModelIdx > 0
-      ? ((sessionMsgs[targetModelIdx - 1].variants &&
-          sessionMsgs[targetModelIdx - 1].variants[sessionMsgs[targetModelIdx - 1].selectedVariantIndex]?.text) ||
-         sessionMsgs[targetModelIdx - 1].content)
+      ? sessionMsgs[targetModelIdx - 1].getSelectedText()
       : (lastMessage || '');
 
-    const historyBeforeContinuation = sessionMsgs
-      .slice(0, targetModelIdx)
-      .slice(-config.MAX_MEMORY_MESSAGES)
-      .map(m => ({
-        role: m.role,
-        content: (m.variants && m.variants[m.selectedVariantIndex]?.text) || m.content
-      }));
+    const historyBeforeContinuation = buildHistoryWindow(
+      sessionMsgs.slice(0, targetModelIdx),
+      config.MAX_MEMORY_MESSAGES
+    );
 
     const regeneratePrompt = `Continue the scene naturally from your perspective as ${character.name}.
 Advance the moment forward from your previous message below with a fresh, distinct action, movement, quiet reflection, or spoken line:
@@ -122,27 +111,23 @@ ${existingVariants.length > 0 ? `- Do NOT repeat previous takes:\n${existingVari
     reply = await pipeline.ai.chat(character.toJSON(), regeneratePrompt, historyBeforeContinuation, regenOptions);
   } else {
     const precedingUserMsg = targetModelIdx > 0 && sessionMsgs[targetModelIdx - 1].role === 'user'
-      ? ((sessionMsgs[targetModelIdx - 1].variants &&
-          sessionMsgs[targetModelIdx - 1].variants[sessionMsgs[targetModelIdx - 1].selectedVariantIndex]?.text) ||
-         sessionMsgs[targetModelIdx - 1].content)
+      ? sessionMsgs[targetModelIdx - 1].getSelectedText()
       : (message || 'Continue roleplay');
 
     const historyBeforeLastModel = targetModelIdx > 0
-      ? sessionMsgs.slice(0, targetModelIdx - 1).slice(-config.MAX_MEMORY_MESSAGES).map(m => ({
-          role: m.role,
-          content: (m.variants && m.variants[m.selectedVariantIndex]?.text) || m.content
-        }))
+      ? buildHistoryWindow(sessionMsgs.slice(0, targetModelIdx - 1), config.MAX_MEMORY_MESSAGES)
       : effectiveHistory.slice(0, -1);
 
     reply = await pipeline.ai.chat(character.toJSON(), precedingUserMsg, historyBeforeLastModel, regenOptions);
   }
 
-  const { cleanText } = extractAndStripStateTag(reply);
-  if (!cleanText.trim()) throw new Error('Empty character response');
-
-  const newVar = targetModelMsg.addVariant(cleanText);
-  session.touch();
-  await pipeline.sessionsRepo.appendVariant(session, targetModelMsg, newVar);
+  const { cleanText } = await persistRegeneratedVariant({
+    sessionsRepo: pipeline.sessionsRepo,
+    session,
+    targetModelMsg,
+    rawReply: reply,
+    emptyErrorMessage: 'Empty character response'
+  });
 
   return {
     response: cleanText || 'AI did not respond',
@@ -294,12 +279,7 @@ export async function executeCharacterTurn(pipeline, input, { sessionById = null
   const pinnedMessages = session.getPinnedMessages().map(m => m.toJSON());
   const effectiveHistory = isNewSession && Array.isArray(clientMemory) && clientMemory.length > 0
     ? clientMemory.slice(-config.MAX_MEMORY_MESSAGES)
-    : session.messages
-        .slice(-config.MAX_MEMORY_MESSAGES)
-        .map(m => ({
-          role: m.role,
-          content: (m.variants && m.variants[m.selectedVariantIndex]?.text) || m.content
-        }));
+    : buildHistoryWindow(session.messages, config.MAX_MEMORY_MESSAGES);
 
   const lastHistoryText = effectiveHistory.length > 0
     ? effectiveHistory[effectiveHistory.length - 1].content || ''
@@ -372,19 +352,12 @@ export async function executeCharacterTurn(pipeline, input, { sessionById = null
     return regenResult;
   }
 
-  const prevModelMsg = Array.isArray(session.messages)
-    ? session.messages.slice().reverse().find(m => m.role === 'model')
-    : null;
-  const autoAgreeMessageId = (prevModelMsg && Array.isArray(prevModelMsg.variants) && prevModelMsg.variants.length > 1 && !prevModelMsg.rating)
-    ? prevModelMsg.id
-    : null;
+  const autoAgreeTarget = resolveAutoAgreeTarget(session);
+  const { autoAgreeMessageId } = autoAgreeTarget;
 
   if (isContinue) {
     const lastSessionMsg = session.messages.length > 0 ? session.messages[session.messages.length - 1] : null;
-    const anchorMsg = lastMessage ||
-      (lastSessionMsg
-        ? ((lastSessionMsg.variants && lastSessionMsg.variants[lastSessionMsg.selectedVariantIndex]?.text) || lastSessionMsg.content)
-        : '');
+    const anchorMsg = lastMessage || (lastSessionMsg ? lastSessionMsg.getSelectedText() : '');
 
     const continuationPrompt = `Continue the scene naturally from your perspective as ${character.name}.
 Advance the moment forward from your previous message below: describe your character's next physical movement, expression, quiet thoughts, or ongoing dialogue.
@@ -407,7 +380,7 @@ Rules:
       content: cleanText,
       metadata: { internalThought: thought || null }
     });
-    if (autoAgreeMessageId && prevModelMsg) prevModelMsg.rating = 4;
+    applyAutoAgreeRating(autoAgreeTarget);
     session.touch();
 
     const contEvent = {
@@ -446,36 +419,18 @@ Rules:
   }
 
   const trimmedMessage = message.trim();
-  let fullReply = '';
-  let streamedThought = '';
-
-  if (stream) {
-    const sanitizer = createStreamSanitizer(
-      (safeChunk) => { onToken?.(safeChunk); },
-      (thought) => {
-        streamedThought = thought;
-        onThought?.(thought);
-      }
-    );
-
-    try {
-      for await (const chunk of pipeline.ai.chatStream(character.toJSON(), trimmedMessage, effectiveHistory, aiOptions)) {
-        if (signal?.aborted) throw signal.reason || new Error('Client disconnected');
-        fullReply += chunk;
-        sanitizer.push(chunk);
-      }
-      sanitizer.flush();
-    } catch (streamErr) {
-      if (signal?.aborted) throw streamErr;
-      console.warn('[CHAT PIPELINE] Streaming fallback:', streamErr.message);
-      if (fullReply) throw streamErr;
-      fullReply = await pipeline.ai.chat(character.toJSON(), trimmedMessage, effectiveHistory, aiOptions);
-      const { cleanText: fallbackClean } = extractAndStripStateTag(fullReply);
-      onToken?.(fallbackClean);
-    }
-  } else {
-    fullReply = await pipeline.ai.chat(character.toJSON(), trimmedMessage, effectiveHistory, aiOptions);
-  }
+  const { fullReply, streamedThought } = await streamOrChatReply({
+    ai: pipeline.ai,
+    subject: character.toJSON(),
+    userInput: trimmedMessage,
+    history: effectiveHistory,
+    aiOptions,
+    signal,
+    stream,
+    onToken,
+    onThought,
+    logLabel: '[CHAT PIPELINE] Streaming fallback:'
+  });
 
   const { cleanText, thought } = extractAndStripStateTag(fullReply);
   if (!cleanText.trim()) throw new Error('Empty character response');
@@ -486,7 +441,7 @@ Rules:
     content: cleanText,
     metadata: { internalThought: thought || streamedThought || null }
   });
-  if (autoAgreeMessageId && prevModelMsg) prevModelMsg.rating = 4;
+  applyAutoAgreeRating(autoAgreeTarget);
   session.touch();
 
   Object.assign(session, evaluatedState);
