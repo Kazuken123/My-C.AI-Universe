@@ -1,6 +1,7 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { ensureServerRunning, teardownServer } from '../../../tests/e2e/helpers/test-client.js';
+import { readFileSync } from 'node:fs';
+import { ensureServerRunning, teardownServer } from './e2e/helpers/test-client.js';
 
 let baseUrl = process.env.TEST_BASE_URL || 'http://localhost:3000';
 
@@ -20,7 +21,7 @@ async function apiRequest(endpoint, { method = 'GET', body, token, retries = 5 }
     body: body ? JSON.stringify(body) : undefined,
   });
 
-  let data = null;
+  let data;
   const text = await res.text();
   try {
     data = JSON.parse(text);
@@ -72,8 +73,10 @@ let primaryUser = null;
 let secondaryUser = null;
 
 before(async () => {
-  const serverInfo = await ensureServerRunning();
-  if (serverInfo?.url) baseUrl = serverInfo.url;
+  const server = await ensureServerRunning();
+  if (server?.url) {
+    baseUrl = server.url;
+  }
   primaryUser = await registerTestUser('m2_prim');
   await new Promise((r) => setTimeout(r, 600));
   secondaryUser = await registerTestUser('m2_sec');
@@ -149,8 +152,8 @@ test('M2 Profile Edge Cases: Username collisions, case insensitivity, self-updat
     assert.equal(res.data.error?.field, 'username');
   }
 
-  // 5. Username format validation (3-25 chars, alphanumeric + underscore only)
-  const invalidUsernames = ['ab', 'a'.repeat(26), 'user-name', 'user name', 'user@domain'];
+  // 5. Username format validation (3-50 chars, letters, numbers, underscores, dashes, and dots)
+  const invalidUsernames = ['ab', 'a'.repeat(51), 'user name', 'user@domain', 'user!name'];
   for (const badUser of invalidUsernames) {
     const res = await apiRequest('/api/auth/profile', {
       method: 'PUT',
@@ -159,6 +162,31 @@ test('M2 Profile Edge Cases: Username collisions, case insensitivity, self-updat
     });
     assert.equal(res.status, 400, `Expected HTTP 400 for invalid username "${badUser}"`);
   }
+
+  // 6. Valid 26-50 char username containing dots and dashes must be accepted
+  const longPunctuatedUsername = `pilot.alpha-${'x'.repeat(24)}_${String(Date.now()).slice(-6)}`;
+  assert.ok(longPunctuatedUsername.length >= 26 && longPunctuatedUsername.length <= 50);
+  const longUpdateRes = await apiRequest('/api/auth/profile', {
+    method: 'PUT',
+    token: primaryUser.token,
+    body: {
+      username: longPunctuatedUsername,
+      displayName: 'Long Handle Pilot',
+    },
+  });
+  assert.equal(longUpdateRes.status, 200, '26-50 char username with dots and dashes must succeed with HTTP 200');
+  assert.equal(longUpdateRes.data.user.username, longPunctuatedUsername);
+
+  // Restore original username so downstream tests keep expected identity
+  const restoreRes = await apiRequest('/api/auth/profile', {
+    method: 'PUT',
+    token: primaryUser.token,
+    body: {
+      username: primaryUser.username,
+      displayName: 'Updated Display Name Only',
+    },
+  });
+  assert.equal(restoreRes.status, 200);
 });
 
 test('M2 Profile Edge Cases: Display name boundary conditions (0, 50, 51, extreme length)', async () => {
@@ -202,12 +230,15 @@ test('M2 Profile Edge Cases: Display name boundary conditions (0, 50, 51, extrem
 });
 
 test('M2 Profile Edge Cases: Emoji avatar selections, surrogate pairs, and image URL detector', async () => {
-  const { PRESET_AVATARS } = await import('../../types/auth.ts');
+  const authTypesSource = readFileSync(new URL('../nextjs-frontend/types/auth.ts', import.meta.url), 'utf8');
+  const expectedPresets = ['👤', '🚀', '🌟', '🛡️', '⚔️', '🎭', '🧙', '🐺'];
+  const presetMatch = authTypesSource.match(/export const PRESET_AVATARS\s*=\s*\[([^\]]+)\]/);
+  assert.ok(presetMatch, 'PRESET_AVATARS must be defined in nextjs-frontend/types/auth.ts');
+  const PRESET_AVATARS = [...presetMatch[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
   assert.ok(primaryUser);
 
   // 1. Verify PRESET_AVATARS roster contains all 8 required presets
   assert.equal(PRESET_AVATARS.length, 8);
-  const expectedPresets = ['👤', '🚀', '🌟', '🛡️', '⚔️', '🎭', '🧙', '🐺'];
   assert.deepEqual([...PRESET_AVATARS], expectedPresets);
 
   // 2. Test updating profile with complex surrogate pairs & variation selectors

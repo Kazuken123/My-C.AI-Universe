@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -96,10 +96,11 @@ describe('SettingsModal', () => {
     rerender(<SettingsModal isOpen={true} onClose={vi.fn()} />);
     const dialog = screen.getByRole('dialog', { name: 'Settings' });
     expect(dialog).toBeInTheDocument();
-    expect(dialog).toHaveAttribute('aria-modal', 'true');
+    expect(dialog.tagName).toBe('DIALOG');
+    expect(dialog).toHaveAttribute('open');
   });
 
-  it('closes on Escape key and switches tabs, validates, and saves account + active persona', async () => {
+  it('closes on Escape/cancel and switches tabs, validates, and saves account + active persona', async () => {
     const user = userEvent.setup();
     const onClose = vi.fn();
     const onSaved = vi.fn();
@@ -111,8 +112,9 @@ describe('SettingsModal', () => {
       expect(mocks.getPersonas).toHaveBeenCalledTimes(1);
     });
 
-    // Escape closes modal
-    await user.keyboard('{Escape}');
+    // Native <dialog> cancel event (dispatched by browser on Escape) closes modal
+    const dialog = screen.getByRole('dialog', { name: 'Settings' });
+    fireEvent(dialog, new Event('cancel', { cancelable: true }));
     expect(onClose).toHaveBeenCalledTimes(1);
     onClose.mockClear();
 

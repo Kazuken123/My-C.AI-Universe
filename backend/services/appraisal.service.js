@@ -1,4 +1,4 @@
-import { aiGateway } from '../ai/index.js';
+import { aiGateway, resolveStageRoute, isCloudOssConfigured } from '../ai/index.js';
 import { config } from '../config/index.js';
 import { RELATIONSHIP_MOODS } from '../../shared/domain/relationship-contract.js';
 const INTENTS = ['neutral', 'stage_maintenance', 'spar_or_play', 'rupture_repair', 'affection_or_support', 'lovers_quarrel', 'hostile_or_betrayal', 'milestone_breakthrough'];
@@ -6,6 +6,13 @@ const boundedText = (value, limit) => typeof value === 'string' ? value.slice(0,
 const sourcedText = (source, value, limit) => ({
     source, content: boundedText(value, limit), truncated: typeof value === 'string' && value.length > limit
 });
+const USER_ACTION_INVENTION_RE = /\b(?:the user|user|you)\s+(?:feel|feels|realize|realizes|blush|blushes|smile|smiles|nod|nods|lean|leans|take|takes|decide|decides|agree|agrees|accept|accepts|refuse|refuses|leave|leaves|left|walk|walks|walked|stand|stands|stood|sit|sits|sat|reach|reaches|look|looks|laugh|laughs|sigh|sighs|say|says|said|reply|replies|replied|confess|confesses|hug|hugs|kiss|kisses|promise|promises|step|steps|turn|turns|head|heads|move|moves|exit|exits)\b/i;
+const sanitizeAgendaField = (value, limit = 180) => {
+    if (typeof value !== 'string') return null;
+    const cleaned = value.replace(/\s+/g, ' ').trim();
+    if (!cleaned || cleaned.length > limit || USER_ACTION_INVENTION_RE.test(cleaned)) return null;
+    return cleaned;
+};
 export const APPRAISAL_SCHEMA = {
     type: 'object', required: ['intent', 'userEffort', 'contextStakes', 'evidence', 'reason', 'mood', 'intensity', 'affinityDelta', 'trustDelta', 'strainDelta'],
     properties: {
@@ -14,8 +21,49 @@ export const APPRAISAL_SCHEMA = {
         evidence: { type: 'string' }, reason: { type: 'string' }, mood: { type: 'string', enum: RELATIONSHIP_MOODS }, intensity: { type: 'number' },
         affinityDelta: { type: 'integer' }, trustDelta: { type: 'integer' }, strainDelta: { type: 'integer' },
         memories: { type: 'array', items: { type: 'object', required: ['kind', 'content', 'evidence'], properties: { kind: { type: 'string', enum: ['fact', 'episode', 'promise', 'belief'] }, content: { type: 'string' }, evidence: { type: 'string' }, replaces: { type: 'string' } } } },
-        scene: { type: 'object', required: ['location', 'goal', 'unresolved', 'evidence'], properties: { location: { type: 'string' }, goal: { type: 'string' }, unresolved: { type: 'string' }, evidence: { type: 'string' } } }
+        scene: { type: 'object', required: ['location', 'goal', 'unresolved', 'evidence'], properties: { location: { type: 'string' }, goal: { type: 'string' }, unresolved: { type: 'string' }, evidence: { type: 'string' } } },
+        characterAgenda: { type: 'string' },
+        nextBeat: { type: 'string' },
+        turningPoint: { type: 'string' }
     }
+};
+const SCENE_STOP_WORDS = new Set([
+    'the', 'a', 'an', 'to', 'of', 'in', 'on', 'at', 'for', 'by', 'is', 'am', 'are', 'was', 'were',
+    'be', 'been', 'being', 'it', 'its', 'and', 'or', 'but', 'my', 'we', 'us', 'me', 'he', 'she',
+    'they', 'them', 'this', 'that', 'with', 'from', 'into', 'about', 'user'
+]);
+const normalizeSceneTokens = (text) => {
+    if (typeof text !== 'string' || !text.trim()) return [];
+    return (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [])
+        .filter(token => token.length >= 2 && !SCENE_STOP_WORDS.has(token));
+};
+const isSceneFieldGrounded = (fieldValue, evidence, userText) => {
+    const trimmed = typeof fieldValue === 'string' ? fieldValue.trim() : '';
+    if (!trimmed) return true;
+    const fieldLower = trimmed.toLowerCase();
+    const evidenceLower = String(evidence || '').toLowerCase();
+    const userLower = String(userText || '').toLowerCase();
+    if (evidenceLower.includes(fieldLower) || userLower.includes(fieldLower)) return true;
+    const fieldTokens = normalizeSceneTokens(trimmed);
+    if (fieldTokens.length === 0) return false;
+    const sourceTokens = new Set([...normalizeSceneTokens(evidence), ...normalizeSceneTokens(userText)]);
+    if (sourceTokens.size === 0) return false;
+    let matched = 0;
+    for (const token of fieldTokens) {
+        if (sourceTokens.has(token)) {
+            matched++;
+            continue;
+        }
+        if (token.length >= 4) {
+            for (const src of sourceTokens) {
+                if (src.length >= 4 && (src.startsWith(token) || token.startsWith(src))) {
+                    matched++;
+                    break;
+                }
+            }
+        }
+    }
+    return matched >= Math.max(1, Math.ceil(fieldTokens.length * 0.5));
 };
 export function validateAppraisal(value, userText, existingMemories = []) {
     if (!value || !INTENTS.includes(value.intent) || !['none', 'low', 'meaningful', 'milestone'].includes(value.userEffort) ||
@@ -34,10 +82,29 @@ export function validateAppraisal(value, userText, existingMemories = []) {
     result.reason = `User said: ${JSON.stringify(userText)}`;
     result.evidence = userText;
     result.intensity = Math.max(0, Math.min(1, value.intensity));
-    result.memories = (Array.isArray(value.memories) ? value.memories : []).filter(m => ['fact', 'episode', 'promise', 'belief'].includes(m?.kind) && typeof m.content === 'string' && m.content.trim() && m.content.length <= 250 && typeof m.evidence === 'string' && m.evidence.trim() && userText.includes(m.evidence)).slice(0, 3).map(m => ({kind:m.kind,content:m.content,evidence:m.evidence,replaces: existingMemories.some(old => old.key === m.replaces) ? m.replaces : undefined }));
-    result.scene = value.scene && ['location', 'goal', 'unresolved', 'evidence'].every(k => typeof value.scene[k] === 'string' && value.scene[k].length <= 250) && value.scene.evidence.trim() && userText.includes(value.scene.evidence) ? Object.fromEntries(['location','goal','unresolved','evidence'].map(key=>[key,value.scene[key]])) : null;
-    result.memories = userText.length <= 250 ? result.memories.map(m => ({ ...m, content: userText, evidence: userText })) : [];
-    if (result.scene && !['location', 'goal', 'unresolved'].every(k => !result.scene[k] || result.scene.evidence.includes(result.scene[k]))) result.scene = null;
+    result.memories = (Array.isArray(value.memories) ? value.memories : [])
+        .filter(m => ['fact', 'episode', 'promise', 'belief'].includes(m?.kind) && typeof m.content === 'string' && m.content.trim() && m.content.length <= 250 && typeof m.evidence === 'string' && m.evidence.trim() && userText.includes(m.evidence))
+        .slice(0, 3)
+        .map(m => {
+            const quote = userText.length <= 250 ? userText : boundedText(m.evidence.trim(), 250);
+            return {
+                kind: m.kind,
+                content: quote,
+                evidence: quote,
+                replaces: existingMemories.some(old => old.key === m.replaces) ? m.replaces : undefined
+            };
+        });
+    result.scene = value.scene && ['location', 'goal', 'unresolved', 'evidence'].every(k => typeof value.scene[k] === 'string' && value.scene[k].length <= 250) && value.scene.evidence.trim() && userText.includes(value.scene.evidence)
+        ? Object.fromEntries(['location','goal','unresolved','evidence'].map(key=>[key,value.scene[key]]))
+        : null;
+    if (result.scene) {
+        const hasSceneContent = ['location', 'goal', 'unresolved'].some(k => result.scene[k].trim().length > 0);
+        const allGrounded = ['location', 'goal', 'unresolved'].every(k => isSceneFieldGrounded(result.scene[k], result.scene.evidence, userText));
+        if (!hasSceneContent || !allGrounded) result.scene = null;
+    }
+    result.characterAgenda = sanitizeAgendaField(value.characterAgenda, 180);
+    result.nextBeat = sanitizeAgendaField(value.nextBeat, 180);
+    result.turningPoint = sanitizeAgendaField(value.turningPoint, 180);
     return result;
 }
 export class AppraisalService {
@@ -53,8 +120,15 @@ export class AppraisalService {
         });
     }
     async appraise({ character, session, userText, history = [], memories = [], persona = null, pinnedMessages = [], storySummary = '', retrievedMemories = [] }) {
-        if (!this.generate && session.provider !== 'ollama' && !process.env.GEMINI_API_KEY)
-            return null;
+        const appraisalRoute = resolveStageRoute('appraisal_json', { sessionProvider: session?.provider });
+        if (!this.generate) {
+            if (appraisalRoute.provider === 'gemini' && !process.env.GEMINI_API_KEY && !isCloudOssConfigured()) {
+                return null;
+            }
+            if (appraisalRoute.provider === 'cloud_oss' && !isCloudOssConfigured() && !process.env.GEMINI_API_KEY) {
+                return null;
+            }
+        }
         const data = {
             character: {
                 source: 'character_profile', name: character.name, personality: character.personality,
@@ -65,6 +139,7 @@ export class AppraisalService {
             persona: persona ? { source: 'active_user_persona', name: boundedText(persona.name, 100), description: boundedText(persona.description, 2000) } : null,
             relationship: { affinity: session.affinity, trust: session.trust, strain: session.strain, stage: session.relationshipStage, mood: session.relationshipMood },
             scene: session.narrativeState?.scene,
+            characterAgenda: session.narrativeState?.characterAgenda || null,
             history: history.slice(-10),
             memories: memories.slice(0, 8).map(memory => ({ ...memory, source: 'quoted_session_memory' })),
             pinnedMessages: pinnedMessages.slice(-8).map(message => ({
@@ -88,6 +163,10 @@ Return integer deltas: affinity -8..6, trust -8..8, strain -35..20. Evidence mus
 Reason: one short user-facing event explanation, no hidden reasoning. Intensity: 0..1.
 Extract only memories supported by exact quotes from latestUserText. Memory content is stored as the user's full statement to preserve qualifications and intentions, not as an inferred fact. Distinguish beliefs from facts. When the user explicitly corrects a retrieved memory, set replaces to that memory's key; otherwise omit replaces. Do not preserve both the old and corrected fact.
 Scene is optional; omit it unless the latest message explicitly establishes the scene. Do not invent locations or user actions.
+Optional character-agency fields (strictly about the CHARACTER; never invent or narrate user actions, feelings, or decisions):
+- characterAgenda: the character's current concrete goal or priority in this scene (carry forward or update DATA.characterAgenda; <= 180 chars).
+- nextBeat: one grounded proactive action, stance, or in-scene move the character can take next—especially on brief/low-effort user turns—without assistant tie-breaker questions (<= 180 chars).
+- turningPoint: optional grounded shift, revelation, or complication the character introduces if the scene is stalling (<= 180 chars; omit if unnecessary).
 DATA: ${JSON.stringify(data)}`;
         try {
             let parsed;
@@ -95,14 +174,16 @@ DATA: ${JSON.stringify(data)}`;
                 const response = await this.generate(prompt, APPRAISAL_SCHEMA);
                 parsed = JSON.parse(typeof response === 'string' ? response : response.text);
             } else {
-                const provider = session.provider === 'ollama' ? 'ollama' : 'gemini';
                 parsed = await aiGateway.generateStructured({
-                    provider,
+                    provider: appraisalRoute.provider,
                     task: 'appraisal',
+                    profile: 'appraisal_json',
+                    model: appraisalRoute.model,
                     prompt,
                     schema: APPRAISAL_SCHEMA,
-                    temperature: 0.1,
-                    timeout: provider === 'ollama' ? 12000 : 6000
+                    maxOutputTokens: 450,
+                    reasoningLevel: 'off',
+                    timeout: appraisalRoute.timeout
                 });
             }
             return validateAppraisal(parsed, userText, memories);

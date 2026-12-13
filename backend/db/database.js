@@ -7,28 +7,58 @@ import { seedInitialCharactersIfEmpty } from './seed.js';
 
 const DEFAULT_SQLITE_PATH = path.join(DB_DIR, 'universe.sqlite');
 
-function resolveSqlitePath() {
-  if (process.env.SQLITE_PATH) return process.env.SQLITE_PATH;
-  if (process.env.DATA_DIR) {
-    if (!fs.existsSync(process.env.DATA_DIR)) {
-      try { fs.mkdirSync(process.env.DATA_DIR, { recursive: true }); } catch {}
+function resolveSqlitePath(env = process.env, { defaultSqlitePath = DEFAULT_SQLITE_PATH, varDataDir = '/var/data' } = {}) {
+  if (env.SQLITE_PATH) return env.SQLITE_PATH;
+  if (env.DATA_DIR) {
+    if (!fs.existsSync(env.DATA_DIR)) {
+      try { fs.mkdirSync(env.DATA_DIR, { recursive: true }); } catch {}
     }
-    return path.join(process.env.DATA_DIR, 'universe.sqlite');
+    return path.join(env.DATA_DIR, 'universe.sqlite');
   }
-  if (fs.existsSync('/var/data')) {
-    return path.join('/var/data', 'universe.sqlite');
+  if (varDataDir && fs.existsSync(varDataDir)) {
+    return path.join(varDataDir, 'universe.sqlite');
   }
-  return DEFAULT_SQLITE_PATH;
+  return defaultSqlitePath;
+}
+
+function isTransientNetworkError(err) {
+  const msg = String(err?.message || '');
+  const code = err?.code || err?.cause?.code;
+  return msg.includes('fetch failed') || code === 'ECONNRESET' || code === 'ETIMEDOUT';
+}
+
+async function executeOperationWithRetry(operation, { retryEnabled = true, maxRetries = 2, retryDelayMs = 120 } = {}) {
+  const attemptsAllowed = retryEnabled ? Math.max(0, maxRetries) : 0;
+  let lastError;
+  for (let attempt = 0; attempt <= attemptsAllowed; attempt++) {
+    try {
+      return await operation();
+    } catch (err) {
+      lastError = err;
+      if (retryEnabled && isTransientNetworkError(err) && attempt < attemptsAllowed) {
+        const delay = retryDelayMs * (attempt + 1);
+        if (delay > 0) {
+          await new Promise((r) => setTimeout(r, delay));
+        }
+        continue;
+      }
+      throw err;
+    }
+  }
+  throw lastError;
 }
 
 /**
  * Statement Wrapper for @libsql/client providing SQLite-compatible prepare/all/get/run APIs
  */
 export class LibsqlStatementWrapper {
-  constructor(executor, sql, dbConnection = null) {
+  constructor(executor, sql, dbConnection = null, options = {}) {
     this.executor = executor;
     this.sql = sql;
     this.dbConnection = dbConnection;
+    this.retryEnabled = options.retryEnabled ?? true;
+    this.maxRetries = options.maxRetries ?? 2;
+    this.retryDelayMs = options.retryDelayMs ?? 120;
   }
 
   #flattenArgs(args) {
@@ -38,23 +68,12 @@ export class LibsqlStatementWrapper {
     return args;
   }
 
-  async #executeWithRetry(payload, maxRetries = 2) {
-    let lastError;
-    for (let attempt = 0; attempt <= maxRetries; attempt++) {
-      try {
-        return await this.executor.execute(payload);
-      } catch (err) {
-        lastError = err;
-        const msg = String(err?.message || '');
-        const isNetworkErr = msg.includes('fetch failed') || err.code === 'ECONNRESET' || err.code === 'ETIMEDOUT';
-        if (isNetworkErr && attempt < maxRetries) {
-          await new Promise(r => setTimeout(r, 120 * (attempt + 1)));
-          continue;
-        }
-        throw err;
-      }
-    }
-    throw lastError;
+  async #executeWithRetry(payload, maxRetries = this.maxRetries) {
+    return await executeOperationWithRetry(() => this.executor.execute(payload), {
+      retryEnabled: this.retryEnabled,
+      maxRetries,
+      retryDelayMs: this.retryDelayMs
+    });
   }
 
   async all(...args) {
@@ -74,7 +93,7 @@ export class LibsqlStatementWrapper {
   async run(...args) {
     if (this.dbConnection) await this.dbConnection.ensureReady();
     const flat = this.#flattenArgs(args);
-    const res = await this.executor.execute({ sql: this.sql, args: flat });
+    const res = await this.#executeWithRetry({ sql: this.sql, args: flat });
     return {
       changes: res.rowsAffected || 0,
       lastInsertRowid: res.lastInsertRowid
@@ -86,23 +105,38 @@ export class LibsqlStatementWrapper {
  * Connection Wrapper around @libsql/client or Transaction object
  */
 export class LibsqlConnectionWrapper {
-  constructor(client, dbConnection = null) {
+  constructor(client, dbConnection = null, options = {}) {
     this.client = client;
     this.dbConnection = dbConnection;
+    this.retryEnabled = options.retryEnabled ?? true;
+    this.maxRetries = options.maxRetries ?? 2;
+    this.retryDelayMs = options.retryDelayMs ?? 120;
+  }
+
+  async #executeWithRetry(operation, maxRetries = this.maxRetries) {
+    return await executeOperationWithRetry(operation, {
+      retryEnabled: this.retryEnabled,
+      maxRetries,
+      retryDelayMs: this.retryDelayMs
+    });
   }
 
   prepare(sql) {
-    return new LibsqlStatementWrapper(this.client, sql, this.dbConnection);
+    return new LibsqlStatementWrapper(this.client, sql, this.dbConnection, {
+      retryEnabled: this.retryEnabled,
+      maxRetries: this.maxRetries,
+      retryDelayMs: this.retryDelayMs
+    });
   }
 
   async exec(sql) {
     if (this.dbConnection) await this.dbConnection.ensureReady();
-    return await this.client.executeMultiple(sql);
+    return await this.#executeWithRetry(() => this.client.executeMultiple(sql));
   }
 
   async execute(sqlOrObj) {
     if (this.dbConnection) await this.dbConnection.ensureReady();
-    return await this.client.execute(sqlOrObj);
+    return await this.#executeWithRetry(() => this.client.execute(sqlOrObj));
   }
 
   close() {
@@ -122,17 +156,43 @@ export class DatabaseConnection {
   #rawClient = null;
   #wrappedDb = null;
   #initPromise = null;
+  #env = process.env;
+  #createClient = createClient;
+  #defaultSqlitePath = DEFAULT_SQLITE_PATH;
+  #varDataDir = '/var/data';
+  #retryDelayMs = 120;
+  #maxRetries = 2;
+  #runSchemaMigrations = runSchemaMigrations;
+  #seedInitialCharactersIfEmpty = seedInitialCharactersIfEmpty;
 
-  constructor() {
-    if (DatabaseConnection.#instance) {
+  constructor(options = null) {
+    const isIsolated = options !== null && options !== undefined;
+    if (!isIsolated && DatabaseConnection.#instance) {
       return DatabaseConnection.#instance;
     }
-    this.dbPath = resolveSqlitePath();
-    this.isTurso = Boolean(process.env.TURSO_DATABASE_URL && process.env.TURSO_DATABASE_URL.trim());
+
+    const opts = options || {};
+    this.#env = opts.env || process.env;
+    this.#createClient = opts.createClient || createClient;
+    this.#defaultSqlitePath = opts.defaultSqlitePath || DEFAULT_SQLITE_PATH;
+    this.#varDataDir = opts.varDataDir ?? '/var/data';
+    this.#retryDelayMs = opts.retryDelayMs ?? 120;
+    this.#maxRetries = opts.maxRetries ?? 2;
+    this.#runSchemaMigrations = opts.runSchemaMigrations || runSchemaMigrations;
+    this.#seedInitialCharactersIfEmpty = opts.seedInitialCharactersIfEmpty || seedInitialCharactersIfEmpty;
+
+    this.dbPath = resolveSqlitePath(this.#env, {
+      defaultSqlitePath: this.#defaultSqlitePath,
+      varDataDir: this.#varDataDir
+    });
+    this.isTurso = Boolean(this.#env.TURSO_DATABASE_URL && this.#env.TURSO_DATABASE_URL.trim());
     this.engineName = this.isTurso
-      ? `Turso Cloud libSQL (${process.env.TURSO_DATABASE_URL.trim()})`
+      ? `Turso Cloud libSQL (${this.#env.TURSO_DATABASE_URL.trim()})`
       : `SQLite (${this.dbPath})`;
-    DatabaseConnection.#instance = this;
+
+    if (!isIsolated) {
+      DatabaseConnection.#instance = this;
+    }
   }
 
   static getInstance() {
@@ -145,12 +205,12 @@ export class DatabaseConnection {
   connect() {
     if (this.#wrappedDb) return this.#wrappedDb;
 
-    this.isTurso = Boolean(process.env.TURSO_DATABASE_URL && process.env.TURSO_DATABASE_URL.trim());
+    this.isTurso = Boolean(this.#env.TURSO_DATABASE_URL && this.#env.TURSO_DATABASE_URL.trim());
 
     if (this.isTurso) {
-      const url = process.env.TURSO_DATABASE_URL.trim();
-      const authToken = (process.env.TURSO_AUTH_TOKEN || '').trim();
-      this.#rawClient = createClient({
+      const url = this.#env.TURSO_DATABASE_URL.trim();
+      const authToken = (this.#env.TURSO_AUTH_TOKEN || '').trim();
+      this.#rawClient = this.#createClient({
         url,
         authToken: authToken || undefined
       });
@@ -162,21 +222,25 @@ export class DatabaseConnection {
         fs.mkdirSync(targetDir, { recursive: true });
       }
 
-      if (this.dbPath !== DEFAULT_SQLITE_PATH && !fs.existsSync(this.dbPath) && fs.existsSync(DEFAULT_SQLITE_PATH)) {
+      if (this.dbPath !== this.#defaultSqlitePath && !fs.existsSync(this.dbPath) && fs.existsSync(this.#defaultSqlitePath)) {
         try {
-          fs.copyFileSync(DEFAULT_SQLITE_PATH, this.dbPath);
+          fs.copyFileSync(this.#defaultSqlitePath, this.dbPath);
         } catch (copyErr) {
           console.warn('[SQL DB] Could not copy default database to persistent path:', copyErr.message);
         }
       }
 
       const fileUrl = `file:${path.resolve(this.dbPath)}`;
-      this.#rawClient = createClient({ url: fileUrl });
+      this.#rawClient = this.#createClient({ url: fileUrl });
       this.engineName = `SQLite (${this.dbPath})`;
       console.log(`🗄️  [DatabaseConnection] Connected to local SQLite: ${this.dbPath}`);
     }
 
-    this.#wrappedDb = new LibsqlConnectionWrapper(this.#rawClient, this);
+    this.#wrappedDb = new LibsqlConnectionWrapper(this.#rawClient, this, {
+      retryEnabled: true,
+      maxRetries: this.#maxRetries,
+      retryDelayMs: this.#retryDelayMs
+    });
     return this.#wrappedDb;
   }
 
@@ -197,15 +261,19 @@ export class DatabaseConnection {
     const raw = this.#rawClient;
     if (!raw) return;
 
-    await runSchemaMigrations(raw);
-    await seedInitialCharactersIfEmpty(raw);
+    await this.#runSchemaMigrations(raw);
+    await this.#seedInitialCharactersIfEmpty(raw);
   }
 
   async runTransaction(callback) {
     this.connect();
     await this.ensureReady();
     const tx = await this.#rawClient.transaction();
-    const txWrapper = new LibsqlConnectionWrapper(tx, null);
+    const txWrapper = new LibsqlConnectionWrapper(tx, null, {
+      retryEnabled: false,
+      maxRetries: this.#maxRetries,
+      retryDelayMs: this.#retryDelayMs
+    });
     try {
       const result = await callback(txWrapper);
       await tx.commit();
