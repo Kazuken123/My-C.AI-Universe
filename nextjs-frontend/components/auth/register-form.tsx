@@ -3,17 +3,19 @@
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/use-auth';
+import { PasswordInput } from './password-input';
 import { StatusBanner } from '@/components/ui/status-banner';
 import { getFieldA11yProps, getFormErrorId } from '@/lib/form-a11y';
 import { ApiError } from '@/types/api';
-import { ArrowRight, AlertCircle, Loader2, Check } from 'lucide-react';
-import { cn } from '@/lib/utils';
+import { ArrowRight, AlertCircle, Loader2 } from 'lucide-react';
 import { type RegisterErrorField, validateRegisterFields } from '@/lib/auth-validation';
 import { USERNAME_MAX_LENGTH } from '../../../shared/domain/username.js';
 
 export interface RegisterFormProps {
   returnUrl?: string;
   onSwitchToSignIn?: () => void;
+  onAuthSuccess?: (targetUrl: string) => void;
+  onSubmittingChange?: (submitting: boolean) => void;
 }
 
 const STARTER_AVATARS = [
@@ -25,7 +27,12 @@ const STARTER_AVATARS = [
 
 const REGISTER_ERROR_ID = getFormErrorId('register-form');
 
-export function RegisterForm({ returnUrl = '/', onSwitchToSignIn }: RegisterFormProps) {
+export function RegisterForm({
+  returnUrl = '/',
+  onSwitchToSignIn,
+  onAuthSuccess,
+  onSubmittingChange,
+}: RegisterFormProps) {
   const router = useRouter();
   const { register } = useAuth();
 
@@ -62,6 +69,8 @@ export function RegisterForm({ returnUrl = '/', onSwitchToSignIn }: RegisterForm
     }
 
     setLoading(true);
+    onSubmittingChange?.(true);
+    let succeeded = false;
 
     try {
       const trimmedUser = username.trim();
@@ -73,7 +82,12 @@ export function RegisterForm({ returnUrl = '/', onSwitchToSignIn }: RegisterForm
         avatar: avatar || undefined,
       });
 
-      router.push(returnUrl || '/');
+      succeeded = true;
+      if (onAuthSuccess) {
+        onAuthSuccess(returnUrl || '/');
+      } else {
+        router.push(returnUrl || '/');
+      }
     } catch (err: unknown) {
       if (err instanceof ApiError) {
         setError(err.message || 'Registration failed. Username may already exist.');
@@ -93,92 +107,92 @@ export function RegisterForm({ returnUrl = '/', onSwitchToSignIn }: RegisterForm
         setError('Registration failed. Please check your information and try again.');
       }
     } finally {
-      setLoading(false);
+      if (!succeeded) {
+        setLoading(false);
+      }
+      onSubmittingChange?.(false);
     }
   };
 
   return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-3.5" autoComplete="on">
+    <form onSubmit={handleSubmit} className="auth-form" aria-busy={loading} autoComplete="on">
       {error && (
-        <StatusBanner id={REGISTER_ERROR_ID} variant="error" className="animate-fadeIn">
-          <AlertCircle className="h-4 w-4 shrink-0 text-red-400" />
+        <StatusBanner id={REGISTER_ERROR_ID} variant="error">
+          <AlertCircle aria-hidden="true" className="h-4 w-4 shrink-0" />
           <span>{error}</span>
         </StatusBanner>
       )}
 
-      {/* Starter Avatar Picker */}
-      <div className="flex flex-col gap-1.5">
-        <span id="register-starter-avatar-label" className="text-[11px] font-bold uppercase tracking-wider text-text-secondary">
-          Starter Identity Avatar
-        </span>
-        <div className="flex items-center gap-2.5 pt-0.5" role="group" aria-labelledby="register-starter-avatar-label">
-          {STARTER_AVATARS.map((item) => {
-            const isSelected = avatar === item.url;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setAvatar(item.url)}
-                className={cn(
-                  'relative h-11 w-11 rounded-full overflow-hidden border-2 transition-all duration-200 cursor-pointer',
-                  isSelected
-                    ? 'border-accent scale-105 shadow-[0_0_12px_rgba(139,92,246,0.5)] ring-2 ring-accent/30'
-                    : 'border-border-hairline opacity-65 hover:opacity-100 hover:scale-100'
-                )}
-                title={item.label}
-              >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={item.url} alt={item.label} className="h-full w-full object-cover" />
-                {isSelected && (
-                  <div className="absolute inset-0 bg-accent/25 flex items-center justify-center">
-                    <Check className="h-3.5 w-3.5 text-white stroke-[3]" />
-                  </div>
-                )}
-              </button>
-            );
-          })}
+      <div className="auth-field">
+        <span id="register-starter-avatar-label">Starter avatar</span>
+        <div className="auth-avatar-options" role="group" aria-labelledby="register-starter-avatar-label">
+          {STARTER_AVATARS.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className="auth-avatar"
+              aria-label={item.label}
+              aria-pressed={avatar === item.url}
+              data-tooltip={item.label}
+              disabled={loading}
+              onClick={() => setAvatar(item.url)}
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={item.url} alt="" width={44} height={44} />
+            </button>
+          ))}
         </div>
       </div>
 
-      {/* Display Name Field */}
-      <div className="flex flex-col gap-1">
-        <label
-          htmlFor="register-displayname"
-          className="text-[11px] font-bold uppercase tracking-wider text-text-secondary"
-        >
-          Display Name
-        </label>
-        <input
-          id="register-displayname"
-          type="text"
-          value={displayName}
-          onChange={(e) => {
-            setDisplayName(e.target.value);
-            if (errorField === 'displayName') setErrorField(null);
-          }}
-          placeholder="e.g. Commander Shepard"
-          maxLength={50}
-          autoComplete="name"
-          disabled={loading}
-          {...getFieldA11yProps({
-            invalid: Boolean(error && errorField === 'displayName'),
-            errorId: REGISTER_ERROR_ID,
-          })}
-          className="w-full h-11 px-4 rounded-xl bg-input border border-border-hairline text-text-primary placeholder:text-text-muted/60 text-sm focus:border-accent focus:bg-input-focus transition-all duration-200 disabled:opacity-50"
-        />
-        <span className="text-[10px] text-text-muted">
-          The name characters will address you by in dialogue.
-        </span>
+      <div className="auth-field-row">
+        <div className="auth-field">
+          <label htmlFor="register-displayname">Display Name <small>(optional)</small></label>
+          <input
+            id="register-displayname"
+            type="text"
+            value={displayName}
+            onChange={(e) => {
+              setDisplayName(e.target.value);
+              if (errorField === 'displayName') setErrorField(null);
+            }}
+            placeholder="Nova"
+            maxLength={50}
+            autoComplete="name"
+            disabled={loading}
+            {...getFieldA11yProps({
+              invalid: Boolean(error && errorField === 'displayName'),
+              errorId: REGISTER_ERROR_ID,
+            })}
+          />
+        </div>
+
+        <div className="auth-field">
+          <label htmlFor="register-username">Username</label>
+          <input
+            id="register-username"
+            type="text"
+            autoCapitalize="none"
+            spellCheck={false}
+            value={username}
+            onChange={(e) => {
+              setUsername(e.target.value);
+              if (errorField === 'username') setErrorField(null);
+            }}
+            placeholder="nova_pilot"
+            required
+            maxLength={USERNAME_MAX_LENGTH}
+            autoComplete="username"
+            disabled={loading}
+            {...getFieldA11yProps({
+              invalid: Boolean(error && errorField === 'username'),
+              errorId: REGISTER_ERROR_ID,
+            })}
+          />
+        </div>
       </div>
 
-      {/* Email Field */}
-      <div className="flex flex-col gap-1">
-        <label
-          htmlFor="register-email"
-          className="text-[11px] font-bold uppercase tracking-wider text-text-secondary"
-        >
-          Email Address
-        </label>
+      <div className="auth-field">
+        <label htmlFor="register-email">Email <small>(optional, for password recovery)</small></label>
         <input
           id="register-email"
           type="email"
@@ -187,70 +201,27 @@ export function RegisterForm({ returnUrl = '/', onSwitchToSignIn }: RegisterForm
             setEmail(e.target.value);
             if (errorField === 'email') setErrorField(null);
           }}
-          placeholder="e.g. pilot@universe.ai"
+          placeholder="you@example.com"
           autoComplete="email"
           disabled={loading}
           {...getFieldA11yProps({
             invalid: Boolean(error && errorField === 'email'),
             errorId: REGISTER_ERROR_ID,
           })}
-          className="w-full h-11 px-4 rounded-xl bg-input border border-border-hairline text-text-primary placeholder:text-text-muted/60 text-sm focus:border-accent focus:bg-input-focus transition-all duration-200 disabled:opacity-50"
         />
-        <span className="text-[10px] text-text-muted">
-          Used for password reset codes and security verification.
-        </span>
       </div>
 
-      {/* Username Field */}
-      <div className="flex flex-col gap-1">
-        <label
-          htmlFor="register-username"
-          className="text-[11px] font-bold uppercase tracking-wider text-text-secondary"
-        >
-          Username
-        </label>
-        <input
-          id="register-username"
-          type="text"
-          value={username}
-          onChange={(e) => {
-            setUsername(e.target.value);
-            if (errorField === 'username') setErrorField(null);
-          }}
-          placeholder="e.g. nova_pilot"
-          required
-          maxLength={USERNAME_MAX_LENGTH}
-          autoComplete="username"
-          disabled={loading}
-          {...getFieldA11yProps({
-            invalid: Boolean(error && errorField === 'username'),
-            errorId: REGISTER_ERROR_ID,
-          })}
-          className="w-full h-11 px-4 rounded-xl bg-input border border-border-hairline text-text-primary placeholder:text-text-muted/60 text-sm focus:border-accent focus:bg-input-focus transition-all duration-200 disabled:opacity-50 font-mono"
-        />
-        <span className="text-[10px] text-text-muted">
-          3-50 characters. Letters, numbers, underscores, dashes, and dots.
-        </span>
-      </div>
-
-      {/* Password Fields Row */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <div className="flex flex-col gap-1">
-          <label
-            htmlFor="register-password"
-            className="text-[11px] font-bold uppercase tracking-wider text-text-secondary"
-          >
-            Password
-          </label>
-          <input
+      <div className="auth-field-row">
+        <div className="auth-field">
+          <label htmlFor="register-password">Password</label>
+          <PasswordInput
             id="register-password"
-            type="password"
             value={password}
             onChange={(e) => {
               setPassword(e.target.value);
               if (errorField === 'password') setErrorField(null);
             }}
-            placeholder="Min 6 chars"
+            placeholder="6+ characters"
             required
             autoComplete="new-password"
             disabled={loading}
@@ -258,26 +229,19 @@ export function RegisterForm({ returnUrl = '/', onSwitchToSignIn }: RegisterForm
               invalid: Boolean(error && errorField === 'password'),
               errorId: REGISTER_ERROR_ID,
             })}
-            className="w-full h-11 px-4 rounded-xl bg-input border border-border-hairline text-text-primary placeholder:text-text-muted/60 text-sm focus:border-accent focus:bg-input-focus transition-all duration-200 disabled:opacity-50"
           />
         </div>
 
-        <div className="flex flex-col gap-1">
-          <label
-            htmlFor="register-confirm-password"
-            className="text-[11px] font-bold uppercase tracking-wider text-text-secondary"
-          >
-            Confirm
-          </label>
-          <input
+        <div className="auth-field">
+          <label htmlFor="register-confirm-password">Confirm password</label>
+          <PasswordInput
             id="register-confirm-password"
-            type="password"
             value={confirmPassword}
             onChange={(e) => {
               setConfirmPassword(e.target.value);
               if (errorField === 'confirmPassword') setErrorField(null);
             }}
-            placeholder="Re-enter password"
+            placeholder="Repeat password"
             required
             autoComplete="new-password"
             disabled={loading}
@@ -285,40 +249,21 @@ export function RegisterForm({ returnUrl = '/', onSwitchToSignIn }: RegisterForm
               invalid: Boolean(error && errorField === 'confirmPassword'),
               errorId: REGISTER_ERROR_ID,
             })}
-            className="w-full h-11 px-4 rounded-xl bg-input border border-border-hairline text-text-primary placeholder:text-text-muted/60 text-sm focus:border-accent focus:bg-input-focus transition-all duration-200 disabled:opacity-50"
           />
         </div>
       </div>
 
-      {/* Submit Button */}
-      <div className="pt-2">
-        <button
-          type="submit"
-          disabled={loading}
-          className="btn-island w-full justify-between disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-        >
-          <span className="font-semibold">
-            {loading ? 'Creating Account...' : 'Create Account'}
-          </span>
-          <span className="btn-island-icon">
-            {loading ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <ArrowRight className="h-4 w-4" />
-            )}
-          </span>
-        </button>
-      </div>
+      <button type="submit" disabled={loading} className="btn-island">
+        <span>{loading ? 'Creating Account...' : 'Create Account'}</span>
+        <span className="btn-island-icon" aria-hidden="true">
+          {loading ? <Loader2 size={16} className="motion-safe:animate-spin" /> : <ArrowRight size={16} />}
+        </span>
+      </button>
 
-      {/* Switcher Footer */}
       {onSwitchToSignIn && (
-        <div className="text-center text-xs text-text-muted pt-1">
+        <div className="auth-form-footer">
           Already have an account?{' '}
-          <button
-            type="button"
-            onClick={onSwitchToSignIn}
-            className="rounded px-1 -mx-1 font-semibold text-accent hover:underline hover:text-accent-hover transition-colors cursor-pointer"
-          >
+          <button type="button" className="auth-link" onClick={onSwitchToSignIn} disabled={loading}>
             Sign in
           </button>
         </div>
