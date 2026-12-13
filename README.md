@@ -19,8 +19,8 @@ A full-stack **Character.AI (`c.ai`)** roleplay and interactive story platform b
 - **Isomorphic Shared Kernel (`shared/`)**:
   - `shared/domain/`: Pure domain contracts and helpers (`character-expressions`, `relationship-contract`, `text-sanitize`, `story-role`, `story-catalog`, `ui-helpers`) shared identically between Node.js services and TypeScript UI components.
   - `shared/client/`: Framework-agnostic client SDK (`UniverseClient`, `ChatSessionModel`, `SessionStore`, `SSEStream`, `GoogleAuth`, `ResponseLabController`).
-- **Strictly Enforced Backend Layers (`backend/`)**:
-  - Verified statically by `scripts/check-architecture.mjs` (`routes` -> `controllers` -> `services`/`ai` -> `repositories` -> `models` -> `core`/`shared`, zero cycles):
+- **Strictly Enforced Backend & Frontend Boundaries (`backend/`, `shared/`, `nextjs-frontend/`)**:
+  - Verified statically by `scripts/check-architecture.mjs` across all 11 backend layers, `app`, `shared/*`, and `nextjs-frontend/` (`routes` -> `controllers` -> `services`/`ai` -> `repositories`/`db` -> `models` -> `core`/`config`/`shared`, `nextjs-frontend/` isolated to `nextjs-frontend/` + `shared/*`, zero cycles), with legacy debt locked down by the shrinking ratchet allowlist in `scripts/architecture-baseline.json`:
   - `backend/core/`: Shared infrastructure primitives (`errors`, structured JSON `logger`, graceful `BackgroundTaskRegistry`, `character-defaults`, `provider-policy`, `r2-client`).
   - `backend/app.js` & slim `server.js`: Side-effect-free `createApp()` factory exposing zero-DB `/healthz`, 5s cached `/api/health`, API routers, and graceful task drain on shutdown.
   - `backend/db/`: `DatabaseConnection`, indexed `schema.sql`, and unified versioned `migration-runner.js` (`backend/db/migrations/`).
