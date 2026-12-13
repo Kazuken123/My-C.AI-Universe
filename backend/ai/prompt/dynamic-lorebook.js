@@ -1,6 +1,9 @@
 const DEFAULT_MAX_ENTRIES = 4;
 const DEFAULT_MAX_CHARS = 2400;
 const LORE_HEADER = '[ACTIVE STORY LOREBOOK & DORMANT CAST CONTEXT]\n';
+const KEYWORD_REGEX_CACHE_MAX = 2048;
+
+const keywordRegexCache = new Map();
 
 const ROLE_TIER_PRIORITY = {
   lead: 8,
@@ -8,6 +11,47 @@ const ROLE_TIER_PRIORITY = {
   supporting: 6,
   minor: 4
 };
+
+/**
+ * Return a cached, stateless Unicode boundary RegExp for a normalized (trimmed, lowercased) keyword.
+ * Uses bounded LRU eviction so user-authored keywords cannot grow memory unboundedly.
+ * @param {string} normalizedKeyword
+ * @returns {RegExp}
+ */
+function getKeywordRegex(normalizedKeyword) {
+  const cached = keywordRegexCache.get(normalizedKeyword);
+  if (cached) {
+    keywordRegexCache.delete(normalizedKeyword);
+    keywordRegexCache.set(normalizedKeyword, cached);
+    return cached;
+  }
+
+  const escaped = normalizedKeyword.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const pattern = new RegExp(`(?:^|[^\\p{L}\\p{M}\\p{N}_])${escaped}(?:$|[^\\p{L}\\p{M}\\p{N}_])`, 'iu');
+
+  if (keywordRegexCache.size >= KEYWORD_REGEX_CACHE_MAX) {
+    const oldestKey = keywordRegexCache.keys().next().value;
+    keywordRegexCache.delete(oldestKey);
+  }
+  keywordRegexCache.set(normalizedKeyword, pattern);
+  return pattern;
+}
+
+/**
+ * Unicode-safe keyword boundary matcher for pre-lowercased text.
+ * Rejects non-matching keywords with a fast substring pre-check before touching the cached RegExp.
+ * @param {string} lowerText - Text that has already been lowercased by the caller.
+ * @param {string} keyword
+ * @returns {boolean}
+ */
+export function matchesNormalizedText(lowerText, keyword) {
+  if (typeof lowerText !== 'string' || !lowerText) return false;
+  if (typeof keyword !== 'string') return false;
+  const normalized = keyword.trim().toLowerCase();
+  if (!normalized) return false;
+  if (!lowerText.includes(normalized)) return false;
+  return getKeywordRegex(normalized).test(lowerText);
+}
 
 /**
  * Unicode-safe keyword boundary matcher.
@@ -19,12 +63,7 @@ const ROLE_TIER_PRIORITY = {
 export function matchesKeyword(text, keyword) {
   if (typeof text !== 'string' || !text) return false;
   if (typeof keyword !== 'string' || !keyword.trim()) return false;
-  const escaped = keyword
-    .trim()
-    .toLowerCase()
-    .replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const pattern = new RegExp(`(?:^|[^\\p{L}\\p{M}\\p{N}_])${escaped}(?:$|[^\\p{L}\\p{M}\\p{N}_])`, 'iu');
-  return pattern.test(text);
+  return matchesNormalizedText(text.toLowerCase(), keyword);
 }
 
 /**
@@ -186,10 +225,10 @@ export class DynamicLorebookResolver {
       if (!keywords || keywords.length === 0) continue;
 
       let keywordScore = 0;
-      if (userText && keywords.some(k => matchesKeyword(userText, k))) keywordScore += 3;
-      if (historyText && keywords.some(k => matchesKeyword(historyText, k))) keywordScore += 1.5;
-      if (stateText && keywords.some(k => matchesKeyword(stateText, k))) keywordScore += 2;
-      if (pinnedText && keywords.some(k => matchesKeyword(pinnedText, k))) keywordScore += 2;
+      if (userText && keywords.some(k => matchesNormalizedText(userText, k))) keywordScore += 3;
+      if (historyText && keywords.some(k => matchesNormalizedText(historyText, k))) keywordScore += 1.5;
+      if (stateText && keywords.some(k => matchesNormalizedText(stateText, k))) keywordScore += 2;
+      if (pinnedText && keywords.some(k => matchesNormalizedText(pinnedText, k))) keywordScore += 2;
 
       if (keywordScore === 0) continue;
 

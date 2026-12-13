@@ -6,6 +6,7 @@ import {
   dynamicLorebookResolver,
   resolveStoryLorebook,
   matchesKeyword,
+  matchesNormalizedText,
   buildDormantCastCandidates
 } from '../backend/ai/prompt/dynamic-lorebook.js';
 import {
@@ -149,6 +150,145 @@ describe('Slice A: DynamicLorebookResolver & Backward-Compatible Lorebook', () =
     assert.ok(kanaLore.includes('[ACTIVE UNIVERSE LOREBOOK'));
     assert.ok(kanaLore.includes('Strawberry Productions'));
     assert.ok(kanaLore.includes('Aqua Hoshino'));
+  });
+
+  it('matchesKeyword and matchesNormalizedText handle Unicode, Vietnamese, CJK, mixed-case, punctuation boundaries, and invalid inputs', () => {
+    // Mixed case & whitespace-padded keywords
+    assert.equal(matchesKeyword('Meet AQUA at the rooftop!', '  aqua  '), true);
+    assert.equal(matchesKeyword('Meet aqua at the rooftop!', 'AQUA'), true);
+    assert.equal(matchesNormalizedText('meet aqua at the rooftop!', 'AQUA'), true);
+
+    // Vietnamese diacritics and word boundaries
+    assert.equal(matchesKeyword('Hẹn gặp ở Công Viên lúc 7 giờ.', 'công viên'), true);
+    assert.equal(matchesKeyword('Đường đến côngviên rất xa.', 'công viên'), false);
+    assert.equal(matchesKeyword('Ánh sáng rực rỡ trên sân khấu!', 'ánh sáng'), true);
+
+    // CJK boundaries (delimited by start/end/punctuation/spaces vs adjacent CJK letters)
+    assert.equal(matchesKeyword('「アクア」と話した。', 'アクア'), true);
+    assert.equal(matchesKeyword('アクア、行こう！', 'アクア'), true);
+    assert.equal(matchesKeyword('今日はアクアと話す', 'アクア'), false);
+    assert.equal(matchesKeyword('去「东京塔」看夜景', '东京塔'), true);
+    assert.equal(matchesKeyword('去东京塔看夜景', '东京塔'), false);
+
+    // Punctuation & regex metacharacters
+    assert.equal(matchesKeyword('We visited St. Mary (North) today.', 'st. mary'), true);
+    assert.equal(matchesKeyword('Rating is [S+] tier!', '[s+]'), true);
+    assert.equal(matchesKeyword('Check out c++ guide.', 'c++'), true);
+    assert.equal(matchesKeyword('Variable aqua_1 should not match.', 'aqua'), false);
+
+    // Non-string & blank guards
+    assert.equal(matchesKeyword(null, 'aqua'), false);
+    assert.equal(matchesKeyword('', 'aqua'), false);
+    assert.equal(matchesKeyword('aqua', null), false);
+    assert.equal(matchesKeyword('aqua', '   '), false);
+    assert.equal(matchesNormalizedText(null, 'aqua'), false);
+    assert.equal(matchesNormalizedText('aqua', '   '), false);
+  });
+
+  it('avoids RegExp compilation on substring pre-check miss and caches across repeated turns with zero recompilations', () => {
+    const OriginalRegExp = globalThis.RegExp;
+    let compileCount = 0;
+
+    function CountingRegExp(pattern, flags) {
+      compileCount += 1;
+      return new OriginalRegExp(pattern, flags);
+    }
+    CountingRegExp.prototype = OriginalRegExp.prototype;
+    Object.setPrototypeOf(CountingRegExp, OriginalRegExp);
+
+    globalThis.RegExp = CountingRegExp;
+    try {
+      // Substring pre-check should reject without compiling any RegExp
+      assert.equal(matchesKeyword('completely unrelated dialogue text', '__never_seen_keyword_xyz__'), false);
+      assert.equal(compileCount, 0, 'Non-matching keyword must be rejected before RegExp compilation');
+
+      const entries = [
+        { id: 'e_cache_1', title: 'Secret Base', category: 'location', keywords: ['__cache_turn_kw_1__', '__cache_turn_miss_1__'], content: 'Hidden hideout.', priority: 7 },
+        { id: 'e_cache_2', title: 'Guild Hall', category: 'location', keywords: ['__cache_turn_kw_2__', '__cache_turn_miss_2__'], content: 'Main hall.', priority: 6 }
+      ];
+      const cast = [
+        { id: 'c_cache_npc', name: '__CacheNpc__', roleTier: 'supporting', keywords: ['__cache_npc_kw__'], motivation: 'Help' }
+      ];
+
+      // Turn 1: warms cache only for keywords that pass substring pre-check
+      const turn1 = dynamicLorebookResolver.resolve({
+        entries,
+        cast,
+        userMsg: 'Heading to __cache_turn_kw_1__ with __cache_npc_kw__.',
+        recentHistory: [{ role: 'user', content: 'Remember __cache_turn_kw_2__.' }],
+        storyState: { location: '__cache_turn_kw_1__', presentCastIds: [] }
+      });
+      assert.equal(turn1.lorebookIds.includes('e_cache_1'), true);
+      assert.equal(turn1.dormantCastIds.includes('c_cache_npc'), true);
+      assert.equal(compileCount, 3, 'Only the 3 matching keywords should compile on turn 1');
+
+      // Turn 1 for static character lorebook
+      const staticTurn1 = resolveLorebookEntries('Kana Arima', 'B-Komachi rehearsal with Aqua');
+      assert.ok(staticTurn1.includes('Strawberry Productions'));
+
+      // Reset counter and run repeated turns — must have 0 new RegExp compilations
+      compileCount = 0;
+      for (let i = 0; i < 5; i++) {
+        const repeatStory = dynamicLorebookResolver.resolve({
+          entries,
+          cast,
+          userMsg: 'Heading to __cache_turn_kw_1__ with __cache_npc_kw__.',
+          recentHistory: [{ role: 'user', content: 'Remember __cache_turn_kw_2__.' }],
+          storyState: { location: '__cache_turn_kw_1__', presentCastIds: [] }
+        });
+        assert.equal(repeatStory.lorebookIds.includes('e_cache_1'), true);
+
+        const repeatStatic = resolveLorebookEntries('Kana Arima', 'B-Komachi rehearsal with Aqua');
+        assert.ok(repeatStatic.includes('Strawberry Productions'));
+      }
+      assert.equal(compileCount, 0, 'Repeated Story Mode and direct chat turns must perform zero RegExp compilations');
+    } finally {
+      globalThis.RegExp = OriginalRegExp;
+    }
+  });
+
+  it('evicts least-recently-used keyword regexes when cache exceeds 2,048 entries', () => {
+    const OriginalRegExp = globalThis.RegExp;
+    let compileCount = 0;
+
+    function CountingRegExp(pattern, flags) {
+      compileCount += 1;
+      return new OriginalRegExp(pattern, flags);
+    }
+    CountingRegExp.prototype = OriginalRegExp.prototype;
+    Object.setPrototypeOf(CountingRegExp, OriginalRegExp);
+
+    globalThis.RegExp = CountingRegExp;
+    try {
+      const CACHE_LIMIT = 2048;
+
+      // Fill cache to exact capacity with unique keys so kw_0 is oldest, kw_1 is second-oldest
+      for (let i = 0; i < CACHE_LIMIT; i++) {
+        const kw = `__lru_kw_${i}__`;
+        assert.equal(matchesNormalizedText(kw, kw), true);
+      }
+      assert.equal(compileCount, CACHE_LIMIT);
+
+      // Touch kw_0 to promote it to most-recently-used (now kw_1 is oldest)
+      compileCount = 0;
+      assert.equal(matchesNormalizedText('__lru_kw_0__', '__lru_kw_0__'), true);
+      assert.equal(compileCount, 0, 'Recently inserted kw_0 must be a cache hit');
+
+      // Insert 1 more unique keyword to trigger eviction of oldest entry (kw_1)
+      assert.equal(matchesNormalizedText('__lru_kw_overflow__', '__lru_kw_overflow__'), true);
+      assert.equal(compileCount, 1);
+
+      // kw_0 must still be cached (proving LRU promotion, not FIFO)
+      compileCount = 0;
+      assert.equal(matchesNormalizedText('__lru_kw_0__', '__lru_kw_0__'), true);
+      assert.equal(compileCount, 0, 'Promoted kw_0 must remain cached after overflow');
+
+      // kw_1 must have been evicted and require recompilation
+      assert.equal(matchesNormalizedText('__lru_kw_1__', '__lru_kw_1__'), true);
+      assert.equal(compileCount, 1, 'Least-recently-used kw_1 must be evicted when cache exceeds 2,048');
+    } finally {
+      globalThis.RegExp = OriginalRegExp;
+    }
   });
 });
 
