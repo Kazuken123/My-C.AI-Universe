@@ -13,6 +13,7 @@ export const metadata: Metadata = {
     title: 'Interactive Story Worlds',
     description: STORIES_DESCRIPTION,
     path: '/stories',
+    noIndex: true,
   }),
   title: 'Interactive Story Worlds',
   alternates: {

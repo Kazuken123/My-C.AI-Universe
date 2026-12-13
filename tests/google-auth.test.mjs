@@ -1,5 +1,6 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { createClient } from '@libsql/client';
@@ -22,6 +23,7 @@ const { applyMemoryPrivacyMigration } = await import('../backend/db/migrations/2
 const { applyTurnStateMigration } = await import('../backend/db/migrations/20261028-turn-state.js');
 const { applyStoryModeMigration } = await import('../backend/db/migrations/20261127-story-mode.js');
 const {
+  DEFAULT_GOOGLE_CLIENT_ID,
   formatGoogleAuthError,
   resolveGoogleClientId,
   createGoogleOAuthSession
@@ -307,4 +309,66 @@ test('4. Shared google-auth helper & Express / Next.js /auth pages wire OAuth er
 
   const nextAuthCtxSrc = readFileSync(path.resolve('nextjs-frontend/context/auth-context.tsx'), 'utf8');
   assert.match(nextAuthCtxSrc, /socialAuth:\s*\(payload:\s*SocialAuthPayload\)/);
+});
+
+test('5. Backend config aligns with shared DEFAULT_GOOGLE_CLIENT_ID when env is unset/blank in production, supports explicit disable, and stays empty in test mode', () => {
+  const probeBackendGoogleClientId = (envOverrides) => {
+    const childEnv = {
+      PATH: process.env.PATH,
+      SYSTEMROOT: process.env.SYSTEMROOT,
+      DOTENV_CONFIG_PATH: process.env.DOTENV_CONFIG_PATH,
+      DOTENV_CONFIG_QUIET: 'true',
+      JWT_SECRET: 'probe-jwt-secret-for-google-client-id-test',
+      ...envOverrides
+    };
+    const stdout = execFileSync(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        'import { config } from "./backend/config/index.js"; process.stdout.write(JSON.stringify(config.GOOGLE_CLIENT_ID));'
+      ],
+      { cwd: path.resolve('.'), env: childEnv, encoding: 'utf8' }
+    );
+    return JSON.parse(stdout);
+  };
+
+  // Production with GOOGLE_CLIENT_ID completely unset (e.g. Render deploy without explicit env var)
+  assert.equal(
+    probeBackendGoogleClientId({ NODE_ENV: 'production' }),
+    DEFAULT_GOOGLE_CLIENT_ID,
+    'Production without GOOGLE_CLIENT_ID env var must align with frontend DEFAULT_GOOGLE_CLIENT_ID'
+  );
+
+  // Production with blank GOOGLE_CLIENT_ID="" (e.g. pasted from .env.example)
+  assert.equal(
+    probeBackendGoogleClientId({ NODE_ENV: 'production', GOOGLE_CLIENT_ID: '   ' }),
+    DEFAULT_GOOGLE_CLIENT_ID,
+    'Production with blank GOOGLE_CLIENT_ID env var must align with frontend DEFAULT_GOOGLE_CLIENT_ID'
+  );
+
+  // Production with explicit custom GOOGLE_CLIENT_ID override
+  assert.equal(
+    probeBackendGoogleClientId({
+      NODE_ENV: 'production',
+      GOOGLE_CLIENT_ID: '  custom-prod-client.apps.googleusercontent.com  '
+    }),
+    'custom-prod-client.apps.googleusercontent.com'
+  );
+
+  // Explicit opt-out disables Google OAuth (so backend fails closed with 503)
+  for (const sentinel of ['disabled', 'OFF', 'false', 'none']) {
+    assert.equal(
+      probeBackendGoogleClientId({ NODE_ENV: 'production', GOOGLE_CLIENT_ID: sentinel }),
+      '',
+      `GOOGLE_CLIENT_ID=${sentinel} must disable Google OAuth`
+    );
+  }
+
+  // Test environment with blank GOOGLE_CLIENT_ID stays empty for hermetic test isolation
+  assert.equal(
+    probeBackendGoogleClientId({ NODE_ENV: 'test', GOOGLE_CLIENT_ID: '' }),
+    '',
+    'NODE_ENV=test with empty GOOGLE_CLIENT_ID must remain empty'
+  );
 });

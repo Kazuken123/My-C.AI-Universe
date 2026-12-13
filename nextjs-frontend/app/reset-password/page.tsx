@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { Suspense } from 'react';
 import type { Metadata } from 'next';
-import ResetPasswordClientPage from './client-entry';
+import { AuthStage } from '@/components/auth/auth-stage';
+import { ResetPasswordFlow } from '@/components/auth/reset-password-flow';
 
 export const metadata: Metadata = {
   title: 'Reset Password',
@@ -8,5 +9,11 @@ export const metadata: Metadata = {
 };
 
 export default function ResetPasswordPage() {
-  return <ResetPasswordClientPage />;
+  return (
+    <AuthStage reset>
+      <Suspense fallback={<div className="auth-session-check" role="status">Loading recovery…</div>}>
+        <ResetPasswordFlow />
+      </Suspense>
+    </AuthStage>
+  );
 }
