@@ -1,12 +1,12 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
-import Link from 'next/link';
+import { AuthStage } from '@/components/auth/auth-stage';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { AlertCircle, ArrowLeft, ArrowRight, CheckCircle2, Loader2 } from 'lucide-react';
+import { AlertCircle, ArrowRight, CheckCircle2, Loader2 } from 'lucide-react';
 import { useAuth } from '@/context/auth-context';
 import { api } from '@/lib/api';
-import { DoubleBezel } from '@/components/ui/double-bezel';
+import { useCosmosTransition } from '@/components/layout/cosmos-backdrop';
 import { AvatarUploader } from '@/components/profile/avatar-uploader';
 import { sanitizeReturnUrl } from '../../../shared/domain/ui-helpers.js';
 import { USERNAME_MAX_LENGTH, validateUsername } from '../../../shared/domain/username.js';
@@ -14,6 +14,7 @@ import type { UserPersona } from '@/types/persona';
 
 export function ProfileSetupView() {
   const router = useRouter();
+  const { beginAuthExitTransition } = useCosmosTransition();
   const searchParams = useSearchParams();
   const { user, loading, refreshUser } = useAuth();
 
@@ -124,9 +125,7 @@ export function ProfileSetupView() {
       await refreshUser();
       setSuccessMsg('Profile and persona saved! Redirecting…');
       const returnTarget = sanitizeReturnUrl(searchParams.get('return'));
-      setTimeout(() => {
-        router.push(returnTarget);
-      }, 300);
+      beginAuthExitTransition(returnTarget);
     } catch (err: unknown) {
       setErrorMsg(err instanceof Error ? err.message : 'Failed to save profile and persona.');
       setSaving(false);
@@ -143,51 +142,37 @@ export function ProfileSetupView() {
   }
 
   return (
-    <div className="auth-page-wrapper">
-      <div className="auth-page-container">
-        <div className="auth-top-nav">
-          <Link href="/" className="auth-back-link">
-            <ArrowLeft className="h-4 w-4" />
-            <span>Workspace</span>
-          </Link>
-          <Link href="/" className="auth-brand-badge">
-            <span className="brand-mark" aria-hidden="true">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/favicon.svg" alt="C.AI Universe" className="brand-mark-img" width={22} height={22} />
-            </span>
-            <span className="brand-title">C.AI Universe</span>
-          </Link>
-        </div>
+    <AuthStage>
+      <div className="auth-setup">
+        <header className="auth-card-header">
+          <h1 className="auth-card-title">Configure Profile &amp; Persona</h1>
+          <p className="auth-card-sub">
+            Set up your display name, username handle, and active roleplay persona so AI characters recognize you.
+          </p>
+        </header>
 
-        <DoubleBezel className="auth-card-shell" coreClassName="auth-card-core p-6 sm:p-8 space-y-5">
-          <header className="auth-card-header">
-            <h1 className="auth-card-title">Configure Profile &amp; Persona</h1>
-            <p className="auth-card-sub">
-              Set up your display name, username handle, and active roleplay persona so AI characters recognize you.
-            </p>
-          </header>
+        {errorMsg && (
+          <div className="auth-alert error flex items-center gap-2" role="alert">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>{errorMsg}</span>
+          </div>
+        )}
 
-          {errorMsg && (
-            <div className="auth-alert error flex items-center gap-2" role="alert">
-              <AlertCircle className="h-4 w-4 shrink-0" />
-              <span>{errorMsg}</span>
-            </div>
-          )}
+        {successMsg && (
+          <div className="auth-alert success flex items-center gap-2" role="status">
+            <CheckCircle2 className="h-4 w-4 shrink-0" />
+            <span>{successMsg}</span>
+          </div>
+        )}
 
-          {successMsg && (
-            <div className="auth-alert success flex items-center gap-2" role="status">
-              <CheckCircle2 className="h-4 w-4 shrink-0" />
-              <span>{successMsg}</span>
-            </div>
-          )}
+        <form onSubmit={handleSubmit} className="auth-form">
+          <div className="text-xs font-mono font-bold uppercase tracking-wider text-white border-b border-border-hairline pb-1.5">
+            Account Identity
+          </div>
 
-          <form onSubmit={handleSubmit} className="auth-form space-y-4">
-            <div className="text-xs font-mono font-bold uppercase tracking-wider text-accent border-b border-border-hairline pb-1.5">
-              Account Identity
-            </div>
+          <AvatarUploader currentAvatar={avatar} onAvatarChange={setAvatar} disabled={saving} />
 
-            <AvatarUploader currentAvatar={avatar} onAvatarChange={setAvatar} disabled={saving} />
-
+          <div className="auth-field-row">
             <div className="form-group">
               <label className="form-label" htmlFor="setupDisplayName">
                 Display Name
@@ -219,78 +204,78 @@ export function ProfileSetupView() {
                 placeholder="lowercase_handle"
               />
             </div>
+          </div>
 
-            <div className="text-xs font-mono font-bold uppercase tracking-wider text-accent border-b border-border-hairline pb-1.5 pt-2">
-              Active Roleplay Persona
-            </div>
+          <div className="text-xs font-mono font-bold uppercase tracking-wider text-white border-b border-border-hairline pb-1.5 pt-2">
+            Active Roleplay Persona
+          </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="form-group sm:col-span-2">
-                <label className="form-label" htmlFor="setupPersonaName">
-                  Persona Name
-                </label>
-                <input
-                  id="setupPersonaName"
-                  className="form-input"
-                  type="text"
-                  maxLength={50}
-                  required
-                  value={personaName}
-                  onChange={(e) => setPersonaName(e.target.value)}
-                  placeholder="How characters address you"
-                />
-              </div>
-              <div className="form-group">
-                <label className="form-label" htmlFor="setupPersonaAvatar">
-                  Monogram / Emoji
-                </label>
-                <input
-                  id="setupPersonaAvatar"
-                  className="form-input text-center"
-                  type="text"
-                  maxLength={4}
-                  value={personaAvatar}
-                  onChange={(e) => setPersonaAvatar(e.target.value)}
-                  placeholder="AD"
-                />
-              </div>
-            </div>
-
-            <div className="form-group">
-              <label className="form-label" htmlFor="setupPersonaDesc">
-                Persona Background &amp; Traits
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="form-group sm:col-span-2">
+              <label className="form-label" htmlFor="setupPersonaName">
+                Persona Name
               </label>
-              <textarea
-                id="setupPersonaDesc"
-                className="form-input min-h-[88px] resize-y"
-                maxLength={1000}
-                value={personaDescription}
-                onChange={(e) => setPersonaDescription(e.target.value)}
-                placeholder="Describe who you are in scenes and how characters know you."
+              <input
+                id="setupPersonaName"
+                className="form-input"
+                type="text"
+                maxLength={50}
+                required
+                value={personaName}
+                onChange={(e) => setPersonaName(e.target.value)}
+                placeholder="How characters address you"
               />
             </div>
+            <div className="form-group">
+              <label className="form-label" htmlFor="setupPersonaAvatar">
+                Monogram / Emoji
+              </label>
+              <input
+                id="setupPersonaAvatar"
+                className="form-input text-center"
+                type="text"
+                maxLength={4}
+                value={personaAvatar}
+                onChange={(e) => setPersonaAvatar(e.target.value)}
+                placeholder="AD"
+              />
+            </div>
+          </div>
 
-            <button
-              id="btnSaveSetup"
-              type="submit"
-              disabled={saving}
-              className="btn-auth-submit w-full inline-flex items-center justify-center gap-2"
-            >
-              {saving ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  <span>Saving setup…</span>
-                </>
-              ) : (
-                <>
-                  <span>Save &amp; Continue</span>
-                  <ArrowRight className="h-4 w-4" />
-                </>
-              )}
-            </button>
-          </form>
-        </DoubleBezel>
+          <div className="form-group">
+            <label className="form-label" htmlFor="setupPersonaDesc">
+              Persona Background &amp; Traits
+            </label>
+            <textarea
+              id="setupPersonaDesc"
+              className="form-input min-h-[88px] resize-y"
+              maxLength={1000}
+              value={personaDescription}
+              onChange={(e) => setPersonaDescription(e.target.value)}
+              placeholder="Describe who you are in scenes and how characters know you."
+            />
+          </div>
+
+          <button
+            id="btnSaveSetup"
+            type="submit"
+            disabled={saving}
+            className="btn-island"
+          >
+            {saving ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" />
+                <span>Saving setup…</span>
+              </>
+            ) : (
+              <>
+                <span>Save &amp; Continue</span>
+                <span className="btn-island-icon"><ArrowRight size={16} /></span>
+              </>
+            )}
+          </button>
+        </form>
       </div>
-    </div>
+    </AuthStage>
   );
 }
