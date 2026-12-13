@@ -68,7 +68,7 @@ describe('ModalGemmaPort', () => {
     delete process.env.MODAL_API_KEY;
     delete process.env.MODAL_MODEL;
     assert.match(port.endpointUrl, /modal\.run$/);
-    assert.equal(port.apiKey, 'universe-secret-key-2026');
+    assert.equal(port.apiKey, '');
     assert.equal(port.modelName, 'gemma-4-thinking');
   });
 
@@ -133,6 +133,7 @@ describe('ModalGemmaPort', () => {
   });
 
   it('generateChatStream parses SSE chunks, ignores comments/malformed JSON, and flushes trailing EOF line and UTF-8 bytes', async () => {
+    process.env.MODAL_API_KEY = 'modal-key';
     const port = new ModalGemmaPort();
     const enc = new TextEncoder();
 
@@ -169,6 +170,7 @@ describe('ModalGemmaPort', () => {
   });
 
   it('generateChatStream maps pre-aborted signal (499), HTTP errors, missing body (503), and wrapper methods delegate', async () => {
+    process.env.MODAL_API_KEY = 'modal-key';
     const port = new ModalGemmaPort();
 
     const ac = new AbortController();
