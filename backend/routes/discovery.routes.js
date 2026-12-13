@@ -7,8 +7,7 @@ const DISCOVERY_CACHE_CONTROL = 'public, max-age=3600';
 const DISCOVERY_PATHS = ['/robots.txt', '/sitemap.xml', '/llms.txt', '/llms-full.txt'];
 
 const ALLOWED_PUBLIC_API_ROBOTS_PATHS = [
-  '/api/characters',
-  '/api/stories'
+  '/api/characters'
 ];
 
 const DISALLOWED_ROBOTS_PATHS = [
@@ -29,11 +28,6 @@ const PUBLIC_INDEXABLE_ROUTES = [
     path: '/',
     title: 'Discover',
     description: 'Home directory for exploring featured AI characters, interactive stories, and community creations.'
-  },
-  {
-    path: '/stories',
-    title: 'Stories Directory',
-    description: 'Explore multi-character interactive story worlds, story arcs, and curated narrative lobbies.'
   }
 ];
 

@@ -4,7 +4,6 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { DynamicIsland } from './dynamic-island';
-import { MotionToggleButton } from './motion-toggle-button';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/context/auth-context';
 import { api } from '@/lib/api';
@@ -486,7 +485,6 @@ export function Sidebar({
             <i className="ph-light ph-gear" aria-hidden="true" />
             <span>Settings</span>
           </button>
-          <MotionToggleButton variant="sidebar" />
         </div>
       </div>
     </aside>

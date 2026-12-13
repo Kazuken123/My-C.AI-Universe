@@ -1,5 +1,69 @@
 # 📈 Project Progress & Architecture Log — My C.AI Universe
 
+## 2026-12-13 - Space Atlas Auth Redesign & Continuous WebGL Cosmos Transition
+
+- **Continuous WebGL Cosmos Handoff (`/auth` ↔ `/`)**:
+  - Extended `nextjs-frontend/lib/scene/universe-scene.js` (and `universe-scene.d.ts`) backward-compatibly with `seedUniverseScene()`, `setPose({ center, radiusScale, immediate })`, `getSnapshot()`, optional `followSnapshot` live-clock synchronization, and `--spiral-delay` scrubbing so the WebGL Gargantua black hole, 3D starfield, and Whirlpool spiral galaxy maintain exact phase continuity across route transitions while preserving all default composition and GPU-lifecycle invariants.
+  - Added `nextjs-frontend/lib/cosmos-transition.ts` and persistent `<CosmosBackdrop />` (`nextjs-frontend/components/layout/cosmos-backdrop.tsx`) wrapped around `ShellLayout` (`nextjs-frontend/components/layout/shell-layout.tsx`) so the live WebGL sky never unmounts or flashes during navigation between `/auth*` and `/`.
+  - Wired `OrbitHero` (`nextjs-frontend/components/characters/orbit-hero.tsx`) to consume the live handoff snapshot (`data-universe-warm="true"` for instant zero-fade first frame), follow the outgoing animation clock during the 280 ms bounds alignment and 260 ms cross-dissolve, and record a reverse snapshot on unmount when returning to `/auth`.
+  - Aligned reduced-motion handling across `cosmos-backdrop.tsx`, `atlas-scene.css`, and `auth.css` to honor the explicit display Play/Pause orb (`isPaused` / `:root:not([data-orbit-motion="running"])`) alongside OS `prefers-reduced-motion: reduce`, with fail-safe timeout safeguards (`1100ms` dashboard / `280ms` non-dashboard).
+- **Space Atlas Account Screens (`/auth`, `/reset-password`, `/profile-setup`)**:
+  - Added shared `<AuthStage />` (`nextjs-frontend/components/auth/auth-stage.tsx`) and accessible `<PasswordInput />` (`nextjs-frontend/components/auth/password-input.tsx`) with `Eye`/`EyeOff` visibility toggles (`aria-controls`, `aria-pressed`).
+  - Redesigned `nextjs-frontend/app/auth/page.tsx`, `nextjs-frontend/app/reset-password/page.tsx`, `nextjs-frontend/components/auth/login-form.tsx`, `nextjs-frontend/components/auth/register-form.tsx`, `nextjs-frontend/components/auth/reset-password-flow.tsx`, `nextjs-frontend/components/profile/profile-setup-view.tsx`, and `nextjs-frontend/styles/auth.css` to match the smoked-obsidian glass, monochrome `/favicon.svg` brand mark, Newsreader/Manrope editorial typography, sliding pill switcher, compact registration layout (`fits 1440×900`), ivory starter-avatar selection rings, and zero-purple visual system of Discover, while keeping submit state calm during the 240 ms exit dissolve and anchoring `.display-motion-toggle--auth` cleanly in the mobile bottom gutter (`nextjs-frontend/styles/atlas.css`) to prevent overlap with password controls at `390×844`.
+- **Verification**:
+  - Added regression coverage in `nextjs-frontend/tests/unit/cosmos-transition.test.mjs` and expanded `tests/universe-scene.test.js`.
+  - Visually verified live in Chromium on an isolated local SQLite preview (`1440×900` Sign In, Create Account, Reset Password, Enter-key registration transition frames, Signed In -> `Enter Studio` transition, Windows `prefers-reduced-motion: reduce` + Play override, and `390×844` mobile Sign In/Create Account).
+  - Verified `npm run lint` (`0` errors), `npm run check` (`315/315` JS files, `320` modules / `890` edges, `0` failed), `npm test` (`115/115` root test files passed), and `nextjs-frontend` (`80/80` unit tests, `next lint` `0` warnings/errors, `tsc --noEmit` `0` errors, `build:app` `22/22` static pages).
+
+## 2026-12-13 - Google OAuth Client/Server Split-Brain Fix (`503 Social authentication failed` on Render)
+
+- **Root Cause Diagnosis (`https://my-c-ai-universe.onrender.com/auth`)**:
+  - Live HTTP and browser diagnostics confirmed `GET /api/auth/config` returned `{"googleClientId":""}` on Render while `shared/client/google-auth.js` fell back to `DEFAULT_GOOGLE_CLIENT_ID` (`254873060516-vtieqsbihjcle1lqgpqfp3u5lpgocf7g.apps.googleusercontent.com`), causing the browser to obtain a valid Google OAuth token and `POST /api/auth/social`.
+  - After PR `#29` (`5fb546e7`, merged in `f08c3468`) tightened `backend/services/auth/oauth.helper.js` to fail closed with `ServiceUnavailableError (503)` when `config.GOOGLE_CLIENT_ID` is empty, deployments without an explicit `GOOGLE_CLIENT_ID` host env var rejected every Google sign-in attempt with `503 {"error":{"message":"Social authentication failed","code":503}}`.
+- **Fixes Implemented (`shared/domain/oauth-config.{js,d.ts}`, `shared/domain/index.{js,d.ts}`, `shared/client/google-auth.js`, `backend/config/index.js`, `.env.example`, `tests/google-auth.test.mjs`)**:
+  - Promoted `DEFAULT_GOOGLE_CLIENT_ID` and `resolveBackendGoogleClientId(env)` into `shared/domain/oauth-config.js` as a single source of truth shared by `backend/config` and `shared/client` (respecting `check-architecture.mjs` layer rules).
+  - Aligned `config.GOOGLE_CLIENT_ID` in `backend/config/index.js` to use `resolveBackendGoogleClientId(process.env)`: honors explicit `GOOGLE_CLIENT_ID` overrides, supports explicit fail-closed opt-out (`disabled` | `off` | `false` | `none`), keeps `NODE_ENV=test` blank for hermetic test isolation (`oauth-audience-enforcement.test.mjs`), and falls back to `DEFAULT_GOOGLE_CLIENT_ID` in production/development so strict server-side `aud`/`azp` audience pinning stays active without client/server split-brain.
+  - Resolved leftover merge conflict markers in `.env.example` and documented `GOOGLE_CLIENT_ID` fallback/opt-out behavior.
+- **Verification**:
+  - Added Red -> Green regression test #5 in `tests/google-auth.test.mjs` (`5/5` passed) alongside `oauth-audience-enforcement.test.mjs` (`4/4`), `google-auth-client.unit.test.mjs` (`10/10`), and `auth-modularization.test.mjs` (`6/6`).
+  - Verified `npm run check` (`314` JS files, `315` modules / `877` edges, `0` new violations), `npm run lint` (`0` errors), full root `npm test` (`115/115` after removing local `nextjs-frontend/out/`), and `nextjs-frontend` unit tests (`76/76`), `tsc --noEmit` (`0` errors), `next lint` (`0` warnings/errors), and `build:app` (`22/22` static pages).
+
+## 2026-12-13 - Display-Mounted Icon-Only Ambient Motion Control
+
+- **Root Cause & UX Improvement**:
+  - Live inspection of `https://my-c-ai-universe.onrender.com/` confirmed that on environments reporting `prefers-reduced-motion: reduce`, PR `#75`'s `motion-preference.js` paused the hero black hole and starfield (`data-orbit-motion="paused"`, `data-scene-active="false"`), while the toggle was tucked inside the sidebar footer and mobile top bar with wordy labels and indigo/purple styling.
+  - Removed `<MotionToggleButton />` from the sidebar footer (`nextjs-frontend/components/layout/sidebar.tsx`, restoring full-width `Settings`) and mobile header (`nextjs-frontend/components/layout/shell-layout.tsx`).
+  - Redesigned `nextjs-frontend/components/layout/motion-toggle-button.tsx`, `nextjs-frontend/styles/atlas.css`, and `nextjs-frontend/styles/orbit.css` into a modern, zero-word, icon-only circular smoked-obsidian glass orb (`.display-motion-toggle`) mounted inside the display viewport (`<main>` for non-chat routes and standalone `/auth*` displays) with crisp custom SVG Play/Pause glyphs, subtle concentric hairline ring, gentle luminous border cue when paused, tactile hover/press states, dual-ring focus tokens, and zero purple styling.
+- **Verification**:
+  - Added regression test in `tests/dashboard-story-and-taskbar-ui.test.mjs`; visually verified live at `1440×900` (paused & running toggle states + `/auth`) and `862×722` (tablet/mobile layout with bottom dock clearance) via an isolated local SQLite preview.
+  - Verified `npm run check`, `npm run lint`, full root `npm test` (`115/115`), and `nextjs-frontend` unit tests (`76/76`), `next lint`, `tsc --noEmit`, and `build:app` (`22/22` static pages).
+
+## 2026-12-13 - Homepage-Only Search Indexing (Hide `/stories` from Google Search)
+
+- **Decision & Scope**:
+  - Per user direction to keep `/stories` hidden and surface only the main page (`https://my-c-ai-universe.onrender.com/`) in Google Search.
+- **Changes Implemented (`backend/routes/discovery.routes.js`, `nextjs-frontend/app/stories/page.tsx`, `tests/static-export-serving.test.mjs`, `nextjs-frontend/tests/unit/seo.test.mjs`)**:
+  - Set `noIndex: true` in `nextjs-frontend/app/stories/page.tsx` (`<meta name="robots" content="noindex, nofollow" />`) while keeping `/stories` crawlable in `robots.txt` so Googlebot reads the `noindex` directive and keeps `/stories` out of search results.
+  - Restricted `PUBLIC_INDEXABLE_ROUTES` in `backend/routes/discovery.routes.js` to `/` only (so `/sitemap.xml`, `/llms.txt`, and `/llms-full.txt` advertise only the homepage) and restricted `ALLOWED_PUBLIC_API_ROBOTS_PATHS` to `['/api/characters']` so Googlebot renders the homepage's live character catalog while `/api/stories` stays under `Disallow: /api/`.
+- **Verification**:
+  - Updated `tests/static-export-serving.test.mjs` (`6/6`) and `nextjs-frontend/tests/unit/seo.test.mjs` (`7/7`).
+  - Verified `npm run lint` (`0` errors), `node scripts/check-architecture.mjs` (`313` modules, `874` edges), `nextjs-frontend` `typecheck` (`0` errors) and unit tests (`76/76`), and full root `npm test` (`115/115` test files passed, `0` failed).
+
+## 2026-12-13 - Post-Merge Security Audit & Vulnerability Remediation (54-PR Delta `be23a1ee..1bee99ae`)
+
+- **Audit Scope & Methodology**:
+  - Conducted an evidence-based security audit across all 192 files modified in the 54-PR integration (`be23a1ee..1bee99ae`): auth/RBAC/IDOR seams, Express static/security guards, SSRF/AI providers/webhooks, DB/migrations, Python sidecar, Next.js frontend XSS/open-redirect surfaces, and GitHub Actions workflows.
+- **Confirmed & Remediated Vulnerabilities (Red -> Green TDD)**:
+  - **S01 (High) — Server-Side Prototype Pollution in Story Mode World Ledger (`backend/services/story-director.service.js`, PR `#89`)**:
+    - *Root Cause*: `normalizeFactionKey` allowed `__proto__`, `constructor`, and `prototype`, and `applyWorldLedgerUpdates` resolved `worldLedger.factions[fkey] || { ... }` on a plain object, allowing `/meanwhile __proto__` or crafted `[[STORY_STATE:{"offscreenDeltas":...}]]` payloads to mutate `Object.prototype` / `Object` process-wide.
+    - *Fix*: Added `FORBIDDEN_LEDGER_KEYS` + `isSafeLedgerKey()`, filtered unsafe keys in `normalizeFactionKey`, `pruneFactions`, `initWorldLedger`, `ensureWorldLedger`, `applyWorldLedgerUpdates`, `/meanwhile` fallback, `runTier1Pacing`, and `applyStoryTurnState`, and switched dynamic dictionary lookups to `Object.hasOwn(...)` + `isPlainObject(...)`. Added regression coverage in `tests/story-world-ledger.test.mjs`.
+  - **S02 (Low) — Admin Web Gatekeeper & `_shell` Guard Bypass for Next.js `.txt` RSC Payloads (`backend/app.js`, PR `#68`)**:
+    - *Root Cause*: `PROTECTED_ADMIN_WEB_PATH_RE` omitted `.txt` sibling Flight payloads (`/admin.txt`, `/response-lab.txt`) emitted by Next.js `output: 'export'`, and `#isInternalShellPath` omitted `_shell.txt` and trailing-dot path variants.
+    - *Fix*: Extended `PROTECTED_ADMIN_WEB_PATH_RE` to cover `.txt`, returned `403` JSON for unauthenticated `.txt` admin assets in `requireAdminWebAccess`, and normalized trailing dots/whitespace plus `_shell.txt` in `#isInternalShellPath`. Added regression coverage in `tests/static-export-serving.test.mjs`.
+- **Verification & Ledger Sync**:
+  - Updated `docs/audit-history.md` with **S01**, **S02**, and 10 verified-clean / dismissed hypotheses.
+  - Verified `npm run check` (`313/313` JS files, `313` modules / `874` edges, `0` new violations), `npm run lint` (`0` errors), `npm test` (`115/115` root test files passed), and `nextjs-frontend` (`76/76` unit tests, `next lint` `0` warnings/errors, `tsc --noEmit` `0` errors).
+
 ## 2026-12-13 - 76-PR Audit & Selective Integration (#11–#101) onto origin/main (be23a1ee)
 
 - **Clean Integration Baseline**:

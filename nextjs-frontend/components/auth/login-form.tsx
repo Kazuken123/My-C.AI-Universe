@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useAuth } from '@/hooks/use-auth';
+import { PasswordInput } from './password-input';
 import { StatusBanner } from '@/components/ui/status-banner';
 import { getFieldA11yProps, getFormErrorId } from '@/lib/form-a11y';
 import { ApiError } from '@/types/api';
@@ -12,11 +13,18 @@ import { ArrowRight, AlertCircle, Loader2 } from 'lucide-react';
 export interface LoginFormProps {
   returnUrl?: string;
   onSwitchToSignUp?: () => void;
+  onAuthSuccess?: (targetUrl: string) => void;
+  onSubmittingChange?: (submitting: boolean) => void;
 }
 
 const LOGIN_ERROR_ID = getFormErrorId('login-form');
 
-export function LoginForm({ returnUrl = '/', onSwitchToSignUp }: LoginFormProps) {
+export function LoginForm({
+  returnUrl = '/',
+  onSwitchToSignUp,
+  onAuthSuccess,
+  onSubmittingChange,
+}: LoginFormProps) {
   const router = useRouter();
   const { login } = useAuth();
 
@@ -45,6 +53,8 @@ export function LoginForm({ returnUrl = '/', onSwitchToSignUp }: LoginFormProps)
     }
 
     setLoading(true);
+    onSubmittingChange?.(true);
+    let succeeded = false;
 
     try {
       await login({
@@ -52,7 +62,12 @@ export function LoginForm({ returnUrl = '/', onSwitchToSignUp }: LoginFormProps)
         password,
       });
 
-      router.push(returnUrl || '/');
+      succeeded = true;
+      if (onAuthSuccess) {
+        onAuthSuccess(returnUrl || '/');
+      } else {
+        router.push(returnUrl || '/');
+      }
     } catch (err: unknown) {
       if (err instanceof ApiError) {
         setError(err.message || 'Invalid username or password.');
@@ -65,36 +80,35 @@ export function LoginForm({ returnUrl = '/', onSwitchToSignUp }: LoginFormProps)
         setErrorField('both');
       }
     } finally {
-      setLoading(false);
+      if (!succeeded) {
+        setLoading(false);
+      }
+      onSubmittingChange?.(false);
     }
   };
 
   return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-4" autoComplete="on">
+    <form onSubmit={handleSubmit} className="auth-form" aria-busy={loading} autoComplete="on">
       {error && (
-        <StatusBanner id={LOGIN_ERROR_ID} variant="error" className="animate-fadeIn">
-          <AlertCircle className="h-4 w-4 shrink-0 text-red-400" />
+        <StatusBanner id={LOGIN_ERROR_ID} variant="error">
+          <AlertCircle aria-hidden="true" className="h-4 w-4 shrink-0" />
           <span>{error}</span>
         </StatusBanner>
       )}
 
-      {/* Username Field */}
-      <div className="flex flex-col gap-1.5">
-        <label
-          htmlFor="login-username"
-          className="text-[11px] font-bold uppercase tracking-wider text-text-secondary"
-        >
-          Username
-        </label>
+      <div className="auth-field">
+        <label htmlFor="login-username">Username</label>
         <input
           id="login-username"
           type="text"
+          autoCapitalize="none"
+          spellCheck={false}
           value={username}
           onChange={(e) => {
             setUsername(e.target.value);
             if (errorField === 'username' || errorField === 'both') setErrorField(null);
           }}
-          placeholder="e.g. nova_pilot"
+          placeholder="Enter your username"
           required
           autoComplete="username"
           disabled={loading}
@@ -102,35 +116,24 @@ export function LoginForm({ returnUrl = '/', onSwitchToSignUp }: LoginFormProps)
             invalid: Boolean(error && (errorField === 'username' || errorField === 'both')),
             errorId: LOGIN_ERROR_ID,
           })}
-          className="w-full h-11 px-4 rounded-xl bg-input border border-border-control hover:border-border-control-hover text-text-primary placeholder:text-text-muted/60 text-sm focus:border-accent focus:ring-2 focus:ring-accent-soft focus:bg-input-focus focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent transition-all duration-200 disabled:opacity-50"
         />
       </div>
 
-      {/* Password Field */}
-      <div className="flex flex-col gap-1.5">
+      <div className="auth-field">
         <div className="flex items-center justify-between">
-          <label
-            htmlFor="login-password"
-            className="text-[11px] font-bold uppercase tracking-wider text-text-secondary"
-          >
-            Password
-          </label>
-          <Link
-            href="/reset-password"
-            className="text-xs font-medium text-accent hover:text-accent-hover hover:underline transition-colors"
-          >
+          <label htmlFor="login-password">Password</label>
+          <Link href="/reset-password" className="auth-link">
             Forgot password?
           </Link>
         </div>
-        <input
+        <PasswordInput
           id="login-password"
-          type="password"
           value={password}
           onChange={(e) => {
             setPassword(e.target.value);
             if (errorField === 'password' || errorField === 'both') setErrorField(null);
           }}
-          placeholder="Minimum 6 characters"
+          placeholder="Enter your password"
           required
           autoComplete="current-password"
           disabled={loading}
@@ -138,39 +141,20 @@ export function LoginForm({ returnUrl = '/', onSwitchToSignUp }: LoginFormProps)
             invalid: Boolean(error && (errorField === 'password' || errorField === 'both')),
             errorId: LOGIN_ERROR_ID,
           })}
-          className="w-full h-11 px-4 rounded-xl bg-input border border-border-control hover:border-border-control-hover text-text-primary placeholder:text-text-muted/60 text-sm focus:border-accent focus:ring-2 focus:ring-accent-soft focus:bg-input-focus focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent transition-all duration-200 disabled:opacity-50"
         />
       </div>
 
-      {/* Submit Button */}
-      <div className="pt-2">
-        <button
-          type="submit"
-          disabled={loading}
-          className="btn-island w-full justify-between disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-        >
-          <span className="font-semibold">
-            {loading ? 'Signing In...' : 'Sign In'}
-          </span>
-          <span className="btn-island-icon">
-            {loading ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <ArrowRight className="h-4 w-4" />
-            )}
-          </span>
-        </button>
-      </div>
+      <button type="submit" disabled={loading} className="btn-island">
+        <span>{loading ? 'Signing In...' : 'Sign In'}</span>
+        <span className="btn-island-icon" aria-hidden="true">
+          {loading ? <Loader2 size={16} className="motion-safe:animate-spin" /> : <ArrowRight size={16} />}
+        </span>
+      </button>
 
-      {/* Switcher Footer */}
       {onSwitchToSignUp && (
-        <div className="text-center text-xs text-text-muted pt-1">
+        <div className="auth-form-footer">
           Don&apos;t have an account?{' '}
-          <button
-            type="button"
-            onClick={onSwitchToSignUp}
-            className="rounded px-1 -mx-1 font-semibold text-accent hover:underline hover:text-accent-hover transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent cursor-pointer"
-          >
+          <button type="button" className="auth-link" onClick={onSwitchToSignUp} disabled={loading}>
             Create an account
           </button>
         </div>
