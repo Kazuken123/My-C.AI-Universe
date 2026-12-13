@@ -17,6 +17,7 @@ export function ShellLayout({ children }: { children: React.ReactNode }) {
     pathname?.startsWith('/reset-password') ||
     pathname?.startsWith('/profile-setup');
   const isStandaloneWorkspace = pathname?.startsWith('/response-lab');
+  const isChatWorkspace = Boolean(pathname?.startsWith('/chat') && !pathname?.startsWith('/chats'));
 
   const [isDesktop, setIsDesktop] = useState(true);
   const [isMobileOpen, setIsMobileOpen] = useState(false);
@@ -139,7 +140,6 @@ export function ShellLayout({ children }: { children: React.ReactNode }) {
           <span className="brand-title">C.AI Universe</span>
         </Link>
         <div className="mobile-header-actions">
-          <MotionToggleButton variant="mobile" />
           <button
             type="button"
             className="icon-btn mobile-settings-btn"
@@ -168,6 +168,7 @@ export function ShellLayout({ children }: { children: React.ReactNode }) {
 
         <main ref={mainWorkspaceRef} className="main-workspace" id="main-workspace" tabIndex={-1}>
           {children}
+          {!isChatWorkspace && <MotionToggleButton variant="display" />}
         </main>
       </div>
 

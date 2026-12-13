@@ -112,6 +112,7 @@ describe('Sidebar', () => {
     expect(container.querySelector('.unified-user-meta')).toBeInTheDocument();
     expect(container.querySelector('.auth-user-meta-wrap')).not.toBeInTheDocument();
     expect(container.querySelector('.sidebar-footer-row')).not.toBeInTheDocument();
+    expect(container.querySelector('[data-motion-toggle]')).not.toBeInTheDocument();
     expect(screen.getByText('Nova Pilot')).toBeInTheDocument();
     expect(await screen.findByText('Starfarer')).toBeInTheDocument();
 
