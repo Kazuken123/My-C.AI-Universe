@@ -1,5 +1,12 @@
-export { OllamaPort, OllamaProvider, ollamaProvider } from './ollama.js';
-export { GeminiPort, GeminiProvider, geminiProvider, generateCharacterFromConcept } from './gemini.js';
+export { OllamaPort, OllamaProvider, ollamaProvider, buildOllamaOptions } from './ollama.js';
+export {
+  GeminiPort,
+  GeminiProvider,
+  geminiProvider,
+  generateCharacterFromConcept,
+  getGeminiModelCapabilities,
+  buildGeminiConfig
+} from './gemini.js';
 export { ModalGemmaPort, ModalGemmaProvider, modalGemmaProvider } from './modalGemma.js';
 export {
   ColabGlmPort,
