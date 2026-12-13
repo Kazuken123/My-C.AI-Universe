@@ -102,7 +102,7 @@ export async function apiRequest(endpoint, options = {}) {
 
   const res = await fetch(url, config);
   const text = await res.text();
-  let json = null;
+  let json;
   try {
     json = JSON.parse(text);
   } catch {
@@ -211,7 +211,7 @@ export async function cleanupTestData(usernames = [], emails = []) {
     // Clean up orphaned records
     await db.prepare('DELETE FROM user_personas WHERE user_id NOT IN (SELECT id FROM users) AND user_id IS NOT NULL').run();
     await db.prepare('DELETE FROM chat_sessions WHERE user_id NOT IN (SELECT id FROM users) AND user_id IS NOT NULL').run();
-  } catch (err) {
+  } catch {
     // Non-fatal notice during test teardown
   }
 }

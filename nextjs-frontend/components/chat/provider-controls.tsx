@@ -71,7 +71,7 @@ export function AiProviderSelect({
           aria-label={ariaLabel || 'AI Model'}
           value={resolvedValue}
           onChange={handleChange}
-          className="bg-transparent text-xs text-text-primary focus:outline-none cursor-pointer text-right font-medium max-w-[160px] truncate"
+          className="rounded bg-transparent text-xs text-text-primary cursor-pointer text-right font-medium max-w-[160px] truncate"
         >
           {providers.map((prov) => (
             <option key={prov.id} value={prov.id} className="bg-core text-text-primary">
@@ -202,7 +202,7 @@ export function GlmReasoningSelect({
           aria-label="GLM Reasoning Level"
           value={value}
           onChange={handleChange}
-          className="bg-transparent text-xs text-text-primary focus:outline-none cursor-pointer text-right font-medium"
+          className="rounded bg-transparent text-xs text-text-primary cursor-pointer text-right font-medium"
         >
           {GLM_REASONING_LEVELS.map((lvl) => (
             <option key={lvl.id} value={lvl.id} className="bg-core text-text-primary">

@@ -49,7 +49,7 @@ export interface ChatMessageItemProps {
   variantStyle?: 'bar' | 'inline';
 }
 
-export function ChatMessageItem({
+export const ChatMessageItem = React.memo(function ChatMessageItem({
   message: msg,
   isLatest,
   isStreaming,
@@ -101,10 +101,11 @@ export function ChatMessageItem({
           {isEditing ? (
             <div className="w-full space-y-2 rounded-2xl border border-accent/40 bg-user-bubble p-3">
               <textarea
+                aria-label="Edit your message"
                 value={editText}
                 onChange={(e) => onEditTextChange(e.target.value)}
                 rows={3}
-                className="w-full rounded-lg border border-border-hairline bg-input p-2 text-xs text-text-primary focus:border-accent focus:outline-none"
+                className="w-full rounded-lg border border-border-hairline bg-input p-2 text-xs text-text-primary focus:border-accent"
               />
               <div className="flex justify-end gap-2">
                 <button
@@ -134,7 +135,7 @@ export function ChatMessageItem({
           )}
 
           {!isEditing && (
-            <div className="atlas-turn-actions opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1.5 pt-0.5 px-1 text-text-muted text-[11px]">
+            <div className="atlas-turn-actions opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-within:opacity-100 transition-opacity flex items-center gap-1.5 pt-0.5 px-1 text-text-muted text-[11px]">
               <button
                 type="button"
                 onClick={() => onStartEdit(msg, displayContent)}
@@ -210,10 +211,11 @@ export function ChatMessageItem({
         {isEditing ? (
           <div className="w-full space-y-2 rounded-2xl border border-accent/40 bg-ai-bubble p-3">
             <textarea
+              aria-label={`Edit ${modelName} message`}
               value={editText}
               onChange={(e) => onEditTextChange(e.target.value)}
               rows={4}
-              className="w-full rounded-lg border border-border-hairline bg-input p-2 text-xs text-text-primary focus:border-accent focus:outline-none"
+              className="w-full rounded-lg border border-border-hairline bg-input p-2 text-xs text-text-primary focus:border-accent"
             />
             <div className="flex justify-end gap-2">
               <button
@@ -246,6 +248,7 @@ export function ChatMessageItem({
               onClick={() => onSelectVariant(msg.id, variantIndex - 1)}
               className="icon-btn h-5 w-5 disabled:opacity-30"
               title="Previous Take"
+              aria-label="Previous take"
             >
               <ChevronLeft className="h-3 w-3" />
             </button>
@@ -258,6 +261,7 @@ export function ChatMessageItem({
               onClick={() => onSelectVariant(msg.id, variantIndex + 1)}
               className="icon-btn h-5 w-5 disabled:opacity-30"
               title="Next Take"
+              aria-label="Next take"
             >
               <ChevronRight className="h-3 w-3" />
             </button>
@@ -265,7 +269,7 @@ export function ChatMessageItem({
         )}
 
         {!isEditing && (
-          <div className="atlas-turn-actions opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-2 pt-0.5 px-1 text-text-muted text-[11px]">
+          <div className="atlas-turn-actions opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-within:opacity-100 transition-opacity flex items-center gap-2 pt-0.5 px-1 text-text-muted text-[11px]">
             {variantStyle === 'inline' && variants.length > 1 && (
               <div className="flex items-center gap-1 rounded-md border border-border-hairline bg-input px-1.5 py-0.5 text-[10px]">
                 <button
@@ -348,6 +352,7 @@ export function ChatMessageItem({
             <button
               type="button"
               onClick={() => onCopy(msg.id, displayContent)}
+              aria-label="Copy message"
               className="hover:text-text-primary flex items-center gap-1"
               title="Copy text"
             >
@@ -374,4 +379,4 @@ export function ChatMessageItem({
       </div>
     </div>
   );
-}
+});

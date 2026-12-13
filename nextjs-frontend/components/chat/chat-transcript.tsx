@@ -1,9 +1,29 @@
 'use client';
 
-import React, { useRef, useLayoutEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useLayoutEffect, useState } from 'react';
 import type { ChatMessage } from '@/types/chat';
-import { getInitials } from '@/lib/chat-utils';
+import { getInitials, stripStreamingRelState } from '@/lib/chat-utils';
+import { useLiveAnnouncer } from '@/context/live-announcer-context';
 import { ChatMessageItem } from './chat-message-item';
+
+function getLatestAssistantReply(messages: ChatMessage[]) {
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const msg = messages[i];
+    if (msg.role === 'user') continue;
+    const variants = msg.variants || [];
+    const variantIndex = msg.selectedVariantIndex ?? 0;
+    const rawText =
+      variants.length > 0 && variants[variantIndex]?.text
+        ? variants[variantIndex].text
+        : msg.content;
+    const cleanText = stripStreamingRelState(rawText || '').trim();
+    return {
+      signature: `${msg.id}:${variantIndex}:${cleanText}`,
+      text: cleanText,
+    };
+  }
+  return null;
+}
 
 export interface ChatTranscriptProps {
   messages: ChatMessage[];
@@ -11,18 +31,18 @@ export interface ChatTranscriptProps {
   modelName: string;
   modelAvatarUrl: string;
   isStreaming: boolean;
-  streamingBuffer: string;
+  streamingBuffer?: string;
   onSelectVariant: (messageId: string, index: number) => void;
   onRegenerate: (messageId: string) => void;
   onPinMessage: (messageId: string) => void;
-  onEditMessage: (messageId: string, newContent: string) => void;
+  onEditMessage: (messageId: string, newContent: string) => void | Promise<boolean | void>;
   onRewindMessage: (messageId: string) => void;
   confirmRewind?: boolean | string;
   emptyState?: React.ReactNode;
   renderUserContent?: (text: string, msg: ChatMessage) => React.ReactNode;
   renderModelContent: (msg: ChatMessage, text: string) => React.ReactNode;
   renderModelExtraActions?: (msg: ChatMessage, text: string) => React.ReactNode;
-  renderStreamingContent: (streamingBuffer: string) => React.ReactNode;
+  renderStreamingContent: (streamingBuffer: string, onBufferUpdate: () => void) => React.ReactNode;
   allowUserRewind?: boolean;
   allowModelEdit?: boolean;
   allowRewindOnLatest?: boolean;
@@ -41,7 +61,7 @@ export function ChatTranscript({
   modelName,
   modelAvatarUrl,
   isStreaming,
-  streamingBuffer,
+  streamingBuffer = '',
   onSelectVariant,
   onRegenerate,
   onPinMessage,
@@ -73,7 +93,28 @@ export function ChatTranscript({
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editText, setEditText] = useState('');
+  const editTextRef = useRef(editText);
+  editTextRef.current = editText;
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
+  const { announce } = useLiveAnnouncer();
+  const wasStreamingRef = useRef(isStreaming);
+  const streamStartSignatureRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!wasStreamingRef.current && isStreaming) {
+      streamStartSignatureRef.current = getLatestAssistantReply(messages)?.signature ?? null;
+      announce(`${modelName} is replying...`, 'polite');
+    } else if (wasStreamingRef.current && !isStreaming) {
+      const latestReply = getLatestAssistantReply(messages);
+      if (latestReply && latestReply.signature !== streamStartSignatureRef.current && latestReply.text) {
+        announce(`${modelName}: ${latestReply.text}`, 'polite');
+      }
+      streamStartSignatureRef.current = null;
+    }
+    wasStreamingRef.current = isStreaming;
+  }, [isStreaming, messages, modelName, announce]);
 
   useLayoutEffect(() => {
     const container = containerRef.current;
@@ -88,6 +129,13 @@ export function ChatTranscript({
       container.scrollTop = container.scrollHeight;
     }
   }, [messages, visibleCount, streamingBuffer, isStreaming, scrollTrigger]);
+
+  const scrollToBottomIfPinned = useCallback(() => {
+    const container = containerRef.current;
+    if (container && keepAtBottom.current) {
+      container.scrollTop = container.scrollHeight;
+    }
+  }, []);
 
   const loadOlderTurns = () => {
     const container = containerRef.current;
@@ -105,24 +153,45 @@ export function ChatTranscript({
     if (shouldMoveFocus) firstTurn.focus({ preventScroll: true });
   };
 
-  const handleCopy = (id: string, text: string) => {
+  const handleCopy = useCallback((id: string, text: string) => {
     navigator.clipboard?.writeText(text);
     setCopiedId(id);
+    announce('Message copied to clipboard', 'polite');
     window.setTimeout(() => setCopiedId(null), 1500);
-  };
+  }, [announce]);
 
-  const handleStartEdit = (msg: ChatMessage, displayContent: string) => {
+  const handleSelectVariant = useCallback((msgId: string, nextIndex: number) => {
+    const target = messagesRef.current.find((m) => m.id === msgId);
+    const totalVariants = target?.variants?.length ?? 0;
+    if (totalVariants > 0 && (nextIndex < 0 || nextIndex >= totalVariants)) return;
+    onSelectVariant(msgId, nextIndex);
+    if (totalVariants > 0) {
+      announce(`Take ${nextIndex + 1} of ${totalVariants}`, 'polite');
+    }
+  }, [onSelectVariant, announce]);
+
+  const handleStartEdit = useCallback((msg: ChatMessage, displayContent: string) => {
     setEditingId(msg.id);
     setEditText(displayContent);
-  };
+  }, []);
 
-  const handleSaveEdit = (msgId: string) => {
-    if (!editText.trim()) return;
-    onEditMessage(msgId, editText.trim());
+  const handleCancelEdit = useCallback(() => {
     setEditingId(null);
-  };
+  }, []);
 
-  const handleRewind = (msgId: string) => {
+  const handleSaveEdit = useCallback(async (msgId: string) => {
+    const trimmed = editTextRef.current.trim();
+    if (!trimmed) {
+      setEditingId(null);
+      return;
+    }
+    const result = await onEditMessage(msgId, trimmed);
+    if (result !== false) {
+      setEditingId(null);
+    }
+  }, [onEditMessage]);
+
+  const handleRewind = useCallback((msgId: string) => {
     if (confirmRewind !== false) {
       const promptText =
         typeof confirmRewind === 'string'
@@ -131,7 +200,7 @@ export function ChatTranscript({
       if (typeof window !== 'undefined' && !window.confirm(promptText)) return;
     }
     onRewindMessage(msgId);
-  };
+  }, [confirmRewind, onRewindMessage]);
 
   const userInitials = getInitials(userPersonaName);
 
@@ -155,44 +224,50 @@ export function ChatTranscript({
         </div>
       )}
 
-      {messages.slice(visibleStart).map((msg, index) => (
-        <ChatMessageItem
-          key={msg.id}
-          message={msg}
-          isLatest={index + visibleStart === messages.length - 1}
-          isStreaming={isStreaming}
-          userPersonaName={userPersonaName}
-          userInitials={userInitials}
-          modelName={modelName}
-          modelAvatarUrl={modelAvatarUrl}
-          isEditing={editingId === msg.id}
-          editText={editText}
-          isCopied={copiedId === msg.id}
-          onEditTextChange={setEditText}
-          onStartEdit={handleStartEdit}
-          onCancelEdit={() => setEditingId(null)}
-          onSaveEdit={handleSaveEdit}
-          onCopy={handleCopy}
-          onSelectVariant={onSelectVariant}
-          onRegenerate={onRegenerate}
-          onPinMessage={onPinMessage}
-          onRewindMessage={handleRewind}
-          renderUserContent={renderUserContent}
-          renderModelContent={renderModelContent}
-          renderModelExtraActions={renderModelExtraActions}
-          allowUserRewind={allowUserRewind}
-          allowModelEdit={allowModelEdit}
-          allowRewindOnLatest={allowRewindOnLatest}
-          showUserCopy={showUserCopy}
-          modelBubbleMaxWidthClass={modelBubbleMaxWidthClass}
-          modelHeaderClassName={modelHeaderClassName}
-          userAvatarClassName={userAvatarClassName}
-          regenerateLabel={regenerateLabel}
-          variantStyle={variantStyle}
-        />
-      ))}
+      {messages.slice(visibleStart).map((msg, index) => {
+        const isLatest = index + visibleStart === messages.length - 1;
+        const isEditing = editingId === msg.id;
+        const hasVariants = (msg.variants?.length ?? 0) > 1;
 
-      {isStreaming && renderStreamingContent(streamingBuffer)}
+        return (
+          <ChatMessageItem
+            key={msg.id}
+            message={msg}
+            isLatest={isLatest}
+            isStreaming={isStreaming && (isLatest || hasVariants)}
+            userPersonaName={userPersonaName}
+            userInitials={userInitials}
+            modelName={modelName}
+            modelAvatarUrl={modelAvatarUrl}
+            isEditing={isEditing}
+            editText={isEditing ? editText : ''}
+            isCopied={copiedId === msg.id}
+            onEditTextChange={setEditText}
+            onStartEdit={handleStartEdit}
+            onCancelEdit={handleCancelEdit}
+            onSaveEdit={handleSaveEdit}
+            onCopy={handleCopy}
+            onSelectVariant={handleSelectVariant}
+            onRegenerate={onRegenerate}
+            onPinMessage={onPinMessage}
+            onRewindMessage={handleRewind}
+            renderUserContent={renderUserContent}
+            renderModelContent={renderModelContent}
+            renderModelExtraActions={renderModelExtraActions}
+            allowUserRewind={allowUserRewind}
+            allowModelEdit={allowModelEdit}
+            allowRewindOnLatest={allowRewindOnLatest}
+            showUserCopy={showUserCopy}
+            modelBubbleMaxWidthClass={modelBubbleMaxWidthClass}
+            modelHeaderClassName={modelHeaderClassName}
+            userAvatarClassName={userAvatarClassName}
+            regenerateLabel={regenerateLabel}
+            variantStyle={variantStyle}
+          />
+        );
+      })}
+
+      {isStreaming && renderStreamingContent(streamingBuffer, scrollToBottomIfPinned)}
     </div>
   );
 }

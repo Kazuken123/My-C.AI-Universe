@@ -178,7 +178,21 @@ export class ChatSessionModel {
     const run = async () => {
       this._pendingVariantSyncs.delete(msgId);
       try {
-        await this.client.updateChatMessage(sessionId, msgId, { selectedVariantIndex });
+        const res = await this.client.updateChatMessage(sessionId, msgId, { selectedVariantIndex });
+        if (res?.revision !== undefined || res?.updatedAt !== undefined) {
+          const curr = this.state.session;
+          if (curr && curr.id === sessionId) {
+            this.state = {
+              ...this.state,
+              session: {
+                ...curr,
+                ...(res.revision !== undefined ? { revision: res.revision } : {}),
+                ...(res.updatedAt !== undefined ? { updatedAt: res.updatedAt } : {}),
+              },
+            };
+            this._emit();
+          }
+        }
       } catch (err) {
         console.warn('Background variant sync error:', err?.message || err);
       }
@@ -290,7 +304,7 @@ export class ChatSessionModel {
     };
   }
 
-  async sendMessage(text, { onToken, onDone, onDirector, onError, autoPlay = false, memoryLimit = 40 } = {}) {
+  async sendMessage(text, { onToken, onDone, onDirector, onError, abortController, autoPlay = false, memoryLimit = 40 } = {}) {
     const { character, story, session, isStreaming, activePersonaId, provider, reasoningLevel } = this.state;
     if (!session || isStreaming) return null;
 
@@ -387,17 +401,21 @@ export class ChatSessionModel {
           onToken: handleToken,
           onDone: handleDone,
           onError,
+          ...(abortController ? { abortController } : {}),
         });
       } else {
         await this.client.sendChatMessageStream(
           payload,
           handleToken,
           handleDone,
-          { onDirector: handleDirector, onError }
+          { onDirector: handleDirector, onError, ...(abortController ? { abortController } : {}) }
         );
       }
       return finalized;
     } catch (err) {
+      if (err?.name === 'AbortError') {
+        throw err;
+      }
       try {
         const recovered = await this.client.getChatSession(session.id);
         this.setSession(recovered);
@@ -576,11 +594,53 @@ export class ChatSessionModel {
     }
   }
 
+  _applyMessageUpdateDelta(sessionId, messageId, res) {
+    const curr = this.state.session;
+    if (!curr || curr.id !== sessionId) return null;
+    const nextMessages = res?.message && Array.isArray(curr.messages)
+      ? curr.messages.map((m) => (m.id === messageId ? res.message : m))
+      : curr.messages;
+    const rel = res?.relationship;
+    const nextNarrativeState = res?.narrativeState !== undefined ? res.narrativeState : curr.narrativeState;
+    const nextSession = {
+      ...curr,
+      messages: nextMessages,
+      ...(res?.revision !== undefined ? { revision: res.revision } : {}),
+      ...(res?.updatedAt !== undefined ? { updatedAt: res.updatedAt } : {}),
+      ...(nextNarrativeState !== undefined ? { narrativeState: nextNarrativeState } : {}),
+      ...(rel
+        ? {
+            affinity: rel.affinity ?? curr.affinity,
+            trust: rel.trust ?? curr.trust,
+            strain: rel.strain ?? curr.strain,
+            relationshipStage: rel.relationshipStage ?? curr.relationshipStage,
+            relationshipMood: rel.relationshipMood ?? curr.relationshipMood,
+            relationship: rel,
+          }
+        : {}),
+    };
+    const isStory = this._isStoryMode(nextSession);
+    const nextStoryState = isStory
+      ? (nextSession.narrativeState?.story ?? this.state.storyState ?? null)
+      : null;
+    this.state = {
+      ...this.state,
+      session: nextSession,
+      storyState: nextStoryState,
+    };
+    this._emit();
+    return nextSession;
+  }
+
   async editMessage(messageId, content) {
     const session = this.state.session;
     if (!session) return null;
     const res = await this.client.updateChatMessage(session.id, messageId, { content });
-    if (res?.session) this.setSession(res.session);
+    if (res?.session) {
+      this.setSession(res.session);
+    } else if (res?.message) {
+      this._applyMessageUpdateDelta(session.id, messageId, res);
+    }
     return res;
   }
 
@@ -590,7 +650,11 @@ export class ChatSessionModel {
     const msg = session.messages?.find((m) => m.id === messageId);
     if (!msg) return null;
     const res = await this.client.updateChatMessage(session.id, messageId, { isPinned: !msg.isPinned });
-    if (res?.session) this.setSession(res.session);
+    if (res?.session) {
+      this.setSession(res.session);
+    } else if (res?.message) {
+      this._applyMessageUpdateDelta(session.id, messageId, res);
+    }
     return res;
   }
 
@@ -600,7 +664,11 @@ export class ChatSessionModel {
     const nextMessages = session.messages.map((m) => (m.id === messageId ? { ...m, rating } : m));
     this.state = { ...this.state, session: { ...session, messages: nextMessages } };
     this._emit();
-    return await this.client.updateChatMessage(session.id, messageId, { rating });
+    const res = await this.client.updateChatMessage(session.id, messageId, { rating });
+    if (res?.message) {
+      this._applyMessageUpdateDelta(session.id, messageId, res);
+    }
+    return res;
   }
 
   async rewindToMessage(messageId) {
@@ -618,7 +686,17 @@ export class ChatSessionModel {
     if (res?.session) {
       this.setSession(res.session);
     } else if (res?.relationship) {
-      this.setSession({ ...session, ...res.relationship, relationship: res.relationship });
+      const curr = this.state.session;
+      if (curr && curr.id === session.id) {
+        this.setSession({
+          ...curr,
+          ...res.relationship,
+          relationship: res.relationship,
+          ...(res.narrativeState !== undefined ? { narrativeState: res.narrativeState } : {}),
+          ...(res.revision !== undefined ? { revision: res.revision } : {}),
+          ...(res.updatedAt !== undefined ? { updatedAt: res.updatedAt } : {}),
+        });
+      }
     }
     return res;
   }

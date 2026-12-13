@@ -31,6 +31,17 @@ export function createSseStreamWriter(res, {
     res.removeListener?.('close', cleanup);
   };
 
+  const safeWrite = (chunk) => {
+    if (!isWritable()) return false;
+    try {
+      res.write(chunk);
+      return true;
+    } catch {
+      cleanup();
+      return false;
+    }
+  };
+
   return {
     start() {
       if (started) return;
@@ -42,23 +53,27 @@ export function createSseStreamWriter(res, {
         res.setHeader('X-Accel-Buffering', 'no');
         res.flushHeaders?.();
       }
-      if (isWritable()) {
-        res.write(': connected\n\n');
+      if (!safeWrite(': connected\n\n')) {
+        return;
       }
       res.on?.('close', cleanup);
       keepaliveTimer = setIntervalFn(() => {
-        if (isWritable()) res.write(': keepalive\n\n');
+        safeWrite(': keepalive\n\n');
       }, keepaliveMs);
       keepaliveTimer?.unref?.();
     },
     writeEvent(payload) {
-      if (isWritable()) {
-        res.write(`data: ${JSON.stringify(payload)}\n\n`);
-      }
+      safeWrite(`data: ${JSON.stringify(payload)}\n\n`);
     },
     end() {
       cleanup();
-      if (isWritable()) res.end();
+      if (isWritable()) {
+        try {
+          res.end();
+        } catch {
+          cleanup();
+        }
+      }
     },
     cleanup
   };
@@ -161,14 +176,15 @@ export class ChatController extends BaseController {
 
   async createChatSession(req, res) {
     try {
-      const { characterId, personaId, provider, title } = req.body;
+      const { characterId, personaId, provider, title, directorEffort } = req.body;
       const session = await this.pipeline.createSession({
         user: req.user || null,
         userId: req.user ? req.user.id : null,
         characterId,
         personaId,
         provider,
-        title
+        title,
+        directorEffort
       });
       return this.sendJson(res, session.toJSON(), 201);
     } catch (error) {
@@ -188,7 +204,10 @@ export class ChatController extends BaseController {
 
   async deleteChatSession(req, res) {
     try {
-      const session = await this.sessionsRepo.findById(req.params.sessionId, req.user ? req.user.id : null);
+      const userId = req.user ? req.user.id : null;
+      const session = typeof this.sessionsRepo.findMetaById === 'function'
+        ? await this.sessionsRepo.findMetaById(req.params.sessionId, userId)
+        : await this.sessionsRepo.findById(req.params.sessionId, userId);
       if (!session) throw new NotFoundError('Chat session not found');
       const deleted = await this.sessionsRepo.deleteById(req.params.sessionId);
       if (!deleted) throw new NotFoundError('Chat session not found');
@@ -232,6 +251,13 @@ export class ChatController extends BaseController {
   async sendChatMessage(req, res) {
     const isStreaming = req.query?.stream === 'true' || req.headers?.accept === 'text/event-stream';
     const sse = isStreaming ? createSseStreamWriter(res) : null;
+    const abortController = new AbortController();
+    const onClientClose = () => {
+      if (!res.writableEnded && !res.ended) {
+        abortController.abort(new Error('Client disconnected'));
+      }
+    };
+    res.on?.('close', onClientClose);
 
     try {
       const {
@@ -242,6 +268,7 @@ export class ChatController extends BaseController {
         personaId,
         provider,
         reasoningLevel,
+        directorEffort,
         message,
         memory,
         regenerate,
@@ -262,6 +289,7 @@ export class ChatController extends BaseController {
           personaId,
           provider,
           reasoningLevel,
+          directorEffort,
           message,
           memory,
           regenerate,
@@ -278,9 +306,14 @@ export class ChatController extends BaseController {
         {
           onReady: () => sse?.start(),
           onDirector: (director) => sse?.writeEvent({ director }),
-          onToken: (token) => sse?.writeEvent({ token })
+          onToken: (token) => sse?.writeEvent({ token }),
+          signal: abortController.signal
         }
       );
+
+      if (abortController.signal.aborted) {
+        return sse?.end();
+      }
 
       if (sse && !result.regenerated && (!result.continuation || result.autoPlay || result.storyState !== undefined) && !result.characterUpdated) {
         sse.writeEvent({
@@ -300,6 +333,9 @@ export class ChatController extends BaseController {
       }
       return this.sendJson(res, result);
     } catch (error) {
+      if (abortController.signal.aborted) {
+        return sse?.end();
+      }
       if (res.headersSent) {
         const safeMsg = error?.name === 'AIError' && error?.message
           ? error.message
@@ -309,6 +345,8 @@ export class ChatController extends BaseController {
       }
       return this.handleError(res, error, 'Chat service temporarily unavailable');
     } finally {
+      res.off?.('close', onClientClose);
+      res.removeListener?.('close', onClientClose);
       sse?.cleanup();
     }
   }
@@ -337,7 +375,9 @@ export class ChatController extends BaseController {
       const userId = req.user ? req.user.id : null;
       const { voiceIdOverride, voiceNameOverride } = req.body || {};
 
-      const session = await this.sessionsRepo.findById(sessionId, userId);
+      const session = typeof this.sessionsRepo.findMetaById === 'function'
+        ? await this.sessionsRepo.findMetaById(sessionId, userId)
+        : await this.sessionsRepo.findById(sessionId, userId);
       if (!session) throw new NotFoundError('Chat session not found');
 
       const voiceId = typeof voiceIdOverride === 'string' ? voiceIdOverride.trim() : '';
@@ -357,12 +397,16 @@ export class ChatController extends BaseController {
 
       session.voiceIdOverride = voiceId;
       session.voiceNameOverride = voiceName;
+      session.touch();
 
       return this.sendJson(res, {
         success: true,
+        sessionId: session.id,
         voiceIdOverride: voiceId,
         voiceNameOverride: voiceName,
-        session: session.toJSON()
+        voice_id_override: voiceId,
+        voice_name_override: voiceName,
+        updatedAt: session.updatedAt
       });
     } catch (error) {
       return this.handleError(res, error, 'Failed to update session voice');

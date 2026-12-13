@@ -55,11 +55,12 @@ export class MemoryRateLimitStore {
  * Distributed Upstash Redis REST pipeline rate-limit store for horizontal scaling.
  */
 export class UpstashRedisRateLimitStore {
-  constructor({ url, token, prefix = 'cai:rl', windowMs = 60 * 1000, fetchImpl = globalThis.fetch } = {}) {
+  constructor({ url, token, prefix = 'cai:rl', windowMs = 60 * 1000, timeoutMs = 2000, fetchImpl = globalThis.fetch } = {}) {
     this.url = String(url || '').replace(/\/+$/, '');
     this.token = token || '';
     this.prefix = prefix;
     this.windowMs = windowMs;
+    this.timeoutMs = Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : 2000;
     this.fetchImpl = fetchImpl;
     this.isAsync = true;
     this.fallbackStore = new MemoryRateLimitStore({ windowMs });
@@ -83,7 +84,8 @@ export class UpstashRedisRateLimitStore {
           ['INCR', redisKey],
           ['PEXPIRE', redisKey, windowMs, 'NX'],
           ['PTTL', redisKey]
-        ])
+        ]),
+        signal: AbortSignal.timeout(this.timeoutMs)
       });
 
       if (!response.ok) {
@@ -264,6 +266,15 @@ export const globalRateLimiter = new MemoryRateLimiter({
   windowMs: 60 * 1000,
   maxRequests: 120 * testRateScale,
   message: 'API rate limit exceeded. Please wait a moment before sending more requests.',
+  keyGenerator: getClientIp
+});
+
+// Rate limiter for protected admin web pages and assets (120 req / minute per IP)
+export const adminWebRateLimiter = new MemoryRateLimiter({
+  name: 'admin-web',
+  windowMs: 60 * 1000,
+  maxRequests: 120 * testRateScale,
+  message: 'Too many admin page requests. Please wait a moment before trying again.',
   keyGenerator: getClientIp
 });
 

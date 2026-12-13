@@ -1,18 +1,20 @@
 'use client';
 
-import React, { useState, useLayoutEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { AlertCircle } from 'lucide-react';
 import type { Character } from '@/types/character';
 import type { ChatSession, RelationshipMetrics } from '@/types/chat';
 import type { UserPersona } from '@/types/persona';
 import { api } from '@/lib/api';
+import { getErrorMessage, isAbortError } from '@/lib/client-resilience';
 import {
   normalizeReasoningLevel,
   resolveSupportedProvider,
   sanitizeTextForSpeech,
   setActiveSessionForCharacter,
 } from '@/lib/chat-utils';
+import { createStreamingBufferStore, type StreamingBufferStore } from '@/lib/streaming-buffer-store';
 import { characterChatHref } from '@/lib/routes';
 import { useAuth } from '@/context/auth-context';
 import { useChatSessionModel } from '@/hooks/use-chat-session-model';
@@ -26,6 +28,7 @@ import { ChatDrawerHistory } from './chat-drawer-history';
 import { RelationshipDirectorModal } from './relationship-director-modal';
 import { VoicePickerModal } from '../characters/voice-picker-modal';
 import { DoubleBezel } from '@/components/ui/double-bezel';
+import { StatusBanner } from '@/components/ui/status-banner';
 
 export interface ChatViewProps {
   characterId: string;
@@ -49,7 +52,6 @@ export function ChatView({
   const activePersonaId = modelState.activePersonaId;
   const aiProvider = resolveSupportedProvider(modelState.provider, isAdmin);
   const reasoningLevel = normalizeReasoningLevel(modelState.reasoningLevel);
-  const streamingBuffer = modelState.streamingBuffer;
 
   // Direct-chat local UI state
   const [personas, setPersonas] = useState<UserPersona[]>([]);
@@ -72,8 +74,30 @@ export function ChatView({
   const [isVoiceModalOpen, setIsVoiceModalOpen] = useState(false);
   const currentAudioRef = useRef<HTMLAudioElement | null>(null);
   const activeBlobUrlRef = useRef<string | null>(null);
+  const streamAbortRef = useRef<AbortController | null>(null);
+  const streamingBufferStoreRef = useRef<StreamingBufferStore | null>(null);
+  if (!streamingBufferStoreRef.current) {
+    streamingBufferStoreRef.current = createStreamingBufferStore();
+  }
 
   const isStreaming = modelState.isStreaming || isUpdating;
+
+  // Stable refs for row action callbacks so memoized ChatMessageItem props stay referentially stable
+  const sessionRef = useRef<ChatSession | null>(session);
+  sessionRef.current = session;
+  const characterRef = useRef<Character | null>(character);
+  characterRef.current = character;
+  const autoTTSRef = useRef<boolean>(autoTTS);
+  autoTTSRef.current = autoTTS;
+  const isStreamingRef = useRef<boolean>(isStreaming);
+  isStreamingRef.current = isStreaming;
+
+  useEffect(() => {
+    return () => {
+      streamAbortRef.current?.abort();
+      streamAbortRef.current = null;
+    };
+  }, []);
 
   // Relationship metrics
   const relationship: RelationshipMetrics = session?.relationship || {
@@ -100,8 +124,10 @@ export function ChatView({
       window.speechSynthesis.cancel();
     }
 
-    const currentVoiceId = session?.voiceIdOverride || session?.voice_id_override || character?.voiceId || character?.voice_id;
-    const targetSessionId = sessionIdOverride || session?.id;
+    const currentSession = sessionRef.current;
+    const currentCharacter = characterRef.current;
+    const currentVoiceId = currentSession?.voiceIdOverride || currentSession?.voice_id_override || currentCharacter?.voiceId || currentCharacter?.voice_id;
+    const targetSessionId = sessionIdOverride || currentSession?.id;
     const isPersistedTurn = Boolean(
       targetSessionId &&
       !targetSessionId.startsWith('session_local_') &&
@@ -163,7 +189,7 @@ export function ChatView({
     utterance.onerror = onEnd;
 
     window.speechSynthesis.speak(utterance);
-  }, [session, character]);
+  }, []);
 
   const handleSelectSessionVoice = async (voiceId: string, voiceName: string) => {
     if (session?.id) {
@@ -173,8 +199,20 @@ export function ChatView({
           voiceIdOverride: voiceId,
           voiceNameOverride: voiceName,
         });
-        if (model.getState().session?.id === targetSessionId && res.session) {
-          model.setSession(res.session);
+        const current = model.getState().session;
+        if (current?.id === targetSessionId) {
+          if (res.session) {
+            model.setSession(res.session);
+          } else {
+            model.setSession({
+              ...current,
+              voiceIdOverride: res.voiceIdOverride,
+              voice_id_override: res.voiceIdOverride,
+              voiceNameOverride: res.voiceNameOverride,
+              voice_name_override: res.voiceNameOverride,
+              ...(res.updatedAt !== undefined ? { updatedAt: res.updatedAt } : {}),
+            });
+          }
         }
       } catch (err: any) {
         console.warn('Failed to update session voice override:', err.message);
@@ -224,6 +262,8 @@ export function ChatView({
     // Late responses from the previous route must not commit state.
     sessionRequest.current += 1;
     pendingSessionChange.current = false;
+    streamAbortRef.current?.abort();
+    streamAbortRef.current = null;
   }, []);
 
   const userId = user?.id;
@@ -313,12 +353,21 @@ export function ChatView({
     }
 
     setActionError('');
+    streamingBufferStoreRef.current?.reset();
+    streamAbortRef.current?.abort();
+    const abortController = new AbortController();
+    streamAbortRef.current = abortController;
+
     try {
       await model.sendMessage(text, {
+        abortController,
+        onToken: (token) => {
+          streamingBufferStoreRef.current?.append(token);
+        },
         onDone: (doneChunk, finalized) => {
           const finalResponse = finalized?.response || doneChunk?.response;
           const finalAiMsg = finalized?.aiMessage || doneChunk?.aiMessage;
-          if (autoTTS && finalResponse) {
+          if (autoTTSRef.current && finalResponse) {
             speakText(
               finalResponse,
               finalAiMsg?.id,
@@ -328,9 +377,22 @@ export function ChatView({
           }
         },
       });
-    } catch (streamErr) {
-      setActionError('Connection interrupted. Review the conversation before sending again.');
+    } catch (streamErr: unknown) {
+      if (isAbortError(streamErr)) {
+        return;
+      }
+      setActionError(
+        getErrorMessage(
+          streamErr,
+          'Connection interrupted. Review the conversation before sending again.'
+        )
+      );
       throw streamErr;
+    } finally {
+      if (streamAbortRef.current === abortController) {
+        streamAbortRef.current = null;
+      }
+      streamingBufferStoreRef.current?.reset();
     }
   };
 
@@ -338,9 +400,10 @@ export function ChatView({
   const handleContinueScene = async () => {
     if (!character || !session || isStreaming || pendingSessionChange.current) return;
 
+    streamingBufferStoreRef.current?.reset();
     try {
       const res = await model.continueScene();
-      if (autoTTS && res?.response) {
+      if (autoTTSRef.current && res?.response) {
         speakText(
           res.response,
           res.message?.id,
@@ -351,66 +414,73 @@ export function ChatView({
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to continue scene';
       alert(msg);
+    } finally {
+      streamingBufferStoreRef.current?.reset();
     }
   };
 
   // Variant Swiping (0ms optimistic update + 250ms debounced sync via ChatSessionModel)
-  const handleSelectVariant = (messageId: string, index: number) => {
-    if (!session) return;
+  const handleSelectVariant = useCallback((messageId: string, index: number) => {
+    if (!sessionRef.current) return;
     model.swipeVariant(messageId, index, { isIndex: true });
-  };
+  }, [model]);
 
   // Regenerate new alternative take
-  const handleRegenerate = async (messageId: string) => {
-    if (!character || !session || isStreaming || pendingSessionChange.current) return;
+  const handleRegenerate = useCallback(async (messageId: string) => {
+    const currentCharacter = characterRef.current;
+    const currentSession = sessionRef.current;
+    if (!currentCharacter || !currentSession || isStreamingRef.current || pendingSessionChange.current) return;
 
+    streamingBufferStoreRef.current?.reset();
     try {
       const res = await model.regenerateVariant(messageId);
-      if (autoTTS && res?.response) {
+      if (autoTTSRef.current && res?.response) {
         speakText(
           res.response,
           res.message?.id || messageId,
           res.message?.selectedVariantIndex ?? 0,
-          res.sessionId || session.id
+          res.sessionId || currentSession.id
         );
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to regenerate take';
       alert(msg);
+    } finally {
+      streamingBufferStoreRef.current?.reset();
     }
-  };
+  }, [model, speakText]);
 
   // Pin message to character memory
-  const handlePinMessage = async (messageId: string) => {
-    if (!session) return;
+  const handlePinMessage = useCallback(async (messageId: string) => {
+    if (!sessionRef.current) return;
     try {
       await model.togglePinMessage(messageId);
     } catch {
       // ignore
     }
-  };
+  }, [model]);
 
   // Edit message
-  const handleEditMessage = async (messageId: string, newContent: string) => {
-    if (!session) return;
+  const handleEditMessage = useCallback(async (messageId: string, newContent: string) => {
+    if (!sessionRef.current) return;
     try {
       await model.editMessage(messageId, newContent);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to update message';
       alert(msg);
     }
-  };
+  }, [model]);
 
   // Rewind storyline (confirmation handled by ChatTranscript)
-  const handleRewindMessage = async (messageId: string) => {
-    if (!session) return;
+  const handleRewindMessage = useCallback(async (messageId: string) => {
+    if (!sessionRef.current) return;
     try {
       await model.rewindToMessage(messageId);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Failed to rewind storyline';
       alert(msg);
     }
-  };
+  }, [model]);
 
   // Save relationship override
   const handleSaveRelationshipOverride = async (overrides: {
@@ -437,7 +507,7 @@ export function ChatView({
       : window.location.pathname + window.location.search;
     return (
       <div className="atlas-chat-state">
-        <h2>Sign in to open this chat</h2>
+        <h1>Sign in to open this chat</h1>
         <Link href={`/auth?return=${encodeURIComponent(returnTo)}`} className="btn-secondary">Sign in</Link>
       </div>
     );
@@ -447,12 +517,12 @@ export function ChatView({
 
   if (error || !character) {
     return (
-      <div className="flex min-h-[400px] items-center justify-center p-4">
+      <StatusBanner variant="error" unstyled className="flex min-h-[400px] items-center justify-center p-4">
         <DoubleBezel coreClassName="p-8 text-center space-y-4 max-w-md">
-          <AlertCircle className="h-8 w-8 text-rose-400 mx-auto" />
-          <h2 className="font-display text-lg font-bold text-text-primary">
+          <AlertCircle className="h-8 w-8 text-rose-400 mx-auto" aria-hidden="true" />
+          <h1 className="font-display text-lg font-bold text-text-primary">
             Unable to Load Scene
-          </h2>
+          </h1>
           <p className="text-xs text-text-muted">
             {error || 'Character archetype not found.'}
           </p>
@@ -466,7 +536,7 @@ export function ChatView({
             </Link>
           </div>
         </DoubleBezel>
-      </div>
+      </StatusBanner>
     );
   }
 
@@ -506,7 +576,7 @@ export function ChatView({
         messages={session?.messages || []}
         userPersonaName={personaDisplayName}
         isStreaming={isStreaming}
-        streamingBuffer={streamingBuffer}
+        streamingStore={streamingBufferStoreRef.current}
         onSelectVariant={handleSelectVariant}
         onRegenerate={handleRegenerate}
         onPinMessage={handlePinMessage}

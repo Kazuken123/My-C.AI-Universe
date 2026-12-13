@@ -1,16 +1,18 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import {
   AlertCircle,
   Sliders,
   Plus,
 } from 'lucide-react';
-import type { ChatSession } from '@/types/chat';
-import type { StoryWithLike } from '@/types/story';
+import type { ChatMessage, ChatSession } from '@/types/chat';
+import type { StoryNarrativeState, StoryTurnDirectorEvent, StoryWithLike } from '@/types/story';
 import type { UserPersona } from '@/types/persona';
+import type { ChatSessionModel } from '../../../shared/client/chat-session-model.js';
 import { api } from '@/lib/api';
+import { runAsyncAction } from '@/lib/client-resilience';
 import {
   clearActiveSessionForStory,
   getActiveSessionForStory,
@@ -39,6 +41,62 @@ export interface StoryChatViewProps {
   initialSessionId?: string | null;
 }
 
+export const StoryStreamingBubble = React.memo(function StoryStreamingBubble({
+  model,
+  story,
+  storyState,
+  onStreamUpdate,
+}: {
+  model: ChatSessionModel<ChatSession, unknown, StoryWithLike>;
+  story: StoryWithLike;
+  storyState: StoryNarrativeState | null;
+  onStreamUpdate: () => void;
+}) {
+  const subscribe = useCallback((listener: () => void) => model.subscribe(listener), [model]);
+  const getBufferSnapshot = useCallback(() => model.getState().streamingBuffer || '', [model]);
+  const getDirectorBeatSnapshot = useCallback(
+    () => (model.getState().activeDirectorBeat as StoryTurnDirectorEvent | null) || null,
+    [model]
+  );
+
+  const streamingBuffer = useSyncExternalStore(subscribe, getBufferSnapshot, () => '');
+  const activeDirectorBeat = useSyncExternalStore(subscribe, getDirectorBeatSnapshot, () => null);
+
+  useLayoutEffect(() => {
+    onStreamUpdate();
+  }, [streamingBuffer, activeDirectorBeat, onStreamUpdate]);
+
+  return (
+    <div className="flex justify-start gap-3">
+      <div className="h-8 w-8 shrink-0 overflow-hidden rounded-full border border-border-subtle bg-core-elevated">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={safeStoryImgSrc(story.coverImage)} alt={story.title} className="h-full w-full object-cover" />
+      </div>
+      <div className="flex flex-col items-start max-w-3xl space-y-1">
+        <div className="relative rounded-2xl border border-ai-bubble-border bg-ai-bubble px-4 py-3 text-text-primary shadow-sm w-full">
+          {streamingBuffer ? (
+            <MultiSpeakerContent
+              text={streamingBuffer}
+              story={story}
+              directorBeat={activeDirectorBeat}
+              storyState={storyState}
+            />
+          ) : (
+            <div>
+              {activeDirectorBeat && activeDirectorBeat.beatType !== 'none' && (
+                <div className="story-director-banner" data-beat-type={activeDirectorBeat.beatType}>
+                  <span>{activeDirectorBeat.label || activeDirectorBeat.beatType}</span>
+                </div>
+              )}
+              <span className="hint">Directing ensemble scene...</span>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+});
+
 export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps) {
   const { user, loading: authLoading } = useAuth();
   const isAdmin = user?.role === 'admin';
@@ -59,9 +117,7 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
   const story = modelState.story;
   const session = modelState.session;
   const storyState = modelState.storyState || session?.narrativeState?.story || null;
-  const activeDirectorBeat = modelState.activeDirectorBeat || null;
   const isStreaming = Boolean(modelState.isStreaming);
-  const streamingBuffer = modelState.streamingBuffer || '';
   const aiProvider = resolveSupportedProvider(modelState.provider, isAdmin);
   const reasoningLevel = normalizeReasoningLevel(modelState.reasoningLevel);
   const activePersonaId = modelState.activePersonaId;
@@ -167,14 +223,91 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
     }
   };
 
-  const handleRewindMessage = async (messageId: string) => {
-    if (!session) return;
-    try {
-      await model.rewindToMessage(messageId);
-    } catch (err: unknown) {
-      setActionError(err instanceof Error ? err.message : 'Failed to rewind storyline.');
-    }
-  };
+  const runModelAction = useCallback(
+    (action: () => Promise<unknown>, fallbackMessage: string) =>
+      runAsyncAction(action, {
+        fallbackMessage,
+        onClearError: () => setActionError(''),
+        onError: setActionError,
+      }),
+    []
+  );
+
+  const handleSelectVariant = useCallback(
+    (messageId: string, index: number) => {
+      model.swipeVariant(messageId, index, { isIndex: true });
+    },
+    [model]
+  );
+
+  const handleRegenerateVariant = useCallback(
+    (messageId: string) => {
+      void runModelAction(
+        () => model.regenerateVariant(messageId),
+        'Failed to generate alternative take.'
+      );
+    },
+    [model, runModelAction]
+  );
+
+  const handleTogglePin = useCallback(
+    (messageId: string) => {
+      void runModelAction(
+        () => model.togglePinMessage(messageId),
+        'Failed to update pinned message.'
+      );
+    },
+    [model, runModelAction]
+  );
+
+  const handleEditMessage = useCallback(
+    (messageId: string, content: string) =>
+      runModelAction(
+        () => model.editMessage(messageId, content),
+        'Failed to save message edit.'
+      ),
+    [model, runModelAction]
+  );
+
+  const handleRewindMessage = useCallback(
+    (messageId: string) => {
+      void runModelAction(
+        () => model.rewindToMessage(messageId),
+        'Failed to rewind storyline.'
+      );
+    },
+    [model, runModelAction]
+  );
+
+  const renderModelContent = useCallback(
+    (msg: ChatMessage, displayText: string) => {
+      if (!story) return null;
+      return (
+        <MultiSpeakerContent
+          text={displayText}
+          story={story}
+          directorBeat={msg.metadata?.directorBeat || null}
+          storyState={storyState}
+        />
+      );
+    },
+    [story, storyState]
+  );
+
+  const renderStreamingContent = useCallback(
+    (_buffer: string, onBufferUpdate: () => void) => {
+      if (!story) return null;
+      return (
+        <StoryStreamingBubble
+          model={model}
+          story={story}
+          storyState={storyState}
+          onStreamUpdate={onBufferUpdate}
+        />
+      );
+    },
+    [model, story, storyState]
+  );
 
   if (authLoading || loading) {
     return (
@@ -228,7 +361,7 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
       <header className="flex items-center justify-between gap-3 border-b border-border-hairline px-4 py-2.5 bg-panel/80 backdrop-blur-md">
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
           <Link href="/stories" className="icon-btn" title="Back to Stories" aria-label="Back to Stories">
-            <i className="ph-light ph-arrow-left" />
+            <i className="ph-light ph-arrow-left" aria-hidden="true" />
           </Link>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
@@ -324,11 +457,10 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
         modelName={story.title}
         modelAvatarUrl={coverAvatarUrl}
         isStreaming={isStreaming}
-        streamingBuffer={streamingBuffer}
-        onSelectVariant={(messageId, index) => model.swipeVariant(messageId, index, { isIndex: true })}
-        onRegenerate={(messageId) => model.regenerateVariant(messageId)}
-        onPinMessage={(messageId) => model.togglePinMessage(messageId)}
-        onEditMessage={(messageId, content) => model.editMessage(messageId, content)}
+        onSelectVariant={handleSelectVariant}
+        onRegenerate={handleRegenerateVariant}
+        onPinMessage={handleTogglePin}
+        onEditMessage={handleEditMessage}
         onRewindMessage={handleRewindMessage}
         confirmRewind
         allowUserRewind
@@ -340,44 +472,8 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
         userAvatarClassName="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-border-subtle bg-core-elevated text-[11px] font-bold text-accent"
         regenerateLabel="Alternative Take"
         variantStyle="inline"
-        scrollTrigger={activeDirectorBeat}
-        renderModelContent={(msg, displayText) => (
-          <MultiSpeakerContent
-            text={displayText}
-            story={story}
-            directorBeat={msg.metadata?.directorBeat || null}
-            storyState={storyState}
-          />
-        )}
-        renderStreamingContent={(buffer) => (
-          <div className="flex justify-start gap-3">
-            <div className="h-8 w-8 shrink-0 overflow-hidden rounded-full border border-border-subtle bg-core-elevated">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={coverAvatarUrl} alt={story.title} className="h-full w-full object-cover" />
-            </div>
-            <div className="flex flex-col items-start max-w-3xl space-y-1">
-              <div className="relative rounded-2xl border border-ai-bubble-border bg-ai-bubble px-4 py-3 text-text-primary shadow-sm w-full">
-                {buffer ? (
-                  <MultiSpeakerContent
-                    text={buffer}
-                    story={story}
-                    directorBeat={activeDirectorBeat}
-                    storyState={storyState}
-                  />
-                ) : (
-                  <div>
-                    {activeDirectorBeat && activeDirectorBeat.beatType !== 'none' && (
-                      <div className="story-director-banner" data-beat-type={activeDirectorBeat.beatType}>
-                        <span>{activeDirectorBeat.label || activeDirectorBeat.beatType}</span>
-                      </div>
-                    )}
-                    <span className="hint">Directing ensemble scene...</span>
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-        )}
+        renderModelContent={renderModelContent}
+        renderStreamingContent={renderStreamingContent}
       />
 
       {/* Slash Command Bar + Auto-Play Composer */}

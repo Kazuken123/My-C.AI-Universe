@@ -69,6 +69,7 @@ export class ChatSessionModel<TSession = any, TCharacter = any, TStory = any> {
       onDone?: (doneChunk: any, finalized: any) => Promise<void> | void;
       onDirector?: (director: StoryTurnDirectorEvent, frame?: Record<string, unknown>) => Promise<void> | void;
       onError?: (error: Error) => void;
+      abortController?: AbortController;
       autoPlay?: boolean;
       memoryLimit?: number;
     }

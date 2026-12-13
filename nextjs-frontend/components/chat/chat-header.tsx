@@ -51,7 +51,7 @@ export interface ChatHeaderProps {
   onOpenVoiceModal?: () => void;
 }
 
-export function ChatHeader({
+export const ChatHeader = React.memo(function ChatHeader({
   character,
   relationship,
   personas,
@@ -212,9 +212,10 @@ export function ChatHeader({
                     <span>User Persona</span>
                   </div>
                   <select
+                    aria-label="User Persona"
                     value={activePersonaId}
                     onChange={(e) => onSelectPersona(e.target.value)}
-                    className="bg-transparent text-xs text-text-primary focus:outline-none cursor-pointer max-w-[110px] truncate text-right font-medium"
+                    className="rounded bg-transparent text-xs text-text-primary cursor-pointer max-w-[110px] truncate text-right font-medium"
                   >
                     {personas.map((p) => (
                       <option key={p.id} value={p.id} className="bg-core text-text-primary">
@@ -306,4 +307,4 @@ export function ChatHeader({
       </div>
     </header>
   );
-}
+});
