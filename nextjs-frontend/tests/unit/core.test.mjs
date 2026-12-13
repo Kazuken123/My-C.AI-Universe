@@ -250,40 +250,70 @@ test('EBAP-02: every Next.js AI_PROVIDERS option is accepted by backend normaliz
   assert.equal(resolveSupportedProvider(''), 'gemini');
 });
 
-test('VOICE-01: ApiError.fromResponse and ApiClient.synthesizeMessageVoice extract nested error.message instead of [object Object]', async () => {
+test('VOICE-01: ApiError re-export identity and UniverseClient.synthesizeMessageVoice preserve HTTP 400/429 errors at runtime', async () => {
   const { ApiError } = await import('../../types/api.ts');
-  const { readFileSync } = await import('node:fs');
-  const path = await import('node:path');
-  const { fileURLToPath } = await import('node:url');
+  const { UniverseClient, ApiError: SharedApiError } = await import('../../../shared/client/universe-client.js');
 
+  assert.strictEqual(ApiError, SharedApiError, 'types/api.ts must re-export the canonical shared ApiError class');
   assert.equal(typeof ApiError.fromResponse, 'function');
 
-  const structuredErr = ApiError.fromResponse(
-    {
-      error: {
-        message: 'No spoken dialogue found in message (only actions/silent notes)',
-        code: 400,
-        field: 'text',
-      },
-    },
-    400,
-    'Voice synthesis failed'
-  );
-  assert.ok(structuredErr instanceof ApiError);
-  assert.equal(structuredErr.message, 'No spoken dialogue found in message (only actions/silent notes)');
-  assert.equal(structuredErr.status, 400);
-  assert.equal(structuredErr.code, 400);
-  assert.equal(structuredErr.field, 'text');
+  const client400 = new UniverseClient({
+    baseUrl: 'http://localhost:3000',
+    getToken: () => 'jwt_voice_test',
+    fetchImpl: async () => ({
+      ok: false,
+      status: 400,
+      headers: { get: () => 'application/json' },
+      json: async () => ({
+        error: {
+          message: 'No spoken dialogue found in message (only actions/silent notes)',
+          code: 400,
+          field: 'text',
+        },
+      }),
+    }),
+  });
 
-  const stringErr = ApiError.fromResponse({ error: 'Rate limit exceeded' }, 429, 'Voice synthesis failed');
-  assert.equal(stringErr.message, 'Rate limit exceeded');
-  assert.equal(stringErr.status, 429);
-
-  const apiSrc = readFileSync(
-    path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../lib/api.ts'),
-    'utf8'
+  await assert.rejects(
+    () => client400.synthesizeMessageVoice({ sessionId: 'sess_1', messageId: 'msg_1' }),
+    (err) => {
+      assert.ok(err instanceof ApiError, 'HTTP 400 voice error must match instanceof ApiError from types/api.ts');
+      assert.equal(err.status, 400);
+      assert.equal(err.code, 400);
+      assert.equal(err.field, 'text');
+      assert.equal(err.message, 'No spoken dialogue found in message (only actions/silent notes)');
+      return true;
+    }
   );
-  assert.match(apiSrc, /ApiError\.fromResponse\(/, 'ApiClient.synthesizeMessageVoice must construct errors via ApiError.fromResponse');
+
+  const client429 = new UniverseClient({
+    baseUrl: 'http://localhost:3000',
+    getToken: () => 'jwt_voice_test',
+    fetchImpl: async () => ({
+      ok: false,
+      status: 429,
+      headers: { get: () => 'application/json' },
+      json: async () => ({
+        error: {
+          message: 'Rate limit exceeded',
+          code: 429,
+          field: 'voice',
+        },
+      }),
+    }),
+  });
+
+  await assert.rejects(
+    () => client429.synthesizeMessageVoice({ sessionId: 'sess_1', messageId: 'msg_2' }),
+    (err) => {
+      assert.ok(err instanceof ApiError, 'HTTP 429 voice error must match instanceof ApiError from types/api.ts');
+      assert.equal(err.status, 429);
+      assert.equal(err.code, 429);
+      assert.equal(err.field, 'voice');
+      assert.equal(err.message, 'Rate limit exceeded');
+      return true;
+    }
+  );
 });
 
 test('VOICE-02: CharacterStudio renders VoicePickerModal and ChatView autoTTS forwards messageId & variantIndex', async () => {
