@@ -6,6 +6,11 @@ const router = express.Router();
 const DISCOVERY_CACHE_CONTROL = 'public, max-age=3600';
 const DISCOVERY_PATHS = ['/robots.txt', '/sitemap.xml', '/llms.txt', '/llms-full.txt'];
 
+const ALLOWED_PUBLIC_API_ROBOTS_PATHS = [
+  '/api/characters',
+  '/api/stories'
+];
+
 const DISALLOWED_ROBOTS_PATHS = [
   '/api/',
   '/admin',
@@ -57,6 +62,7 @@ export function buildRobotsTxt(origin) {
   const lines = [
     'User-agent: *',
     'Allow: /',
+    ...ALLOWED_PUBLIC_API_ROBOTS_PATHS.map((routePath) => `Allow: ${routePath}`),
     ...DISALLOWED_ROBOTS_PATHS.map((routePath) => `Disallow: ${routePath}`),
     '',
     `Sitemap: ${origin}/sitemap.xml`,

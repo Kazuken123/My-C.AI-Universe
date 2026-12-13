@@ -87,9 +87,10 @@ export function CharacterCatalog() {
 
   useEffect(() => {
     const pendingRequests = requestId;
-    const timer = setTimeout(fetchCharacters, 180);
+    const delay = search.trim() ? 180 : 0;
+    const timer = setTimeout(fetchCharacters, delay);
     return () => { clearTimeout(timer); pendingRequests.current++; };
-  }, [fetchCharacters]);
+  }, [fetchCharacters, search]);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {

@@ -157,6 +157,12 @@ export class ApplicationServer {
       allowedHeaders: ['Content-Type', 'Authorization', 'x-auth-token']
     }));
 
+    // Prevent standalone indexing of JSON API endpoints while allowing crawler rendering of public catalog APIs
+    this.app.use('/api', (_req, res, next) => {
+      res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+      next();
+    });
+
     // Attach optional auth to populate req.user before per-user rate limiters
     this.app.use('/api', optionalAuth);
 

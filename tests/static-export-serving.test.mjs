@@ -500,6 +500,12 @@ test('Express serves discovery endpoints (robots.txt, sitemap.xml, llms.txt, llm
     assert.equal(robotsRes.headers.get('cache-control'), 'public, max-age=3600');
     const robotsBody = await robotsRes.text();
     assert.match(robotsBody, /^User-agent: \*\nAllow: \/\n/m);
+    for (const allowedApi of ['/api/characters', '/api/stories']) {
+      assert.ok(
+        robotsBody.includes(`Allow: ${allowedApi}\n`),
+        `Expected robots.txt to allow public catalog API ${allowedApi} for crawler rendering`
+      );
+    }
     for (const disallowed of [
       '/api/',
       '/admin',
@@ -518,6 +524,16 @@ test('Express serves discovery endpoints (robots.txt, sitemap.xml, llms.txt, llm
       assert.ok(!robotsBody.includes(`Disallow: ${route}\n`), `${route} must remain crawlable so bots can read noindex`);
     }
     assert.ok(robotsBody.includes(`Sitemap: ${expectedOrigin}/sitemap.xml`));
+
+    for (const apiPath of ['/api/test', '/api/characters', '/api/stories']) {
+      const apiRes = await fetch(`${base}${apiPath}`);
+      assert.equal(apiRes.status, 200, `Expected ${apiPath} to return 200`);
+      assert.equal(
+        apiRes.headers.get('x-robots-tag'),
+        'noindex, nofollow',
+        `Expected ${apiPath} to send X-Robots-Tag: noindex, nofollow`
+      );
+    }
 
     const sitemapRes = await fetch(`${base}/sitemap.xml`);
     assert.equal(sitemapRes.status, 200);

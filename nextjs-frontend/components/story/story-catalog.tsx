@@ -95,12 +95,13 @@ export function StoryCatalog() {
   }, [originFilter, search]);
 
   useEffect(() => {
-    const timer = window.setTimeout(fetchStories, 160);
+    const delay = search.trim() ? 160 : 0;
+    const timer = window.setTimeout(fetchStories, delay);
     return () => {
       window.clearTimeout(timer);
       requestId.current += 1;
     };
-  }, [fetchStories]);
+  }, [fetchStories, search]);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
