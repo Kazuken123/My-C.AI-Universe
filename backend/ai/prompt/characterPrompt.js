@@ -215,7 +215,7 @@ export function generateCharacterPrompt(character, options = {}) {
     relationship = null
   } = options;
 
-  const manyShotBlock = getCharacterManyShotExemplars(character.name);
+  const manyShotBlock = getCharacterManyShotExemplars(character);
   const cleanManyShotBlock = options.omitThoughtTag && manyShotBlock
     ? manyShotBlock.replace(/<thought>[\s\S]*?<\/thought>\n*/gi, '')
     : manyShotBlock;
@@ -227,7 +227,7 @@ export function generateCharacterPrompt(character, options = {}) {
     Array.isArray(pinnedMessages) ? pinnedMessages.map(m => m.content || '').join(' ') : ''
   ].filter(Boolean).join(' ');
 
-  const lorebookBlock = resolveLorebookEntries(character.name, textToScan);
+  const lorebookBlock = resolveLorebookEntries(character, textToScan);
 
   const baseSystemPrompt = neutralizeLegacyTriggers((character.systemPrompt || compileCharacterSystemPrompt(character))
     .replace(/1\. The 80\/20 Natural Distribution Rule:[\s\S]*?2\. Situational Defense Gating:/, "1. Character-Specific Natural Baseline: Follow the character's own ordinary voice and demeanor, with situational trait gating.\n2. Situational Defense Gating:"));

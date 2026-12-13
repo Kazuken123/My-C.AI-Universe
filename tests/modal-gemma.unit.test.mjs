@@ -1,6 +1,6 @@
 import { describe, it, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { ModalGemmaPort, modalGemmaProvider, chatWithModalGemma } from '../backend/ai/providers/modalGemma.js';
+import { ModalGemmaPort, modalGemmaProvider } from '../backend/ai/providers/modalGemma.js';
 import { AIError } from '../backend/ai/errors.js';
 
 const origFetch = globalThis.fetch;
@@ -201,7 +201,7 @@ describe('ModalGemmaPort', () => {
       { status: 200, headers: { 'Content-Type': 'application/json' } }
     );
     assert.equal(await port.generateReply(SAMPLE_CHAR, 'Hi'), 'Wrapped reply');
-    assert.equal(await chatWithModalGemma(SAMPLE_CHAR, 'Hi'), 'Wrapped reply');
+    assert.equal(await modalGemmaProvider.generateChat(SAMPLE_CHAR, 'Hi'), 'Wrapped reply');
 
     const enc = new TextEncoder();
     globalThis.fetch = async () => makeByteStreamResponse([
