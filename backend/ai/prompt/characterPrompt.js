@@ -215,10 +215,9 @@ export function generateCharacterPrompt(character, options = {}) {
     relationship = null
   } = options;
 
-  const manyShotBlock = getCharacterManyShotExemplars(character);
-  const cleanManyShotBlock = options.omitThoughtTag && manyShotBlock
-    ? manyShotBlock.replace(/<thought>[\s\S]*?<\/thought>\n*/gi, '')
-    : manyShotBlock;
+  const manyShotBlock = getCharacterManyShotExemplars(character, {
+    omitThoughtTag: Boolean(options.omitThoughtTag)
+  });
 
   // Scan user message, recent memory, and pinned messages for Lorebook keywords
   const textToScan = [
@@ -358,8 +357,8 @@ ${options.labAlternatives
 [CHARACTER PROFILE & CORE PERSONA]
 ${baseSystemPrompt}`;
 
-  if (cleanManyShotBlock && !options.skipExemplars) {
-    staticPrompt += `\n\n${cleanManyShotBlock}`;
+  if (manyShotBlock && !options.skipExemplars) {
+    staticPrompt += `\n\n${manyShotBlock}`;
   }
 
   let dynamicBlocks = '';

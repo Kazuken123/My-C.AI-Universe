@@ -136,14 +136,25 @@ Kana Arima: "Tea first, definitely."
   });
 
   describe('4. Many-Shot Exemplars: Prefix Caching Structure', () => {
-    it('provides 25 curated exemplars for Kana Arima with top-of-message <thought> blocks', () => {
+    it('provides compact curated exemplars for Kana Arima with top-of-message <thought> blocks by default', () => {
       const exemplars = getCharacterManyShotExemplars('Kana Arima');
-      assert.ok(exemplars.length > 5000, 'Exemplars should contain rich multi-turn context');
+      assert.ok(exemplars.length >= 3000 && exemplars.length <= 6000, `Expected compact 3000-6000 char block, got ${exemplars.length}`);
       assert.ok(exemplars.includes('[AUTHENTIC ROLEPLAY MANY-SHOT EXEMPLARS'));
       assert.ok(exemplars.includes('<thought>'));
       assert.ok(exemplars.includes('</thought>'));
       assert.ok(exemplars.includes('[EXEMPLAR 1]'));
-      assert.ok(exemplars.includes('[EXEMPLAR 25]'));
+      assert.ok(exemplars.includes('[EXEMPLAR 5]'));
+      assert.ok(!exemplars.includes('[EXEMPLAR 7]'), 'Should stay within 4 to 6 concise exemplars');
+      assert.doesNotMatch(exemplars, /\btony\b/i, 'Exemplars must not hardcode Tony');
+    });
+
+    it('omits <thought> tags and switches the header cleanly when omitThoughtTag is true', () => {
+      const withoutThought = getCharacterManyShotExemplars('Kana Arima', { omitThoughtTag: true });
+      assert.ok(withoutThought.includes('[AUTHENTIC ROLEPLAY MANY-SHOT EXEMPLARS'));
+      assert.doesNotMatch(withoutThought, /<thought>/i);
+      assert.doesNotMatch(withoutThought, /<\/thought>/i);
+      assert.doesNotMatch(withoutThought, /\bthought\b/i, 'Header must not request <thought> blocks when omitThoughtTag is true');
+      assert.ok(withoutThought.length <= 6000);
     });
   });
 
@@ -186,6 +197,43 @@ Kana Arima: "Tea first, definitely."
         pinnedIndex < relStateIndex,
         'Pinned memories must appear before relationship tag directives'
       );
+    });
+
+    it('omits <thought> tags and thought header instructions when omitThoughtTag is true', () => {
+      const char = {
+        id: '1766394139616',
+        name: 'Kana Arima',
+        personality: 'Diligent, hardworking, sharp-tongued'
+      };
+
+      const promptWithoutThought = generateCharacterPrompt(char, { omitThoughtTag: true });
+      const promptWithThought = generateCharacterPrompt(char, { omitThoughtTag: false });
+
+      assert.doesNotMatch(promptWithoutThought, /<thought>/i);
+      assert.doesNotMatch(promptWithoutThought, /<\/thought>/i);
+      assert.doesNotMatch(promptWithoutThought, /Start each reply with a <thought> block/i);
+      assert.doesNotMatch(promptWithoutThought, /0\. INTERNAL COGNITIVE MONOLOGUE/);
+
+      assert.match(promptWithThought, /<thought>/i);
+      assert.match(promptWithThought, /Start each reply with a <thought> block/i);
+      assert.match(promptWithThought, /0\. INTERNAL COGNITIVE MONOLOGUE/);
+    });
+
+    it('resolves both exemplars and lorebook by character ID even when display name changes', () => {
+      const renamedKana = {
+        id: '1766394139616',
+        name: 'Starlight Center',
+        personality: 'Diligent, sharp-tongued stage actor'
+      };
+
+      const prompt = generateCharacterPrompt(renamedKana, {
+        userMsg: 'How is B-Komachi rehearsal going?',
+        omitThoughtTag: true
+      });
+
+      assert.ok(prompt.includes('Kana Arima:'), 'Expected Kana exemplars resolved via character ID');
+      assert.ok(prompt.includes('[ACTIVE UNIVERSE LOREBOOK'), 'Expected Kana lorebook resolved via character ID');
+      assert.ok(prompt.includes('Strawberry Productions'), 'Expected B-Komachi lore entry for Kana ID');
     });
   });
 
