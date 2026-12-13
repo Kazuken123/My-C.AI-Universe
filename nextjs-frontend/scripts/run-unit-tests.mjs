@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { readdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -13,6 +14,17 @@ if (!Number.isFinite(envMinLines) || envMinLines < 0 || envMinLines > 100) {
   process.exit(1);
 }
 
+const unitTestsDir = path.join(frontendRoot, 'tests', 'unit');
+const unitTestFiles = readdirSync(unitTestsDir)
+  .filter((name) => name.endsWith('.test.mjs'))
+  .sort()
+  .map((name) => path.posix.join('tests/unit', name));
+
+if (unitTestFiles.length === 0) {
+  console.error('No frontend unit test files found in tests/unit.');
+  process.exit(1);
+}
+
 const args = [
   '--experimental-strip-types',
   '--experimental-test-coverage',
@@ -20,9 +32,7 @@ const args = [
   '--test-coverage-include=types/**/*.ts',
   ...(envMinLines > 0 ? [`--test-coverage-lines=${envMinLines}`] : []),
   '--test',
-  'tests/unit/core.test.mjs',
-  'tests/unit/routes-and-lab.test.mjs',
-  'tests/unit/accent-contrast.test.mjs'
+  ...unitTestFiles
 ];
 
 const result = spawnSync(process.execPath, args, {

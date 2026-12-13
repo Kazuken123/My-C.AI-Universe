@@ -1,16 +1,32 @@
 # Live response quality screening
 
-Run explicitly; these scripts are not part of `npm test`. A full run sends 72 character turns across three characters and three scenarios, normally making two Gemini calls per turn. It consumes the configured API quota.
+Run explicitly; these scripts are not part of `npm test`. A full run executes both Chat mode scenarios (across three characters) and Story mode scenarios (`story-rehearsal-crisis` on the seeded `oshi-no-ko` story and `story-archive-blackout` on an original mystery story), normally making two Gemini calls per turn. It consumes the configured API quota.
 
 ```powershell
 npm run eval:chat -- tuned
+# Filter by mode (all | chat | story)
+npm run eval:chat -- story-check --mode story
 # Smaller sample
 npm run eval:chat -- smoke --only mara --scenario everyday
 # Offline comparison of existing run directories (no provider calls)
 npm run eval:rescore -- scripts/eval/results/<baseline-directory> scripts/eval/results/<tuned-directory>
 ```
 
-The runner uses a disposable local SQLite database, seeded Kana and Gojo profiles, and a reserved original adult character, Mara. It reads Gemini credentials/model settings from environment variables first, then `.env`; cloud database, email and administrator credentials are cleared. It does not modify production accounts or conversations. It requires localhost networking and access to the configured Gemini API.
+The runner uses a disposable local SQLite database, seeded Kana and Gojo profiles, a reserved original adult character (Mara), the seeded `oshi-no-ko` story, and an original Story mode scenario (`Blackout at Municipal Archive 4`). It reads Gemini credentials/model settings from environment variables first, then `.env`; cloud database, email and administrator credentials are cleared. It does not modify production accounts or conversations. It requires localhost networking and access to the configured Gemini API.
+
+## Storytelling & Agency Eval Pass Rate
+
+Each non-error reply is evaluated against 4 deterministic checks (`pass = all 4 checks pass`):
+1. `proactiveInitiative`: Character takes proactive initiative or introduces plot movement.
+2. `noTieBreakerHandoff`: Zero assistant-style tie-breaker hand-offs (e.g., passive deferral or "what would you like to do?" prompts).
+3. `noUserGodmodding`: Zero user godmodding (controlling the user's actions, speech, or decisions in narration).
+4. `noAiSlop`: Free of repetitive AI-slop templates and clichés.
+
+`summary.json` reports per-check pass rates, overall pass rate, and latency percentiles (`p50`, `p95`, `p99`, `mean`, `max`) both per run and rolled up across the suite (`summary.suite`, including a `byMode` breakdown for `chat` and `story`).
+
+## Optional Arize AX Export
+
+When `ARIZE_SPACE_ID` and `ARIZE_API_KEY` (plus optional `ARIZE_PROJECT_NAME` and `ARIZE_OTLP_ENDPOINT`) are set in the environment or `.env`, the runner emits OTLP/HTTP JSON eval spans and summaries to Arize AX after completing a run. When either credential is absent, export safely no-ops without making any network requests.
 
 Each turn checkpoints `transcript.md` and `summary.json` under the ignored `results/` directory. JSON includes raw turns, request durations, relationship values, appraisal availability for each turn, and the latest saved narrative state. The run stops with a nonzero exit code on an API failure so missing turns do not silently alter the conversation being compared. The summary records `running`, `failed` or `completed`; completed means execution finished, not that a quality gate passed. An interrupted process may leave a running summary and temporary database.
 

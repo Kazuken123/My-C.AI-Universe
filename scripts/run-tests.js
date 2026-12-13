@@ -24,6 +24,7 @@ export function createTestEnvironment(directory, inherited = process.env) {
   // Never consume developer/cloud databases, email credentials, or paid AI keys.
   for (const key of [
     'TURSO_DATABASE_URL', 'TURSO_AUTH_TOKEN', 'GEMINI_API_KEY', 'GOOGLE_CLIENT_ID',
+    'FACEBOOK_APP_ID', 'FACEBOOK_APP_SECRET',
     'SMTP_HOST', 'SMTP_PORT', 'SMTP_USER', 'SMTP_PASS', 'GMAIL_USER', 'GMAIL_APP_PASS',
     'ADMIN_USERNAMES', 'ADMIN_EMAILS', 'TEST_BASE_URL', 'NODE_OPTIONS',
     'GLM_ENDPOINT_URL', 'GLM_API_KEY', 'GLM_WEBHOOK_SECRET', 'GLM_ALLOWED_HOSTS',
@@ -147,9 +148,115 @@ export async function runTestFile(file, { root = projectRoot, timeout = DEFAULT_
   }
 }
 
+const USAGE = 'Usage: node scripts/run-tests.js [--unit|--api] [--list] [--filter <pattern>] [--concurrency=N] [--coverage] [--min-coverage=N] [test-file ...]';
+
+function normalizeTestPath(inputPath, root = projectRoot) {
+  const cleaned = String(inputPath || '').trim();
+  if (!cleaned) return '';
+  const resolved = path.isAbsolute(cleaned) ? path.relative(root, cleaned) : cleaned;
+  return path.normalize(resolved).replace(/^\.[\\/]/, '');
+}
+
+export function parseArgs(argv = []) {
+  let group = 'all';
+  let groupSet = false;
+  let list = false;
+  let filter = '';
+  const files = [];
+  let concurrency;
+  let coverage;
+  let minLineCoverage;
+
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg === '--unit' || arg === '--api') {
+      const nextGroup = arg === '--unit' ? 'unit' : 'api';
+      if (groupSet && group !== nextGroup) {
+        throw new Error(`Cannot combine --unit and --api. ${USAGE}`);
+      }
+      group = nextGroup;
+      groupSet = true;
+    } else if (arg === '--list') {
+      list = true;
+    } else if (arg === '--filter') {
+      const value = argv[i + 1];
+      if (!value || value.startsWith('-')) {
+        throw new Error(`--filter requires a pattern argument. ${USAGE}`);
+      }
+      filter = value;
+      i += 1;
+    } else if (arg.startsWith('--filter=')) {
+      const value = arg.slice('--filter='.length);
+      if (!value) {
+        throw new Error(`--filter requires a pattern argument. ${USAGE}`);
+      }
+      filter = value;
+    } else if (arg === '--coverage') {
+      coverage = true;
+    } else if (arg.startsWith('--concurrency=')) {
+      concurrency = Number(arg.slice('--concurrency='.length));
+      if (!Number.isFinite(concurrency) || concurrency < 1) {
+        throw new Error('Invalid --concurrency value: ' + arg);
+      }
+    } else if (arg.startsWith('--min-coverage=')) {
+      minLineCoverage = Number(arg.slice('--min-coverage='.length));
+      coverage = true;
+      if (!Number.isFinite(minLineCoverage) || minLineCoverage < 0 || minLineCoverage > 100) {
+        throw new Error('Invalid --min-coverage value: ' + arg);
+      }
+    } else if (arg.startsWith('-')) {
+      throw new Error(`Unknown option: ${arg}\n${USAGE}`);
+    } else {
+      files.push(arg);
+    }
+  }
+
+  return {
+    group,
+    list,
+    filter,
+    files,
+    ...(concurrency !== undefined ? { concurrency } : {}),
+    ...(coverage !== undefined ? { coverage } : {}),
+    ...(minLineCoverage !== undefined ? { minLineCoverage } : {})
+  };
+}
+
+export function selectTests({ root = projectRoot, group = 'all', files = [], filter = '' } = {}) {
+  const discovered = discoverTests(root, group);
+  const discoveredByNorm = new Map(discovered.map(file => [normalizeTestPath(file, root), file]));
+  let selected = discovered;
+
+  if (files.length > 0) {
+    const matched = [];
+    const seen = new Set();
+    for (const rawFile of files) {
+      const norm = normalizeTestPath(rawFile, root);
+      const canonical = discoveredByNorm.get(norm);
+      if (!canonical) {
+        throw new Error(`Unknown or undiscovered test file: ${rawFile}`);
+      }
+      if (!seen.has(canonical)) {
+        seen.add(canonical);
+        matched.push(canonical);
+      }
+    }
+    selected = matched;
+  }
+
+  if (filter) {
+    const needle = String(filter).toLowerCase();
+    selected = selected.filter(file => file.toLowerCase().includes(needle));
+  }
+
+  return selected;
+}
+
 export async function runTests({
   root = projectRoot,
   group = 'all',
+  files = [],
+  filter = '',
   reportPath = '',
   quiet = false,
   concurrency,
@@ -159,27 +266,30 @@ export async function runTests({
   coverageIncludePrefixes,
   coverageIncludeFiles
 } = {}) {
-  const files = discoverTests(root, group);
-  if (files.length === 0) throw new Error('No tests found for group: ' + group);
+  const selectedFiles = selectTests({ root, group, files, filter });
+  if (selectedFiles.length === 0) {
+    const qualifier = filter ? ` matching filter "${filter}"` : '';
+    throw new Error(`No tests found for group: ${group}${qualifier}`);
+  }
 
-  const workerCount = resolveConcurrency(concurrency, files.length);
+  const workerCount = resolveConcurrency(concurrency, selectedFiles.length);
   const enableCoverage = Boolean(coverage || minLineCoverage > 0);
   const coverageDir = enableCoverage ? mkdtempSync(path.join(tmpdir(), 'cai-cov-')) : '';
   const suiteStarted = Date.now();
-  const results = new Array(files.length);
+  const results = new Array(selectedFiles.length);
   let nextIndex = 0;
 
   try {
     if (!quiet) {
-      console.log(`Running ${files.length} test file(s) with concurrency=${workerCount}${enableCoverage ? ' (V8 coverage enabled)' : ''}...`);
+      console.log(`Running ${selectedFiles.length} test file(s) with concurrency=${workerCount}${enableCoverage ? ' (V8 coverage enabled)' : ''}...`);
     }
 
     async function worker() {
       while (true) {
         const index = nextIndex;
-        if (index >= files.length) return;
+        if (index >= selectedFiles.length) return;
         nextIndex += 1;
-        const file = files[index];
+        const file = selectedFiles[index];
         const result = await runTestFile(file, { root, timeout, coverageDir });
         results[index] = result;
         if (!quiet) {
@@ -250,55 +360,25 @@ export async function runTests({
   }
 }
 
-function parseCliArgs(argv) {
-  let group = 'all';
-  let listOnly = false;
-  let concurrency;
-  let coverage = process.env.TEST_COVERAGE === '1' || process.env.TEST_COVERAGE === 'true';
-  let minLineCoverage = process.env.TEST_COVERAGE_LINES ? Number(process.env.TEST_COVERAGE_LINES) : 0;
-
-  for (const arg of argv) {
-    if (arg === '--unit') {
-      group = 'unit';
-    } else if (arg === '--api') {
-      group = 'api';
-    } else if (arg === '--list') {
-      listOnly = true;
-    } else if (arg === '--coverage') {
-      coverage = true;
-    } else if (arg.startsWith('--concurrency=')) {
-      concurrency = Number(arg.slice('--concurrency='.length));
-      if (!Number.isFinite(concurrency) || concurrency < 1) {
-        throw new Error('Invalid --concurrency value: ' + arg);
-      }
-    } else if (arg.startsWith('--min-coverage=')) {
-      minLineCoverage = Number(arg.slice('--min-coverage='.length));
-      coverage = true;
-      if (!Number.isFinite(minLineCoverage) || minLineCoverage < 0 || minLineCoverage > 100) {
-        throw new Error('Invalid --min-coverage value: ' + arg);
-      }
-    } else {
-      throw new Error(
-        'Usage: node scripts/run-tests.js [--unit|--api|--list] [--concurrency=N] [--coverage] [--min-coverage=N]'
-      );
-    }
-  }
-
-  return { group, listOnly, concurrency, coverage, minLineCoverage };
-}
-
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
-    const opts = parseCliArgs(process.argv.slice(2));
-    if (opts.listOnly) {
-      console.log(discoverTests().join('\n'));
+    const parsed = parseArgs(process.argv.slice(2));
+    const envCoverage = process.env.TEST_COVERAGE === '1' || process.env.TEST_COVERAGE === 'true';
+    const envMinLines = process.env.TEST_COVERAGE_LINES ? Number(process.env.TEST_COVERAGE_LINES) : 0;
+    const coverage = parsed.coverage ?? envCoverage;
+    const minLineCoverage = parsed.minLineCoverage ?? envMinLines;
+    if (parsed.list) {
+      const selected = selectTests({ group: parsed.group, files: parsed.files, filter: parsed.filter });
+      console.log(selected.join('\n'));
     } else {
       const summary = await runTests({
-        group: opts.group,
+        group: parsed.group,
+        files: parsed.files,
+        filter: parsed.filter,
         reportPath: process.env.TEST_REPORT_PATH || '',
-        concurrency: opts.concurrency,
-        coverage: opts.coverage,
-        minLineCoverage: opts.minLineCoverage
+        concurrency: parsed.concurrency,
+        coverage,
+        minLineCoverage
       });
       const coverageFailed = summary.coverage && !summary.coverage.passed;
       process.exitCode = (summary.failed || coverageFailed) ? 1 : 0;

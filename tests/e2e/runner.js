@@ -42,9 +42,8 @@ export async function runE2ESuite({
   console.log(`  • Timestamp    : ${new Date().toISOString()}`);
   console.log('──────────────────────────────────────────────────────────────────\n');
 
-  let serverInfo = null;
   try {
-    serverInfo = await ensureServer();
+    const serverInfo = await ensureServer();
     if (serverInfo.started) {
       console.log(`📡 In-process server initialized at ${serverInfo.url} for E2E execution.\n`);
     } else {
