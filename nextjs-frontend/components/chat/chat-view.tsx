@@ -738,7 +738,7 @@ export function ChatView({
       : window.location.pathname + window.location.search;
     return (
       <div className="atlas-chat-state">
-        <h2>Sign in to open this chat</h2>
+        <h1>Sign in to open this chat</h1>
         <Link href={`/auth?return=${encodeURIComponent(returnTo)}`} className="btn-secondary">Sign in</Link>
       </div>
     );
@@ -750,10 +750,10 @@ export function ChatView({
     return (
       <StatusBanner variant="error" unstyled className="flex min-h-[400px] items-center justify-center p-4">
         <DoubleBezel coreClassName="p-8 text-center space-y-4 max-w-md">
-          <AlertCircle className="h-8 w-8 text-rose-400 mx-auto" />
-          <h2 className="font-display text-lg font-bold text-text-primary">
+          <AlertCircle className="h-8 w-8 text-rose-400 mx-auto" aria-hidden="true" />
+          <h1 className="font-display text-lg font-bold text-text-primary">
             Unable to Load Scene
-          </h2>
+          </h1>
           <p className="text-xs text-text-muted">
             {error || 'Character archetype not found.'}
           </p>

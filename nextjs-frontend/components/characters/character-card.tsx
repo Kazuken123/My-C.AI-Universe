@@ -123,6 +123,7 @@ export function CharacterCard({
                 isLiked={isLiked}
                 disabled={isLiking}
                 title="Like character"
+                className="cai-card-action-elevated"
                 onClick={handleLike}
               />
               <span className="mono-tag">
@@ -142,7 +143,7 @@ export function CharacterCard({
               )}
               <Link
                 href={chatHref}
-                className="btn-secondary btn-sm"
+                className="btn-secondary btn-sm cai-card-primary-link"
                 aria-label={`Chat with ${character.name}`}
                 title={`Chat with ${character.name}`}
               >

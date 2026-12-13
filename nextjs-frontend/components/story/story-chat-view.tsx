@@ -712,7 +712,7 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
       <header className="flex items-center justify-between gap-3 border-b border-border-hairline px-4 py-2.5 bg-panel/80 backdrop-blur-md">
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
           <Link href="/stories" className="icon-btn" title="Back to Stories" aria-label="Back to Stories">
-            <i className="ph-light ph-arrow-left" />
+            <i className="ph-light ph-arrow-left" aria-hidden="true" />
           </Link>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
