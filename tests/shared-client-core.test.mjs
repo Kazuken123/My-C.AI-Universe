@@ -453,3 +453,276 @@ describe('SharedClientCore — Slice 6: ChatSessionModel & barrel index', () => 
     model.destroy();
   });
 });
+
+describe('SharedClientCore — Slice 7: UniverseClient cache, in-flight deduplication, storyId filter & invalidation', () => {
+  function jsonResponse(payload, status = 200) {
+    return {
+      ok: status >= 200 && status < 300,
+      status,
+      headers: { get: () => 'application/json' },
+      json: async () => payload,
+      text: async () => JSON.stringify(payload),
+    };
+  }
+
+  it('supports legacy characterId string and { characterId, storyId } options in getChatSessions', async () => {
+    const { UniverseClient } = await import('../shared/client/universe-client.js');
+    const urls = [];
+    const client = new UniverseClient({
+      baseUrl: 'http://localhost:3000',
+      getToken: () => 'tok_a',
+      fetchImpl: async (url) => {
+        urls.push(url);
+        return jsonResponse([]);
+      },
+    });
+
+    await client.getChatSessions();
+    await client.getChatSessions('char_1');
+    await client.getChatSessions({ storyId: 'story_9' });
+    await client.getChatSessions({ characterId: 'char_2', storyId: 'story_3' });
+
+    assert.deepEqual(urls, [
+      'http://localhost:3000/api/chats',
+      'http://localhost:3000/api/chats?characterId=char_1',
+      'http://localhost:3000/api/chats?storyId=story_9',
+      'http://localhost:3000/api/chats?characterId=char_2&storyId=story_3',
+    ]);
+  });
+
+  it('coalesces concurrent GET /api/personas and GET /api/chats calls, caches within TTL, and isolates clones', async () => {
+    const { UniverseClient } = await import('../shared/client/universe-client.js');
+    let nowMs = 1000;
+    let fetchCount = 0;
+    let releasePersonas;
+    const personasGate = new Promise((resolve) => {
+      releasePersonas = resolve;
+    });
+
+    const client = new UniverseClient({
+      baseUrl: 'http://localhost:3000',
+      getToken: () => 'tok_user1',
+      cacheTtlMs: 30000,
+      now: () => nowMs,
+      fetchImpl: async (url) => {
+        fetchCount += 1;
+        if (url.endsWith('/api/personas')) {
+          await personasGate;
+          return jsonResponse([{ id: 'p1', name: 'Traveler', isDefault: true }]);
+        }
+        return jsonResponse([{ id: 's1', characterId: 'c1' }]);
+      },
+    });
+
+    // Two concurrent getPersonas calls coalesce into 1 fetch
+    const pReq1 = client.getPersonas();
+    const pReq2 = client.getPersonas();
+    assert.equal(fetchCount, 1);
+    releasePersonas();
+    const [p1, p2] = await Promise.all([pReq1, pReq2]);
+    assert.equal(fetchCount, 1);
+    assert.deepEqual(p1, [{ id: 'p1', name: 'Traveler', isDefault: true }]);
+    assert.deepEqual(p2, [{ id: 'p1', name: 'Traveler', isDefault: true }]);
+
+    // Mutating caller's copy does not corrupt cached data
+    p1.push({ id: 'mutated' });
+    const p3 = await client.getPersonas();
+    assert.equal(fetchCount, 1);
+    assert.equal(p3.length, 1);
+
+    // Concurrent getChatSessions calls coalesce into 1 fetch
+    const [c1, c2] = await Promise.all([client.getChatSessions(), client.getChatSessions()]);
+    assert.equal(fetchCount, 2);
+    assert.equal(c1.length, 1);
+    assert.equal(c2.length, 1);
+
+    // Within TTL -> cache hit
+    nowMs += 29999;
+    await client.getPersonas();
+    await client.getChatSessions();
+    assert.equal(fetchCount, 2);
+
+    // After TTL expires -> refetches
+    nowMs += 2;
+    await client.getPersonas();
+    assert.equal(fetchCount, 3);
+  });
+
+  it('scopes cache by auth token and clears cache on setToken and logout', async () => {
+    const { UniverseClient } = await import('../shared/client/universe-client.js');
+    let activeToken = 'tok_alice';
+    const fetchedTokens = [];
+
+    const client = new UniverseClient({
+      baseUrl: 'http://localhost:3000',
+      getToken: () => activeToken,
+      setToken: (t) => {
+        activeToken = t || null;
+      },
+      removeToken: () => {
+        activeToken = null;
+      },
+      fetchImpl: async (url, init) => {
+        const auth = init.headers?.Authorization || '';
+        fetchedTokens.push(`${url}:${auth}`);
+        if (url.endsWith('/api/auth/logout')) return jsonResponse({ ok: true });
+        return jsonResponse([{ id: auth.includes('alice') ? 'alice_chat' : 'bob_chat' }]);
+      },
+    });
+
+    const aliceChats = await client.getChatSessions();
+    assert.equal(aliceChats[0].id, 'alice_chat');
+    assert.equal(fetchedTokens.length, 1);
+
+    // Switching token via setToken clears cache and prevents leaking Alice's chats to Bob
+    client.setToken('tok_bob');
+    const bobChats = await client.getChatSessions();
+    assert.equal(bobChats[0].id, 'bob_chat');
+    assert.equal(fetchedTokens.length, 2);
+
+    // Logout clears cache
+    await client.logout();
+    assert.equal(activeToken, null);
+    client.setToken('tok_bob');
+    await client.getChatSessions();
+    assert.equal(fetchedTokens.length, 4);
+  });
+
+  it('invalidates chats and personas caches on mutations, notifies listeners, and blocks stale in-flight writes', async () => {
+    const { UniverseClient } = await import('../shared/client/universe-client.js');
+    let chatsVersion = 1;
+    let personasVersion = 1;
+    let chatGetCalls = 0;
+    let personaGetCalls = 0;
+    const events = [];
+
+    const client = new UniverseClient({
+      baseUrl: 'http://localhost:3000',
+      getToken: () => 'tok_mut',
+      fetchImpl: async (url, init) => {
+        const method = String(init?.method || 'GET').toUpperCase();
+        if (method === 'GET' && url.includes('/api/chats')) {
+          chatGetCalls += 1;
+          return jsonResponse([{ id: `chat_v${chatsVersion}` }]);
+        }
+        if (method === 'GET' && url.includes('/api/personas')) {
+          personaGetCalls += 1;
+          return jsonResponse([{ id: `persona_v${personasVersion}`, isDefault: true }]);
+        }
+        if (url.includes('/api/chat?stream=true')) {
+          return makeSseResponse([
+            'data: {"token":"Hi"}\n\n',
+            'data: {"done":true,"response":"Hi"}\n\n',
+          ]);
+        }
+        return jsonResponse({ ok: true });
+      },
+    });
+
+    const unsubscribe = client.onCacheInvalidate((resource) => events.push(resource));
+
+    // Warm caches
+    assert.equal((await client.getChatSessions())[0].id, 'chat_v1');
+    assert.equal((await client.getPersonas())[0].id, 'persona_v1');
+    assert.equal(chatGetCalls, 1);
+    assert.equal(personaGetCalls, 1);
+
+    // Chat mutations invalidate only chats
+    chatsVersion = 2;
+    await client.createChatSession({ characterId: 'c1' });
+    assert.equal((await client.getChatSessions())[0].id, 'chat_v2');
+    assert.equal(chatGetCalls, 2);
+    assert.equal(personaGetCalls, 1);
+
+    chatsVersion = 3;
+    await client.createStorySession('story_1', { provider: 'gemini' });
+    assert.equal((await client.getChatSessions({ storyId: 'story_1' }))[0].id, 'chat_v3');
+    assert.equal(chatGetCalls, 3);
+
+    chatsVersion = 4;
+    await client.deleteChatSession('s1');
+    assert.equal((await client.getChatSessions())[0].id, 'chat_v4');
+    assert.equal(chatGetCalls, 4);
+
+    chatsVersion = 5;
+    await client.sendChatMessage({ sessionId: 's1', message: 'hello' });
+    assert.equal((await client.getChatSessions())[0].id, 'chat_v5');
+    assert.equal(chatGetCalls, 5);
+
+    chatsVersion = 6;
+    await client.sendChatMessageStream({ sessionId: 's1', message: 'stream' }, () => {}, () => {});
+    assert.equal((await client.getChatSessions())[0].id, 'chat_v6');
+    assert.equal(chatGetCalls, 6);
+
+    chatsVersion = 7;
+    await client.sendStoryTurnStream({ sessionId: 's1', storyId: 'story_1', message: 'turn' }, () => {}, () => {});
+    assert.equal((await client.getChatSessions())[0].id, 'chat_v7');
+    assert.equal(chatGetCalls, 7);
+
+    // Persona mutations invalidate only personas
+    personasVersion = 2;
+    await client.createPersona({ name: 'Hero' });
+    assert.equal((await client.getPersonas())[0].id, 'persona_v2');
+    assert.equal(personaGetCalls, 2);
+    assert.equal(chatGetCalls, 7);
+
+    personasVersion = 3;
+    await client.updatePersona('p1', { name: 'Hero 2' });
+    assert.equal((await client.getPersonas())[0].id, 'persona_v3');
+    assert.equal(personaGetCalls, 3);
+
+    personasVersion = 4;
+    await client.setDefaultPersona('p1');
+    assert.equal((await client.getPersonas())[0].id, 'persona_v4');
+    assert.equal(personaGetCalls, 4);
+
+    personasVersion = 5;
+    await client.deletePersona('p2');
+    assert.equal((await client.getPersonas())[0].id, 'persona_v5');
+    assert.equal(personaGetCalls, 5);
+
+    assert.deepEqual(events, [
+      'chats', 'chats', 'chats', 'chats', 'chats', 'chats',
+      'personas', 'personas', 'personas', 'personas',
+    ]);
+    unsubscribe();
+
+    // Unsubscribed listener no longer receives events
+    await client.deletePersona('p3');
+    assert.equal(events.length, 10);
+
+    // Stale in-flight GET started before a mutation must not populate cache with pre-mutation data
+    let releaseStaleGet;
+    const staleGate = new Promise((resolve) => {
+      releaseStaleGet = resolve;
+    });
+    let staleClientGets = 0;
+    const staleClient = new UniverseClient({
+      baseUrl: 'http://localhost:3000',
+      getToken: () => 'tok_race',
+      fetchImpl: async (url, init) => {
+        const method = String(init?.method || 'GET').toUpperCase();
+        if (method === 'GET' && url.includes('/api/chats')) {
+          staleClientGets += 1;
+          const callNum = staleClientGets;
+          if (callNum === 1) {
+            await staleGate;
+            return jsonResponse([{ id: 'stale_list' }]);
+          }
+          return jsonResponse([{ id: 'fresh_list' }]);
+        }
+        return jsonResponse({ ok: true });
+      },
+    });
+
+    const staleReq = staleClient.getChatSessions();
+    await staleClient.deleteChatSession('deleted_id');
+    releaseStaleGet();
+    const staleResult = await staleReq;
+    assert.equal(staleResult[0].id, 'stale_list');
+
+    const freshResult = await staleClient.getChatSessions();
+    assert.equal(freshResult[0].id, 'fresh_list');
+    assert.equal(staleClientGets, 2);
+  });
+});

@@ -497,10 +497,12 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
     setLoading(true);
     setError(null);
     try {
-      const [storyRes, nextPersonas, allSessions] = await Promise.all([
+      const [storyRes, nextPersonas, sessionOrList] = await Promise.all([
         api.getStory(storyId),
         api.getPersonas().catch(() => [] as UserPersona[]),
-        initialSessionId ? Promise.resolve([] as ChatSession[]) : (api.getChatSessions() as Promise<any>),
+        initialSessionId
+          ? api.getChatSession(initialSessionId)
+          : api.getChatSessions({ storyId }),
       ]);
       if (req !== sessionRequestRef.current) return;
 
@@ -510,21 +512,27 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
       const defaultPersona = nextPersonas.find((p) => p.isDefault) || nextPersonas[0];
       const defaultPersonaId = defaultPersona?.id || 'persona_default';
 
-      const storedId = getActiveSessionForStory(storyId);
-      const matchingSessions = (Array.isArray(allSessions) ? allSessions : []).filter(
-        (s: any) => (s.mode === 'story' || (!s.characterId && Boolean(s.storyId))) && s.storyId === storyId
-      );
-      const targetSessionId = initialSessionId || (matchingSessions.some((s: any) => s.id === storedId) ? storedId : matchingSessions[0]?.id);
-
       let nextSession: ChatSession;
-      if (targetSessionId) {
-        nextSession = await api.getChatSession(targetSessionId);
+      if (initialSessionId) {
+        nextSession = sessionOrList as ChatSession;
       } else {
-        const created = await api.createStorySession(storyId, {
-          personaId: defaultPersonaId,
-          provider: 'gemini',
-        });
-        nextSession = created.session;
+        const storedId = getActiveSessionForStory(storyId);
+        const matchingSessions = (Array.isArray(sessionOrList) ? sessionOrList : []).filter(
+          (s) => (s.mode === 'story' || (!s.characterId && Boolean(s.storyId))) && s.storyId === storyId
+        );
+        const targetSessionId = matchingSessions.some((s) => s.id === storedId)
+          ? storedId
+          : matchingSessions[0]?.id;
+
+        if (targetSessionId) {
+          nextSession = await api.getChatSession(targetSessionId);
+        } else {
+          const created = await api.createStorySession(storyId, {
+            personaId: defaultPersonaId,
+            provider: 'gemini',
+          });
+          nextSession = created.session;
+        }
       }
       if (req !== sessionRequestRef.current) return;
 

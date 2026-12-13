@@ -39,12 +39,31 @@ export class ApiError extends Error {
   }
 }
 
+const DEFAULT_CACHE_TTL_MS = 30000;
+
 function isChatEndpoint(url) {
   return typeof url === 'string' && (
     url.startsWith('/api/chat') ||
     url.includes('/messages') ||
     url.includes('/rewind')
   );
+}
+
+function getCacheResource(url) {
+  if (typeof url !== 'string') return null;
+  const queryIdx = url.indexOf('?');
+  const pathname = queryIdx >= 0 ? url.slice(0, queryIdx) : url;
+  if (pathname === '/api/chats') return 'chats';
+  if (pathname === '/api/personas') return 'personas';
+  return null;
+}
+
+function cloneCachedData(data) {
+  if (data === null || typeof data !== 'object') return data;
+  if (typeof globalThis.structuredClone === 'function') {
+    return globalThis.structuredClone(data);
+  }
+  return data;
 }
 
 /**
@@ -63,6 +82,15 @@ export class UniverseClient {
     this._onRequestStart = options.onRequestStart ?? null;
     this._onRequestEnd = options.onRequestEnd ?? null;
     this._fetch = options.fetchImpl ?? ((url, init) => globalThis.fetch(url, init));
+    this._cacheTtlMs = typeof options.cacheTtlMs === 'number' && options.cacheTtlMs >= 0
+      ? options.cacheTtlMs
+      : DEFAULT_CACHE_TTL_MS;
+    this._now = typeof options.now === 'function' ? options.now : () => Date.now();
+    this._responseCache = new Map();
+    this._inFlightGets = new Map();
+    this._resourceGeneration = { chats: 0, personas: 0 };
+    this._lastSeenToken = undefined;
+    this._cacheListeners = new Set();
   }
 
   getToken() {
@@ -71,19 +99,67 @@ export class UniverseClient {
 
   setToken(token) {
     this._setToken(token);
+    const normalized = token || '';
+    if (this._lastSeenToken !== normalized) {
+      this.clearCache();
+      this._lastSeenToken = normalized;
+    }
   }
 
   syncAuthCookie(token) {
     this._syncAuthCookie(token);
   }
 
-  async request(url, options = {}) {
+  clearCache() {
+    this._responseCache.clear();
+    this._inFlightGets.clear();
+    this._resourceGeneration.chats += 1;
+    this._resourceGeneration.personas += 1;
+  }
+
+  invalidateCache(resource) {
+    if (!resource) {
+      this.clearCache();
+      return;
+    }
+    if (resource in this._resourceGeneration) {
+      this._resourceGeneration[resource] += 1;
+    }
+    for (const [key, entry] of this._responseCache.entries()) {
+      if (entry.resource === resource) {
+        this._responseCache.delete(key);
+      }
+    }
+    for (const [key, entry] of this._inFlightGets.entries()) {
+      if (entry.resource === resource) {
+        this._inFlightGets.delete(key);
+      }
+    }
+    for (const listener of this._cacheListeners) {
+      try {
+        listener(resource);
+      } catch {
+        // Ignore subscriber errors so mutations never fail
+      }
+    }
+  }
+
+  onCacheInvalidate(listener) {
+    if (typeof listener !== 'function') {
+      return () => {};
+    }
+    this._cacheListeners.add(listener);
+    return () => {
+      this._cacheListeners.delete(listener);
+    };
+  }
+
+  async _executeRequest(url, options, token) {
     const silent = options.silent === true || isChatEndpoint(url);
     if (!silent && typeof this._onRequestStart === 'function') {
       this._onRequestStart({ url, silent });
     }
     try {
-      const token = options.token !== undefined ? options.token : this.getToken();
       const headers = {
         ...(token ? { Authorization: `Bearer ${token}`, 'x-auth-token': token } : {}),
         ...(options.headers || {}),
@@ -118,6 +194,65 @@ export class UniverseClient {
         this._onRequestEnd({ url, silent });
       }
     }
+  }
+
+  async request(url, options = {}) {
+    const token = options.token !== undefined ? options.token : this.getToken();
+    const normalizedToken = token || '';
+    if (options.token === undefined) {
+      if (this._lastSeenToken !== undefined && this._lastSeenToken !== normalizedToken) {
+        this.clearCache();
+      }
+      this._lastSeenToken = normalizedToken;
+    }
+
+    const method = String(options.method || 'GET').toUpperCase();
+    const cacheResource = method === 'GET' && !options.signal && !options.bypassCache
+      ? getCacheResource(url)
+      : null;
+
+    if (cacheResource) {
+      const cacheKey = `${normalizedToken}::${url}`;
+      const cached = this._responseCache.get(cacheKey);
+      if (cached) {
+        if (cached.expiresAt > this._now()) {
+          return cloneCachedData(cached.data);
+        }
+        this._responseCache.delete(cacheKey);
+      }
+
+      const inFlight = this._inFlightGets.get(cacheKey);
+      if (inFlight) {
+        return cloneCachedData(await inFlight.promise);
+      }
+
+      const startGeneration = this._resourceGeneration[cacheResource] ?? 0;
+      const fetchPromise = this._executeRequest(url, options, token);
+      const entry = { promise: fetchPromise, resource: cacheResource };
+      this._inFlightGets.set(cacheKey, entry);
+
+      try {
+        const data = await fetchPromise;
+        if (
+          this._cacheTtlMs > 0 &&
+          (this._resourceGeneration[cacheResource] ?? 0) === startGeneration &&
+          (options.token !== undefined || this._lastSeenToken === normalizedToken)
+        ) {
+          this._responseCache.set(cacheKey, {
+            data: cloneCachedData(data),
+            expiresAt: this._now() + this._cacheTtlMs,
+            resource: cacheResource,
+          });
+        }
+        return cloneCachedData(data);
+      } finally {
+        if (this._inFlightGets.get(cacheKey) === entry) {
+          this._inFlightGets.delete(cacheKey);
+        }
+      }
+    }
+
+    return this._executeRequest(url, options, token);
   }
 
   // Authentication
@@ -222,6 +357,8 @@ export class UniverseClient {
       return {};
     } finally {
       this._removeToken();
+      this.clearCache();
+      this._lastSeenToken = '';
     }
   }
 
@@ -422,7 +559,7 @@ export class UniverseClient {
     });
   }
 
-  createStorySession(storyIdOrPayload, payload = {}) {
+  async createStorySession(storyIdOrPayload, payload = {}) {
     let storyId = storyIdOrPayload;
     let body = payload;
     if (storyIdOrPayload && typeof storyIdOrPayload === 'object') {
@@ -430,10 +567,12 @@ export class UniverseClient {
       storyId = extractedId;
       body = rest;
     }
-    return this.request(`/api/stories/${encodeURIComponent(storyId)}/sessions`, {
+    const res = await this.request(`/api/stories/${encodeURIComponent(storyId)}/sessions`, {
       method: 'POST',
       body: JSON.stringify(body || {}),
     });
+    this.invalidateCache('chats');
+    return res;
   }
 
   getStoryMemories(sessionId) {
@@ -441,26 +580,41 @@ export class UniverseClient {
   }
 
   // Chat Sessions & Messages
-  getChatSessions(characterId = null) {
-    const qs = characterId ? `?characterId=${encodeURIComponent(characterId)}` : '';
-    return this.request(`/api/chats${qs}`);
+  getChatSessions(characterIdOrOptions = null) {
+    const qs = new URLSearchParams();
+    if (typeof characterIdOrOptions === 'string' && characterIdOrOptions) {
+      qs.set('characterId', characterIdOrOptions);
+    } else if (characterIdOrOptions && typeof characterIdOrOptions === 'object') {
+      if (characterIdOrOptions.characterId) {
+        qs.set('characterId', String(characterIdOrOptions.characterId));
+      }
+      if (characterIdOrOptions.storyId) {
+        qs.set('storyId', String(characterIdOrOptions.storyId));
+      }
+    }
+    const queryStr = qs.toString();
+    return this.request(`/api/chats${queryStr ? `?${queryStr}` : ''}`);
   }
 
-  createChatSession(payload) {
-    return this.request('/api/chats', {
+  async createChatSession(payload) {
+    const res = await this.request('/api/chats', {
       method: 'POST',
       body: JSON.stringify(payload),
     });
+    this.invalidateCache('chats');
+    return res;
   }
 
   getChatSession(sessionId) {
     return this.request(`/api/chats/${encodeURIComponent(sessionId)}`);
   }
 
-  deleteChatSession(sessionId) {
-    return this.request(`/api/chats/${encodeURIComponent(sessionId)}`, {
+  async deleteChatSession(sessionId) {
+    const res = await this.request(`/api/chats/${encodeURIComponent(sessionId)}`, {
       method: 'DELETE',
     });
+    this.invalidateCache('chats');
+    return res;
   }
 
   updateSessionRelationship(sessionId, payload) {
@@ -518,12 +672,14 @@ export class UniverseClient {
     return await response.blob();
   }
 
-  sendChatMessage(payload) {
-    return this.request('/api/chat', {
+  async sendChatMessage(payload) {
+    const res = await this.request('/api/chat', {
       method: 'POST',
       body: JSON.stringify(payload),
       silent: true,
     });
+    this.invalidateCache('chats');
+    return res;
   }
 
   async sendChatMessageStream(payload, onTokenOrCallbacks, onDone, extraCallbacks = {}) {
@@ -567,6 +723,7 @@ export class UniverseClient {
       abortController,
       onTimeout: cb.onTimeout ?? (() => console.warn('[API SSE] Client 60s inactivity timeout reached')),
     });
+    this.invalidateCache('chats');
   }
 
   sendStoryTurnStream(payload, callbacks = {}, onDoneArg) {
@@ -584,12 +741,14 @@ export class UniverseClient {
     });
   }
 
-  rewindChatSession(sessionId, messageId) {
-    return this.request(`/api/chats/${encodeURIComponent(sessionId)}/rewind`, {
+  async rewindChatSession(sessionId, messageId) {
+    const res = await this.request(`/api/chats/${encodeURIComponent(sessionId)}/rewind`, {
       method: 'POST',
       body: JSON.stringify({ messageId }),
       silent: true,
     });
+    this.invalidateCache('chats');
+    return res;
   }
 
   // Personas
@@ -597,28 +756,34 @@ export class UniverseClient {
     return this.request('/api/personas');
   }
 
-  createPersona(payload) {
-    return this.request('/api/personas', {
+  async createPersona(payload) {
+    const res = await this.request('/api/personas', {
       method: 'POST',
       body: JSON.stringify(payload),
     });
+    this.invalidateCache('personas');
+    return res;
   }
 
-  updatePersona(id, payload) {
-    return this.request(`/api/personas/${encodeURIComponent(id)}`, {
+  async updatePersona(id, payload) {
+    const res = await this.request(`/api/personas/${encodeURIComponent(id)}`, {
       method: 'PUT',
       body: JSON.stringify(payload),
     });
+    this.invalidateCache('personas');
+    return res;
   }
 
   setDefaultPersona(id) {
     return this.updatePersona(id, { isDefault: true });
   }
 
-  deletePersona(id) {
-    return this.request(`/api/personas/${encodeURIComponent(id)}`, {
+  async deletePersona(id) {
+    const res = await this.request(`/api/personas/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     });
+    this.invalidateCache('personas');
+    return res;
   }
 
   // Long-Term Memories

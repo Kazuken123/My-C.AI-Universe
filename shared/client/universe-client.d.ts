@@ -8,6 +8,13 @@ export class ApiError extends Error {
   static fromResponse(data: unknown, status?: number, fallbackMessage?: string): ApiError;
 }
 
+export type UniverseCacheResource = 'chats' | 'personas';
+
+export interface ChatSessionListOptions {
+  characterId?: string | null;
+  storyId?: string | null;
+}
+
 export interface UniverseClientOptions {
   baseUrl?: string;
   getToken?: () => string | null;
@@ -17,11 +24,14 @@ export interface UniverseClientOptions {
   onRequestStart?: (info: { url: string; silent: boolean }) => void;
   onRequestEnd?: (info: { url: string; silent: boolean }) => void;
   fetchImpl?: typeof fetch;
+  cacheTtlMs?: number;
+  now?: () => number;
 }
 
 export interface UniverseRequestOptions extends RequestInit {
   silent?: boolean;
   token?: string | null;
+  bypassCache?: boolean;
 }
 
 export interface CanonOverride {
@@ -290,6 +300,9 @@ export class UniverseClient {
   getToken(): string | null;
   setToken(token: string | null | undefined): void;
   syncAuthCookie(token: string | null | undefined): void;
+  clearCache(): void;
+  invalidateCache(resource?: UniverseCacheResource): void;
+  onCacheInvalidate(listener: (resource: UniverseCacheResource) => void): () => void;
   request<T = unknown>(url: string, options?: UniverseRequestOptions): Promise<T>;
 
   register(payload: unknown): Promise<any>;
@@ -430,7 +443,7 @@ export class UniverseClient {
     storySummary: string;
   }>;
 
-  getChatSessions(characterId?: string | null): Promise<any>;
+  getChatSessions(characterIdOrOptions?: string | ChatSessionListOptions | null): Promise<any>;
   createChatSession(payload: unknown): Promise<any>;
   getChatSession(sessionId: string): Promise<any>;
   deleteChatSession(sessionId: string): Promise<any>;

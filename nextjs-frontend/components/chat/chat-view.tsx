@@ -4,7 +4,7 @@ import React, { useState, useEffect, useLayoutEffect, useCallback, useRef } from
 import Link from 'next/link';
 import { AlertCircle } from 'lucide-react';
 import type { Character } from '@/types/character';
-import type { ChatSession, ChatMessage, RelationshipMetrics } from '@/types/chat';
+import type { ChatSession, ChatSessionSummary, ChatMessage, RelationshipMetrics } from '@/types/chat';
 import type { UserPersona } from '@/types/persona';
 import { api } from '@/lib/api';
 import { getErrorMessage, isAbortError } from '@/lib/client-resilience';
@@ -252,19 +252,30 @@ export function ChatView({
     setLoading(true);
     setError(null);
     try {
-      const [nextCharacter, nextPersonas, latestSessions] = await Promise.all([
+      const [nextCharacter, nextPersonas, sessionOrList] = await Promise.all([
         api.getCharacter(characterId),
         api.getPersonas().catch(() => [] as UserPersona[]),
-        initialSessionId ? Promise.resolve([]) : api.getChatSessions(characterId),
+        initialSessionId
+          ? api.getChatSession(initialSessionId)
+          : api.getChatSessions(characterId),
       ]);
       if (request !== sessionRequest.current) return;
 
       const defaultPersona = nextPersonas.find(p => p.isDefault) || nextPersonas[0];
       const defaultPersonaId = defaultPersona?.id || 'persona_default';
-      const targetId = initialSessionId || latestSessions[0]?.id;
-      const next = targetId
-        ? await api.getChatSession(targetId)
-        : await api.createChatSession({ characterId, provider: 'gemini', personaId: defaultPersonaId });
+
+      let next: ChatSession;
+      if (initialSessionId) {
+        next = sessionOrList as ChatSession;
+      } else {
+        const latestSessions = Array.isArray(sessionOrList)
+          ? (sessionOrList as ChatSessionSummary[])
+          : [];
+        const targetId = latestSessions[0]?.id;
+        next = targetId
+          ? await api.getChatSession(targetId)
+          : await api.createChatSession({ characterId, provider: 'gemini', personaId: defaultPersonaId });
+      }
 
       if (request !== sessionRequest.current) return;
       activateSession(next, defaultPersonaId);

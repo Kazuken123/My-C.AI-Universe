@@ -124,11 +124,16 @@ export class ChatController extends BaseController {
 
   async getChatSessions(req, res) {
     try {
-      const { characterId } = req.query;
+      const characterId = typeof req.query?.characterId === 'string' && req.query.characterId.trim()
+        ? req.query.characterId.trim()
+        : null;
+      const storyId = typeof req.query?.storyId === 'string' && req.query.storyId.trim()
+        ? req.query.storyId.trim()
+        : null;
       const userId = req.user ? req.user.id : null;
       if (!userId) return this.sendJson(res, []);
 
-      const rows = await this.sessionsRepo.findAllLean(characterId || null, userId);
+      const rows = await this.sessionsRepo.findAllLean(characterId, userId, storyId);
       const uniqueCharacterIds = [...new Set(rows.map(r => r.character_id).filter(Boolean))];
       let characters = [];
       if (uniqueCharacterIds.length > 0) {
