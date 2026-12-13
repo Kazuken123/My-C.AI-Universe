@@ -345,15 +345,30 @@ export class StoryRepository extends BaseRepository {
     }
   }
 
-  async toggleUserLikeAtomic(id, userId, explicitLiked = null, targetDb = null) {
+  async toggleUserLikeAtomic(id, userId, explicitLiked = null, targetDbOrOptions = null, maybeOptions = null) {
     if (!id) return null;
+    let targetDb = null;
+    let options = {};
+    if (targetDbOrOptions && typeof targetDbOrOptions.prepare === 'function') {
+      targetDb = targetDbOrOptions;
+      options = maybeOptions && typeof maybeOptions === 'object' ? maybeOptions : {};
+    } else if (targetDbOrOptions && typeof targetDbOrOptions === 'object') {
+      options = targetDbOrOptions;
+    } else if (maybeOptions && typeof maybeOptions === 'object') {
+      options = maybeOptions;
+    }
+    const allowDraft = Boolean(options.allowDraft);
+
     if (!userId) {
       return await this.toggleLikeAtomic(id, explicitLiked === null ? true : Boolean(explicitLiked), targetDb);
     }
 
     const executeInConn = async (db) => {
-      const storyRow = await db.prepare('SELECT id, likes FROM stories WHERE id = ?').get(id);
+      const storyRow = await db.prepare('SELECT id, likes, visibility, owner_user_id FROM stories WHERE id = ?').get(id);
       if (!storyRow) return null;
+      if (storyRow.visibility === 'draft' && !allowDraft && storyRow.owner_user_id !== userId) {
+        return null;
+      }
 
       const existing = await db.prepare('SELECT 1 AS hit FROM story_likes WHERE story_id = ? AND user_id = ?').get(id, userId);
       const nextLiked = explicitLiked === null ? !existing : Boolean(explicitLiked);
