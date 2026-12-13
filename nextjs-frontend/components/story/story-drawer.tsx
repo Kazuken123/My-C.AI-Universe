@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useId } from 'react';
 import Link from 'next/link';
 import {
   X,
@@ -18,6 +18,8 @@ import type { ChatSession } from '@/types/chat';
 import { api } from '@/lib/api';
 import { storyLobbyHref } from '@/lib/routes';
 import { useAuth } from '@/context/auth-context';
+import { Tabs, TabList, Tab, TabPanel } from '@/components/ui/tabs';
+import { ModalDialog } from '@/components/ui/modal-dialog';
 import { safeStoryImgSrc } from './story-studio-editors';
 
 export interface StoryDrawerProps {
@@ -39,6 +41,7 @@ export function StoryDrawer({
   onClose,
   onPrefillSummon,
 }: StoryDrawerProps) {
+  const titleId = useId();
   const { user } = useAuth();
   const [tab, setTab] = useState<'cast' | 'events' | 'memories'>(initialTab);
   const [memories, setMemories] = useState<StoryMemoryItem[]>([]);
@@ -68,9 +71,7 @@ export function StoryDrawer({
     };
   }, [open, session?.id, session?.messages?.length]);
 
-  if (!open) return null;
-
-  const st: Partial<StoryNarrativeState> = storyState || session?.narrativeState?.story || {};
+  const st: Partial<StoryNarrativeState> = open ? (storyState || session?.narrativeState?.story || {}) : {};
   const cast = Array.isArray(story.cast) ? story.cast : [];
   const presentIds = Array.isArray(st.presentCastIds) ? st.presentCastIds : [];
   const presentNames = Array.isArray(st.presentCastNames) ? st.presentCastNames : [];
@@ -106,36 +107,32 @@ export function StoryDrawer({
     .reverse();
 
   return (
-    <div
-      style={{ position: 'fixed', inset: 0, zIndex: 50, background: 'rgb(4 7 15 / 55%)' }}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
+    <ModalDialog
+      isOpen={open}
+      onClose={onClose}
+      variant="drawer"
+      labelledBy={titleId}
+      style={{ padding: '1rem' }}
     >
-      <aside
-        className="atlas-chat-dialog"
-        style={{ display: 'flex', flexDirection: 'column', height: '100dvh', padding: '1rem' }}
-        aria-label="Story World Inspector"
-      >
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '.85rem' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '.65rem', minWidth: 0 }}>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={safeStoryImgSrc(story.coverImage)}
-              alt={story.title}
-              style={{ width: '40px', height: '40px', borderRadius: '.5rem', objectFit: 'cover' }}
-            />
-            <div style={{ minWidth: 0 }}>
-              <h2 style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: 'var(--text-primary)' }}>
-                {story.title}
-              </h2>
-              <span className="mono-tag">By {story.creator || '@community'}</span>
-            </div>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '.85rem' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '.65rem', minWidth: 0 }}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={safeStoryImgSrc(story.coverImage)}
+            alt={story.title}
+            style={{ width: '40px', height: '40px', borderRadius: '.5rem', objectFit: 'cover' }}
+          />
+          <div style={{ minWidth: 0 }}>
+            <h2 id={titleId} style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+              {story.title}
+            </h2>
+            <span className="mono-tag">By {story.creator || '@community'}</span>
           </div>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close inspector">
-            <X size="1em" strokeWidth={1.6} aria-hidden="true" />
-          </button>
         </div>
+        <button type="button" className="icon-btn" onClick={onClose} aria-label="Close inspector">
+          <X size="1em" strokeWidth={1.6} aria-hidden="true" />
+        </button>
+      </div>
 
         <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '.75rem' }}>
           <Link href={storyLobbyHref(story.id)} className="btn-secondary btn-sm">
@@ -150,39 +147,21 @@ export function StoryDrawer({
           )}
         </div>
 
-        <div className="story-drawer-tabs" role="tablist" aria-label="Story Inspector Tabs">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'cast'}
-            className="story-drawer-tab"
-            onClick={() => setTab('cast')}
-          >
-            Cast ({cast.length})
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'events'}
-            className="story-drawer-tab"
-            onClick={() => setTab('events')}
-          >
-            Canon &amp; Events
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'memories'}
-            className="story-drawer-tab"
-            onClick={() => setTab('memories')}
-          >
-            Memories
-          </button>
-        </div>
+        <Tabs value={tab} onValueChange={setTab} idPrefix="story-drawer">
+          <TabList className="story-drawer-tabs" aria-label="Story Inspector Tabs">
+            <Tab value="cast" className="story-drawer-tab">
+              Cast ({cast.length})
+            </Tab>
+            <Tab value="events" className="story-drawer-tab">
+              Canon &amp; Events
+            </Tab>
+            <Tab value="memories" className="story-drawer-tab">
+              Memories
+            </Tab>
+          </TabList>
 
-        <div style={{ flex: 1, overflowY: 'auto', paddingRight: '2px' }}>
-          {tab === 'cast' && (
-            <div>
+          <div style={{ flex: 1, overflowY: 'auto', paddingRight: '2px' }}>
+            <TabPanel value="cast">
               {sortedCast.length === 0 ? (
                 <p className="story-drawer-empty">No cast members defined yet.</p>
               ) : (
@@ -243,11 +222,9 @@ export function StoryDrawer({
                   );
                 })
               )}
-            </div>
-          )}
+            </TabPanel>
 
-          {tab === 'events' && (
-            <div>
+            <TabPanel value="events">
               <div className="story-drawer-section-label">
                 <Zap size="1em" strokeWidth={1.6} aria-hidden="true" />
                 <span>Active Scene Events</span>
@@ -316,11 +293,9 @@ export function StoryDrawer({
                   })}
                 </>
               )}
-            </div>
-          )}
+            </TabPanel>
 
-          {tab === 'memories' && (
-            <div>
+            <TabPanel value="memories">
               <div className="story-drawer-section-label">
                 <Pin size="1em" strokeWidth={1.6} aria-hidden="true" />
                 <span>Pinned Context ({pinnedMsgs.length})</span>
@@ -373,10 +348,9 @@ export function StoryDrawer({
                   </div>
                 ))
               )}
-            </div>
-          )}
-        </div>
-      </aside>
-    </div>
+            </TabPanel>
+          </div>
+        </Tabs>
+    </ModalDialog>
   );
 }

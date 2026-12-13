@@ -54,7 +54,7 @@ function getSpeakerVisual(
   };
 }
 
-function InlineFormattedParagraph({ text }: { text: string }) {
+const InlineFormattedParagraph = React.memo(function InlineFormattedParagraph({ text }: { text: string }) {
   const formatted = text
     .replace(/\*\*([^*]+)\*\*/g, '___BOLD_START___$1___BOLD_END___')
     .replace(/\*([^*]+)\*/g, '___ITALIC_START___$1___ITALIC_END___');
@@ -100,7 +100,7 @@ function InlineFormattedParagraph({ text }: { text: string }) {
       })}
     </p>
   );
-}
+});
 
 type ParsedBlock =
   | { type: 'narration'; text: string }
@@ -156,7 +156,7 @@ function parseEnsembleBlocks(rawText: string): ParsedBlock[] {
   return blocks;
 }
 
-export function MultiSpeakerContent({
+export const MultiSpeakerContent = React.memo(function MultiSpeakerContent({
   text,
   story,
   directorBeat,
@@ -222,4 +222,4 @@ export function MultiSpeakerContent({
       </div>
     </div>
   );
-}
+});

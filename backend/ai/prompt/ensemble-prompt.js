@@ -1,4 +1,11 @@
 import { dynamicLorebookResolver } from './dynamic-lorebook.js';
+import {
+  buildProseCraftBlock,
+  buildSyntacticAntiSlopBlock,
+  buildUserAgencyBlock,
+  buildSpeakerTagBlock
+} from './proseCraftFoundation.js';
+import { buildWritingPreferencesNote } from './responseLabPromptCodec.js';
 import { withSyncSpan, OpenInferenceSpanKind } from '../../core/tracing.js';
 
 const MAX_DEPTH0_CHARS = 720;
@@ -122,7 +129,7 @@ export function compileStorySystemPrompt(story = {}, session = {}, context = {})
 
   const worldLines = [
     `[ENSEMBLE GAME MASTER CONTRACT]`,
-    `You are the Ensemble Game Master, narrator, environment, and ALL NPCs for the interactive story "${story.title || 'Untitled Story'}" (${originLabel}).${strictnessGuidance}`
+    `You are the Ensemble Game Master, narrator, environment, and ALL NPCs for the interactive story "${story.title || 'Untitled Story'}" (${originLabel}). The user is living inside this shared universe alongside an independent cast whose lives, routines, and agendas continue around them.${strictnessGuidance}`
   ];
   if (story.worldPremise) worldLines.push(`World Premise: ${story.worldPremise}`);
   if (story.worldRules) worldLines.push(`Hard World Rules: ${story.worldRules}`);
@@ -211,15 +218,57 @@ export function compileStorySystemPrompt(story = {}, session = {}, context = {})
     sections.push(`[ACTIVE CAST IN SCENE]\n${dossiers}`);
   }
 
+  const worldLedgerNpcs = storyState?.worldLedger?.npcs || {};
+  const worldLedgerFactions = storyState?.worldLedger?.factions || {};
+
   if (dormantCast.length > 0) {
     const dormantLines = dormantCast.slice(0, 15).map(c => {
+      const ledger = worldLedgerNpcs[String(c.id)] ||
+        Object.values(worldLedgerNpcs).find(n => n?.name && String(n.name).toLowerCase().trim() === String(c.name).toLowerCase().trim()) ||
+        null;
+      if (ledger) {
+        const loc = String(ledger.location || 'Off-screen').slice(0, 80);
+        const status = String(ledger.status || 'Active off-screen').slice(0, 80);
+        const agenda = String(ledger.agenda || c.motivation || 'Pursuing personal goals').slice(0, 120);
+        const facts = Array.isArray(ledger.knownFacts) && ledger.knownFacts.length > 0
+          ? ledger.knownFacts.slice(-6).join('; ')
+          : 'None beyond prior scene';
+        return `- ${c.name} (${c.roleTier || 'supporting'}): Location: ${loc} | Status: ${status} | Agenda: ${agenda} | Known Facts: ${facts}`;
+      }
       const summary = c.motivation || c.canonArcIntro || c.personality || 'Off-screen character';
       return `- ${c.name} (${c.roleTier || 'supporting'}): ${String(summary).slice(0, 160)}`;
     }).join('\n');
     sections.push(`[DORMANT CAST DIRECTORY (OFF-SCREEN)]\n${dormantLines}`);
   }
 
-  // 5. STRICT ENSEMBLE RULES & CONDITIONAL <thought>
+  const activeFactionEntries = Object.values(worldLedgerFactions).filter(f => f && f.name).slice(0, 8);
+  if (activeFactionEntries.length > 0) {
+    const factionLines = activeFactionEntries.map(f => {
+      const loc = String(f.location || 'Off-screen').slice(0, 80);
+      const status = String(f.status || 'Active').slice(0, 80);
+      const agenda = String(f.agenda || 'Pursuing faction interests').slice(0, 120);
+      const facts = Array.isArray(f.knownFacts) && f.knownFacts.length > 0
+        ? f.knownFacts.slice(-6).join('; ')
+        : 'None beyond established lore';
+      return `- ${f.name}: Location: ${loc} | Status: ${status} | Agenda: ${agenda} | Known Facts: ${facts}`;
+    }).join('\n');
+    sections.push(`[ACTIVE FACTIONS (OFF-SCREEN)]\n${factionLines}`);
+  }
+
+  if (context?.directorBeat?.beatType === 'offscreen_pov' && context.directorBeat.directorDirective) {
+    sections.push(
+      `[OFF-SCREEN POV CUTAWAY DIRECTIVE]\n` +
+      `Directive: ${String(context.directorBeat.directorDirective).trim()}\n` +
+      `Cutaway Guardrails:\n` +
+      `- Keep the off-screen cutaway brief (1 to 2 paragraphs), then return seamlessly to the player's current scene.\n` +
+      `- Strictly preserve player agency: NEVER narrate dialogue, internal thoughts, actions, or choices for the player.\n` +
+      `- Strictly enforce anti-telepathy: off-screen NPCs may ONLY reference facts listed in their Known Facts above or directly witnessed in their own scene.\n` +
+      `- Record resulting off-screen location, status, agenda, and learned facts inside "offscreenDeltas" in the hidden [[STORY_STATE:...]] tag.`
+    );
+  }
+
+  // 5. STRICT ENSEMBLE RULES, SHARED LIGHT-NOVEL CRAFT & CONDITIONAL <thought>
+  const playerTargetName = canonMember ? canonMember.name : userDisplayName;
   const thoughtGuide = context.omitThoughtTag
     ? ''
     : `\n0. INTERNAL SCENE PLANNING (MANDATORY FIRST STEP):
@@ -227,11 +276,14 @@ export function compileStorySystemPrompt(story = {}, session = {}, context = {})
 
   sections.push(
     `[ENSEMBLE NARRATIVE & FORMATTING RULES]${thoughtGuide}
-1. Multi-Speaker Format: Write spoken NPC dialogue as **Character Name**: "Dialogue" with *italic narration/actions* on separate lines.
+1. ${buildSpeakerTagBlock({ multiSpeaker: true })}
 2. Anti-Telepathy: Off-screen NPCs only know what they directly witnessed or were told in-scene.
-3. Independent Agendas: NPCs pursue their own goals and may converse or clash directly with each other, not only with the player.
+3. Independent Agendas: NPCs pursue their own goals, take clear stances, and may converse, act on scene hooks, or clash directly with each other—not only react to the player.
 4. Pacing Cap: Limit each turn to at most 2 major NPC beats so scenes stay grounded and focused.
-5. Grounded Prose: Vary sentence openings naturally; avoid AI clichés (delve, tapestry, testament, palpable, shatters, short-circuits).`
+5. ${buildProseCraftBlock()}
+6. ${buildSyntacticAntiSlopBlock('an NPC')}
+7. ${buildUserAgencyBlock(playerTargetName)}
+8. No Narrator Hand-Offs or Option Menus: End every turn on an active dramatic beat. NEVER end with GM/assistant tie-breaker prompts ("What do you do next?", "What do you want to do?", "How do you respond?"), compulsory check-in questions, or numbered/bulleted option menus.`
   );
 
   // 6. DYNAMIC LOREBOOK & MEMORY CONTEXT
@@ -291,12 +343,15 @@ export function compileStorySystemPrompt(story = {}, session = {}, context = {})
     sections.push(`[STORY MEMORIES]\n${memText}`);
   }
 
+  const preferencesNote = buildWritingPreferencesNote(context.writingPreferences);
+  if (preferencesNote) sections.push(preferencesNote);
+
   // 7. STRUCTURED TAIL TAG CONTRACT
   sections.push(
     `[HIDDEN STORY STATE TAG (MANDATORY)]\n` +
     `On the very last line of your response after all prose, output EXACTLY one single-line tag tracking scene state changes:\n` +
-    `[[STORY_STATE:{"location":"<current location>","time":"<time label>","presentCast":["<Exact NPC Name>"],"npcDeltas":{"<Exact NPC Name>":{"trust":0,"affinity":0,"disposition":"<stance>","note":"<optional 1-line shift>"}},"eventUpdate":"<new/resolved event or empty string>","divergenceDelta":0,"tensionDelta":0}]]\n` +
-    `Rules: Use exact NPC names. Keep trust/affinity integer deltas within -5..5. Never invent stats for the player's own character.`
+    `[[STORY_STATE:{"location":"<current location>","time":"<time label>","presentCast":["<Exact NPC Name>"],"npcDeltas":{"<Exact NPC Name>":{"trust":0,"affinity":0,"disposition":"<stance>","note":"<optional 1-line shift>"}},"offscreenDeltas":{"<Exact Off-Screen NPC or Faction Name>":{"entityType":"npc","location":"<where>","status":"<state>","agenda":"<goal>","knownFacts":["<concise fact>"]}},"eventUpdate":"<new/resolved event or empty string>","divergenceDelta":0,"tensionDelta":0}]]\n` +
+    `Rules: Use exact NPC names. Keep trust/affinity integer deltas within -5..5. Omit offscreenDeltas or set {} if no off-screen entity changed. Never invent stats for the player's own character.`
   );
 
   return sections.join('\n\n');
@@ -343,6 +398,16 @@ export function buildStoryDepth0Anchor(
     : '';
   let overridesLine = overridesText ? `OVERRIDES: ${truncateText(overridesText, 190)}` : '';
 
+  const agendaEntries = Array.isArray(directorBeat?.characterAgendas)
+    ? directorBeat.characterAgendas
+        .filter(a => a && a.name && a.directive)
+        .slice(0, 3)
+        .map(a => `${a.name}: ${truncateText(a.directive, 55)}`)
+    : [];
+  let agendasLine = agendaEntries.length > 0
+    ? `Agendas: ${truncateText(agendaEntries.join(' | '), 160)}`
+    : '';
+
   let directorLine = (directorBeat && directorBeat.beatType && directorBeat.beatType !== 'none' && directorBeat.directorDirective)
     ? `[DIRECTOR (${directorBeat.beatType})]: ${truncateText(directorBeat.directorDirective, 160)}`
     : '';
@@ -351,13 +416,20 @@ export function buildStoryDepth0Anchor(
     ? `<activated_director_command name="${slashCommand.command}">${truncateText(slashCommand.directive, 140)}</activated_director_command>`
     : '';
 
-  const assemble = () => [sceneLine, castLine, eventsLine, overridesLine, directorLine, slashLine]
+  const guardLine = 'End on an active scene beat; no hand-off questions, option menus, or PC control.';
+
+  const assemble = () => [sceneLine, castLine, eventsLine, overridesLine, directorLine, agendasLine, slashLine, guardLine]
     .filter(Boolean)
     .join('\n');
 
   let out = assemble();
   if (out.length > MAX_DEPTH0_CHARS) {
     eventsLine = '';
+    out = assemble();
+  }
+  if (out.length > MAX_DEPTH0_CHARS && agendasLine) {
+    const budgetForAgendas = Math.max(40, agendasLine.length - (out.length - MAX_DEPTH0_CHARS) - 2);
+    agendasLine = `Agendas: ${truncateText(agendaEntries.join(' | '), budgetForAgendas - 9)}`;
     out = assemble();
   }
   if (out.length > MAX_DEPTH0_CHARS && overridesLine) {

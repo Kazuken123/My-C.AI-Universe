@@ -1,20 +1,25 @@
 import { BaseRepository } from './BaseRepository.js';
-import { CharacterRepository } from './CharacterRepository.js';
-import { ChatSessionRepository } from './ChatSessionRepository.js';
-import { PersonaRepository } from './PersonaRepository.js';
-import { MemoryRepository } from './MemoryRepository.js';
+import { CharacterRepository, characterRepository } from './CharacterRepository.js';
+import { ChatSessionRepository, chatSessionRepository } from './ChatSessionRepository.js';
+import { PersonaRepository, personaRepository } from './PersonaRepository.js';
+import { MemoryRepository, memoryRepository } from './MemoryRepository.js';
 import { UserRepository, userRepository } from './UserRepository.js';
 import { PasswordResetRepository, passwordResetRepository } from './PasswordResetRepository.js';
 import { MediaAssetRepository, mediaAssetRepository } from './MediaAssetRepository.js';
 import { StoryRepository, storyRepository } from './StoryRepository.js';
 import { RuntimeSettingsRepository, runtimeSettingsRepository } from './RuntimeSettingsRepository.js';
 
-export const characterRepository = new CharacterRepository();
-export const chatSessionRepository = new ChatSessionRepository();
-export const personaRepository = new PersonaRepository();
-export const memoryRepository = new MemoryRepository();
-export const resetRepository = passwordResetRepository;
-export { userRepository, passwordResetRepository, mediaAssetRepository, storyRepository, runtimeSettingsRepository };
+export {
+  characterRepository,
+  chatSessionRepository,
+  personaRepository,
+  memoryRepository,
+  userRepository,
+  passwordResetRepository,
+  mediaAssetRepository,
+  storyRepository,
+  runtimeSettingsRepository
+};
 
 export {
   BaseRepository,

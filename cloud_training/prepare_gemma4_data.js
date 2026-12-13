@@ -31,7 +31,7 @@ const DPO_EVAL_OUTPUT = path.join(OUTPUT_DIR, 'gemma4_dpo_eval.jsonl');
 /**
  * Derives a structured 4-part <thought> block if one does not already exist.
  */
-function ensureThinkingBlock(content, userContext = '', isWinning = true) {
+function ensureThinkingBlock(content, userContext = '', _isWinning = true) {
   if (!content) return '';
   if (/<thought>[\s\S]*?<\/thought>/i.test(content)) {
     return content;
@@ -178,6 +178,6 @@ function processDpoData() {
 }
 
 console.log('=== Gemma 4 Thinking Dataset Pipeline ===');
-const sftCount = processSftData();
-const dpoCounts = processDpoData();
+processSftData();
+processDpoData();
 console.log('=== Dataset Preparation Completed Successfully ===');

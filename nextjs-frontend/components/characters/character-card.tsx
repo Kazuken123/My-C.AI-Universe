@@ -2,12 +2,12 @@
 
 import React, { useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { Pencil, MessageCircle } from 'lucide-react';
 import type { Character } from '@/types/character';
 import { formatCount, resolveAvatarUrl } from '@/lib/character-utils';
 import { api } from '@/lib/api';
 import { characterChatHref } from '@/lib/routes';
+import { useAuth } from '@/context/auth-context';
 import { LikeButton } from '@/components/ui/like-button';
 
 export interface CharacterCardProps {
@@ -20,7 +20,7 @@ export function CharacterCard({
   character,
   spanClass = 'bento-cell',
 }: CharacterCardProps) {
-  const router = useRouter();
+  const { user } = useAuth();
   const [likes, setLikes] = useState(character.likes || 0);
   const [isLiked, setIsLiked] = useState(Boolean(character.isLiked ?? character.is_liked));
   const [isLiking, setIsLiking] = useState(false);
@@ -38,6 +38,12 @@ export function CharacterCard({
     character.creator && character.creator !== '@you'
       ? character.creator
       : '@community';
+
+  const ownerId = character.ownerUserId ?? character.owner_user_id;
+  const canModify = Boolean(
+    user && ((ownerId && ownerId === user.id) || user.role === 'admin')
+  );
+  const chatHref = characterChatHref(character.id);
 
   const handleLike = async (e: React.MouseEvent) => {
     e.preventDefault();
@@ -63,26 +69,11 @@ export function CharacterCard({
     }
   };
 
-  const handleCardClick = () => {
-    router.push(characterChatHref(character.id));
-  };
-
   return (
     <div className={spanClass}>
-      <div
+      <article
         className="double-bezel-shell card-shell"
         data-char-card={character.id}
-        style={{ cursor: 'pointer' }}
-        onClick={handleCardClick}
-        onKeyDown={(event) => {
-          if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
-            event.preventDefault();
-            handleCardClick();
-          }
-        }}
-        tabIndex={0}
-        role="group"
-        aria-label={`Character: ${character.name}. Press Enter to open chat.`}
       >
         <div className="double-bezel-core cai-card">
           <div className="cai-card-top">
@@ -92,6 +83,8 @@ export function CharacterCard({
                 className="cai-avatar"
                 src={avatarSrc}
                 alt={character.name}
+                width={104}
+                height={104}
                 loading="lazy"
                 decoding="async"
                 onError={() => {
@@ -102,7 +95,14 @@ export function CharacterCard({
               />
             </div>
             <div className="cai-card-info">
-              <div className="cai-card-name">{character.name}</div>
+              <h3 className="cai-card-name">
+                <Link
+                  href={chatHref}
+                  style={{ color: 'inherit', textDecoration: 'none' }}
+                >
+                  {character.name}
+                </Link>
+              </h3>
               <div className="cai-card-creator">Authored by {creatorLabel}</div>
               <div className="cai-card-tagline">{character.tagline || ''}</div>
             </div>
@@ -124,6 +124,7 @@ export function CharacterCard({
                 isLiked={isLiked}
                 disabled={isLiking}
                 title="Like character"
+                className="cai-card-action-elevated"
                 onClick={handleLike}
               />
               <span className="mono-tag">
@@ -131,29 +132,31 @@ export function CharacterCard({
               </span>
             </div>
             <div className="cai-card-actions">
+              {canModify && (
+                <Link
+                  href={`/create?edit=${encodeURIComponent(character.id)}`}
+                  className="icon-btn cai-card-action-elevated"
+                  title="Edit character"
+                  aria-label={`Edit ${character.name}`}
+                >
+                  <Pencil size="1em" strokeWidth={1.6} aria-hidden="true" />
+                </Link>
+              )}
               <Link
-                href={`/create?id=${encodeURIComponent(character.id)}`}
-                className="icon-btn"
-                title="Edit character"
-                aria-label={`Edit ${character.name}`}
-                onClick={(e) => e.stopPropagation()}
-              >
-                <Pencil size="1em" strokeWidth={1.6} aria-hidden="true" />
-              </Link>
-              <Link
-                href={characterChatHref(character.id)}
-                className="btn-secondary btn-sm"
-                aria-label={`Open chat with ${character.name}`}
-                title={`Open chat with ${character.name}`}
-                onClick={(e) => e.stopPropagation()}
+                href={chatHref}
+                className="btn-secondary btn-sm cai-card-primary-link"
+                aria-label={`Chat with ${character.name}`}
+                title={`Chat with ${character.name}`}
               >
                 <MessageCircle size="1em" strokeWidth={1.6} aria-hidden="true" />
-                <span>Open chat</span>
+                <span>
+                  Chat<span className="sr-only"> with {character.name}</span>
+                </span>
               </Link>
             </div>
           </div>
         </div>
-      </div>
+      </article>
     </div>
   );
 }

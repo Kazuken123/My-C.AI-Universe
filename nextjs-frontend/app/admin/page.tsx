@@ -18,6 +18,8 @@ import {
 import '@/app/admin.css';
 import { api } from '@/lib/api';
 import { useAuth } from '@/context/auth-context';
+import { Tabs, TabList, Tab, TabPanel } from '@/components/ui/tabs';
+import { FormField } from '@/components/ui/form-field';
 import type { AdminOverviewResponse, GlmEndpointStatus } from '@/types/api';
 import type { User } from '@/types/auth';
 import type { Character } from '@/types/character';
@@ -166,7 +168,7 @@ export default function AdminPage() {
         <div className="admin-container">
           <div className="admin-denied-card">
             <ShieldAlert className="admin-denied-icon" size="1em" strokeWidth={1.6} aria-hidden="true" />
-            <h2 className="admin-denied-title">Restricted Admin Area</h2>
+            <h1 className="admin-denied-title">Restricted Admin Area</h1>
             <p className="admin-denied-text">
               Access to the Security Operations Center &amp; Colab G4 Engine Controls requires an authenticated administrator account.
             </p>
@@ -232,23 +234,23 @@ export default function AdminPage() {
           </div>
         )}
 
-        <div className="admin-tabs" role="tablist">
-          <button type="button" className={`admin-tab-btn ${activeTab === 'security' ? 'active' : ''}`} onClick={() => setActiveTab('security')}>
-            <ShieldCheck size="1em" strokeWidth={1.6} aria-hidden="true" /> Security &amp; Colab G4
-          </button>
-          <button type="button" className={`admin-tab-btn ${activeTab === 'users' ? 'active' : ''}`} onClick={() => setActiveTab('users')}>
-            <Users size="1em" strokeWidth={1.6} aria-hidden="true" /> Users &amp; Roles
-          </button>
-          <button type="button" className={`admin-tab-btn ${activeTab === 'characters' ? 'active' : ''}`} onClick={() => setActiveTab('characters')}>
-            <Drama size="1em" strokeWidth={1.6} aria-hidden="true" /> Character Moderation
-          </button>
-          <button type="button" className={`admin-tab-btn ${activeTab === 'system' ? 'active' : ''}`} onClick={() => setActiveTab('system')}>
-            <Cpu size="1em" strokeWidth={1.6} aria-hidden="true" /> System Telemetry
-          </button>
-        </div>
+        <Tabs value={activeTab} onValueChange={setActiveTab} idPrefix="admin-soc">
+          <TabList className="admin-tabs" aria-label="Admin sections">
+            <Tab value="security" className={`admin-tab-btn ${activeTab === 'security' ? 'active' : ''}`}>
+              <ShieldCheck size="1em" strokeWidth={1.6} aria-hidden="true" /> Security &amp; Colab G4
+            </Tab>
+            <Tab value="users" className={`admin-tab-btn ${activeTab === 'users' ? 'active' : ''}`}>
+              <Users size="1em" strokeWidth={1.6} aria-hidden="true" /> Users &amp; Roles
+            </Tab>
+            <Tab value="characters" className={`admin-tab-btn ${activeTab === 'characters' ? 'active' : ''}`}>
+              <Drama size="1em" strokeWidth={1.6} aria-hidden="true" /> Character Moderation
+            </Tab>
+            <Tab value="system" className={`admin-tab-btn ${activeTab === 'system' ? 'active' : ''}`}>
+              <Cpu size="1em" strokeWidth={1.6} aria-hidden="true" /> System Telemetry
+            </Tab>
+          </TabList>
 
-        {activeTab === 'security' && (
-          <section className="admin-tab-content">
+          <TabPanel as="section" value="security" className="admin-tab-content">
             <div className="admin-kpi-grid">
               <div className="kpi-card">
                 <span className="kpi-label">Total Users</span>
@@ -321,31 +323,46 @@ export default function AdminPage() {
                 </div>
               </div>
 
-              <form onSubmit={handleSaveGlm} style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem', alignItems: 'center' }}>
-                <input
-                  type="url"
-                  className="admin-search-input"
-                  style={{ flex: '2 1 260px' }}
-                  placeholder="https://xxxx.trycloudflare.com"
-                  value={endpointInput}
-                  onChange={(e) => setEndpointInput(e.target.value)}
-                />
-                <input
-                  type="text"
-                  className="admin-search-input"
-                  style={{ flex: '0 1 110px' }}
-                  placeholder="3.05"
-                  value={quantInput}
-                  onChange={(e) => setQuantInput(e.target.value)}
-                />
-                <input
-                  type="number"
-                  className="admin-search-input"
-                  style={{ flex: '0 1 130px' }}
-                  placeholder="131072"
-                  value={contextInput}
-                  onChange={(e) => setContextInput(e.target.value)}
-                />
+              <form onSubmit={handleSaveGlm} style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem', alignItems: 'flex-end' }}>
+                <FormField label="Endpoint URL" style={{ flex: '2 1 260px' }}>
+                  {({ id }) => (
+                    <input
+                      id={id}
+                      type="url"
+                      className="admin-search-input"
+                      style={{ width: '100%' }}
+                      placeholder="https://xxxx.trycloudflare.com"
+                      value={endpointInput}
+                      onChange={(e) => setEndpointInput(e.target.value)}
+                    />
+                  )}
+                </FormField>
+                <FormField label="Quantization" style={{ flex: '0 1 110px' }}>
+                  {({ id }) => (
+                    <input
+                      id={id}
+                      type="text"
+                      className="admin-search-input"
+                      style={{ width: '100%' }}
+                      placeholder="3.05"
+                      value={quantInput}
+                      onChange={(e) => setQuantInput(e.target.value)}
+                    />
+                  )}
+                </FormField>
+                <FormField label="Context Length" style={{ flex: '0 1 130px' }}>
+                  {({ id }) => (
+                    <input
+                      id={id}
+                      type="number"
+                      className="admin-search-input"
+                      style={{ width: '100%' }}
+                      placeholder="131072"
+                      value={contextInput}
+                      onChange={(e) => setContextInput(e.target.value)}
+                    />
+                  )}
+                </FormField>
                 <button type="submit" className="btn-admin-action btn-admin-success">
                   <Save size="1em" strokeWidth={1.6} aria-hidden="true" /> Save Endpoint
                 </button>
@@ -410,16 +427,15 @@ export default function AdminPage() {
                 </table>
               </div>
             </div>
-          </section>
-        )}
+          </TabPanel>
 
-        {activeTab === 'users' && (
-          <section className="admin-tab-content">
+          <TabPanel as="section" value="users" className="admin-tab-content">
             <div className="admin-section">
               <div className="admin-section-header">
                 <h3 className="admin-section-title">Registered Users Directory</h3>
                 <input
                   type="text"
+                  aria-label="Search users by username or email"
                   className="admin-search-input"
                   placeholder="Search by username or email..."
                   value={userSearch}
@@ -472,16 +488,15 @@ export default function AdminPage() {
                 </table>
               </div>
             </div>
-          </section>
-        )}
+          </TabPanel>
 
-        {activeTab === 'characters' && (
-          <section className="admin-tab-content">
+          <TabPanel as="section" value="characters" className="admin-tab-content">
             <div className="admin-section">
               <div className="admin-section-header">
                 <h3 className="admin-section-title">Character Moderation</h3>
                 <input
                   type="text"
+                  aria-label="Search characters"
                   className="admin-search-input"
                   placeholder="Search characters..."
                   value={charSearch}
@@ -515,11 +530,9 @@ export default function AdminPage() {
                 </table>
               </div>
             </div>
-          </section>
-        )}
+          </TabPanel>
 
-        {activeTab === 'system' && (
-          <section className="admin-tab-content">
+          <TabPanel as="section" value="system" className="admin-tab-content">
             <div className="admin-section">
               <h3 className="admin-section-title" style={{ marginBottom: '1rem' }}>
                 Server Environment &amp; Runtime Metrics
@@ -528,8 +541,8 @@ export default function AdminPage() {
                 {JSON.stringify({ overview, glmStatus }, null, 2)}
               </pre>
             </div>
-          </section>
-        )}
+          </TabPanel>
+        </Tabs>
       </div>
     </div>
   );

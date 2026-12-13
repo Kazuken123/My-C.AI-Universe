@@ -2,7 +2,7 @@
 
 import '@/app/studio.css';
 import { EditorSkeleton } from '@/components/ui/editor-skeleton';
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { Suspense, useState, useEffect, useCallback } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
   Sparkles,
@@ -19,7 +19,10 @@ import { api } from '@/lib/api';
 import type { CharacterExpressionKey } from '../../../shared/domain/character-expressions.js';
 import { useAuth } from '@/context/auth-context';
 import { DoubleBezel } from '@/components/ui/double-bezel';
+import { StatusBanner } from '@/components/ui/status-banner';
+import { FormField } from '@/components/ui/form-field';
 import { VoicePickerModal } from '@/components/characters/voice-picker-modal';
+import { getFieldA11yProps, getFormErrorId } from '@/lib/form-a11y';
 import { characterChatHref } from '@/lib/routes';
 import {
   RELATIONSHIP_STAGE_PRESETS,
@@ -31,16 +34,38 @@ import { ExpressionPackPanel } from './studio/expression-pack-panel';
 import { CharacterDeepFields } from './studio/character-form-fields';
 import { CharacterLivePreview } from './studio/character-live-preview';
 
-export function CharacterStudio() {
-  const router = useRouter();
+const STUDIO_ERROR_ID = getFormErrorId('character-studio');
+
+function EditParamSync({ onSync }: { onSync: (editId: string | null) => void }) {
   const searchParams = useSearchParams();
   const editId = searchParams.get('edit');
+
+  useEffect(() => {
+    onSync(editId);
+  }, [editId, onSync]);
+
+  return null;
+}
+
+export function CharacterStudio() {
+  const router = useRouter();
   const { user } = useAuth();
 
-  const [loadingInitial, setLoadingInitial] = useState(Boolean(editId));
+  const [hydrated, setHydrated] = useState(false);
+  const [editId, setEditId] = useState<string | null>(null);
+  const [loadingInitial, setLoadingInitial] = useState(false);
+
+  useEffect(() => {
+    setHydrated(true);
+  }, []);
+
+  const handleSyncEditId = useCallback((nextEditId: string | null) => {
+    setEditId((prev) => (prev === nextEditId ? prev : nextEditId));
+  }, []);
   const [editLoadFailed, setEditLoadFailed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [statusMessage, setStatusMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [errorField, setErrorField] = useState<'name' | null>(null);
 
   const [name, setName] = useState('');
   const [tagline, setTagline] = useState('');
@@ -300,11 +325,13 @@ export function CharacterStudio() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) {
+      setErrorField('name');
       setStatusMessage({ type: 'error', text: 'Character name is required.' });
       return;
     }
 
     setSubmitting(true);
+    setErrorField(null);
     setStatusMessage(null);
 
     const parsedCategories = categories.split(',').map((s) => s.trim()).filter(Boolean);
@@ -353,26 +380,46 @@ export function CharacterStudio() {
 
   if (editLoadFailed && editId && !loadingInitial) {
     return (
-      <div className="content-container" role="alert">
-        <p>The character could not be loaded.</p>
-        <button className="btn-secondary" onClick={() => loadForEdit(editId)}>
-          Try again
-        </button>
-      </div>
+      <>
+        {hydrated && (
+          <Suspense fallback={null}>
+            <EditParamSync onSync={handleSyncEditId} />
+          </Suspense>
+        )}
+        <div role="alert" className="space-y-3">
+          <p>The character could not be loaded.</p>
+          <button className="btn-secondary" onClick={() => loadForEdit(editId)}>
+            Try again
+          </button>
+        </div>
+      </>
     );
   }
-  if (loadingInitial) return <EditorSkeleton label="Loading character editor" />;
+  if (loadingInitial) {
+    return (
+      <>
+        {hydrated && (
+          <Suspense fallback={null}>
+            <EditParamSync onSync={handleSyncEditId} />
+          </Suspense>
+        )}
+        <EditorSkeleton label="Loading character editor" />
+      </>
+    );
+  }
 
   return (
-    <div className="content-container atlas-workspace space-y-8">
-      <div>
-        <h1 className="font-display text-3xl font-extrabold text-text-primary">
-          {editId ? `Edit character · ${name || 'Character'}` : 'Character Studio'}
-        </h1>
-        <p className="text-sm text-text-secondary mt-1">
-          Create a character, shape their voice, and write your first scene.
+    <div className="space-y-8">
+      {hydrated && (
+        <Suspense fallback={null}>
+          <EditParamSync onSync={handleSyncEditId} />
+        </Suspense>
+      )}
+      {editId && (
+        <p className="font-mono text-xs text-accent">
+          Editing character · {name || 'Character'}
         </p>
-      </div>
+      )}
 
       <a className="atlas-preview-link" href="#studio-preview">
         Preview character ↓
@@ -390,9 +437,11 @@ export function CharacterStudio() {
       />
 
       {statusMessage && (
-        <div
+        <StatusBanner
+          id={statusMessage.type === 'error' ? STUDIO_ERROR_ID : undefined}
+          variant={statusMessage.type === 'success' ? 'success' : 'error'}
           className={cn(
-            'flex items-center gap-2.5 rounded-xl border p-4 text-xs font-medium',
+            'rounded-xl p-4 font-medium',
             statusMessage.type === 'success'
               ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400'
               : 'border-rose-500/30 bg-rose-500/10 text-rose-400'
@@ -404,7 +453,7 @@ export function CharacterStudio() {
             <AlertCircle className="h-4 w-4 shrink-0" />
           )}
           <span>{statusMessage.text}</span>
-        </div>
+        </StatusBanner>
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 items-start">
@@ -415,36 +464,45 @@ export function CharacterStudio() {
             </h2>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <label className="font-mono text-xs text-text-secondary">
-                  Character Name <span className="text-accent">*</span>
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="e.g. Makise Kurisu"
-                  className="w-full rounded-lg border border-border-hairline bg-input px-3 py-2 text-sm text-text-primary focus:border-accent focus:outline-none"
-                />
-              </div>
+              <FormField label="Character Name" id="character-name" required>
+                {({ id }) => (
+                  <input
+                    id={id}
+                    type="text"
+                    required
+                    value={name}
+                    onChange={(e) => {
+                      setName(e.target.value);
+                      if (errorField === 'name') setErrorField(null);
+                    }}
+                    placeholder="e.g. Makise Kurisu"
+                    {...getFieldA11yProps({
+                      invalid: Boolean(statusMessage?.type === 'error' && errorField === 'name'),
+                      errorId: STUDIO_ERROR_ID,
+                    })}
+                    className="w-full rounded-lg border border-border-hairline bg-input px-3 py-2 text-sm text-text-primary focus:border-accent"
+                  />
+                )}
+              </FormField>
 
-              <div className="space-y-1.5">
-                <label className="font-mono text-xs text-text-secondary">Tagline / Archetype</label>
-                <input
-                  type="text"
-                  value={tagline}
-                  onChange={(e) => setTagline(e.target.value)}
-                  placeholder="e.g. Neuroscientist & Tsundere Lab Member 004"
-                  className="w-full rounded-lg border border-border-hairline bg-input px-3 py-2 text-sm text-text-primary focus:border-accent focus:outline-none"
-                />
-              </div>
+              <FormField label="Tagline / Archetype">
+                {({ id }) => (
+                  <input
+                    id={id}
+                    type="text"
+                    value={tagline}
+                    onChange={(e) => setTagline(e.target.value)}
+                    placeholder="e.g. Neuroscientist & Tsundere Lab Member 004"
+                    className="w-full rounded-lg border border-border-hairline bg-input px-3 py-2 text-sm text-text-primary focus:border-accent focus:outline-none"
+                  />
+                )}
+              </FormField>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between gap-2 flex-wrap">
-                  <label className="font-mono text-xs text-text-secondary">Avatar URL</label>
+              <FormField
+                label="Avatar URL"
+                labelExtra={
                   <div className="flex items-center gap-3">
                     <button
                       type="button"
@@ -464,29 +522,35 @@ export function CharacterStudio() {
                       Procedural Seed
                     </button>
                   </div>
-                </div>
-                <input
-                  type="text"
-                  value={avatar}
-                  onChange={(e) => {
-                    setAvatar(e.target.value);
-                    setPreviewExpressionKey('');
-                  }}
-                  placeholder="https://... or Dicebear seed"
-                  className="w-full rounded-lg border border-border-hairline bg-input px-3 py-2 text-sm text-text-primary focus:border-accent focus:outline-none"
-                />
-              </div>
+                }
+              >
+                {({ id }) => (
+                  <input
+                    id={id}
+                    type="text"
+                    value={avatar}
+                    onChange={(e) => {
+                      setAvatar(e.target.value);
+                      setPreviewExpressionKey('');
+                    }}
+                    placeholder="https://... or Dicebear seed"
+                    className="w-full rounded-lg border border-border-hairline bg-input px-3 py-2 text-sm text-text-primary focus:border-accent focus:outline-none"
+                  />
+                )}
+              </FormField>
 
-              <div className="space-y-1.5">
-                <label className="font-mono text-xs text-text-secondary">Categories (Comma separated)</label>
-                <input
-                  type="text"
-                  value={categories}
-                  onChange={(e) => setCategories(e.target.value)}
-                  placeholder="Roleplay, Anime, Sci-Fi"
-                  className="w-full rounded-lg border border-border-hairline bg-input px-3 py-2 text-sm text-text-primary focus:border-accent focus:outline-none"
-                />
-              </div>
+              <FormField label="Categories (Comma separated)">
+                {({ id }) => (
+                  <input
+                    id={id}
+                    type="text"
+                    value={categories}
+                    onChange={(e) => setCategories(e.target.value)}
+                    placeholder="Roleplay, Anime, Sci-Fi"
+                    className="w-full rounded-lg border border-border-hairline bg-input px-3 py-2 text-sm text-text-primary focus:border-accent focus:outline-none"
+                  />
+                )}
+              </FormField>
             </div>
 
             <ExpressionPackPanel
@@ -514,9 +578,9 @@ export function CharacterStudio() {
             />
 
             <div className="space-y-1.5">
-              <label className="font-mono text-xs text-text-secondary">
+              <span className="block font-mono text-xs text-text-secondary">
                 Default Character Voice / Anime Seiyuu (Author Default)
-              </label>
+              </span>
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border-hairline bg-core-elevated px-3.5 py-2.5">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <span
@@ -567,22 +631,24 @@ export function CharacterStudio() {
               </div>
             </div>
 
-            <div className="space-y-1.5">
-              <label className="font-mono text-xs text-text-secondary">
-                Opening Scene / Greeting <span className="text-accent">*</span>
-              </label>
-              <textarea
-                rows={3}
-                required
-                value={greeting}
-                onChange={(e) => setGreeting(e.target.value)}
-                placeholder="*Adjusts lab coat and glares suspiciously at your phone.* Who are you, and how did you find this laboratory?"
-                className="w-full rounded-lg border border-border-hairline bg-input p-3 text-sm text-text-primary focus:border-accent focus:outline-none"
-              />
-              <p className="text-[11px] text-text-muted">
-                Tip: Use *asterisks* for narration/actions and standard quotes for dialogue.
-              </p>
-            </div>
+            <FormField
+              label="Opening Scene / Greeting"
+              required
+              hint="Tip: Use *asterisks* for narration/actions and standard quotes for dialogue."
+            >
+              {({ id, describedBy }) => (
+                <textarea
+                  id={id}
+                  aria-describedby={describedBy}
+                  rows={3}
+                  required
+                  value={greeting}
+                  onChange={(e) => setGreeting(e.target.value)}
+                  placeholder="*Adjusts lab coat and glares suspiciously at your phone.* Who are you, and how did you find this laboratory?"
+                  className="w-full rounded-lg border border-border-hairline bg-input p-3 text-sm text-text-primary focus:border-accent focus:outline-none"
+                />
+              )}
+            </FormField>
           </DoubleBezel>
 
           <CharacterDeepFields

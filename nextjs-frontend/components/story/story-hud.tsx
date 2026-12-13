@@ -16,7 +16,7 @@ export interface StoryHudProps {
   onPrefillSummon: (castName: string) => void;
 }
 
-export function StoryHud({
+export const StoryHud = React.memo(function StoryHud({
   story,
   session,
   storyState,
@@ -126,15 +126,21 @@ export function StoryHud({
         <button
           type="button"
           className="story-meter-pill"
-          role="meter"
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={meterVal}
           title={isWiki ? `Canon Divergence: ${meterVal}%` : `Scene Tension: ${meterVal}%`}
+          aria-label={isWiki ? `Open canon events. Canon Divergence ${meterVal}%` : `Open scene events. Scene Tension ${meterVal}%`}
           onClick={onOpenEventsDrawer}
         >
-          <span>{isWiki ? 'Divergence' : 'Tension'}</span>
-          <strong>{meterVal}%</strong>
+          <span
+            className="story-meter-readout"
+            role="meter"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={meterVal}
+            aria-label={isWiki ? 'Canon Divergence' : 'Scene Tension'}
+          >
+            <span>{isWiki ? 'Divergence' : 'Tension'}</span>
+            <strong>{meterVal}%</strong>
+          </span>
         </button>
       </div>
 
@@ -208,4 +214,4 @@ export function StoryHud({
       )}
     </div>
   );
-}
+});

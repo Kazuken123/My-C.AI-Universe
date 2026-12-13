@@ -9,15 +9,46 @@ export function formatCount(num?: number | string | null): string {
   return String(n);
 }
 
+const SAFE_DATA_IMAGE_URL_PATTERN =
+  /^data:image\/(png|jpeg|jpg|webp|gif);base64,[a-z0-9+/=]+$/i;
+
 export function resolveAvatarUrl(avatar?: string | null, name = 'Character'): string {
+  const fallback = `https://api.dicebear.com/9.x/adventurer/svg?seed=${encodeURIComponent(name.trim() || 'Hero')}`;
   if (!avatar || !avatar.trim()) {
-    return `https://api.dicebear.com/9.x/adventurer/svg?seed=${encodeURIComponent(name.trim() || 'Hero')}`;
+    return fallback;
   }
   const clean = avatar.trim();
-  if (clean.startsWith('/assets/avatars/')) {
-    return `${clean}${clean.includes('?') ? '&' : '?'}v=5`;
+  if (SAFE_DATA_IMAGE_URL_PATTERN.test(clean)) {
+    return clean;
   }
-  return clean;
+  if (clean.startsWith('/') && !clean.startsWith('//')) {
+    try {
+      const parsed = new URL(clean, 'https://avatar.invalid');
+      if (parsed.origin !== 'https://avatar.invalid') {
+        return fallback;
+      }
+      if (parsed.pathname.startsWith('/assets/avatars/')) {
+        parsed.searchParams.set('v', '5');
+      }
+      const query = Array.from(parsed.searchParams.entries())
+        .map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`)
+        .join('&');
+      return query ? `${parsed.pathname}?${query}` : parsed.pathname;
+    } catch {
+      return fallback;
+    }
+  }
+  if (/^https?:\/\//i.test(clean)) {
+    try {
+      const parsed = new URL(clean);
+      if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+        return parsed.href;
+      }
+    } catch {
+      return fallback;
+    }
+  }
+  return fallback;
 }
 
 export const CHARACTER_CATEGORIES = [

@@ -9,6 +9,8 @@ import {
   ArrowLeft,
   Check,
 } from 'lucide-react';
+import { Tabs, TabList, Tab, TabPanel } from '@/components/ui/tabs';
+import { FormField } from '@/components/ui/form-field';
 import { CastRosterEditor, LorebookEditorList, makeStudioId } from '../story-studio-editors';
 import type { StoryDraftState } from './story-studio-types';
 import { StudioPublishColumn } from './studio-publish-column';
@@ -45,32 +47,33 @@ export function OriginalWizardStage({
   onSaveStory: (visibility: 'public' | 'draft') => void;
 }) {
   return (
-    <>
-      <div className="story-stepper" role="tablist" aria-label="Original Story Architect Steps">
+    <Tabs
+      value={String(originalStep)}
+      onValueChange={(next) => setOriginalStep(Number(next))}
+      idPrefix="original-wizard"
+    >
+      <TabList className="story-stepper" aria-label="Original Story Architect Steps">
         {['Premise & Rules', 'Cast Roster', 'Lore & Event Deck', 'Opening Hooks'].map((label, idx) => {
           const isActive = idx === originalStep;
           const isComplete = idx < originalStep;
           const disabled = idx > maxUnlockedStep && !editStoryId;
           return (
-            <button
+            <Tab
               key={label}
-              type="button"
-              role="tab"
-              aria-selected={isActive}
+              value={String(idx)}
               disabled={disabled}
               className={`story-step-pill ${isActive ? 'is-active' : ''} ${isComplete ? 'is-complete' : ''}`}
-              onClick={() => setOriginalStep(idx)}
             >
-              <span className="story-step-num">{isComplete ? '✓' : idx + 1}</span>
+              <span className="story-step-num" aria-hidden="true">{isComplete ? '✓' : idx + 1}</span>
               <span>{label}</span>
-            </button>
+            </Tab>
           );
         })}
-      </div>
+      </TabList>
 
       <div className="studio-grid">
         <div className="studio-left-col">
-          {originalStep === 0 && (
+          <TabPanel value="0">
             <div className="double-bezel-shell">
               <div className="double-bezel-core studio-card">
                 <div className="card-header-row">
@@ -86,79 +89,93 @@ export function OriginalWizardStage({
                   </button>
                 </div>
                 <div className="form-row-2col">
-                  <div className="form-group">
-                    <label>Story Title *</label>
-                    <input
-                      type="text"
-                      className="form-input"
-                      value={draft.title}
-                      onChange={(e) => setDraft((p) => ({ ...p, title: e.target.value }))}
-                      placeholder="Echoes of Kepler-7"
-                    />
-                  </div>
-                  <div className="form-group">
-                    <label>Genre Tags (comma-separated)</label>
-                    <input
-                      type="text"
-                      className="form-input"
-                      value={draft.genreTags.join(', ')}
-                      onChange={(e) =>
-                        setDraft((p) => ({
-                          ...p,
-                          genreTags: e.target.value.split(',').map((s) => s.trim()).filter(Boolean),
-                        }))
-                      }
-                    />
-                  </div>
+                  <FormField label="Story Title" required variant="studio">
+                    {({ id }) => (
+                      <input
+                        id={id}
+                        type="text"
+                        className="form-input"
+                        value={draft.title}
+                        onChange={(e) => setDraft((p) => ({ ...p, title: e.target.value }))}
+                        placeholder="Echoes of Kepler-7"
+                      />
+                    )}
+                  </FormField>
+                  <FormField label="Genre Tags (comma-separated)" variant="studio">
+                    {({ id }) => (
+                      <input
+                        id={id}
+                        type="text"
+                        className="form-input"
+                        value={draft.genreTags.join(', ')}
+                        onChange={(e) =>
+                          setDraft((p) => ({
+                            ...p,
+                            genreTags: e.target.value.split(',').map((s) => s.trim()).filter(Boolean),
+                          }))
+                        }
+                      />
+                    )}
+                  </FormField>
                 </div>
                 <div className="form-row-2col">
-                  <div className="form-group">
-                    <label>Tagline</label>
+                  <FormField label="Tagline" variant="studio">
+                    {({ id }) => (
+                      <input
+                        id={id}
+                        type="text"
+                        className="form-input"
+                        value={draft.tagline}
+                        onChange={(e) => setDraft((p) => ({ ...p, tagline: e.target.value }))}
+                      />
+                    )}
+                  </FormField>
+                  <FormField label="Tone & Narrative Style" variant="studio">
+                    {({ id }) => (
+                      <input
+                        id={id}
+                        type="text"
+                        className="form-input"
+                        value={draft.toneStyle}
+                        onChange={(e) => setDraft((p) => ({ ...p, toneStyle: e.target.value }))}
+                      />
+                    )}
+                  </FormField>
+                </div>
+                <FormField label="Cover Image URL" variant="studio">
+                  {({ id }) => (
                     <input
+                      id={id}
                       type="text"
                       className="form-input"
-                      value={draft.tagline}
-                      onChange={(e) => setDraft((p) => ({ ...p, tagline: e.target.value }))}
+                      value={draft.coverImage}
+                      onChange={(e) => setDraft((p) => ({ ...p, coverImage: e.target.value.trim() }))}
+                      placeholder="https://..."
                     />
-                  </div>
-                  <div className="form-group">
-                    <label>Tone &amp; Narrative Style</label>
-                    <input
-                      type="text"
-                      className="form-input"
-                      value={draft.toneStyle}
-                      onChange={(e) => setDraft((p) => ({ ...p, toneStyle: e.target.value }))}
+                  )}
+                </FormField>
+                <FormField label="World Premise" required variant="studio">
+                  {({ id }) => (
+                    <textarea
+                      id={id}
+                      className="form-textarea"
+                      rows={4}
+                      value={draft.worldPremise}
+                      onChange={(e) => setDraft((p) => ({ ...p, worldPremise: e.target.value }))}
                     />
-                  </div>
-                </div>
-                <div className="form-group">
-                  <label>Cover Image URL</label>
-                  <input
-                    type="text"
-                    className="form-input"
-                    value={draft.coverImage}
-                    onChange={(e) => setDraft((p) => ({ ...p, coverImage: e.target.value.trim() }))}
-                    placeholder="https://..."
-                  />
-                </div>
-                <div className="form-group">
-                  <label>World Premise *</label>
-                  <textarea
-                    className="form-textarea"
-                    rows={4}
-                    value={draft.worldPremise}
-                    onChange={(e) => setDraft((p) => ({ ...p, worldPremise: e.target.value }))}
-                  />
-                </div>
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label>World Rules &amp; Mechanics</label>
-                  <textarea
-                    className="form-textarea"
-                    rows={3}
-                    value={draft.worldRules}
-                    onChange={(e) => setDraft((p) => ({ ...p, worldRules: e.target.value }))}
-                  />
-                </div>
+                  )}
+                </FormField>
+                <FormField label="World Rules & Mechanics" variant="studio" style={{ marginBottom: 0 }}>
+                  {({ id }) => (
+                    <textarea
+                      id={id}
+                      className="form-textarea"
+                      rows={3}
+                      value={draft.worldRules}
+                      onChange={(e) => setDraft((p) => ({ ...p, worldRules: e.target.value }))}
+                    />
+                  )}
+                </FormField>
                 <div className="story-step-footer">
                   <span />
                   <button
@@ -175,15 +192,15 @@ export function OriginalWizardStage({
                   >
                     <span>Next: Cast Roster</span>
                     <span className="btn-island-icon" aria-hidden="true">
-                      <ArrowRight size="1em" strokeWidth={1.6} />
+                      <ArrowRight size="1em" strokeWidth={1.6} aria-hidden="true" />
                     </span>
                   </button>
                 </div>
               </div>
             </div>
-          )}
+          </TabPanel>
 
-          {originalStep === 1 && (
+          <TabPanel value="1">
             <div className="double-bezel-shell">
               <div className="double-bezel-core studio-card">
                 <div className="card-header-row" style={{ flexWrap: 'wrap' }}>
@@ -255,15 +272,15 @@ export function OriginalWizardStage({
                   >
                     <span>Next: Lore &amp; Event Deck</span>
                     <span className="btn-island-icon" aria-hidden="true">
-                      <ArrowRight size="1em" strokeWidth={1.6} />
+                      <ArrowRight size="1em" strokeWidth={1.6} aria-hidden="true" />
                     </span>
                   </button>
                 </div>
               </div>
             </div>
-          )}
+          </TabPanel>
 
-          {originalStep === 2 && (
+          <TabPanel value="2">
             <div className="double-bezel-shell">
               <div className="double-bezel-core studio-card">
                 <div className="card-header-row" style={{ flexWrap: 'wrap' }}>
@@ -352,56 +369,62 @@ export function OriginalWizardStage({
                             </button>
                           </div>
                           <div className="form-row-2col">
-                            <div className="form-group" style={{ margin: 0 }}>
-                              <label>Event Title</label>
-                              <input
-                                type="text"
-                                className="form-input"
-                                value={ev.title}
-                                onChange={(e) => {
-                                  const val = e.target.value;
-                                  setDraft((p) => ({
-                                    ...p,
-                                    eventDeck: p.eventDeck.map((item, i) => (i === idx ? { ...item, title: val } : item)),
-                                  }));
-                                }}
-                              />
-                            </div>
-                            <div className="form-group" style={{ margin: 0 }}>
-                              <label>Trigger Hint</label>
-                              <input
-                                type="text"
-                                className="form-input"
-                                value={ev.triggerHint || ''}
+                            <FormField label="Event Title" variant="studio" style={{ margin: 0 }}>
+                              {({ id }) => (
+                                <input
+                                  id={id}
+                                  type="text"
+                                  className="form-input"
+                                  value={ev.title}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    setDraft((p) => ({
+                                      ...p,
+                                      eventDeck: p.eventDeck.map((item, i) => (i === idx ? { ...item, title: val } : item)),
+                                    }));
+                                  }}
+                                />
+                              )}
+                            </FormField>
+                            <FormField label="Trigger Hint" variant="studio" style={{ margin: 0 }}>
+                              {({ id }) => (
+                                <input
+                                  id={id}
+                                  type="text"
+                                  className="form-input"
+                                  value={ev.triggerHint || ''}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    setDraft((p) => ({
+                                      ...p,
+                                      eventDeck: p.eventDeck.map((item, i) =>
+                                        i === idx ? { ...item, triggerHint: val } : item
+                                      ),
+                                    }));
+                                  }}
+                                />
+                              )}
+                            </FormField>
+                          </div>
+                          <FormField label="Description" variant="studio" style={{ margin: 0 }}>
+                            {({ id }) => (
+                              <textarea
+                                id={id}
+                                className="form-textarea"
+                                rows={2}
+                                value={ev.description}
                                 onChange={(e) => {
                                   const val = e.target.value;
                                   setDraft((p) => ({
                                     ...p,
                                     eventDeck: p.eventDeck.map((item, i) =>
-                                      i === idx ? { ...item, triggerHint: val } : item
+                                      i === idx ? { ...item, description: val } : item
                                     ),
                                   }));
                                 }}
                               />
-                            </div>
-                          </div>
-                          <div className="form-group" style={{ margin: 0 }}>
-                            <label>Description</label>
-                            <textarea
-                              className="form-textarea"
-                              rows={2}
-                              value={ev.description}
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                setDraft((p) => ({
-                                  ...p,
-                                  eventDeck: p.eventDeck.map((item, i) =>
-                                    i === idx ? { ...item, description: val } : item
-                                  ),
-                                }));
-                              }}
-                            />
-                          </div>
+                            )}
+                          </FormField>
                         </div>
                       ))
                     )}
@@ -423,15 +446,15 @@ export function OriginalWizardStage({
                   >
                     <span>Next: Opening Hooks</span>
                     <span className="btn-island-icon" aria-hidden="true">
-                      <ArrowRight size="1em" strokeWidth={1.6} />
+                      <ArrowRight size="1em" strokeWidth={1.6} aria-hidden="true" />
                     </span>
                   </button>
                 </div>
               </div>
             </div>
-          )}
+          </TabPanel>
 
-          {originalStep === 3 && (
+          <TabPanel value="3">
             <div className="double-bezel-shell">
               <div className="double-bezel-core studio-card">
                 <div className="card-header-row" style={{ flexWrap: 'wrap' }}>
@@ -493,71 +516,79 @@ export function OriginalWizardStage({
                         )}
                       </div>
                       <div className="form-row-2col">
-                        <div className="form-group" style={{ margin: 0 }}>
-                          <label>Hook Title *</label>
+                        <FormField label="Hook Title" required variant="studio" style={{ margin: 0 }}>
+                          {({ id }) => (
+                            <input
+                              id={id}
+                              type="text"
+                              className="form-input"
+                              value={hook.title}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setDraft((p) => ({
+                                  ...p,
+                                  startingHooks: p.startingHooks.map((h, i) => (i === idx ? { ...h, title: val } : h)),
+                                }));
+                              }}
+                            />
+                          )}
+                        </FormField>
+                        <FormField label="Active Cast Names (comma-separated)" variant="studio" style={{ margin: 0 }}>
+                          {({ id }) => (
+                            <input
+                              id={id}
+                              type="text"
+                              className="form-input"
+                              value={(hook.activeCastNames || []).join(', ')}
+                              onChange={(e) => {
+                                const names = e.target.value.split(',').map((s) => s.trim()).filter(Boolean);
+                                setDraft((p) => ({
+                                  ...p,
+                                  startingHooks: p.startingHooks.map((h, i) =>
+                                    i === idx ? { ...h, activeCastNames: names } : h
+                                  ),
+                                }));
+                              }}
+                            />
+                          )}
+                        </FormField>
+                      </div>
+                      <FormField label="Summary" variant="studio" style={{ margin: 0 }}>
+                        {({ id }) => (
                           <input
+                            id={id}
                             type="text"
                             className="form-input"
-                            value={hook.title}
+                            value={hook.summary}
                             onChange={(e) => {
                               const val = e.target.value;
                               setDraft((p) => ({
                                 ...p,
-                                startingHooks: p.startingHooks.map((h, i) => (i === idx ? { ...h, title: val } : h)),
+                                startingHooks: p.startingHooks.map((h, i) => (i === idx ? { ...h, summary: val } : h)),
                               }));
                             }}
                           />
-                        </div>
-                        <div className="form-group" style={{ margin: 0 }}>
-                          <label>Active Cast Names (comma-separated)</label>
-                          <input
-                            type="text"
-                            className="form-input"
-                            value={(hook.activeCastNames || []).join(', ')}
+                        )}
+                      </FormField>
+                      <FormField label="Opening Scene Narrative" variant="studio" style={{ margin: 0 }}>
+                        {({ id }) => (
+                          <textarea
+                            id={id}
+                            className="form-textarea"
+                            rows={3}
+                            value={hook.openingScene}
                             onChange={(e) => {
-                              const names = e.target.value.split(',').map((s) => s.trim()).filter(Boolean);
+                              const val = e.target.value;
                               setDraft((p) => ({
                                 ...p,
                                 startingHooks: p.startingHooks.map((h, i) =>
-                                  i === idx ? { ...h, activeCastNames: names } : h
+                                  i === idx ? { ...h, openingScene: val } : h
                                 ),
                               }));
                             }}
                           />
-                        </div>
-                      </div>
-                      <div className="form-group" style={{ margin: 0 }}>
-                        <label>Summary</label>
-                        <input
-                          type="text"
-                          className="form-input"
-                          value={hook.summary}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            setDraft((p) => ({
-                              ...p,
-                              startingHooks: p.startingHooks.map((h, i) => (i === idx ? { ...h, summary: val } : h)),
-                            }));
-                          }}
-                        />
-                      </div>
-                      <div className="form-group" style={{ margin: 0 }}>
-                        <label>Opening Scene Narrative</label>
-                        <textarea
-                          className="form-textarea"
-                          rows={3}
-                          value={hook.openingScene}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            setDraft((p) => ({
-                              ...p,
-                              startingHooks: p.startingHooks.map((h, i) =>
-                                i === idx ? { ...h, openingScene: val } : h
-                              ),
-                            }));
-                          }}
-                        />
-                      </div>
+                        )}
+                      </FormField>
                     </div>
                   ))}
                 </div>
@@ -584,14 +615,14 @@ export function OriginalWizardStage({
                     >
                       <span>{isSaving ? 'Saving...' : editStoryId ? 'Save Story Changes' : 'Publish Story'}</span>
                       <span className="btn-island-icon" aria-hidden="true">
-                        <Check size="1em" strokeWidth={1.6} />
+                        <Check size="1em" strokeWidth={1.6} aria-hidden="true" />
                       </span>
                     </button>
                   </div>
                 </div>
               </div>
             </div>
-          )}
+          </TabPanel>
         </div>
 
         <StudioPublishColumn
@@ -604,6 +635,6 @@ export function OriginalWizardStage({
           onSaveDraft={() => onSaveStory('draft')}
         />
       </div>
-    </>
+    </Tabs>
   );
 }

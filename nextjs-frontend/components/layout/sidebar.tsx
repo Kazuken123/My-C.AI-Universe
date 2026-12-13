@@ -20,6 +20,7 @@ import {
   Settings,
 } from 'lucide-react';
 import { DynamicIsland } from './dynamic-island';
+import { MotionToggleButton } from './motion-toggle-button';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/context/auth-context';
 import { api } from '@/lib/api';
@@ -32,6 +33,9 @@ const SAFE_AVATAR_URL_RE = /^(https?:\/\/|\/(?!\/)|data:image\/(png|jpeg|jpg|web
 
 interface SidebarProps {
   isMobileOpen: boolean;
+  isMobileModal?: boolean;
+  sidebarRef?: React.RefObject<HTMLElement>;
+  closeButtonRef?: React.RefObject<HTMLButtonElement>;
   onMobileClose: () => void;
   isCollapsed: boolean;
   onToggleCollapse: () => void;
@@ -41,6 +45,9 @@ interface SidebarProps {
 
 export function Sidebar({
   isMobileOpen,
+  isMobileModal = false,
+  sidebarRef,
+  closeButtonRef,
   onMobileClose,
   isCollapsed,
   onToggleCollapse,
@@ -103,7 +110,11 @@ export function Sidebar({
   return (
     <>
     <aside
+      ref={sidebarRef}
       className={cn('sidebar', isCollapsed && 'collapsed', isMobileOpen && 'mobile-open')}
+      role={isMobileModal ? 'dialog' : undefined}
+      aria-modal={isMobileModal ? 'true' : undefined}
+      tabIndex={isMobileModal ? -1 : undefined}
       aria-label="Primary Navigation"
       id="primary-navigation"
     >
@@ -134,6 +145,7 @@ export function Sidebar({
               <PanelLeft size="1em" strokeWidth={1.6} aria-hidden="true" />
             </button>
             <button
+              ref={closeButtonRef}
               className="icon-btn mobile-sidebar-close"
               id="mobileSidebarClose"
               type="button"
@@ -157,7 +169,7 @@ export function Sidebar({
         <Link href="/create" onClick={onMobileClose} className="btn-island btn-island-full" aria-label="New Character">
           <span>New Character</span>
           <span className="btn-island-icon" aria-hidden="true">
-            <ArrowUpRight size="1em" strokeWidth={1.6} />
+            <ArrowUpRight size="1em" strokeWidth={1.6} aria-hidden="true" />
           </span>
         </Link>
       </div>
@@ -205,6 +217,7 @@ export function Sidebar({
           className={cn('nav-item', pathname.startsWith('/create') && 'active')}
           title="Studio"
           aria-label="Studio"
+          aria-current={pathname.startsWith('/create') ? 'page' : undefined}
           data-page="create"
         >
           <Sparkles size="1em" strokeWidth={1.6} aria-hidden="true" />
@@ -217,6 +230,7 @@ export function Sidebar({
           className={cn('nav-item', pathname.startsWith('/chats') && 'active')}
           title="Chats"
           aria-label="Chats"
+          aria-current={pathname.startsWith('/chats') ? 'page' : undefined}
           data-page="chats"
         >
           <MessagesSquare size="1em" strokeWidth={1.6} aria-hidden="true" />
@@ -229,6 +243,7 @@ export function Sidebar({
           className={cn('nav-item', pathname.startsWith('/personas') && 'active')}
           title="Personas"
           aria-label="Personas"
+          aria-current={pathname.startsWith('/personas') ? 'page' : undefined}
           data-page="personas"
         >
           <Contact2 size="1em" strokeWidth={1.6} aria-hidden="true" />
@@ -242,6 +257,7 @@ export function Sidebar({
             className={cn('nav-item nav-item-admin', pathname.startsWith('/admin') && 'active')}
             title="Admin SOC"
             aria-label="Admin SOC"
+            aria-current={pathname.startsWith('/admin') ? 'page' : undefined}
             data-page="admin"
           >
             <ShieldCheck size="1em" strokeWidth={1.6} aria-hidden="true" />
@@ -363,6 +379,7 @@ export function Sidebar({
                 href={href}
                 onClick={onMobileClose}
                 className={cn('recent-chat-item', isCurrentChat && 'active')}
+                aria-current={isCurrentChat ? 'page' : undefined}
               >
                 <span className="recent-chat-avatar-wrap">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -464,7 +481,7 @@ export function Sidebar({
               >
                 <span>Sign In / Register</span>
                 <span className="btn-island-icon" aria-hidden="true">
-                  <UserCircle size="1em" strokeWidth={1.6} />
+                  <UserCircle size="1em" strokeWidth={1.6} aria-hidden="true" />
                 </span>
               </Link>
             </div>
@@ -485,6 +502,7 @@ export function Sidebar({
             <Settings size="1em" strokeWidth={1.6} aria-hidden="true" />
             <span>Settings</span>
           </button>
+          <MotionToggleButton variant="sidebar" />
         </div>
       </div>
     </aside>

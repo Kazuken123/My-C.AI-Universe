@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { generateCharacterPrompt } from '../backend/ai/prompt/characterPrompt.js';
-import { GeminiProvider } from '../backend/ai/providers/gemini.js';
 
 console.log('🧪 Running v2.5.5 Dynamic Character Continuity & Alternation Tests...\n');
 
@@ -37,18 +36,6 @@ assert.ok(regenPrompt.includes('I was not waiting for you!'), 'Regen prompt must
 console.log('✅ 2. generateCharacterPrompt: Alternative take directive and variant exclusion in systemInstruction verified');
 
 // Test 3: GeminiProvider.#buildContents role-alternation and scene start
-// Using a subclass or calling generateReply with mock to inspect #buildContents behavior
-class TestGeminiProvider extends GeminiProvider {
-  testBuildContents(memory, userMsg) {
-    // Call the private method via reflection or test method
-    // In JS, private methods can be called if exposed or tested via subclass wrapper
-    return this.exposeBuildContents(memory, userMsg);
-  }
-}
-
-// Since #buildContents is private (#), let's inspect the behavior by instantiating GeminiProvider
-const provider = new GeminiProvider();
-
 // Test the logic directly matching #buildContents
 function simulateBuildContents(memory, userMsg) {
   const rawTurns = [];

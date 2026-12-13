@@ -10,6 +10,7 @@ import { api } from '@/lib/api';
 import { DoubleBezel } from '@/components/ui/double-bezel';
 import { AvatarUploader } from '@/components/profile/avatar-uploader';
 import { sanitizeReturnUrl } from '../../../shared/domain/ui-helpers.js';
+import { USERNAME_MAX_LENGTH, validateUsername } from '../../../shared/domain/username.js';
 import type { UserPersona } from '@/types/persona';
 
 export function ProfileSetupView() {
@@ -87,8 +88,9 @@ export function ProfileSetupView() {
       setErrorMsg('Display name is required.');
       return;
     }
-    if (!cleanUsername || !/^[a-zA-Z0-9_]{3,25}$/.test(cleanUsername)) {
-      setErrorMsg('Username must be 3 to 25 characters with only letters, numbers, and underscores.');
+    const usernameCheck = validateUsername(cleanUsername);
+    if (!usernameCheck.valid) {
+      setErrorMsg(`${usernameCheck.message}.`);
       return;
     }
     if (!cleanPersonaName) {
@@ -211,7 +213,7 @@ export function ProfileSetupView() {
                 id="setupUsername"
                 className="form-input"
                 type="text"
-                maxLength={25}
+                maxLength={USERNAME_MAX_LENGTH}
                 required
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}

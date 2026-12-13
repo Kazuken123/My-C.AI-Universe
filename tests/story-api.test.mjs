@@ -497,4 +497,144 @@ describe('Story Mode API Integration (CRUD, Pipeline, Director, Memory & 1:1 Iso
     assert.equal(continueSse.status, 403);
     assert.equal(continueSse.events.length, 0);
   });
+
+  test('POST /api/stories/:id/like blocks non-owners from liking or probing private draft stories', async () => {
+    resetLimiters();
+    const db = getDatabase();
+    const { storyRepository } = await import('../backend/repositories/StoryRepository.js');
+
+    // Register an admin user for draft access verification
+    const adminReg = await jsonReq('/api/auth/register', {
+      method: 'POST',
+      body: { username: `st_like_admin_${Date.now()}`, password: 'Password123!', displayName: 'Like Admin' }
+    });
+    assert.equal(adminReg.status, 201);
+    const adminToken = adminReg.data.token;
+    await db.prepare("UPDATE users SET role = 'admin' WHERE id = ?").run(adminReg.data.user.id);
+
+    // Owner creates a private draft story
+    const draftCreate = await jsonReq('/api/stories', {
+      method: 'POST',
+      token: ownerToken,
+      body: {
+        title: 'Private Draft For Like Check',
+        visibility: 'draft',
+        originType: 'original',
+        worldPremise: 'Private draft premise.'
+      }
+    });
+    assert.equal(draftCreate.status, 201);
+    const draftId = draftCreate.data.story.id;
+    assert.equal(draftCreate.data.story.likes, 0);
+
+    // 1. Non-owner attempting to like private draft receives 404 (indistinguishable from missing story)
+    const nonOwnerLike = await jsonReq(`/api/stories/${draftId}/like`, {
+      method: 'POST',
+      token: otherToken,
+      body: { liked: true }
+    });
+    assert.equal(nonOwnerLike.status, 404);
+    assert.equal(nonOwnerLike.data.error?.message, 'Story not found');
+
+    const missingLike = await jsonReq('/api/stories/nonexistent_story_id_999/like', {
+      method: 'POST',
+      token: otherToken,
+      body: { liked: true }
+    });
+    assert.equal(missingLike.status, 404);
+    assert.deepEqual(nonOwnerLike.data, missingLike.data);
+
+    // Non-owner implicit toggle also returns 404 and leaves likes untouched
+    const nonOwnerToggle = await jsonReq(`/api/stories/${draftId}/like`, {
+      method: 'POST',
+      token: otherToken,
+      body: {}
+    });
+    assert.equal(nonOwnerToggle.status, 404);
+
+    const draftAfterNonOwner = await jsonReq(`/api/stories/${draftId}`, { token: ownerToken });
+    assert.equal(draftAfterNonOwner.status, 200);
+    assert.equal(draftAfterNonOwner.data.story.likes, 0);
+    const likeRowsAfterNonOwner = await db.prepare('SELECT COUNT(*) AS c FROM story_likes WHERE story_id = ?').get(draftId);
+    assert.equal(Number(likeRowsAfterNonOwner.c), 0);
+
+    // 2. Repository-level race-condition guard rejects non-owner likes on drafts directly
+    const otherUserRow = await db.prepare("SELECT id FROM users WHERE display_name = 'Story Player' LIMIT 1").get();
+    const repoRejected = await storyRepository.toggleUserLikeAtomic(draftId, otherUserRow.id, true);
+    assert.equal(repoRejected, null);
+    const draftAfterRepo = await db.prepare('SELECT likes FROM stories WHERE id = ?').get(draftId);
+    assert.equal(Number(draftAfterRepo.likes), 0);
+
+    // 3. Owner and admin can still like/unlike their draft story
+    const ownerLike = await jsonReq(`/api/stories/${draftId}/like`, {
+      method: 'POST',
+      token: ownerToken,
+      body: { liked: true }
+    });
+    assert.equal(ownerLike.status, 200);
+    assert.equal(ownerLike.data.liked, true);
+    assert.equal(ownerLike.data.likes, 1);
+
+    const adminLike = await jsonReq(`/api/stories/${draftId}/like`, {
+      method: 'POST',
+      token: adminToken,
+      body: { liked: true }
+    });
+    assert.equal(adminLike.status, 200);
+    assert.equal(adminLike.data.liked, true);
+    assert.equal(adminLike.data.likes, 2);
+
+    const ownerUnlike = await jsonReq(`/api/stories/${draftId}/like`, {
+      method: 'POST',
+      token: ownerToken,
+      body: { liked: false }
+    });
+    assert.equal(ownerUnlike.status, 200);
+    assert.equal(ownerUnlike.data.liked, false);
+    assert.equal(ownerUnlike.data.likes, 1);
+
+    // 4. Public story likes remain unchanged for all authenticated users, and reverting to draft blocks subsequent non-owner likes
+    const publicCreate = await jsonReq('/api/stories', {
+      method: 'POST',
+      token: ownerToken,
+      body: {
+        title: 'Public Then Draft Story',
+        visibility: 'public',
+        originType: 'original',
+        worldPremise: 'Public premise.'
+      }
+    });
+    assert.equal(publicCreate.status, 201);
+    const publicId = publicCreate.data.story.id;
+
+    const otherPublicLike = await jsonReq(`/api/stories/${publicId}/like`, {
+      method: 'POST',
+      token: otherToken,
+      body: { liked: true }
+    });
+    assert.equal(otherPublicLike.status, 200);
+    assert.equal(otherPublicLike.data.liked, true);
+    assert.equal(otherPublicLike.data.likes, 1);
+
+    // Revert story to draft
+    const revertToDraft = await jsonReq(`/api/stories/${publicId}`, {
+      method: 'PUT',
+      token: ownerToken,
+      body: { visibility: 'draft' }
+    });
+    assert.equal(revertToDraft.status, 200);
+    assert.equal(revertToDraft.data.story.visibility, 'draft');
+    assert.equal(revertToDraft.data.story.likes, 1);
+
+    // Subsequent non-owner unlike/like must be rejected with 404 and preserve existing likes
+    const otherPostRevertUnlike = await jsonReq(`/api/stories/${publicId}/like`, {
+      method: 'POST',
+      token: otherToken,
+      body: { liked: false }
+    });
+    assert.equal(otherPostRevertUnlike.status, 404);
+    const storyAfterRevert = await jsonReq(`/api/stories/${publicId}`, { token: ownerToken });
+    assert.equal(storyAfterRevert.status, 200);
+    assert.equal(storyAfterRevert.data.story.likes, 1);
+  });
 });
