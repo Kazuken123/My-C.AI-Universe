@@ -144,6 +144,7 @@ export class ChatTurnPipeline {
       contextMemoriesRes,
       storyRes,
       storyMemoriesRes,
+      storyChronicleRes,
       personaRes
     ] = await Promise.allSettled([
       sessionId ? this.sessionsRepo.findById(sessionId, userId) : Promise.resolve(null),
@@ -151,7 +152,14 @@ export class ChatTurnPipeline {
       (preloadCharacterMode && sessionId) ? this.memoryService.getSessionStorySummary(sessionId) : Promise.resolve(undefined),
       canPreloadContextMemories ? this.memoryService.preloadContextMemories(charId, sessionId) : Promise.resolve(undefined),
       preloadStoryMode ? this.storiesRepo.findById(storyId) : Promise.resolve(undefined),
-      (preloadStoryMode && sessionId) ? this.storiesRepo.findMemoriesBySession(sessionId, 10) : Promise.resolve(undefined),
+      (preloadStoryMode && sessionId)
+        ? (typeof this.storiesRepo?.getStoryMemories === 'function'
+            ? this.storiesRepo.getStoryMemories(sessionId, { excludeKinds: ['chronicle'], limit: 200 })
+            : this.storiesRepo.findMemoriesBySession(sessionId, 10))
+        : Promise.resolve(undefined),
+      (preloadStoryMode && sessionId && typeof this.memoryService?.getStoryChronicle === 'function')
+        ? this.memoryService.getStoryChronicle(sessionId, this.storiesRepo)
+        : Promise.resolve(undefined),
       canPreloadPersona ? this.personasRepo.findById(personaId, userId) : Promise.resolve(undefined)
     ]);
 
@@ -175,6 +183,7 @@ export class ChatTurnPipeline {
         storyId: preloadStoryMode ? storyId : null,
         storyMemories: preloadStoryMode && sessionId && storyMemoriesRes.status === 'fulfilled' ? storyMemoriesRes.value : undefined,
         storyMemoriesError: preloadStoryMode && sessionId && storyMemoriesRes.status === 'rejected' ? storyMemoriesRes.reason : null,
+        storyChronicle: preloadStoryMode && sessionId && storyChronicleRes.status === 'fulfilled' ? storyChronicleRes.value : undefined,
         sessionId: sessionId || null,
         persona: canPreloadPersona && personaRes.status === 'fulfilled' ? personaRes.value : undefined,
         personaError: canPreloadPersona && personaRes.status === 'rejected' ? personaRes.reason : null

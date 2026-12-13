@@ -13,6 +13,7 @@ import { applyStoryMediaAssetsMigration } from './migrations/20261204-story-medi
 import { applyCharacterExpressionsMigration } from './migrations/20261204-character-expressions.js';
 import { applyStoryCastExpressionsMigration } from './migrations/20261206-story-cast-expressions.js';
 import { applyResponseLabReviewedBatchesMigration } from './migrations/20261211-response-lab-reviewed-batches.js';
+import { applyStoryChronicleMemoryMigration } from './migrations/20261211-story-chronicle-memory.js';
 
 const DEFAULT_SCHEMA_SQL_PATH = path.join(DB_DIR, 'schema.sql');
 
@@ -28,7 +29,8 @@ export const SCHEMA_MIGRATIONS = [
   { name: '20261204-story-media-assets', apply: applyStoryMediaAssetsMigration, content: true, selfTracked: true },
   { name: '20261204-character-expressions', apply: applyCharacterExpressionsMigration },
   { name: '20261206-story-cast-expressions', apply: applyStoryCastExpressionsMigration, content: true, selfTracked: true },
-  { name: '20261211-response-lab-reviewed-batches', apply: applyResponseLabReviewedBatchesMigration }
+  { name: '20261211-response-lab-reviewed-batches', apply: applyResponseLabReviewedBatchesMigration },
+  { name: '20261211-story-chronicle-memory', apply: applyStoryChronicleMemoryMigration }
 ];
 
 export const SCHEMA_MIGRATION_VERSIONS = Object.freeze(SCHEMA_MIGRATIONS.map((m) => m.name));

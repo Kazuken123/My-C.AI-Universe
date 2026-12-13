@@ -9,7 +9,7 @@ export const ALLOWED_ORIGIN_TYPES = new Set(['wiki', 'original']);
 export const ALLOWED_VISIBILITIES = new Set(['public', 'draft']);
 export const ALLOWED_ROLE_TIERS = new Set(['lead', 'supporting', 'antagonist', 'minor']);
 export const ALLOWED_LORE_CATEGORIES = new Set(['location', 'faction', 'rule', 'event', 'arc', 'item', 'lore']);
-export const ALLOWED_MEMORY_KINDS = new Set(['event', 'fact', 'npc_update', 'divergence']);
+export const ALLOWED_MEMORY_KINDS = new Set(['event', 'fact', 'npc_update', 'divergence', 'chronicle']);
 export const ALLOWED_OVERRIDE_TYPES = new Set(['delete_event', 'alter_event', 'add_fact', 'alter_relationship']);
 
 const ALLOWED_CAST_EXPRESSION_KEYS = new Set(['neutral', 'happy', 'blushing', 'angry', 'sad', 'surprised']);
