@@ -64,6 +64,8 @@ export class UpstashRedisRateLimitStore {
     this.fetchImpl = fetchImpl;
     this.isAsync = true;
     this.fallbackStore = new MemoryRateLimitStore({ windowMs });
+    // Keep the latest counts observed here, without scanning the Redis keyspace.
+    this.hits = new Map();
   }
 
   async consume(key, windowMs = this.windowMs) {
@@ -96,22 +98,36 @@ export class UpstashRedisRateLimitStore {
       const count = Number(data?.[0]?.result) || 1;
       const pttl = Number(data?.[2]?.result);
       const ttlMs = Number.isFinite(pttl) && pttl > 0 ? pttl : windowMs;
-      return {
-        count,
-        resetTime: now + ttlMs,
-        now
-      };
+      const record = { count, resetTime: now + ttlMs, now };
+      if (!this.hits.has(key) && this.hits.size >= this.fallbackStore.maxKeys) {
+        this.hits.delete(this.hits.keys().next().value);
+      }
+      this.hits.set(key, record);
+      return record;
     } catch (err) {
       console.warn('[RATE LIMIT] Upstash store failed, using local fallback:', err?.message);
       return this.fallbackStore.consume(key, windowMs);
     }
   }
 
-  resetKey(key) {
-    return this.fallbackStore.resetKey(key);
+  async resetKey(key) {
+    const local = this.fallbackStore.resetKey(key);
+    if (!this.url || !this.token) return local;
+    const response = await this.fetchImpl(this.url + '/pipeline', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + this.token, 'Content-Type': 'application/json' },
+      body: JSON.stringify([['DEL', this.prefix + ':' + key]]),
+      signal: AbortSignal.timeout(this.timeoutMs),
+      redirect: 'error'
+    });
+    const result = response.ok ? (await response.json())?.[0]?.result : null;
+    if (result !== 0 && result !== 1) throw new Error('Remote limiter reset failed');
+    this.hits.delete(key);
+    return result === 1 || local;
   }
 
   resetAll() {
+    this.hits.clear();
     return this.fallbackStore.resetAll();
   }
 }
@@ -198,9 +214,17 @@ export class MemoryRateLimiter {
   getStats() {
     const now = Date.now();
     const hitsMap = this.store.hits instanceof Map ? this.store.hits : this.hits;
+    const active = new Map();
+    for (const hits of [hitsMap, this.store.fallbackStore?.hits]) {
+      if (!hits) continue;
+      for (const [key, record] of hits) {
+        if (record.resetTime <= now) hits.delete(key);
+        else if (!active.has(key) || active.get(key).count < record.count) active.set(key, record);
+      }
+    }
     const throttled = [];
-    for (const [key, record] of hitsMap.entries()) {
-      if (record.count > this.maxRequests && record.resetTime > now) {
+    for (const [key, record] of active) {
+      if (record.count > this.maxRequests) {
         throttled.push({
           key,
           count: record.count,
@@ -213,7 +237,7 @@ export class MemoryRateLimiter {
       name: this.name,
       windowMs: this.windowMs,
       maxRequests: this.maxRequests,
-      activeKeysCount: hitsMap.size,
+      activeKeysCount: active.size,
       throttledCount: throttled.length,
       throttled
     };

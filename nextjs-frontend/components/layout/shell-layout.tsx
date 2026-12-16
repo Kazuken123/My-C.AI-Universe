@@ -37,6 +37,7 @@ function ShellContent({ isStandaloneAuth, children }: { isStandaloneAuth: boolea
   const pathname = usePathname();
   const isStandaloneWorkspace = pathname?.startsWith('/response-lab');
   const isChatWorkspace = Boolean(pathname?.startsWith('/chat') && !pathname?.startsWith('/chats'));
+  const isAdminWorkspace = Boolean(pathname?.startsWith('/admin'));
 
   const [isDesktop, setIsDesktop] = useState(true);
   const [isMobileOpen, setIsMobileOpen] = useState(false);
@@ -187,7 +188,7 @@ function ShellContent({ isStandaloneAuth, children }: { isStandaloneAuth: boolea
 
         <main ref={mainWorkspaceRef} className="main-workspace" id="main-workspace" tabIndex={-1}>
           {children}
-          {!isChatWorkspace && <MotionToggleButton variant="display" />}
+          {!isChatWorkspace && !isAdminWorkspace && <MotionToggleButton variant="display" />}
         </main>
       </div>
 

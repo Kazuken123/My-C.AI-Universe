@@ -1,5 +1,6 @@
 import net from 'node:net';
 import { config } from '../config/index.js';
+import { sanitizeText } from '../core/logger.js';
 import { ValidationError } from '../core/errors.js';
 import { runtimeSettingsRepository } from '../repositories/index.js';
 
@@ -180,7 +181,7 @@ export class ColabGlmService {
 
     await this.settingsRepo.setJson(COLAB_GLM_SETTINGS_KEY, record);
     this.clearHealthCache();
-    return record;
+    return { ...record, modelName: sanitizeText(record.modelName), quantTier: sanitizeText(record.quantTier) };
   }
 
   async unregisterEndpoint() {
@@ -202,8 +203,8 @@ export class ColabGlmService {
           quantTier: sanitizeQuantTier(stored.quantTier),
           maxContext: sanitizeMaxContext(stored.maxContext),
           apiKey,
-          source: stored.source || 'runtime_settings',
-          updatedAt: stored.updatedAt || null
+          source: ['admin', 'webhook'].includes(stored.source) ? stored.source : 'runtime_settings',
+          updatedAt: typeof stored.updatedAt === 'string' ? sanitizeText(stored.updatedAt) : null
         };
       } catch {
         // Ignore invalid persisted value and fall back to env
@@ -245,7 +246,7 @@ export class ColabGlmService {
         online: false,
         status: 'unconfigured',
         endpointUrl: null,
-        modelName: sanitizeModelName(),
+        modelName: sanitizeText(sanitizeModelName()),
         quantTier: null,
         maxContext: null,
         source: null,
@@ -283,7 +284,7 @@ export class ColabGlmService {
         const body = await res.json().catch(() => null);
         if (Array.isArray(body?.data)) {
           models = body.data
-            .map(item => (typeof item?.id === 'string' ? item.id.slice(0, 128) : ''))
+            .map(item => (typeof item?.id === 'string' ? sanitizeText(item.id).slice(0, 128) : ''))
             .filter(Boolean);
         }
       } else {
@@ -303,15 +304,15 @@ export class ColabGlmService {
       online,
       status: online ? 'online' : 'offline',
       endpointUrl: active.endpointUrl,
-      modelName: active.modelName,
-      quantTier: active.quantTier,
+      modelName: sanitizeText(active.modelName),
+      quantTier: sanitizeText(active.quantTier),
       maxContext: active.maxContext,
       source: active.source,
       updatedAt: active.updatedAt,
       checkedAt,
       latencyMs,
       models,
-      error: errorMsg
+      error: errorMsg ? sanitizeText(errorMsg) : null
     };
 
     this.#healthCache = { value: result, expiresAt: Date.now() + HEALTH_CACHE_TTL_MS };
