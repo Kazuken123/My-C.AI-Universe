@@ -1,5 +1,13 @@
 # 📈 Project Progress & Architecture Log — My C.AI Universe
 
+## 2026-12-16 - Mandatory Graphify-Only File & Symbol Discovery Rule
+
+- **Agent Discovery Rule Hardening (`.agents/rules/graphify.md`, `AGENTS.md`, `.agents/rules/project_workflow.md`)**:
+  - Upgraded `.agents/rules/graphify.md` (`trigger: always_on`) from a soft recommendation to a strict Graphify-only file and symbol discovery rule.
+  - Mandated querying `graphify-out/` (`graphify query`, `graphify explain`, `graphify path`, `graphify affected`, `graphify-out/manifest.json`, and `graphify-out/GRAPH_REPORT.md`) before reading files, and prohibited default AI agent keyword searches (`grep`, `rg`, `git grep`, `Select-String`, `grep_search`, `findstr`) and recursive directory/file crawls (`find`, `find_by_name`, `Get-ChildItem -Recurse`, `dir /s`, `ls -R`, `git ls-files`).
+  - Added an explicit staleness & unindexed-asset gate (`graphify update .` when behind `HEAD`; direct known-path inspection only after Graphify confirms an asset is unindexed, such as `.css` or static/config files).
+  - Aligned the Graphify pointer lines in `AGENTS.md` and `.agents/rules/project_workflow.md` to reference `.agents/rules/graphify.md` as the single source of truth.
+
 ## 2026-12-13 - Space Atlas Auth Redesign & Continuous WebGL Cosmos Transition
 
 - **Continuous WebGL Cosmos Handoff (`/auth` ↔ `/`)**:
