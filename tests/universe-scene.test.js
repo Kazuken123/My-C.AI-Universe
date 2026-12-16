@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import { SHADER_SOURCES, createParticles, mountUniverseScene, initUniverseScenes } from '../nextjs-frontend/lib/scene/universe-scene.js';
+import { SHADER_SOURCES, createParticles, mountUniverseScene, initUniverseScenes, seedUniverseScene } from '../nextjs-frontend/lib/scene/universe-scene.js';
 
-function harness({ width = 600, height = 400, unavailable = false, contextThrows = false, shaderFails = false, framebufferFails = false, paused = false, reducedMotion = false, fallbackOnly = false } = {}) {
+function harness({ width = 600, height = 400, unavailable = false, contextThrows = false, shaderFails = false, framebufferFails = false, paused = false, reducedMotion = false, fallbackOnly = false, seed, options } = {}) {
   const frames = new Map();
   const observers = [];
   const calls = { draws: 0, deletedBuffers: 0, deletedPrograms: 0, particles: 0, pointer: [0, 0], batches: [], blends: [], geometry: null };
@@ -34,6 +34,7 @@ function harness({ width = 600, height = 400, unavailable = false, contextThrows
     getAttribLocation: () => 0, getUniformLocation: (_, name) => name, getParameter: () => [1, 256],
     uniform1f(name, value) {
       if (name === 'uTime') calls.time = value;
+      if (name === 'uRadius') calls.radius = value;
     },
     uniform2f(name, x, y) {
       if (name === 'uPointer') calls.pointer = [x, y];
@@ -49,6 +50,8 @@ function harness({ width = 600, height = 400, unavailable = false, contextThrows
   canvas.getContext = () => { if (contextThrows) throw new Error('GPU unavailable'); return unavailable ? null : gl; };
   const art = new Element();
   const host = new Element();
+  const styles = new Map();
+  host.style = { setProperty: (k, v) => styles.set(k, v), removeProperty: k => styles.delete(k) };
   const video = new Element();
   video.paused = true;
   video.getAttribute = name => video[name];
@@ -72,7 +75,10 @@ function harness({ width = 600, height = 400, unavailable = false, contextThrows
     requestAnimationFrame: callback => { const id = ++nextFrame; frames.set(id, callback); return id; },
     cancelAnimationFrame: id => frames.delete(id),
   };
+  if (seed) seedUniverseScene(host, seed);
+  if (options) mountUniverseScene(host, env, options);
   initUniverseScenes(env);
+  const scene = mountUniverseScene(host, env);
   const step = now => { const pending = [...frames.values()]; frames.clear(); pending.forEach(callback => callback(now)); };
   const visibility = value => {
     observers.filter(o => o.target === host && !o.options && !o.disconnected).at(-1).callback([{ isIntersecting: value }]);
@@ -83,7 +89,7 @@ function harness({ width = 600, height = 400, unavailable = false, contextThrows
     observers.find(o => o.target === document.body).callback([{ addedNodes: [], removedNodes: [host] }]);
     step(200);
   };
-  return { preference, canvas, video, host, art, document, env, calls, observers, frames, step, visibility, detach };
+  return { preference, canvas, video, host, art, document, env, calls, observers, frames, step, visibility, detach, scene, styles };
 }
 
 test('the visible scene halts animation under reduced motion and resumes when played', () => {
@@ -306,6 +312,118 @@ test('the fallback movie starts only on demand, pauses offscreen, and releases p
 test('the lens uses dedicated desktop and mobile art direction', () => {
   assert.deepEqual(harness({ width: 1200 }).calls.center, [.77, .58]);
   assert.deepEqual(harness({ width: 340 }).calls.center, [.78, .66]);
+});
+
+test('a one-shot seed applies to the very first draw and snapshots do not expose mutable state', () => {
+  const seed = { initialElapsed: 17.25, initialPointer: [.08, -.03], center: [.5, .55], radiusScale: 1.5 };
+  const h = harness({ seed });
+  assert.equal(h.calls.draws, 3);
+  assert.equal(h.calls.time, 17.25);
+  assert.equal(h.styles.get('--spiral-delay'), '-17.25s');
+  assert.deepEqual(h.calls.pointer, seed.initialPointer);
+  assert.deepEqual(h.calls.center, seed.center);
+  assert.equal(h.calls.radius, 1.5 * Math.min(600 * .168, 400 * .31));
+  const snapshot = h.scene.getSnapshot();
+  snapshot.center[0] = snapshot.pointer[1] = -1;
+  seed.center[1] = seed.initialPointer[0] = -1;
+  h.step(110);
+  assert.deepEqual(h.scene.getSnapshot(), { elapsed: 17.25, pointer: [.08, -.03], center: [.5, .55], radiusScale: 1.5 });
+  h.scene.destroy();
+  assert.equal(h.styles.has('--spiral-delay'), false);
+  const fresh = mountUniverseScene(h.host, h.env);
+  assert.deepEqual(fresh.getSnapshot(), { elapsed: 0, pointer: [0, 0], center: [.77, .58], radiusScale: 1 });
+  fresh.destroy();
+});
+
+test('an incoming scene tracks the displayed time and pointer even with a staggered frame cadence', () => {
+  const outgoing = harness({ options: { initialElapsed: 6.5 } });
+  outgoing.scene.setPointer(.09, -.04);
+  outgoing.step(102);
+  outgoing.step(143);
+  let source = outgoing.scene;
+  const incoming = harness({ options: { center: [.45, .51], radiusScale: 1.2, followSnapshot: () => source?.getSnapshot() } });
+  const check = () => {
+    assert.equal(incoming.calls.time, outgoing.calls.time);
+    assert.equal(incoming.styles.get('--spiral-delay'), outgoing.styles.get('--spiral-delay'));
+    assert.deepEqual(incoming.calls.pointer, outgoing.calls.pointer);
+    assert.deepEqual(incoming.calls.center, [.45, .51]);
+    assert.equal(incoming.scene.getSnapshot().radiusScale, 1.2);
+  };
+  check();
+  incoming.scene.setPointer(-.1, .02);
+  for (const now of [158, 175, 192, 208, 225, 242, 259]) {
+    outgoing.step(now);
+    incoming.step(now);
+    check();
+    assert.equal(outgoing.scene.getSnapshot().elapsed, outgoing.calls.time);
+  }
+  source = null;
+  outgoing.scene.destroy();
+  const last = incoming.scene.getSnapshot();
+  incoming.step(299);
+  assert.ok(Math.abs(incoming.calls.time - last.elapsed - .04) < 1e-8);
+  assert.deepEqual(incoming.calls.pointer, last.pointer);
+  incoming.scene.destroy();
+  assert.equal(incoming.frames.size, 0);
+});
+
+test('a pose eases on the existing animation loop, then restores the responsive framing', () => {
+  const h = harness();
+  const geometry = h.calls.geometry;
+  h.scene.setPose({ center: [.5, .5], radiusScale: 1.4 });
+  assert.equal(h.frames.size, 1);
+  h.step(100);
+  assert.ok(h.calls.center[0] < .77 && h.calls.center[0] > .5);
+  assert.ok(h.scene.getSnapshot().radiusScale > 1 && h.scene.getSnapshot().radiusScale < 1.4);
+  for (let now = 140; now <= 380; now += 40) h.step(now);
+  assert.deepEqual(h.calls.center, [.5, .5]);
+  assert.equal(h.scene.getSnapshot().radiusScale, 1.4);
+  assert.equal(h.calls.geometry, geometry);
+  h.host.clientWidth = h.env.window.innerWidth = 390;
+  h.scene.resize();
+  assert.deepEqual(h.calls.center, [.5, .5]);
+  h.scene.setPose({ center: null, radiusScale: 1, immediate: true });
+  assert.deepEqual(h.calls.center, [.78, .66]);
+  assert.equal(h.calls.radius, Math.min(390 * .21, 400 * .19));
+  h.detach();
+});
+
+test('aligning a warm camera updates projection without reallocating the backing store each frame', () => {
+  const h = harness({ width: 1200 });
+  const before = h.canvas.height;
+  h.host.dataset.universeAligning = 'true';
+  h.host.clientHeight = 580;
+  h.scene.resize();
+  h.step(140);
+  assert.equal(h.canvas.height, before);
+  assert.equal(h.calls.radius, 580 * .31);
+  delete h.host.dataset.universeAligning;
+  h.scene.resize();
+  assert.notEqual(h.canvas.height, before);
+  h.detach();
+});
+
+test('pose updates respect motion pause, context loss, teardown and unavailable WebGL', () => {
+  const h = harness({ reducedMotion: true });
+  h.scene.setPose({ center: [.45, .52], radiusScale: .9 });
+  assert.deepEqual(h.calls.center, [.45, .52]);
+  assert.equal(h.frames.size, 0);
+  h.canvas.dispatchEvent(new Event('webglcontextlost', { cancelable: true }));
+  const draws = h.calls.draws;
+  h.scene.setPose({ center: [.6, .5], immediate: true });
+  assert.equal(h.calls.draws, draws);
+  h.canvas.dispatchEvent(new Event('webglcontextrestored'));
+  assert.deepEqual(h.calls.center, [.6, .5]);
+  assert.equal(h.frames.size, 0);
+  h.scene.destroy();
+  h.scene.setPose({ center: [.3, .2], immediate: true });
+  assert.equal(h.calls.draws, draws + 3);
+  const fallback = harness({ unavailable: true });
+  fallback.scene.setPose({ radiusScale: 1.2 });
+  assert.equal(fallback.frames.size, 0);
+  assert.equal(fallback.calls.draws, 0);
+  assert.equal(fallback.video.paused, false);
+  fallback.detach();
 });
 
 test('resizing across the breakpoint replaces the foreground bodies with the matching composition', () => {
