@@ -525,12 +525,14 @@ test('Express serves discovery endpoints (robots.txt, sitemap.xml, llms.txt, llm
     assert.equal(robotsRes.headers.get('cache-control'), 'public, max-age=3600');
     const robotsBody = await robotsRes.text();
     assert.match(robotsBody, /^User-agent: \*\nAllow: \/\n/m);
-    for (const allowedApi of ['/api/characters', '/api/stories']) {
-      assert.ok(
-        robotsBody.includes(`Allow: ${allowedApi}\n`),
-        `Expected robots.txt to allow public catalog API ${allowedApi} for crawler rendering`
-      );
-    }
+    assert.ok(
+      robotsBody.includes('Allow: /api/characters\n'),
+      'Expected robots.txt to allow public catalog API /api/characters for homepage crawler rendering'
+    );
+    assert.ok(
+      !robotsBody.includes('Allow: /api/stories\n'),
+      'Expected robots.txt not to allow /api/stories while /stories stays hidden from search'
+    );
     for (const disallowed of [
       '/api/',
       '/admin',
@@ -545,7 +547,7 @@ test('Express serves discovery endpoints (robots.txt, sitemap.xml, llms.txt, llm
     ]) {
       assert.ok(robotsBody.includes(`Disallow: ${disallowed}\n`), `Expected robots.txt to disallow ${disallowed}`);
     }
-    for (const route of ['/auth', '/reset-password', '/profile', '/profile-setup', '/personas', '/chats']) {
+    for (const route of ['/stories', '/auth', '/reset-password', '/profile', '/profile-setup', '/personas', '/chats']) {
       assert.ok(!robotsBody.includes(`Disallow: ${route}\n`), `${route} must remain crawlable so bots can read noindex`);
     }
     assert.ok(robotsBody.includes(`Sitemap: ${expectedOrigin}/sitemap.xml`));
@@ -568,8 +570,7 @@ test('Express serves discovery endpoints (robots.txt, sitemap.xml, llms.txt, llm
     assert.ok(sitemapBody.startsWith('<?xml version="1.0" encoding="UTF-8"?>'));
     assert.ok(sitemapBody.includes('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'));
     assert.deepEqual([...sitemapBody.matchAll(/<loc>([^<]+)<\/loc>/g)].map(([, loc]) => loc), [
-      `${expectedOrigin}/`,
-      `${expectedOrigin}/stories`
+      `${expectedOrigin}/`
     ]);
     assert.ok(sitemapBody.includes('</urlset>'));
 
@@ -581,7 +582,7 @@ test('Express serves discovery endpoints (robots.txt, sitemap.xml, llms.txt, llm
     assert.ok(llmsBody.startsWith('# My C.AI Universe — Relational Character Studio'));
     assert.ok(llmsBody.includes('Interactive character roleplay directory backed by relational SQL persistence, semantic recall, and multi-variant scene branching.'));
     assert.ok(!llmsBody.includes(`${expectedOrigin}/characters`));
-    assert.ok(llmsBody.includes(`${expectedOrigin}/stories`));
+    assert.ok(!llmsBody.includes(`${expectedOrigin}/stories`));
     assert.ok(llmsBody.includes(`${expectedOrigin}/llms-full.txt`));
 
     const llmsFullRes = await fetch(`${base}/llms-full.txt`);
@@ -593,7 +594,7 @@ test('Express serves discovery endpoints (robots.txt, sitemap.xml, llms.txt, llm
     assert.ok(llmsFullBody.includes('## Public Routes'));
     assert.ok(llmsFullBody.includes(`${expectedOrigin}/`));
     assert.ok(!llmsFullBody.includes(`${expectedOrigin}/characters`));
-    assert.ok(llmsFullBody.includes(`${expectedOrigin}/stories`));
+    assert.ok(!llmsFullBody.includes(`${expectedOrigin}/stories`));
 
     // HEAD requests receive valid discovery headers and empty body
     for (const [routePath, expectedType] of [
@@ -736,7 +737,7 @@ test('Next.js routes configure metadataBase and canonical tags in source and sta
 
   const canonicalByRel = new Map();
   const noindexFiles = new Set([
-    'auth.html', 'chats.html', 'personas.html', 'profile.html',
+    'stories.html', 'auth.html', 'chats.html', 'personas.html', 'profile.html',
     'profile-setup.html', 'reset-password.html'
   ]);
   for (const htmlFile of htmlFiles) {
