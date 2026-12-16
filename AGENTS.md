@@ -21,7 +21,7 @@ Anti-overconfidence, epistemic humility & production realism rules. See `.agents
 ### Knowledge Base (`NotebookLM` + `Graphify`)
 
 - Primary external knowledge base: NotebookLM (`9855fc42-7c86-4519-9e68-987bb83f5575`, see `.agents/rules/notebooklm.md`).
-- Local AST symbol graph: `graphify-out/` (see `.agents/rules/graphify.md`).
+- Mandatory file & symbol discovery index: `graphify-out/` — always locate files and symbols via Graphify instead of keyword grep or recursive file search (see `.agents/rules/graphify.md`).
 
 ### UI redesign workflow
 
