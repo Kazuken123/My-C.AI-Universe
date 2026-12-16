@@ -1,5 +1,15 @@
 # 📈 Project Progress & Architecture Log — My C.AI Universe
 
+## 2026-12-16 - Skill Folder Cleanup & Frontend Skill Consolidation into `impeccable`
+
+- **Workspace & Global Skill Cleanup (`.agents/skills/`, `~/.gemini/config/skills/`)**:
+  - Audited both `.agents/skills/` (14 folders) and `~/.gemini/config/skills/` (54 folders), removing 10 byte-identical duplicate/overlapping skills and broken/superseded entries (`brandkit`, `brutalist-skill`, `design-taste-frontend`, `diagram-design`, `emil-design-eng`, `image-to-code-skill`, `minimalist-skill`, `output-skill`, `redesign-skill`, `soft-skill`, `spec-driven-development`, `tactile-micro-interactions`).
+  - Retained `archify` and `webgl-blackhole-shaders` in workspace `.agents/skills/` (updating `webgl-blackhole-shaders/SKILL.md` from retired `frontend/` paths to `nextjs-frontend/lib/scene/universe-scene.js`, `nextjs-frontend/styles/atlas-scene.css`, and `tests/universe-scene.test.js`), and updated `.agents/workflows/spec.md` to route to `grill-me`, `to-spec`, `to-tickets`, and `tdd`.
+- **Unified Design & Motion Skill (`~/.gemini/config/skills/impeccable/`)**:
+  - Consolidated complementary, conflict-free guidance from all 8 static UI/design/motion skills into `impeccable` as the single canonical frontend skill (`SKILL.md`, `reference/aesthetic-archetypes.md`, `reference/tactile-interactions.md`, `reference/frontend-engineering.md`, plus targeted integration into `animate.md`, `craft-floor.md`, `new-work.md`, `polish.md`, and `visualize.md`) and normalized script paths to `<skill-base-dir>/scripts/impeccable`.
+- **Verification**:
+  - Verified `impeccable.cmd detect --json nextjs-frontend/components/ui/double-bezel.tsx` (`[]`, exit `0`), `node .agents/skills/archify/bin/archify.mjs doctor` (`Archify is ready`), `npm run lint` (`0` errors), and `npm test` (`116/117` passed with default env; `tests/static-export-serving.test.mjs` passed `6/6` when matching the existing local `nextjs-frontend/out/` `NEXT_PUBLIC_SITE_URL=https://my-c-ai-universe.onrender.com`).
+
 ## 2026-12-16 - Mandatory Graphify-Only File & Symbol Discovery Rule
 
 - **Agent Discovery Rule Hardening (`.agents/rules/graphify.md`, `AGENTS.md`, `.agents/rules/project_workflow.md`)**:
