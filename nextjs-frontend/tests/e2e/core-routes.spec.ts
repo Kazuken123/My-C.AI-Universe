@@ -23,7 +23,7 @@ test.describe.serial('Core Universe E2E Journeys', () => {
 
   test('3. Auth (/auth) registers a user, signs out, and signs back in', async ({ page }) => {
     await page.goto('/auth?mode=signup');
-    await expect(page.getByRole('heading', { name: /create universe account/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /create your account/i })).toBeVisible();
 
     await page.getByLabel(/username/i).fill(TEST_USERNAME);
     await page.locator('input[type="password"]').nth(0).fill(TEST_PASSWORD);
@@ -40,8 +40,8 @@ test.describe.serial('Core Universe E2E Journeys', () => {
     await expect(page.getByText(`@${TEST_USERNAME}`)).toBeVisible();
 
     // Sign out and sign back in
-    await page.getByRole('button', { name: /sign out of account/i }).click();
-    await expect(page.getByRole('heading', { name: /sign in to universe/i })).toBeVisible();
+    await page.getByRole('button', { name: /sign out/i }).click();
+    await expect(page.getByRole('heading', { name: /welcome back/i })).toBeVisible();
 
     await page.locator('#login-username').fill(TEST_USERNAME);
     await page.locator('#login-password').fill(TEST_PASSWORD);
