@@ -19,10 +19,13 @@ function makeNextExportLayout() {
   writeFile(dir, 'stories.html', '<html>Stories Page</html>');
   writeFile(dir, 'stories/create.html', '<html>Story Create Page</html>');
   writeFile(dir, 'stories/_shell.html', '<html>Story Shell</html>');
+  writeFile(dir, 'stories/_shell.txt', '0:{"shell":"story"}');
   writeFile(dir, 'chat.html', '<html>Chat Page</html>');
   writeFile(dir, 'chat/_shell.html', '<html>Chat Shell</html>');
+  writeFile(dir, 'chat/_shell.txt', '0:{"shell":"chat"}');
   writeFile(dir, 'chat/story.html', '<html>Story Chat Page</html>');
   writeFile(dir, 'chat/story/_shell.html', '<html>Story Chat Shell</html>');
+  writeFile(dir, 'chat/story/_shell.txt', '0:{"shell":"story-chat"}');
   writeFile(dir, 'characters.html', '<html>Characters Page</html>');
   writeFile(dir, 'auth.html', '<html>Auth Page</html>');
   writeFile(dir, 'chats.html', '<html>Chats Page</html>');
@@ -31,8 +34,10 @@ function makeNextExportLayout() {
   writeFile(dir, 'profile-setup.html', '<html>Profile Setup Page</html>');
   writeFile(dir, 'reset-password.html', '<html>Reset Password Page</html>');
   writeFile(dir, 'admin.html', '<html>Protected Admin Page</html>');
+  writeFile(dir, 'admin.txt', '0:["$","title",null,{"children":"Protected Admin RSC Payload"}]');
   writeFile(dir, 'admin/index.html', '<html>Protected Admin Index Page</html>');
   writeFile(dir, 'response-lab.html', '<html>Protected Response Lab Page</html>');
+  writeFile(dir, 'response-lab.txt', '0:["$","title",null,{"children":"Protected Response Lab RSC Payload"}]');
   writeFile(dir, 'response-lab/index.html', '<html>Protected Response Lab Index Page</html>');
   writeFile(dir, 'js/admin-page.js', 'console.log("protected admin script");');
   writeFile(dir, 'css/admin.css', 'body { color: red; }');
@@ -269,10 +274,13 @@ test('Express serves a Next.js static export with clean URLs, aliases, 404 page,
     for (const shellPath of [
       '/stories/_shell',
       '/stories/_shell.html',
+      '/stories/_shell.txt',
       '/chat/_shell',
       '/chat/_shell.html',
+      '/chat/_shell.txt',
       '/chat/story/_shell',
-      '/chat/story/_shell.html'
+      '/chat/story/_shell.html',
+      '/chat/story/_shell.txt'
     ]) {
       const res = await page(shellPath);
       assert.equal(res.status, 404, `Expected 404 for ${shellPath}`);
@@ -418,14 +426,23 @@ test('Admin web guard decodes and canonicalizes paths to block unauthenticated b
       assert.doesNotMatch(body, /Protected (Admin|Response Lab)/);
     }
 
-    for (const assetPath of ['/js/admin-page.js', '/%6as/admin-page.js', '/css/admin.css', '/%63ss/admin.css']) {
+    for (const assetPath of [
+      '/js/admin-page.js',
+      '/%6as/admin-page.js',
+      '/css/admin.css',
+      '/%63ss/admin.css',
+      '/admin.txt',
+      '/%61dmin.txt',
+      '/response-lab.txt',
+      '/%72esponse-lab.txt'
+    ]) {
       const res = await fetch(`${base}${assetPath}`, {
         redirect: 'manual',
         headers: { Accept: 'text/html' }
       });
       const body = await res.text();
       assert.equal(res.status, 403, `Expected 403 for unauthenticated asset ${assetPath}, got ${res.status}`);
-      assert.doesNotMatch(body, /protected admin script|color: red/);
+      assert.doesNotMatch(body, /protected admin script|color: red|Protected (Admin|Response Lab) RSC Payload/);
     }
 
     const malformed = await fetch(`${base}/%E0%A4%A`, {
@@ -473,6 +490,14 @@ test('Admin web guard decodes and canonicalizes paths to block unauthenticated b
     const adminCss = await fetch(`${base}/css/admin.css`, { redirect: 'manual', headers: adminHeaders });
     assert.equal(adminCss.status, 200);
     assert.match(await adminCss.text(), /color: red/);
+
+    const adminRsc = await fetch(`${base}/admin.txt`, { redirect: 'manual', headers: adminHeaders });
+    assert.equal(adminRsc.status, 200);
+    assert.match(await adminRsc.text(), /Protected Admin RSC Payload/);
+
+    const labRsc = await fetch(`${base}/response-lab.txt`, { redirect: 'manual', headers: adminHeaders });
+    assert.equal(labRsc.status, 200);
+    assert.match(await labRsc.text(), /Protected Response Lab RSC Payload/);
   } finally {
     adminWebRateLimiter.resetAll();
     srv.closeAllConnections?.();
@@ -500,12 +525,14 @@ test('Express serves discovery endpoints (robots.txt, sitemap.xml, llms.txt, llm
     assert.equal(robotsRes.headers.get('cache-control'), 'public, max-age=3600');
     const robotsBody = await robotsRes.text();
     assert.match(robotsBody, /^User-agent: \*\nAllow: \/\n/m);
-    for (const allowedApi of ['/api/characters', '/api/stories']) {
-      assert.ok(
-        robotsBody.includes(`Allow: ${allowedApi}\n`),
-        `Expected robots.txt to allow public catalog API ${allowedApi} for crawler rendering`
-      );
-    }
+    assert.ok(
+      robotsBody.includes('Allow: /api/characters\n'),
+      'Expected robots.txt to allow public catalog API /api/characters for homepage crawler rendering'
+    );
+    assert.ok(
+      !robotsBody.includes('Allow: /api/stories\n'),
+      'Expected robots.txt not to allow /api/stories while /stories stays hidden from search'
+    );
     for (const disallowed of [
       '/api/',
       '/admin',
@@ -520,7 +547,7 @@ test('Express serves discovery endpoints (robots.txt, sitemap.xml, llms.txt, llm
     ]) {
       assert.ok(robotsBody.includes(`Disallow: ${disallowed}\n`), `Expected robots.txt to disallow ${disallowed}`);
     }
-    for (const route of ['/auth', '/reset-password', '/profile', '/profile-setup', '/personas', '/chats']) {
+    for (const route of ['/stories', '/auth', '/reset-password', '/profile', '/profile-setup', '/personas', '/chats']) {
       assert.ok(!robotsBody.includes(`Disallow: ${route}\n`), `${route} must remain crawlable so bots can read noindex`);
     }
     assert.ok(robotsBody.includes(`Sitemap: ${expectedOrigin}/sitemap.xml`));
@@ -543,8 +570,7 @@ test('Express serves discovery endpoints (robots.txt, sitemap.xml, llms.txt, llm
     assert.ok(sitemapBody.startsWith('<?xml version="1.0" encoding="UTF-8"?>'));
     assert.ok(sitemapBody.includes('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'));
     assert.deepEqual([...sitemapBody.matchAll(/<loc>([^<]+)<\/loc>/g)].map(([, loc]) => loc), [
-      `${expectedOrigin}/`,
-      `${expectedOrigin}/stories`
+      `${expectedOrigin}/`
     ]);
     assert.ok(sitemapBody.includes('</urlset>'));
 
@@ -556,7 +582,7 @@ test('Express serves discovery endpoints (robots.txt, sitemap.xml, llms.txt, llm
     assert.ok(llmsBody.startsWith('# My C.AI Universe — Relational Character Studio'));
     assert.ok(llmsBody.includes('Interactive character roleplay directory backed by relational SQL persistence, semantic recall, and multi-variant scene branching.'));
     assert.ok(!llmsBody.includes(`${expectedOrigin}/characters`));
-    assert.ok(llmsBody.includes(`${expectedOrigin}/stories`));
+    assert.ok(!llmsBody.includes(`${expectedOrigin}/stories`));
     assert.ok(llmsBody.includes(`${expectedOrigin}/llms-full.txt`));
 
     const llmsFullRes = await fetch(`${base}/llms-full.txt`);
@@ -568,7 +594,7 @@ test('Express serves discovery endpoints (robots.txt, sitemap.xml, llms.txt, llm
     assert.ok(llmsFullBody.includes('## Public Routes'));
     assert.ok(llmsFullBody.includes(`${expectedOrigin}/`));
     assert.ok(!llmsFullBody.includes(`${expectedOrigin}/characters`));
-    assert.ok(llmsFullBody.includes(`${expectedOrigin}/stories`));
+    assert.ok(!llmsFullBody.includes(`${expectedOrigin}/stories`));
 
     // HEAD requests receive valid discovery headers and empty body
     for (const [routePath, expectedType] of [
@@ -677,6 +703,7 @@ test('Next.js routes configure metadataBase and canonical tags in source and sta
   assert.match(rootLayout, /RENDER_EXTERNAL_URL/);
   assert.match(rootLayout, /PUBLIC_BASE_URL/);
   const origin = resolveSiteOrigin(
+    process.env.TEST_STATIC_SITE_ORIGIN,
     process.env.PUBLIC_BASE_URL,
     process.env.NEXT_PUBLIC_SITE_URL,
     process.env.RENDER_EXTERNAL_URL
@@ -711,7 +738,7 @@ test('Next.js routes configure metadataBase and canonical tags in source and sta
 
   const canonicalByRel = new Map();
   const noindexFiles = new Set([
-    'auth.html', 'chats.html', 'personas.html', 'profile.html',
+    'stories.html', 'auth.html', 'chats.html', 'personas.html', 'profile.html',
     'profile-setup.html', 'reset-password.html'
   ]);
   for (const htmlFile of htmlFiles) {

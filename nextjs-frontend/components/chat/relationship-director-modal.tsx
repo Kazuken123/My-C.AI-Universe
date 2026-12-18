@@ -208,7 +208,7 @@ export function RelationshipDirectorModal({
                     id={id}
                     value={mood}
                     onChange={(e) => setMood(e.target.value)}
-                    className="w-full rounded-lg border border-border-hairline bg-input px-3 py-2 text-xs text-text-primary focus:border-accent focus:outline-none cursor-pointer"
+                    className="w-full rounded-lg border border-border-hairline bg-input px-3 py-2 text-xs text-text-primary focus:border-accent cursor-pointer"
                   >
                     {RELATIONSHIP_MOODS.map((m) => (
                       <option key={m} value={m}>

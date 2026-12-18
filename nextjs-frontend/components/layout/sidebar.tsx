@@ -1,10 +1,9 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import { DynamicIsland } from './dynamic-island';
-import { MotionToggleButton } from './motion-toggle-button';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/context/auth-context';
 import { api } from '@/lib/api';
@@ -14,6 +13,41 @@ import { deduplicateSessionsByCharacter, DedupedChatSession } from '@/lib/chat-u
 import { recordDiscoverTransition } from '@/lib/discover-transition';
 
 const SAFE_AVATAR_URL_RE = /^(https?:\/\/|\/(?!\/)|data:image\/(png|jpeg|jpg|webp|gif);base64,)/i;
+
+interface ActiveChatParams {
+  id: string | null;
+  session: string | null;
+}
+
+function ChatRouteParamSync({ onSync }: { onSync: (next: ActiveChatParams) => void }) {
+  const searchParams = useSearchParams();
+  const id = searchParams.get('id');
+  const session = searchParams.get('session');
+
+  useEffect(() => {
+    onSync({ id, session });
+  }, [id, session, onSync]);
+
+  return null;
+}
+
+function normalizePathname(raw: string | null | undefined): string {
+  const clean = String(raw || '/').replace(/\/+$/, '');
+  return clean || '/';
+}
+
+function matchesRouteSegment(normalizedPath: string, prefix: string, targetId?: string | null): boolean {
+  if (!targetId) return false;
+  const encoded = encodeURIComponent(targetId);
+  const direct = `${prefix}/${targetId}`;
+  const encodedDirect = `${prefix}/${encoded}`;
+  return (
+    normalizedPath === direct ||
+    normalizedPath.startsWith(`${direct}/`) ||
+    normalizedPath === encodedDirect ||
+    normalizedPath.startsWith(`${encodedDirect}/`)
+  );
+}
 
 interface SidebarProps {
   isMobileOpen: boolean;
@@ -39,13 +73,26 @@ export function Sidebar({
   profileVersion = 0,
 }: SidebarProps) {
   const pathname = usePathname();
+  const normalizedPathname = normalizePathname(pathname);
   const { user, logout } = useAuth();
+  const [hydrated, setHydrated] = useState(false);
+  const [activeChatParams, setActiveChatParams] = useState<ActiveChatParams>({ id: null, session: null });
   const [sessions, setSessions] = useState<DedupedChatSession[]>([]);
   const [storylineFilter, setStorylineFilter] = useState('');
   const [activePersona, setActivePersona] = useState<{ name: string; avatar: string }>({
     name: 'Traveler',
     avatar: 'TR',
   });
+
+  useEffect(() => {
+    setHydrated(true);
+  }, []);
+
+  const handleSyncChatParams = useCallback((next: ActiveChatParams) => {
+    setActiveChatParams((prev) =>
+      prev.id === next.id && prev.session === next.session ? prev : next
+    );
+  }, []);
 
   useEffect(() => {
     if (!user) {
@@ -93,6 +140,11 @@ export function Sidebar({
 
   return (
     <>
+    {hydrated && (
+      <Suspense fallback={null}>
+        <ChatRouteParamSync onSync={handleSyncChatParams} />
+      </Suspense>
+    )}
     <aside
       ref={sidebarRef}
       className={cn('sidebar', isCollapsed && 'collapsed', isMobileOpen && 'mobile-open')}
@@ -141,9 +193,9 @@ export function Sidebar({
           </div>
         </div>
         <div className="sidebar-header-sub">
-          <span className="engine-telemetry" id="ai-status-badge" title="AI Engine Status: Gemini 3.5 Lite">
+          <span className="engine-telemetry" id="ai-status-badge" title="AI Engine Status: Multi-Provider Roleplay Gateway">
             <span className="status-dot" />
-            <span className="status-label">Gemini 3.5 lite</span>
+            <span className="status-label">AI Engine Ready</span>
           </span>
         </div>
       </div>
@@ -298,50 +350,17 @@ export function Sidebar({
 
       <div className="recent-chats-list" id="sidebar-recent-chats">
         {!user ? (
-          <div
-            className="sidebar-empty-threads"
-            style={{
-              padding: '14px 12px',
-              fontSize: '0.78rem',
-              color: 'var(--text-muted)',
-              lineHeight: 1.4,
-              border: '1px dashed var(--border-subtle)',
-              borderRadius: 'var(--radius-sm)',
-              margin: '6px 0',
-            }}
-          >
+          <div className="sidebar-empty-threads">
             Sign in to access your chat history.
           </div>
         ) : sessions.length === 0 ? (
-          <div
-            className="sidebar-empty-threads"
-            style={{
-              padding: '14px 12px',
-              fontSize: '0.78rem',
-              color: 'var(--text-muted)',
-              lineHeight: 1.4,
-              border: '1px dashed var(--border-subtle)',
-              borderRadius: 'var(--radius-sm)',
-              margin: '6px 0',
-            }}
-          >
+          <div className="sidebar-empty-threads">
             No active storylines yet.
             <br />
             Select any character to begin!
           </div>
         ) : filteredSessions.length === 0 ? (
-          <div
-            className="sidebar-empty-threads"
-            style={{
-              padding: '12px 10px',
-              fontSize: '0.76rem',
-              color: 'var(--text-muted)',
-              lineHeight: 1.4,
-              border: '1px dashed var(--border-subtle)',
-              borderRadius: 'var(--radius-sm)',
-              margin: '4px 0',
-            }}
-          >
+          <div className="sidebar-empty-threads sidebar-empty-threads--compact">
             No storylines match &ldquo;{storylineFilter.trim()}&rdquo;.
           </div>
         ) : (
@@ -355,8 +374,14 @@ export function Sidebar({
               ? storyChatHref(s.storyId || '', s.id)
               : characterChatHref(s.characterId, s.id);
             const isCurrentChat = isStory
-              ? pathname.startsWith(`/chat/story/${s.storyId}`)
-              : pathname.startsWith(`/chat/${s.characterId}`);
+              ? matchesRouteSegment(normalizedPathname, '/chat/story', s.storyId) ||
+                (normalizedPathname === '/chat/story' &&
+                  ((Boolean(s.storyId) && activeChatParams.id === s.storyId) ||
+                    (Boolean(activeChatParams.session) && activeChatParams.session === s.id)))
+              : matchesRouteSegment(normalizedPathname, '/chat', s.characterId) ||
+                (normalizedPathname === '/chat' &&
+                  ((Boolean(s.characterId) && activeChatParams.id === s.characterId) ||
+                    (Boolean(activeChatParams.session) && activeChatParams.session === s.id)));
             return (
               <Link
                 key={s.scopeKey || (isStory ? `story:${s.storyId}` : s.characterId) || s.id}
@@ -486,7 +511,6 @@ export function Sidebar({
             <i className="ph-light ph-gear" aria-hidden="true" />
             <span>Settings</span>
           </button>
-          <MotionToggleButton variant="sidebar" />
         </div>
       </div>
     </aside>

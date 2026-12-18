@@ -166,14 +166,14 @@ export const ChatMessageRow = React.memo(function ChatMessageRow({
 
   if (isUser) {
     return (
-      <div data-turn-id={msg.id} tabIndex={-1} className="flex justify-end gap-3 group">
+      <div data-turn-id={msg.id} tabIndex={-1} className="atlas-turn-row flex justify-end gap-3 group">
         <div className="flex flex-col items-end max-w-xl space-y-1">
           <span className="font-mono text-[11px] text-text-muted px-1">
             {userPersonaName}
           </span>
 
           {isEditing ? (
-            <div className="w-full space-y-2 rounded-2xl border border-accent/40 bg-user-bubble p-3">
+            <div className="w-full space-y-2 rounded-2xl border border-accent/40 bg-bubble-user p-3">
               <textarea
                 aria-label="Edit your message"
                 value={editText}
@@ -199,7 +199,7 @@ export const ChatMessageRow = React.memo(function ChatMessageRow({
               </div>
             </div>
           ) : (
-            <div className="relative rounded-2xl border border-user-bubble-border bg-user-bubble px-4 py-3 text-text-primary shadow-sm">
+            <div className="relative rounded-2xl border border-bubble-user-border bg-bubble-user px-4 py-3 text-text-primary shadow-sm">
               <FormattedRoleplayText text={displayContent} />
             </div>
           )}
@@ -240,7 +240,7 @@ export const ChatMessageRow = React.memo(function ChatMessageRow({
 
   // Model / Character Message
   return (
-    <div data-turn-id={msg.id} tabIndex={-1} className="flex justify-start gap-3 group">
+    <div data-turn-id={msg.id} tabIndex={-1} className="atlas-turn-row flex justify-start gap-3 group">
       {/* Character Avatar */}
       <div className="h-8 w-8 shrink-0 rounded-full overflow-hidden border border-border-subtle bg-core-elevated shadow-sm">
         {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -254,7 +254,7 @@ export const ChatMessageRow = React.memo(function ChatMessageRow({
           </span>
 
           {msg.isPinned && (
-            <span className="inline-flex items-center gap-0.5 rounded-full bg-accent/15 px-1.5 py-0.2 font-mono text-[9px] text-accent">
+            <span className="inline-flex items-center gap-0.5 rounded-full bg-accent/15 px-1.5 py-0.5 font-mono text-[9px] text-accent">
               <Pin className="h-2.5 w-2.5" />
               Pinned
             </span>
@@ -262,7 +262,7 @@ export const ChatMessageRow = React.memo(function ChatMessageRow({
         </div>
 
         {isEditing ? (
-          <div className="w-full space-y-2 rounded-2xl border border-accent/40 bg-ai-bubble p-3">
+          <div className="w-full space-y-2 rounded-2xl border border-accent/40 bg-bubble-ai p-3">
             <textarea
               aria-label={`Edit ${characterName} message`}
               value={editText}
@@ -288,7 +288,7 @@ export const ChatMessageRow = React.memo(function ChatMessageRow({
             </div>
           </div>
         ) : (
-          <div className="relative rounded-2xl border border-ai-bubble-border bg-ai-bubble px-4 py-3 text-text-primary shadow-sm">
+          <div className="relative rounded-2xl border border-bubble-ai-border bg-bubble-ai px-4 py-3 text-text-primary shadow-sm">
             <FormattedRoleplayText text={displayContent} />
           </div>
         )}
@@ -417,8 +417,8 @@ const ChatStreamingBubble = React.memo(function ChatStreamingBubble({
   }, [streamingBuffer, onBufferUpdate]);
 
   return (
-    <div className="flex justify-start gap-3">
-      <div className="h-8 w-8 shrink-0 rounded-full overflow-hidden border border-accent/60 bg-core-elevated shadow-md shadow-accent/20 animate-pulse">
+    <div className="atlas-turn-row flex justify-start gap-3">
+      <div className="h-8 w-8 shrink-0 rounded-full overflow-hidden border border-accent/60 bg-core-elevated shadow-md">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={avatarUrl} alt={characterName} className="h-full w-full object-cover" />
       </div>
@@ -428,22 +428,20 @@ const ChatStreamingBubble = React.memo(function ChatStreamingBubble({
           <span className="font-display font-bold text-xs text-text-primary">
             {characterName}
           </span>
-          <span className="inline-flex items-center gap-1 rounded border border-accent/40 bg-accent/15 px-1 py-0.2 font-mono text-[9px] uppercase tracking-wider text-accent animate-pulse">
+          <span className="inline-flex items-center gap-1 rounded border border-accent/40 bg-accent/15 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-accent">
             STREAMING
           </span>
         </div>
 
-        <div className="relative rounded-2xl border border-accent/40 bg-ai-bubble px-4 py-3 text-text-primary shadow-md min-h-[44px]">
+        <div className="atlas-stream-bubble relative rounded-2xl border border-accent/40 bg-bubble-ai px-4 py-3 text-text-primary shadow-md min-h-[44px]">
           {streamingBuffer.trim() ? (
             <FormattedRoleplayText text={streamingBuffer} />
           ) : (
-            <span className="text-text-muted italic text-xs animate-pulse">
+            <span className="text-text-muted italic text-xs">
               Contemplating response...
             </span>
           )}
-          <span className="inline-block animate-pulse font-mono text-accent ml-0.5">
-            ▌
-          </span>
+          <span className="atlas-stream-caret" aria-hidden="true" />
         </div>
       </div>
     </div>
@@ -578,7 +576,7 @@ export function ChatMessages({
         const container = event.currentTarget;
         keepAtBottom.current = container.scrollHeight - container.scrollTop - container.clientHeight < 120;
       }}
-      className="atlas-chat-transcript flex-1 overflow-y-auto p-4 md:p-6 space-y-6"
+      className="atlas-chat-transcript min-h-0 flex-1 overflow-y-auto p-4 md:p-6 space-y-6"
     >
       {messages.length === 0 && !isStreaming && (
         <div className="flex min-h-[300px] flex-col items-center justify-center text-center p-8 space-y-3">

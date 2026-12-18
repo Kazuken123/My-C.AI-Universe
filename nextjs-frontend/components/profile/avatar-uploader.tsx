@@ -151,7 +151,7 @@ export function AvatarUploader({
 
     // 3. Circular border outline
     ctx.save();
-    ctx.strokeStyle = 'rgba(139, 92, 246, 0.75)';
+    ctx.strokeStyle = 'rgba(244, 239, 228, 0.78)';
     ctx.lineWidth = 2.5;
     ctx.beginPath();
     ctx.arc(cx, cy, cropRadius, 0, Math.PI * 2);
@@ -338,7 +338,7 @@ export function AvatarUploader({
             )}
 
             {/* Hover & focus overlay */}
-            <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/60 opacity-0 backdrop-blur-xs transition-opacity duration-200 group-hover:opacity-100 group-focus:opacity-100 group-focus-visible:opacity-100 group-focus-within:opacity-100">
+            <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/60 opacity-0 backdrop-blur-[2px] transition-opacity duration-200 group-hover:opacity-100 group-focus:opacity-100 group-focus-visible:opacity-100 group-focus-within:opacity-100">
               <Camera className="h-6 w-6 text-white" />
               <span className="text-[10px] font-semibold text-white/90">Change</span>
             </div>
@@ -351,7 +351,7 @@ export function AvatarUploader({
               type="button"
               onClick={handleOpenModal}
               disabled={disabled}
-              className="inline-flex items-center gap-2 rounded-lg border border-border-hairline bg-core px-3.5 py-2 text-xs font-semibold text-text-primary shadow-sm hover:border-accent/60 hover:bg-white/5 active:scale-98 transition-all"
+              className="inline-flex items-center gap-2 rounded-lg border border-border-hairline bg-core px-3.5 py-2 text-xs font-semibold text-text-primary shadow-sm hover:border-accent/60 hover:bg-white/5 active:scale-[0.98] transition-all"
             >
               <Upload className="h-3.5 w-3.5 text-accent" />
               <span>Upload &amp; Crop Portrait</span>
@@ -494,7 +494,7 @@ export function AvatarUploader({
                       onTouchEnd={handlePointerUp}
                       className="max-h-[360px] max-w-full cursor-grab active:cursor-grabbing rounded-xl touch-none"
                     />
-                    <div className="pointer-events-none absolute bottom-3 rounded-full bg-black/70 px-3 py-1 font-mono text-[10px] text-text-muted backdrop-blur-xs">
+                    <div className="pointer-events-none absolute bottom-3 rounded-full bg-black/70 px-3 py-1 font-mono text-[10px] text-text-muted backdrop-blur-[2px]">
                       Drag or use Arrow keys to reposition (Shift for fine nudge)
                     </div>
                   </div>

@@ -1,20 +1,124 @@
 import crypto from 'node:crypto';
 
-const REDACTED_KEYS = /(password|token|secret|authorization|apikey|api_key)/i;
+const REDACTED = '[REDACTED]';
+const SENSITIVE_KEY = /password|passwd|passphrase|pass$|token|secret|authorization|credential|cookie|jwt|otp|reset[_ -]?code|(?:api|access|private|signing|r2)[_. -]?key|^key$|^auth$|^pwd$/i;
+// Include project credentials even if dotenv loads them later. Cache names only,
+// so rotation takes effect immediately without enumerating process.env per log.
+const SECRET_NAMES = new Set([
+  ...Object.keys(process.env).filter(key => SENSITIVE_KEY.test(key)),
+  'JWT_SECRET', 'TURSO_AUTH_TOKEN', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY',
+  'GLM_WEBHOOK_SECRET', 'GLM_API_KEY', 'GEMINI_API_KEY', 'GEMINI_RELAY_SECRET',
+  'CLOUD_OSS_API_KEY', 'GROQ_API_KEY', 'CEREBRAS_API_KEY', 'OPENROUTER_API_KEY',
+  'MODAL_API_KEY', 'HF_TOKEN', 'FISH_AUDIO_API_KEY', 'ARIZE_API_KEY',
+  'UPSTASH_REDIS_REST_TOKEN', 'SMTP_PASS', 'GMAIL_APP_PASS', 'FACEBOOK_APP_SECRET'
+]);
+const CAPACITY = 250;
+const recent = new Array(CAPACITY);
+let cursor = 0;
+let size = 0;
+const stats = {
+  totalLogs: 0, errorCount: 0, warnCount: 0, http4xx: 0, http5xx: 0,
+  startedAt: new Date().toISOString()
+};
 
-function sanitizeMeta(meta) {
-  if (!meta || typeof meta !== 'object') return {};
-  const cleaned = {};
-  for (const [key, value] of Object.entries(meta)) {
-    if (REDACTED_KEYS.test(key)) {
-      cleaned[key] = '[REDACTED]';
-    } else if (value instanceof Error) {
-      cleaned[key] = { message: value.message, name: value.name };
-    } else {
-      cleaned[key] = value;
+function secretValues() {
+  const values = new Set();
+  for (const key of SECRET_NAMES) {
+    const value = process.env[key]?.trim();
+    if (value) {
+      values.add(value);
+      try { values.add(encodeURIComponent(value)); } catch {}
     }
   }
-  return cleaned;
+  return [...values].sort((a, b) => b.length - a.length);
+}
+
+export function sanitizeText(value) {
+  return redact(value, secretValues());
+}
+
+function redact(value, secrets) {
+  let text = String(value ?? '');
+  if (text.length > 65536) return '[truncated]';
+  for (const secret of secrets) text = text.replaceAll(secret, REDACTED);
+  return text
+    .replace(/(:\/\/)[^/\s@]+@/g, '$1[REDACTED]@')
+    .replace(/\?(?=[^\s#]*=)[^\s#]*/g, '?[REDACTED]')
+    .replace(/\b(?:Bearer|Basic)\s+[^\s,;"']+/gi, REDACTED)
+    .replace(/\b(?:AIza|sk-|gsk_|hf_|ghp_|whsec_|cai-universe-local-dev-jwt-)[\w-]+/g, REDACTED)
+    .replace(/\beyJ[\w-]+\.[\w-]+\.[\w-]+/g, REDACTED)
+    .replace(/\b[a-f0-9]{32}:[a-f0-9]{128}\b|\$(?:2[aby]|argon2\w*)\$[^\s"']+/gi, REDACTED)
+    .replace(/(?:password(?:[_ -]?hash)?|passwd|passphrase|pass|pwd|token|secret|authorization|credentials?|cookie|jwt|otp|reset[_ -]?code|(?:api|access|private|signing|r2)[_. -]?key(?:[_ -]?id)?|\bkey)["']?\s*[:=][^\r\n]*/gi, REDACTED);
+}
+
+function sanitizeMeta(meta, secrets) {
+  if (!meta || typeof meta !== 'object') return {};
+  // Bound retained data even for circular values and unusually large payloads.
+  let remaining = 80;
+  const clean = (value, depth) => {
+    if (value == null || typeof value === 'boolean' || typeof value === 'number') return value;
+    if (typeof value !== 'object') return redact(value, secrets).slice(0, 2048);
+    if (depth >= 6) return '[truncated]';
+    if (value instanceof Date) return value.toJSON();
+    if (value instanceof Error) {
+      return { name: clean(value.name, depth + 1), message: clean(value.message, depth + 1) };
+    }
+    if (Array.isArray(value)) {
+      const items = [];
+      for (let i = 0; i < value.length && remaining-- > 0; i++) items.push(clean(value[i], depth + 1));
+      return items;
+    }
+    const result = Object.create(null);
+    for (const key of Object.keys(value)) {
+      if (--remaining < 0) break;
+      const safeKey = redact(key, secrets).slice(0, 128);
+      result[safeKey] = SENSITIVE_KEY.test(key) ? REDACTED : clean(value[key], depth + 1);
+    }
+    return result;
+  };
+  try {
+    return clean(meta, 0);
+  } catch {
+    return { truncated: true };
+  }
+}
+
+function appendLog(record) {
+  recent[cursor] = record;
+  cursor = (cursor + 1) % CAPACITY;
+  size = Math.min(CAPACITY, size + 1);
+  if (record.level === 'error') stats.errorCount++;
+  if (record.level === 'warn') stats.warnCount++;
+  if (record.message === 'http.request') {
+    const status = typeof record.meta.status === 'string' ? Number(record.meta.status) : record.meta.status;
+    if (typeof status !== 'number') return;
+    if (status >= 400 && status < 500) stats.http4xx++;
+    if (status >= 500 && status < 600) stats.http5xx++;
+  }
+}
+
+export function getRecentLogs({ level = '', search = '', limit = CAPACITY } = {}) {
+  const severity = String(level).trim().toLowerCase();
+  const query = String(search).trim().toLowerCase();
+  const max = Number.isFinite(Number(limit)) ? Math.trunc(Number(limit)) : CAPACITY;
+  const results = [];
+  for (let offset = 1; offset <= size && results.length < max; offset++) {
+    const row = recent[(cursor - offset + CAPACITY) % CAPACITY];
+    if (severity && severity !== 'all' && row.level !== severity) continue;
+    if (query && !JSON.stringify(row).toLowerCase().includes(query)) continue;
+    results.push(row);
+  }
+  return structuredClone(results);
+}
+
+export function getLogStats() {
+  return { ...stats };
+}
+
+// Counters describe the lifetime of this process, even after clearing retained rows.
+export function clearRecentLogs() {
+  recent.fill(undefined);
+  size = cursor = 0;
 }
 
 /**
@@ -22,17 +126,18 @@ function sanitizeMeta(meta) {
  * @param {Object} [defaultMeta]
  */
 export function createLogger(defaultMeta = {}) {
-  const base = sanitizeMeta(defaultMeta);
+  const base = sanitizeMeta(defaultMeta, secretValues());
 
   const emit = (level, message, meta = {}) => {
+    const secrets = secretValues();
+    const fields = { ...base, ...sanitizeMeta(meta, secrets) };
     const record = {
       timestamp: new Date().toISOString(),
       level,
-      message,
-      ...base,
-      ...sanitizeMeta(meta)
+      message: redact(message, secrets).slice(0, 2048)
     };
-    const line = JSON.stringify(record);
+    appendLog({ id: ++stats.totalLogs, ...record, meta: fields });
+    const line = JSON.stringify({ ...fields, ...record });
     if (level === 'error') {
       console.error(line);
     } else if (level === 'warn') {
@@ -73,7 +178,7 @@ export function requestContextMiddleware(log = logger) {
       log.info('http.request', {
         requestId: safeRequestId,
         method: req.method,
-        path: req.originalUrl || req.url,
+        path: (req.originalUrl || req.url || '').split('?')[0],
         status: res.statusCode,
         durationMs: Date.now() - startedAt,
         userId: req.user?.id || null
