@@ -173,7 +173,7 @@ export const ChatMessageRow = React.memo(function ChatMessageRow({
           </span>
 
           {isEditing ? (
-            <div className="w-full space-y-2 rounded-2xl border border-accent/40 bg-user-bubble p-3">
+            <div className="w-full space-y-2 rounded-2xl border border-accent/40 bg-bubble-user p-3">
               <textarea
                 aria-label="Edit your message"
                 value={editText}
@@ -199,7 +199,7 @@ export const ChatMessageRow = React.memo(function ChatMessageRow({
               </div>
             </div>
           ) : (
-            <div className="relative rounded-2xl border border-user-bubble-border bg-user-bubble px-4 py-3 text-text-primary shadow-sm">
+            <div className="relative rounded-2xl border border-bubble-user-border bg-bubble-user px-4 py-3 text-text-primary shadow-sm">
               <FormattedRoleplayText text={displayContent} />
             </div>
           )}
@@ -254,7 +254,7 @@ export const ChatMessageRow = React.memo(function ChatMessageRow({
           </span>
 
           {msg.isPinned && (
-            <span className="inline-flex items-center gap-0.5 rounded-full bg-accent/15 px-1.5 py-0.2 font-mono text-[9px] text-accent">
+            <span className="inline-flex items-center gap-0.5 rounded-full bg-accent/15 px-1.5 py-0.5 font-mono text-[9px] text-accent">
               <Pin className="h-2.5 w-2.5" />
               Pinned
             </span>
@@ -262,7 +262,7 @@ export const ChatMessageRow = React.memo(function ChatMessageRow({
         </div>
 
         {isEditing ? (
-          <div className="w-full space-y-2 rounded-2xl border border-accent/40 bg-ai-bubble p-3">
+          <div className="w-full space-y-2 rounded-2xl border border-accent/40 bg-bubble-ai p-3">
             <textarea
               aria-label={`Edit ${characterName} message`}
               value={editText}
@@ -288,7 +288,7 @@ export const ChatMessageRow = React.memo(function ChatMessageRow({
             </div>
           </div>
         ) : (
-          <div className="relative rounded-2xl border border-ai-bubble-border bg-ai-bubble px-4 py-3 text-text-primary shadow-sm">
+          <div className="relative rounded-2xl border border-bubble-ai-border bg-bubble-ai px-4 py-3 text-text-primary shadow-sm">
             <FormattedRoleplayText text={displayContent} />
           </div>
         )}
@@ -428,12 +428,12 @@ const ChatStreamingBubble = React.memo(function ChatStreamingBubble({
           <span className="font-display font-bold text-xs text-text-primary">
             {characterName}
           </span>
-          <span className="inline-flex items-center gap-1 rounded border border-accent/40 bg-accent/15 px-1 py-0.2 font-mono text-[9px] uppercase tracking-wider text-accent animate-pulse">
+          <span className="inline-flex items-center gap-1 rounded border border-accent/40 bg-accent/15 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-accent">
             STREAMING
           </span>
         </div>
 
-        <div className="relative rounded-2xl border border-accent/40 bg-ai-bubble px-4 py-3 text-text-primary shadow-md min-h-[44px]">
+        <div className="relative rounded-2xl border border-accent/40 bg-bubble-ai px-4 py-3 text-text-primary shadow-md min-h-[44px]">
           {streamingBuffer.trim() ? (
             <FormattedRoleplayText text={streamingBuffer} />
           ) : (

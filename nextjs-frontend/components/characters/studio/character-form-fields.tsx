@@ -147,7 +147,7 @@ export function CharacterDeepFields({
               value={exampleDialogues}
               onChange={(e) => onExampleDialoguesChange(e.target.value)}
               placeholder={'User: Is time travel truly feasible?\n{{char}}: "Theoretically, closed timelike curves violate causality, but under Kerr metric singularities..."'}
-              className="w-full rounded-lg border border-border-control hover:border-border-control-hover bg-input p-3 text-sm font-mono text-xs text-text-primary focus:border-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+              className="w-full rounded-lg border border-border-control hover:border-border-control-hover bg-input p-3 font-mono text-xs text-text-primary focus:border-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
             />
           )}
         </FormField>

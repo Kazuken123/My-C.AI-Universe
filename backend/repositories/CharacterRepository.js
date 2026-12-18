@@ -72,9 +72,9 @@ export class CharacterRepository extends BaseRepository {
   async findAllSummary(targetDb = null) {
     const conn = targetDb || this.db;
     const rows = await conn
-      .prepare(`SELECT ${CHARACTER_SUMMARY_COLUMNS} FROM characters ORDER BY created_at DESC`)
+      .prepare(`SELECT ${CHARACTER_SUMMARY_COLUMNS}, voice_name AS voiceModel FROM characters ORDER BY created_at DESC`)
       .all();
-    return rows.map(mapCharacterSummaryRow);
+    return rows.map(row => ({ ...mapCharacterSummaryRow(row), voiceModel: row.voiceModel || '' }));
   }
 
   /**

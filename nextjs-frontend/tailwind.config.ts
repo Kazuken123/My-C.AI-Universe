@@ -1,5 +1,8 @@
 import type { Config } from 'tailwindcss';
 
+const withOpacity = (token: string) =>
+  `color-mix(in srgb, var(${token}) calc(<alpha-value> * 100%), transparent)`;
+
 const config: Config = {
   darkMode: ['class', '[data-theme="vanguard"]'],
   content: [
@@ -12,39 +15,42 @@ const config: Config = {
     extend: {
       colors: {
         canvas: {
-          DEFAULT: 'var(--bg-canvas)',
+          DEFAULT: withOpacity('--bg-canvas'),
           mesh: 'var(--bg-canvas-mesh)',
         },
         core: {
-          DEFAULT: 'var(--bg-core)',
-          elevated: 'var(--bg-core-elevated)',
+          DEFAULT: withOpacity('--bg-core'),
+          elevated: withOpacity('--bg-core-elevated'),
         },
-        shell: 'var(--bg-shell)',
-        rail: 'var(--bg-rail)',
+        shell: withOpacity('--bg-shell'),
+        rail: withOpacity('--bg-rail'),
         input: {
-          DEFAULT: 'var(--bg-input)',
-          focus: 'var(--bg-input-focus)',
+          DEFAULT: withOpacity('--bg-input'),
+          focus: withOpacity('--bg-input-focus'),
         },
         accent: {
-          DEFAULT: 'var(--accent)',
+          DEFAULT: withOpacity('--accent'),
           hover: 'var(--accent-hover)',
           soft: 'var(--accent-soft)',
           border: 'var(--accent-border)',
         },
+        success: withOpacity('--success'),
+        warning: withOpacity('--warning'),
+        danger: withOpacity('--danger'),
         text: {
-          primary: 'var(--text-primary)',
-          secondary: 'var(--text-secondary)',
-          muted: 'var(--text-muted)',
-          faint: 'var(--text-faint)',
+          primary: withOpacity('--text-primary'),
+          secondary: withOpacity('--text-secondary'),
+          muted: withOpacity('--text-muted'),
+          faint: withOpacity('--text-faint'),
           'on-accent': 'var(--text-on-accent)',
         },
         border: {
-          hairline: 'var(--border-hairline)',
-          subtle: 'var(--border-subtle)',
-          strong: 'var(--border-strong)',
-          control: 'var(--border-control)',
-          'control-hover': 'var(--border-control-hover)',
-          'control-focus': 'var(--border-control-focus)',
+          hairline: withOpacity('--border-hairline'),
+          subtle: withOpacity('--border-subtle'),
+          strong: withOpacity('--border-strong'),
+          control: withOpacity('--border-control'),
+          'control-hover': withOpacity('--border-control-hover'),
+          'control-focus': withOpacity('--border-control-focus'),
         },
         bubble: {
           user: 'var(--user-bubble)',

@@ -387,7 +387,7 @@ export function CharacterStudio() {
         )}
         <div role="alert" className="space-y-3">
           <p>The character could not be loaded.</p>
-          <button className="btn-secondary" onClick={() => loadForEdit(editId)}>
+          <button type="button" className="btn-secondary" onClick={() => loadForEdit(editId)}>
             Try again
           </button>
         </div>

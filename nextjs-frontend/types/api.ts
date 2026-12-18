@@ -1,3 +1,4 @@
+import type { AdminOperations } from '../../shared/client/admin-types.js';
 /**
  * Standard API error detail returned by Express BaseController
  */
@@ -55,6 +56,11 @@ export interface ThrottledClientEntry {
 }
 
 export interface AdminOverviewResponse {
+  activity?: AdminOperations['activity'];
+  health?: Pick<AdminOperations, 'database' | 'providers' | 'stageRoutes' | 'integrations' | 'readiness' | 'runtime'>;
+  aiTelemetry?: AdminOperations['aiTelemetry'];
+  backgroundTasks?: AdminOperations['backgroundTasks'];
+  logStats?: AdminOperations['logStats'];
   telemetry: {
     uptimeSeconds: number;
     nodeVersion: string;
@@ -96,3 +102,5 @@ export type {
   GlmEndpointStatus,
   UpdateGlmEndpointPayload,
 } from '../../shared/client/universe-client.js';
+
+export type * from '../../shared/client/admin-types.js';

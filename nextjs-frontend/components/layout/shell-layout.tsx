@@ -28,6 +28,7 @@ function ShellContent({ isStandaloneAuth, children }: { isStandaloneAuth: boolea
   const pathname = usePathname();
   const isStandaloneWorkspace = pathname?.startsWith('/response-lab');
   const isChatWorkspace = Boolean(pathname?.startsWith('/chat') && !pathname?.startsWith('/chats'));
+  const isAdminWorkspace = Boolean(pathname?.startsWith('/admin'));
 
   const [isDesktop, setIsDesktop] = useState(true);
   const [isMobileOpen, setIsMobileOpen] = useState(false);
@@ -178,7 +179,7 @@ function ShellContent({ isStandaloneAuth, children }: { isStandaloneAuth: boolea
 
         <main ref={mainWorkspaceRef} className="main-workspace" id="main-workspace" tabIndex={-1}>
           {children}
-          {!isChatWorkspace && <MotionToggleButton variant="display" />}
+          {!isChatWorkspace && !isAdminWorkspace && <MotionToggleButton variant="display" />}
         </main>
       </div>
 
@@ -201,6 +202,10 @@ function ShellContent({ isStandaloneAuth, children }: { isStandaloneAuth: boolea
         <Link href="/" className={cn('mobile-nav-tab', pathname === '/' && 'active')} aria-current={pathname === '/' ? 'page' : undefined} data-page="discover">
           <i className="ph-light ph-compass" aria-hidden="true" />
           <span>Discover</span>
+        </Link>
+        <Link href="/stories" className={cn('mobile-nav-tab', pathname.startsWith('/stories') && 'active')} aria-current={pathname.startsWith('/stories') ? 'page' : undefined} data-page="stories">
+          <i className="ph-light ph-book-open-text" aria-hidden="true" />
+          <span>Stories</span>
         </Link>
         <Link href="/create" className={cn('mobile-nav-tab', pathname.startsWith('/create') && 'active')} aria-current={pathname.startsWith('/create') ? 'page' : undefined} data-page="create">
           <i className="ph-light ph-sparkle" aria-hidden="true" />
