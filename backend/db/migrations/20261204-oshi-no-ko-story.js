@@ -147,6 +147,31 @@ function insertRow(table, row, conflictClause = '') {
   };
 }
 
+export function buildOshiNoKoStory(timestamp = new Date().toISOString()) {
+  const story = new Story({
+    id: STORY_ID,
+    originType: 'wiki',
+    title: 'Oshi no Ko',
+    tagline: 'B-Komachi has three minutes to decide what makes the final rehearsal take.',
+    coverImage: `${ASSETS}/cover.webp`,
+    wikiSourceUrl: `${WIKI}/Oshi_no_Ko`,
+    genreTags: ['Drama', 'Idol', 'Showbiz'],
+    worldPremise: 'The revived B-Komachi is rehearsing at the festival venue before its debut. Ruby, Kana, and MEM-cho have different ideas about what the audience should see first. Aqua is reviewing the camera footage when the stage manager cuts the group’s rehearsal time.',
+    worldRules: 'Begin before B-Komachi’s first festival performance. Stay within what each character has learned at this point. Public reputation follows what witnesses, footage, and interviews establish. Leave the player’s actions and decisions in the player’s hands.',
+    toneStyle: 'Backstage drama with practical rehearsal details, quick banter, and tension between public images and private motives.',
+    arcs: [DEBUT_ARC],
+    eventDeck: REHEARSAL_EVENTS,
+    cast: CAST,
+    lorebooks: LORE,
+    visibility: 'public',
+    creator: '@universe',
+    createdAt: timestamp,
+    updatedAt: timestamp
+  });
+  story.validate();
+  return story;
+}
+
 export async function applyOshiNoKoStoryMigration(raw) {
   const marker = await raw.execute({
     sql: 'SELECT 1 FROM schema_migrations WHERE name = ?',
@@ -162,27 +187,7 @@ export async function applyOshiNoKoStoryMigration(raw) {
       args: [VERSION, timestamp]
     });
     if (claimed.rowsAffected) {
-      const story = new Story({
-        id: STORY_ID,
-        originType: 'wiki',
-        title: 'Oshi no Ko',
-        tagline: 'B-Komachi has three minutes to decide what makes the final rehearsal take.',
-        coverImage: `${ASSETS}/cover.webp`,
-        wikiSourceUrl: `${WIKI}/Oshi_no_Ko`,
-        genreTags: ['Drama', 'Idol', 'Showbiz'],
-        worldPremise: 'The revived B-Komachi is rehearsing at the festival venue before its debut. Ruby, Kana, and MEM-cho have different ideas about what the audience should see first. Aqua is reviewing the camera footage when the stage manager cuts the group’s rehearsal time.',
-        worldRules: 'Begin before B-Komachi’s first festival performance. Stay within what each character has learned at this point. Public reputation follows what witnesses, footage, and interviews establish. Leave the player’s actions and decisions in the player’s hands.',
-        toneStyle: 'Backstage drama with practical rehearsal details, quick banter, and tension between public images and private motives.',
-        arcs: [DEBUT_ARC],
-        eventDeck: REHEARSAL_EVENTS,
-        cast: CAST,
-        lorebooks: LORE,
-        visibility: 'public',
-        creator: '@universe',
-        createdAt: timestamp,
-        updatedAt: timestamp
-      });
-      story.validate();
+      const story = buildOshiNoKoStory(timestamp);
 
       const inserted = await tx.execute(insertRow('stories', story.toDatabaseRow(), 'ON CONFLICT(id) DO NOTHING'));
       if (inserted.rowsAffected) {
