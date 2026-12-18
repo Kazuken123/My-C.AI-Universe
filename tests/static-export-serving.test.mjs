@@ -717,6 +717,7 @@ test('Next.js routes configure metadataBase and canonical tags in source and sta
   assert.match(rootLayout, /RENDER_EXTERNAL_URL/);
   assert.match(rootLayout, /PUBLIC_BASE_URL/);
   const origin = resolveSiteOrigin(
+    process.env.TEST_STATIC_SITE_ORIGIN,
     process.env.PUBLIC_BASE_URL,
     process.env.NEXT_PUBLIC_SITE_URL,
     process.env.RENDER_EXTERNAL_URL
