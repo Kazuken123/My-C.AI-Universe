@@ -4,6 +4,7 @@ import type {
   HealthResponse,
   SystemPingResponse,
   AdminOverviewResponse,
+  AdminOperationsClient,
   GlmEndpointStatus,
   UpdateGlmEndpointPayload,
 } from '@/types/api';
@@ -77,7 +78,7 @@ import type {
 
 export type { UniverseRequestOptions as RequestOptions } from '../../shared/client/universe-client.js';
 
-export interface FrontendApiClient {
+export interface FrontendApiClient extends AdminOperationsClient {
   request<T>(endpoint: string, options?: UniverseRequestOptions): Promise<T>;
 
   // Authentication & Profile
@@ -195,13 +196,10 @@ export interface FrontendApiClient {
 
   // Admin
   getAdminOverview(): Promise<AdminOverviewResponse>;
-  getAdminUsers(): Promise<User[]>;
   updateUserRole(userId: string, role: 'admin' | 'user'): Promise<{ success: boolean; user: User; message: string }>;
   deleteAdminUser(userId: string): Promise<{ success: boolean; deletedId: string; message: string }>;
-  getAdminCharacters(): Promise<Character[]>;
   deleteAdminCharacter(characterId: string): Promise<{ success: boolean; deletedId: string; message: string }>;
   getAdminRateLimits(): Promise<AdminOverviewResponse['rateLimiters']>;
-  unblockClient(key: string, limiter?: string): Promise<{ success: boolean; key: string; message: string }>;
   getColabGlmStatus(options?: { force?: boolean; silent?: boolean }): Promise<GlmEndpointStatus>;
   updateColabGlmEndpoint(payload: UpdateGlmEndpointPayload): Promise<GlmEndpointStatus & { success?: boolean }>;
   clearColabGlmEndpoint(): Promise<GlmEndpointStatus & { success?: boolean }>;
