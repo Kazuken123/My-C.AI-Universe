@@ -316,10 +316,8 @@
 .sidebar.collapsed .auth-user-view { flex-wrap: wrap; gap: 6px; }
 .sidebar.collapsed .auth-user-avatar-tag { flex-shrink: 0; }
 .sidebar.collapsed .sidebar-footer-controls { flex-direction: column; }
-.sidebar.collapsed .sidebar-settings-link,
-.sidebar.collapsed .sidebar-motion-toggle { display: inline-flex !important; width: 40px; height: 40px; justify-content: center; }
-.sidebar.collapsed .sidebar-settings-link span,
-.sidebar.collapsed .sidebar-motion-toggle span { display: none; }
+.sidebar.collapsed .sidebar-settings-link { display: inline-flex !important; width: 40px; height: 40px; justify-content: center; }
+.sidebar.collapsed .sidebar-settings-link span { display: none; }
 .sidebar.collapsed .sidebar-unified-card { flex-direction: column; }
 .sidebar.collapsed .sidebar-unified-card .auth-signout-btn { display: inline-flex !important; }
 .sidebar.collapsed .nav-item:hover { transform: none; }
@@ -541,22 +539,14 @@
   box-shadow: none !important;
   padding: 0 !important;
 }
-[data-theme="higgsfield"] .sidebar .sidebar-settings-link,
-[data-theme="higgsfield"] .sidebar .sidebar-motion-toggle {
+[data-theme="higgsfield"] .sidebar .sidebar-settings-link {
   border-radius: 9px;
-  color: rgba(255, 255, 255, 0.78);
+  color: rgba(255, 255, 255, 0.72);
 }
-[data-theme="higgsfield"] .sidebar .sidebar-settings-link:hover,
-[data-theme="higgsfield"] .sidebar .sidebar-motion-toggle:hover {
+[data-theme="higgsfield"] .sidebar .sidebar-settings-link:hover {
   background: rgba(255, 255, 255, 0.1);
-  border-color: rgba(255, 255, 255, 0.22);
+  border-color: rgba(255, 255, 255, 0.2);
   color: #ffffff;
-}
-[data-theme="higgsfield"] .sidebar .sidebar-motion-toggle[aria-pressed="true"] {
-  background: linear-gradient(180deg, rgba(129, 140, 248, 0.26) 0%, rgba(99, 102, 241, 0.18) 100%);
-  border-color: rgba(165, 180, 252, 0.65);
-  color: #eef2ff;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 0 16px rgba(129, 140, 248, 0.22);
 }
 [data-theme="higgsfield"] .btn-island { background-image: none; }
 [data-theme="higgsfield"] .btn-island:hover { background: #e4e4e7; border-color: #e4e4e7; transform: translate3d(0, -1px, 0); filter: none; box-shadow: none; }

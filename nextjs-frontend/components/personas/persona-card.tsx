@@ -52,7 +52,7 @@ export function PersonaCard({
       shellClassName={cn(
         'w-full transition-all duration-300',
         persona.isDefault
-          ? 'border-accent/60 shadow-[0_0_24px_rgba(139,92,246,0.22)] ring-1 ring-accent/30'
+          ? 'border-accent/55 ring-1 ring-accent/25'
           : 'border-border-hairline hover:border-white/20'
       )}
       coreClassName="p-5 md:p-6 space-y-4"
@@ -65,7 +65,7 @@ export function PersonaCard({
             className={cn(
               'flex h-12 w-12 shrink-0 items-center justify-center rounded-xl font-mono text-lg font-bold select-none border shadow-inner transition-colors',
               persona.isDefault
-                ? 'bg-accent/20 border-accent/40 text-accent shadow-[0_0_14px_rgba(139,92,246,0.25)]'
+                ? 'bg-accent/15 border-accent/40 text-accent'
                 : 'bg-white/5 border-border-hairline text-text-primary'
             )}
             title={persona.name}
@@ -80,8 +80,8 @@ export function PersonaCard({
                 {persona.name}
               </h3>
               {persona.isDefault && (
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-0.5 font-mono text-[10px] font-bold tracking-wider text-emerald-400 shadow-[0_0_12px_rgba(16,185,129,0.2)]">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_#34d399] animate-pulse" />
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-0.5 font-mono text-[10px] font-bold tracking-wider text-emerald-400">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
                   ACTIVE DEFAULT
                 </span>
               )}
@@ -152,7 +152,7 @@ export function PersonaCard({
 
       {/* Interactive In-Card Deletion Confirmation */}
       {confirmDelete && (
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-200 animate-in fade-in duration-200">
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 rounded-lg border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-200 transition-opacity duration-200">
           <div className="flex items-center gap-2">
             <AlertTriangle className="h-4 w-4 text-red-400 shrink-0" />
             <span>Remove this identity? Characters will no longer recognize this backstory.</span>

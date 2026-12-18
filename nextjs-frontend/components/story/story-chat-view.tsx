@@ -103,7 +103,7 @@ export const StoryMessageRow = React.memo(function StoryMessageRow({
         <div className="flex flex-col items-end max-w-xl space-y-1">
           <span className="font-mono text-[11px] text-text-muted px-1">{userPersonaName}</span>
           {isEditing ? (
-            <div className="w-full space-y-2 rounded-2xl border border-accent/40 bg-user-bubble p-3">
+            <div className="w-full space-y-2 rounded-2xl border border-accent/40 bg-bubble-user p-3">
               <textarea
                 aria-label="Edit your message"
                 value={editText}
@@ -125,7 +125,7 @@ export const StoryMessageRow = React.memo(function StoryMessageRow({
               </div>
             </div>
           ) : (
-            <div className="relative rounded-2xl border border-user-bubble-border bg-user-bubble px-4 py-3 text-text-primary shadow-sm">
+            <div className="relative rounded-2xl border border-bubble-user-border bg-bubble-user px-4 py-3 text-text-primary shadow-sm">
               <p style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{displayText}</p>
             </div>
           )}
@@ -170,7 +170,7 @@ export const StoryMessageRow = React.memo(function StoryMessageRow({
         </div>
 
         {isEditing ? (
-          <div className="w-full space-y-2 rounded-2xl border border-accent/40 bg-ai-bubble p-3">
+          <div className="w-full space-y-2 rounded-2xl border border-accent/40 bg-bubble-ai p-3">
             <textarea
               aria-label={`Edit ${story.title} turn`}
               value={editText}
@@ -192,7 +192,7 @@ export const StoryMessageRow = React.memo(function StoryMessageRow({
             </div>
           </div>
         ) : (
-          <div className="relative rounded-2xl border border-ai-bubble-border bg-ai-bubble px-4 py-3 text-text-primary shadow-sm w-full">
+          <div className="relative rounded-2xl border border-bubble-ai-border bg-bubble-ai px-4 py-3 text-text-primary shadow-sm w-full">
             <MultiSpeakerContent
               text={displayText}
               story={story}
@@ -304,7 +304,7 @@ export const StoryStreamingBubble = React.memo(function StoryStreamingBubble({
         <img src={safeStoryImgSrc(story.coverImage)} alt={story.title} className="h-full w-full object-cover" />
       </div>
       <div className="flex flex-col items-start max-w-3xl space-y-1">
-        <div className="relative rounded-2xl border border-ai-bubble-border bg-ai-bubble px-4 py-3 text-text-primary shadow-sm w-full">
+        <div className="relative rounded-2xl border border-bubble-ai-border bg-bubble-ai px-4 py-3 text-text-primary shadow-sm w-full">
           {streamingBuffer ? (
             <MultiSpeakerContent
               text={streamingBuffer}

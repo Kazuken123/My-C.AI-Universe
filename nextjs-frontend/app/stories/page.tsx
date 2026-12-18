@@ -12,6 +12,7 @@ export const metadata: Metadata = {
     title: 'Interactive Story Worlds',
     description: STORIES_DESCRIPTION,
     path: '/stories',
+    noIndex: true,
   }),
   alternates: {
     canonical: '/stories',

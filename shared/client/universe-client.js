@@ -809,6 +809,63 @@ export class UniverseClient {
   }
 
   // Administrative Operations
+  getAdminOperations() {
+    return this.request('/api/admin/operations', { silent: true });
+  }
+
+  probeAdminServices() {
+    return this.request('/api/admin/probes', { method: 'POST' });
+  }
+
+  getAdminLogs({ level = 'all', search = '', limit = 100 } = {}) {
+    const query = new URLSearchParams({ level, search, limit: String(limit) });
+    return this.request(`/api/admin/logs?${query}`, { silent: true });
+  }
+
+  clearAdminLogs() {
+    return this.request('/api/admin/logs', { method: 'DELETE' });
+  }
+
+  getAdminStories() {
+    return this.request('/api/admin/stories', { silent: true });
+  }
+
+  updateStoryVisibility(id, visibility) {
+    return this.request(`/api/admin/stories/${encodeURIComponent(id)}/visibility`, {
+      method: 'PUT', body: JSON.stringify({ visibility })
+    });
+  }
+
+  deleteAdminStory(id) {
+    return this.request(`/api/admin/stories/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  }
+
+  getQuarantinedMemories() {
+    return this.request('/api/admin/memories/quarantined', { silent: true });
+  }
+
+  updateMemoryVisibility(id, visibility) {
+    return this.request(`/api/admin/memories/${encodeURIComponent(id)}/visibility`, {
+      method: 'PUT', body: JSON.stringify({ visibility })
+    });
+  }
+
+  deleteAdminMemory(id) {
+    return this.request(`/api/admin/memories/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  }
+
+  deleteRuntimeSetting(key) {
+    return this.request(`/api/admin/runtime-settings/${encodeURIComponent(key)}`, { method: 'DELETE' });
+  }
+
+  purgeExpiredPasswordResets() {
+    return this.request('/api/admin/maintenance/purge-resets', { method: 'POST' });
+  }
+
+  expireStaleResponseLabTrials() {
+    return this.request('/api/admin/maintenance/expire-lab-trials', { method: 'POST' });
+  }
+
   getAdminOverview(options = {}) {
     return this.request('/api/admin/overview', options);
   }
