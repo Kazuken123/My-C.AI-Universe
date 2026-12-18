@@ -7,6 +7,7 @@ import {
   Menu,
   Settings,
   Compass,
+  BookOpen,
   Sparkles,
   MessagesSquare,
   Contact2,
@@ -211,6 +212,10 @@ function ShellContent({ isStandaloneAuth, children }: { isStandaloneAuth: boolea
         <Link href="/" className={cn('mobile-nav-tab', pathname === '/' && 'active')} aria-current={pathname === '/' ? 'page' : undefined} data-page="discover">
           <Compass size="1em" strokeWidth={1.6} aria-hidden="true" />
           <span>Discover</span>
+        </Link>
+        <Link href="/stories" className={cn('mobile-nav-tab', pathname.startsWith('/stories') && 'active')} aria-current={pathname.startsWith('/stories') ? 'page' : undefined} data-page="stories">
+          <BookOpen size="1em" strokeWidth={1.6} aria-hidden="true" />
+          <span>Stories</span>
         </Link>
         <Link href="/create" className={cn('mobile-nav-tab', pathname.startsWith('/create') && 'active')} aria-current={pathname.startsWith('/create') ? 'page' : undefined} data-page="create">
           <Sparkles size="1em" strokeWidth={1.6} aria-hidden="true" />

@@ -115,7 +115,7 @@ export default function PersonasPage() {
       {toast && (
         <div
           role="status"
-          className="fixed bottom-6 right-6 z-50 flex items-center gap-3 rounded-xl border border-border-hairline bg-core-elevated p-4 shadow-2xl backdrop-blur-xl animate-in slide-in-from-bottom-5 duration-200"
+          className="fixed bottom-6 right-6 z-50 flex items-center gap-3 rounded-xl border border-border-hairline bg-core-elevated p-4 shadow-2xl backdrop-blur-xl transition-opacity duration-200"
         >
           {toast.type === 'success' ? (
             <CheckCircle2 className="h-5 w-5 text-emerald-400 shrink-0" />
@@ -155,8 +155,7 @@ export default function PersonasPage() {
         {/* Telemetry Actions */}
         <div className="flex items-center gap-3">
           <div className="hidden sm:flex items-center gap-2 rounded-full border border-border-hairline bg-core px-3 py-1 font-mono text-xs text-text-muted">
-            <span className="h-2 w-2 rounded-full bg-emerald-400" />
-            <span>{personas.length} personas</span>
+            <span>{personas.length} {personas.length === 1 ? 'persona' : 'personas'}</span>
           </div>
 
           <button

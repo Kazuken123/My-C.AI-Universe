@@ -24,9 +24,8 @@ import {
   setShortcutMode,
   type ShortcutMode,
 } from '@/lib/keyboard-shortcuts';
+import { USERNAME_MAX_LENGTH, validateUsername } from '../../../shared/domain/username.js';
 import type { UserPersona } from '@/types/persona';
-
-const AVATAR_PRESETS = ['👤', '🚀', '🌟', '🛡️', '⚔️', '🎭', '🧙', '🐺'];
 
 const SHORTCUT_MODE_OPTIONS: Array<{
   value: ShortcutMode;
@@ -122,10 +121,11 @@ export function SettingsModal({ isOpen, onClose, onSaved }: SettingsModalProps) 
       setAlertMsg('Display name is required.');
       return;
     }
-    if (!cleanUsername || !/^[a-zA-Z0-9_]{3,25}$/.test(cleanUsername)) {
+    const usernameCheck = validateUsername(cleanUsername);
+    if (!usernameCheck.valid) {
       setActiveTab('account');
       setAlertType('error');
-      setAlertMsg('Username must be 3–25 characters (letters, numbers, underscores).');
+      setAlertMsg(`${usernameCheck.message}.`);
       return;
     }
     if (!cleanPersonaName) {
@@ -274,24 +274,12 @@ export function SettingsModal({ isOpen, onClose, onSaved }: SettingsModalProps) 
 
                 <TabPanel value="account" className="settings-modal-panel">
                     <div className="settings-modal-field" style={{ marginBottom: 14 }}>
-                      <label htmlFor="settingsAvatarInput">Account Avatar</label>
+                      <span className="settings-modal-label">Account Avatar</span>
                       <AvatarUploader
                         currentAvatar={avatar}
                         onAvatarChange={setAvatar}
                         disabled={isSaving}
                       />
-                      <div className="settings-modal-presets">
-                        {AVATAR_PRESETS.map((emoji) => (
-                          <button
-                            key={emoji}
-                            type="button"
-                            className="settings-modal-preset-btn"
-                            onClick={() => setAvatar(emoji)}
-                          >
-                            {emoji}
-                          </button>
-                        ))}
-                      </div>
                     </div>
 
                     <div className="settings-modal-grid">
@@ -317,10 +305,10 @@ export function SettingsModal({ isOpen, onClose, onSaved }: SettingsModalProps) 
                           value={username}
                           onChange={(e) => setUsername(e.target.value)}
                           placeholder="e.g. nova_pilot"
-                          maxLength={25}
+                          maxLength={USERNAME_MAX_LENGTH}
                           required
                         />
-                        <span className="settings-modal-hint">3–25 letters, numbers, or underscores.</span>
+                        <span className="settings-modal-hint">3–{USERNAME_MAX_LENGTH} letters, numbers, underscores, dashes, or dots.</span>
                       </div>
                     </div>
                     <div className="settings-modal-shortcuts" role="group" aria-labelledby="accountShortcutsLabel">
