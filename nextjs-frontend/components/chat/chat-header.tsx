@@ -104,7 +104,7 @@ export const ChatHeader = React.memo(function ChatHeader({
   const portraitSrc = resolveAvatarUrl(resolveCharacterExpressionAvatar(character, mood) || character.avatar, character.name);
 
   return (
-    <header className="sticky top-0 z-30 border-b border-border-hairline bg-rail/90 backdrop-blur-xl px-4 py-2.5">
+    <header className="atlas-chat-header shrink-0 sticky top-0 z-30 border-b border-border-hairline backdrop-blur-xl px-4 py-2.5">
       <div className="flex items-center justify-between gap-3">
         {/* Left: Back & Avatar & Info */}
         <div className="flex items-center gap-3 min-w-0">

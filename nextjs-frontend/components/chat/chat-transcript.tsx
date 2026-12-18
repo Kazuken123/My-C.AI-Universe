@@ -212,7 +212,7 @@ export function ChatTranscript({
         keepAtBottom.current =
           container.scrollHeight - container.scrollTop - container.clientHeight < 120;
       }}
-      className="atlas-chat-transcript flex-1 overflow-y-auto p-4 md:p-6 space-y-6"
+      className="atlas-chat-transcript min-h-0 flex-1 overflow-y-auto p-4 md:p-6 space-y-6"
     >
       {messages.length === 0 && !isStreaming && emptyState}
 

@@ -73,14 +73,17 @@ export const StoryStreamingBubble = React.memo(function StoryStreamingBubble({
         <img src={safeStoryImgSrc(story.coverImage)} alt={story.title} className="h-full w-full object-cover" />
       </div>
       <div className="flex flex-col items-start max-w-3xl space-y-1">
-        <div className="relative rounded-2xl border border-bubble-ai-border bg-bubble-ai px-4 py-3 text-text-primary shadow-sm w-full">
+        <div className="atlas-stream-bubble relative rounded-2xl border border-accent/35 bg-bubble-ai px-4 py-3 text-text-primary shadow-sm w-full">
           {streamingBuffer ? (
-            <MultiSpeakerContent
-              text={streamingBuffer}
-              story={story}
-              directorBeat={activeDirectorBeat}
-              storyState={storyState}
-            />
+            <>
+              <MultiSpeakerContent
+                text={streamingBuffer}
+                story={story}
+                directorBeat={activeDirectorBeat}
+                storyState={storyState}
+              />
+              <span className="atlas-stream-caret" aria-hidden="true" />
+            </>
           ) : (
             <div>
               {activeDirectorBeat && activeDirectorBeat.beatType !== 'none' && (
@@ -356,9 +359,9 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
   const coverAvatarUrl = safeStoryImgSrc(story.coverImage);
 
   return (
-    <div className="atlas-chat-reader chat-main-column flex h-[calc(100vh)] w-full flex-col overflow-hidden bg-canvas text-text-primary">
+    <div className="atlas-chat-reader chat-main-column flex h-full min-h-0 w-full flex-col overflow-hidden bg-transparent text-text-primary">
       {/* Header */}
-      <header className="flex items-center justify-between gap-3 border-b border-border-hairline px-4 py-2.5 bg-panel/80 backdrop-blur-md">
+      <header className="atlas-chat-header shrink-0 flex items-center justify-between gap-3 border-b border-border-hairline px-4 py-2.5 backdrop-blur-md">
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
           <Link href="/stories" className="icon-btn" title="Back to Stories" aria-label="Back to Stories">
             <i className="ph-light ph-arrow-left" aria-hidden="true" />
@@ -443,9 +446,16 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
       />
 
       {actionError && (
-        <div className="mx-4 mt-2 flex items-center gap-2 rounded-lg border border-danger/40 bg-danger/10 px-3 py-1.5 text-xs text-danger" role="alert">
-          <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-          <span>{actionError}</span>
+        <div className="atlas-chat-action-error" role="alert">
+          <div className="atlas-chat-action-error-copy">
+            <AlertCircle className="h-4 w-4 shrink-0 text-danger" aria-hidden="true" />
+            <span>{actionError}</span>
+          </div>
+          <div className="atlas-chat-action-error-actions">
+            <button type="button" className="btn-ghost btn-sm" onClick={() => setActionError('')}>
+              Dismiss
+            </button>
+          </div>
         </div>
       )}
 

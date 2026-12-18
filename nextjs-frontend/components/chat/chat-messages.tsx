@@ -106,8 +106,8 @@ const ChatStreamingBubble = React.memo(function ChatStreamingBubble({
   }, [streamingBuffer, onBufferUpdate]);
 
   return (
-    <div className="flex justify-start gap-3">
-      <div className="h-8 w-8 shrink-0 rounded-full overflow-hidden border border-accent/60 bg-core-elevated shadow-md shadow-accent/20 animate-pulse">
+    <div className="atlas-turn-row flex justify-start gap-3">
+      <div className="h-8 w-8 shrink-0 rounded-full overflow-hidden border border-accent/60 bg-core-elevated shadow-md">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={avatarUrl} alt={characterName} className="h-full w-full object-cover" />
       </div>
@@ -122,17 +122,15 @@ const ChatStreamingBubble = React.memo(function ChatStreamingBubble({
           </span>
         </div>
 
-        <div className="relative rounded-2xl border border-accent/40 bg-bubble-ai px-4 py-3 text-text-primary shadow-md min-h-[44px]">
+        <div className="atlas-stream-bubble relative rounded-2xl border border-accent/40 bg-bubble-ai px-4 py-3 text-text-primary shadow-md min-h-[44px]">
           {streamingBuffer.trim() ? (
             <FormattedRoleplayText text={streamingBuffer} />
           ) : (
-            <span className="text-text-muted italic text-xs animate-pulse">
+            <span className="text-text-muted italic text-xs">
               Contemplating response...
             </span>
           )}
-          <span className="inline-block animate-pulse font-mono text-accent ml-0.5">
-            ▌
-          </span>
+          <span className="atlas-stream-caret" aria-hidden="true" />
         </div>
       </div>
     </div>

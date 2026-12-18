@@ -92,7 +92,7 @@ export const ChatMessageItem = React.memo(function ChatMessageItem({
 
   if (isUser) {
     return (
-      <div data-turn-id={msg.id} tabIndex={-1} className="flex justify-end gap-3 group">
+      <div data-turn-id={msg.id} tabIndex={-1} className="atlas-turn-row flex justify-end gap-3 group">
         <div className="flex flex-col items-end max-w-xl space-y-1">
           <span className="font-mono text-[11px] text-text-muted px-1">
             {userPersonaName}
@@ -188,7 +188,7 @@ export const ChatMessageItem = React.memo(function ChatMessageItem({
   const extraActions = renderModelExtraActions ? renderModelExtraActions(msg, displayContent) : null;
 
   return (
-    <div data-turn-id={msg.id} tabIndex={-1} className="flex justify-start gap-3 group">
+    <div data-turn-id={msg.id} tabIndex={-1} className="atlas-turn-row flex justify-start gap-3 group">
       <div className="h-8 w-8 shrink-0 rounded-full overflow-hidden border border-border-subtle bg-core-elevated shadow-sm">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={modelAvatarUrl} alt={modelName} className="h-full w-full object-cover" />
