@@ -23,6 +23,7 @@ const { applyCharacterVoiceMigration } = await import('../backend/db/migrations/
 const { applyResponseLabMigration } = await import('../backend/db/migrations/20261102-response-lab.js');
 const { applyStoryModeMigration } = await import('../backend/db/migrations/20261127-story-mode.js');
 const { applyOshiNoKoStoryMigration } = await import('../backend/db/migrations/20261204-oshi-no-ko-story.js');
+const { applyRestoreOshiNoKoStoryMigration } = await import('../backend/db/migrations/20261218-restore-oshi-no-ko-story.js');
 const tursoSyncMod = await import('../scripts/migrate-to-turso.js');
 
 const tempDirs = [];
@@ -208,6 +209,108 @@ test('Oshi no Ko content upgrades an existing database once and preserves same-t
     assert.deepEqual((await client.execute('PRAGMA foreign_key_check')).rows, []);
   } finally {
     client.close();
+  }
+});
+
+test('Oshi no Ko recovery migration restores missing story even when 20261204 marker already exists', async () => {
+  const { client } = makeTempClient('oshi-no-ko-restore.sqlite');
+  try {
+    await client.executeMultiple(LEGACY_PRE_STORY_SQL);
+    await applyStoryModeMigration(client);
+    await applyOshiNoKoStoryMigration(client);
+
+    // Simulate production Turso state: 20261204 marker exists, but oshi-no-ko row was removed
+    await client.execute("DELETE FROM stories WHERE id = 'oshi-no-ko'");
+    assert.equal((await client.execute("SELECT id FROM stories WHERE id = 'oshi-no-ko'")).rows.length, 0);
+
+    // Old migration skips because marker exists
+    await applyOshiNoKoStoryMigration(client);
+    assert.equal((await client.execute("SELECT id FROM stories WHERE id = 'oshi-no-ko'")).rows.length, 0);
+
+    // Recovery migration restores story, 4 cast, and 4 lorebooks idempotently
+    await applyRestoreOshiNoKoStoryMigration(client);
+    const restored = (await client.execute("SELECT id, visibility, creator FROM stories WHERE id = 'oshi-no-ko'")).rows;
+    assert.equal(restored.length, 1);
+    assert.equal(restored[0].visibility, 'public');
+    assert.equal(restored[0].creator, '@universe');
+    assert.equal((await client.execute("SELECT COUNT(*) AS count FROM story_cast WHERE story_id = 'oshi-no-ko'")).rows[0].count, 4);
+    assert.equal((await client.execute("SELECT COUNT(*) AS count FROM story_lorebooks WHERE story_id = 'oshi-no-ko'")).rows[0].count, 4);
+
+    // Idempotent second run
+    await applyRestoreOshiNoKoStoryMigration(client);
+    assert.equal((await client.execute("SELECT COUNT(*) AS count FROM schema_migrations WHERE name = '20261218-restore-oshi-no-ko-story'")).rows[0].count, 1);
+  } finally {
+    client.close();
+  }
+});
+
+test('Oshi no Ko recovery migration republishes unpublished system story and restores partial missing children', async () => {
+  const { client } = makeTempClient('oshi-no-ko-restore-partial.sqlite');
+  try {
+    await client.executeMultiple(LEGACY_PRE_STORY_SQL);
+    await applyStoryModeMigration(client);
+    await applyOshiNoKoStoryMigration(client);
+
+    await client.execute("UPDATE stories SET visibility = 'draft' WHERE id = 'oshi-no-ko'");
+    await client.execute("DELETE FROM story_cast WHERE id = 'oshi-no-ko-kana'");
+    await client.execute("DELETE FROM story_lorebooks WHERE id = 'oshi-no-ko-lore-world'");
+
+    await applyRestoreOshiNoKoStoryMigration(client);
+    assert.equal((await client.execute("SELECT visibility FROM stories WHERE id = 'oshi-no-ko'")).rows[0].visibility, 'public');
+    assert.equal((await client.execute("SELECT COUNT(*) AS count FROM story_cast WHERE story_id = 'oshi-no-ko'")).rows[0].count, 4);
+    assert.equal((await client.execute("SELECT COUNT(*) AS count FROM story_lorebooks WHERE story_id = 'oshi-no-ko'")).rows[0].count, 4);
+  } finally {
+    client.close();
+  }
+});
+
+test('Oshi no Ko recovery migration leaves user-owned story untouched and rolls back on cross-story child collision', async () => {
+  const { client: ownedClient } = makeTempClient('oshi-no-ko-restore-user-owned.sqlite');
+  try {
+    await ownedClient.executeMultiple(LEGACY_PRE_STORY_SQL);
+    await applyStoryModeMigration(ownedClient);
+    await ownedClient.execute({
+      sql: `INSERT INTO users (id, username, password_hash, display_name, created_at, updated_at)
+            VALUES ('u_custom', 'custom_author', 'hash', 'Author', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`,
+      args: []
+    });
+    await ownedClient.execute({
+      sql: `INSERT INTO stories (id, title, origin_type, visibility, owner_user_id, creator, created_at, updated_at)
+            VALUES ('oshi-no-ko', 'My Custom Fan Story', 'original', 'draft', 'u_custom', '@custom_author', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`,
+      args: []
+    });
+
+    await applyRestoreOshiNoKoStoryMigration(ownedClient);
+    const row = (await ownedClient.execute("SELECT title, visibility, owner_user_id FROM stories WHERE id = 'oshi-no-ko'")).rows[0];
+    assert.equal(row.title, 'My Custom Fan Story');
+    assert.equal(row.visibility, 'draft');
+    assert.equal(row.owner_user_id, 'u_custom');
+    assert.equal((await ownedClient.execute("SELECT COUNT(*) AS count FROM story_cast WHERE story_id = 'oshi-no-ko'")).rows[0].count, 0);
+    assert.equal((await ownedClient.execute("SELECT COUNT(*) AS count FROM story_lorebooks WHERE story_id = 'oshi-no-ko'")).rows[0].count, 0);
+  } finally {
+    ownedClient.close();
+  }
+
+  const { client: conflictClient } = makeTempClient('oshi-no-ko-restore-child-collision.sqlite');
+  try {
+    await conflictClient.executeMultiple(LEGACY_PRE_STORY_SQL);
+    await applyStoryModeMigration(conflictClient);
+    await conflictClient.execute({
+      sql: `INSERT INTO stories (id, title, origin_type, visibility, created_at, updated_at)
+            VALUES ('other-story', 'Other Story', 'original', 'public', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`,
+      args: []
+    });
+    await conflictClient.execute({
+      sql: `INSERT INTO story_cast (id, story_id, name, created_at, updated_at)
+            VALUES ('oshi-no-ko-ruby', 'other-story', 'Conflicting Cast', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`,
+      args: []
+    });
+
+    await assert.rejects(() => applyRestoreOshiNoKoStoryMigration(conflictClient), /recovery aborted/i);
+    assert.equal((await conflictClient.execute("SELECT COUNT(*) AS count FROM schema_migrations WHERE name = '20261218-restore-oshi-no-ko-story'")).rows[0].count, 0);
+    assert.equal((await conflictClient.execute("SELECT COUNT(*) AS count FROM stories WHERE id = 'oshi-no-ko'")).rows[0].count, 0);
+  } finally {
+    conflictClient.close();
   }
 });
 

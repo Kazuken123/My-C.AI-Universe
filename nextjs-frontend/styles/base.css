@@ -470,6 +470,25 @@ body::after {
   border-radius: var(--radius-sm);
 }
 
+.btn-island.btn-sm {
+  height: 36px;
+  padding: 3px 4px 3px 14px;
+  gap: 8px;
+  font-size: 0.78rem;
+  border-radius: var(--radius-pill);
+}
+
+.btn-island.btn-sm:not(:has(.btn-island-icon)) {
+  padding: 0 16px;
+}
+
+.btn-island.btn-sm .btn-island-icon {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  font-size: 0.84rem;
+}
+
 .icon-btn {
   width: 36px;
   height: 36px;

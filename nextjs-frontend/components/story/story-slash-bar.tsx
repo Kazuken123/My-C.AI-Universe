@@ -107,7 +107,7 @@ export const StorySlashBar = React.memo(function StorySlashBar({
   };
 
   return (
-    <div className="atlas-chat-composer p-4 md:p-5 border-t border-border-hairline bg-canvas/85 backdrop-blur-md">
+    <div className="atlas-chat-composer shrink-0 px-4 pt-3 pb-4 md:px-5 md:pt-3.5 md:pb-5 border-t border-border-hairline bg-gradient-to-t from-canvas via-canvas/90 to-transparent backdrop-blur-md">
       <div className="chat-composer-inner" style={{ position: 'relative', maxWidth: '880px', margin: '0 auto' }}>
         {showPalette && (
           <div className="story-slash-palette">
@@ -169,10 +169,10 @@ export const StorySlashBar = React.memo(function StorySlashBar({
           </div>
         )}
 
-        <form onSubmit={handleSubmit} style={{ display: 'flex', alignItems: 'flex-end', gap: '8px' }}>
+        <form onSubmit={handleSubmit} className="atlas-composer-pill flex min-w-0 items-end gap-2 rounded-2xl border border-border-subtle px-2.5 py-2">
           <button
             type="button"
-            className="btn-secondary btn-sm"
+            className="btn-secondary btn-sm shrink-0"
             aria-label="Toggle slash commands"
             aria-expanded={showPalette}
             aria-controls={showPalette ? 'storySlashPalette' : undefined}
@@ -188,7 +188,7 @@ export const StorySlashBar = React.memo(function StorySlashBar({
 
           <button
             type="button"
-            className="btn-secondary btn-sm story-autoplay-btn"
+            className="btn-secondary btn-sm story-autoplay-btn shrink-0"
             disabled={isStreaming}
             title="Let the Story Director advance the ensemble scene automatically"
             onClick={onAutoPlay}
@@ -200,7 +200,7 @@ export const StorySlashBar = React.memo(function StorySlashBar({
           <textarea
             ref={textareaRef}
             aria-label={`Compose action in ${story.title}`}
-            className="form-textarea"
+            className="min-w-0 flex-1 resize-none border-0 bg-transparent px-2 py-1.5 text-sm text-text-primary placeholder:text-text-muted focus:outline-none disabled:opacity-50"
             rows={2}
             value={value}
             disabled={isStreaming}
@@ -240,13 +240,13 @@ export const StorySlashBar = React.memo(function StorySlashBar({
                 handleSubmit();
               }
             }}
-            style={{ flex: 1, minHeight: '44px', maxHeight: '140px', resize: 'none' }}
+            style={{ minHeight: '40px', maxHeight: '140px' }}
           />
 
           <button
             type="submit"
             disabled={isStreaming}
-            className="btn-island btn-sm atlas-composer-submit"
+            className="btn-island btn-sm atlas-composer-submit shrink-0"
             data-mode={value.trim() ? 'send' : 'continue'}
             title={value.trim() ? 'Send Action' : 'Continue Scene'}
           >
