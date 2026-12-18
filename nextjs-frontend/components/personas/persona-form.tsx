@@ -141,7 +141,7 @@ export function PersonaForm({
               invalid: Boolean(error && errorField === 'name'),
               errorId: PERSONA_ERROR_ID,
             })}
-            className="w-full rounded-lg border border-border-hairline bg-input px-3.5 py-2.5 text-sm text-text-primary placeholder:text-text-muted/60 focus:border-accent focus:bg-input-focus transition-colors"
+            className="w-full rounded-lg border border-border-hairline bg-input px-3.5 py-2.5 text-sm text-text-primary placeholder:text-text-muted focus:border-accent focus:bg-input-focus transition-colors"
           />
         </div>
 
@@ -172,7 +172,7 @@ export function PersonaForm({
               value={avatar}
               onChange={(e) => setAvatar(e.target.value)}
               placeholder="AK or ⚔️"
-              className="flex-1 rounded-lg border border-border-hairline bg-input px-3.5 py-2.5 text-sm text-text-primary placeholder:text-text-muted/60 focus:border-accent focus:bg-input-focus transition-colors uppercase font-mono"
+              className="flex-1 rounded-lg border border-border-hairline bg-input px-3.5 py-2.5 text-sm text-text-primary placeholder:text-text-muted focus:border-accent focus:bg-input-focus transition-colors uppercase font-mono"
             />
           </div>
 
@@ -221,7 +221,7 @@ export function PersonaForm({
               invalid: Boolean(error && errorField === 'description'),
               errorId: PERSONA_ERROR_ID,
             })}
-            className="w-full rounded-lg border border-border-hairline bg-input p-3 text-sm text-text-primary placeholder:text-text-muted/60 focus:border-accent focus:bg-input-focus transition-colors resize-y leading-relaxed"
+            className="w-full rounded-lg border border-border-hairline bg-input p-3 text-sm text-text-primary placeholder:text-text-muted focus:border-accent focus:bg-input-focus transition-colors resize-y leading-relaxed"
           />
         </div>
 

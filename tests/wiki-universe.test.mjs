@@ -461,9 +461,11 @@ test('Slice 5: HTTP /api/stories* CRUD, draft privacy/RBAC, likes, session creat
   let serverInstance = null;
 
   try {
-    const serverMod = await import('../server.js');
-    serverInstance = serverMod.serverInstance;
-    const httpServer = serverMod.httpServer;
+    // Exercise the backend-only 404 even after build:app. With a static export,
+    // /story is an alias for /stories, covered by static-export-serving.test.mjs.
+    const { createApp } = await import('../backend/app.js');
+    serverInstance = createApp({ staticWebDir: null });
+    const httpServer = serverInstance.start(0);
     if (!httpServer.listening) {
       const { once } = await import('node:events');
       await once(httpServer, 'listening');
