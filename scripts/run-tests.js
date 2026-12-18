@@ -1,4 +1,5 @@
 import { mkdtempSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { resolveSiteOrigin } from '../shared/site-origin.js';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -40,6 +41,8 @@ export function createTestEnvironment(directory, inherited = process.env) {
     AI_PROVIDER: 'gemini',
     MEMORY_SERVICE_URL: 'http://127.0.0.1:1',
     OLLAMA_URL: 'http://127.0.0.1:1',
+    // The static export uses the build environment, not the isolated HTTP server's origin.
+    TEST_STATIC_SITE_ORIGIN: resolveSiteOrigin(env.PUBLIC_BASE_URL, env.NEXT_PUBLIC_SITE_URL, env.RENDER_EXTERNAL_URL),
     PUBLIC_BASE_URL: 'http://127.0.0.1',
     PORT: '0'
   };

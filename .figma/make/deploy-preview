@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [ -n "${FIGMA_PUBLIC_URL:-}" ]; then
+  export NEXT_PUBLIC_SITE_URL="$FIGMA_PUBLIC_URL"
+fi
+
+npm --prefix nextjs-frontend run build:app
+test -f nextjs-frontend/out/index.html
+figma make deploy-preview --build-dir nextjs-frontend/out

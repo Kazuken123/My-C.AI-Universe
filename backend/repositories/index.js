@@ -8,6 +8,7 @@ import { PasswordResetRepository, passwordResetRepository } from './PasswordRese
 import { MediaAssetRepository, mediaAssetRepository } from './MediaAssetRepository.js';
 import { StoryRepository, storyRepository } from './StoryRepository.js';
 import { RuntimeSettingsRepository, runtimeSettingsRepository } from './RuntimeSettingsRepository.js';
+import { AdminOpsRepository, adminOpsRepository } from './AdminOpsRepository.js';
 
 export {
   characterRepository,
@@ -18,7 +19,8 @@ export {
   passwordResetRepository,
   mediaAssetRepository,
   storyRepository,
-  runtimeSettingsRepository
+  runtimeSettingsRepository,
+  adminOpsRepository
 };
 
 export {
@@ -31,5 +33,6 @@ export {
   PasswordResetRepository,
   MediaAssetRepository,
   StoryRepository,
-  RuntimeSettingsRepository
+  RuntimeSettingsRepository,
+  AdminOpsRepository
 };
