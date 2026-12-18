@@ -110,7 +110,7 @@ test.describe.serial('Core Universe E2E Journeys', () => {
     expect(response?.status()).toBe(404);
     await expect(page.getByRole('heading', { name: /page not found/i })).toBeVisible();
 
-    const backLink = page.getByRole('link', { name: /back to discover/i });
+    const backLink = page.getByRole('link', { name: /discover characters/i });
     await expect(backLink).toHaveAttribute('href', '/');
     await backLink.click();
     await expect(page).toHaveURL(/\/$/);

@@ -204,6 +204,10 @@ function ShellContent({ isStandaloneAuth, children }: { isStandaloneAuth: boolea
           <i className="ph-light ph-compass" aria-hidden="true" />
           <span>Discover</span>
         </Link>
+        <Link href="/stories" className={cn('mobile-nav-tab', pathname.startsWith('/stories') && 'active')} aria-current={pathname.startsWith('/stories') ? 'page' : undefined} data-page="stories">
+          <i className="ph-light ph-book-open-text" aria-hidden="true" />
+          <span>Stories</span>
+        </Link>
         <Link href="/create" className={cn('mobile-nav-tab', pathname.startsWith('/create') && 'active')} aria-current={pathname.startsWith('/create') ? 'page' : undefined} data-page="create">
           <i className="ph-light ph-sparkle" aria-hidden="true" />
           <span>Studio</span>

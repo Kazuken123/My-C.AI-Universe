@@ -97,7 +97,7 @@ describe('Error boundaries, error routes, and navigation shortcuts', () => {
     render(<NotFound />);
 
     expect(screen.getByRole('heading', { name: /page not found/i })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /back to discover/i })).toHaveAttribute('href', '/');
+    expect(screen.getByRole('link', { name: /discover characters/i })).toHaveAttribute('href', '/');
   });
 
   it('useNavigationShortcuts navigates on number keys and toggles sidebar on [', () => {

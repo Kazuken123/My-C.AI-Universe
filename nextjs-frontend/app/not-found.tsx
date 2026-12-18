@@ -1,7 +1,6 @@
 import React from 'react';
 import Link from 'next/link';
 import type { Metadata } from 'next';
-import { Compass, ArrowLeft } from 'lucide-react';
 
 export const metadata: Metadata = {
   title: 'Page Not Found · My C.AI Universe',
@@ -12,39 +11,35 @@ export const metadata: Metadata = {
 export default function NotFound() {
   return (
     <section
-      aria-labelledby="not-found-heading"
-      className="content-container atlas-workspace flex min-h-[65vh] items-center justify-center py-12"
+      aria-labelledby="not-found-title"
+      className="content-container atlas-workspace flex min-h-[calc(100dvh-120px)] items-center justify-center px-5 py-10"
     >
-      <div className="w-full max-w-lg rounded-2xl border border-border-hairline bg-core p-8 text-center shadow-2xl">
-        <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-xl border border-accent/30 bg-accent/10 text-accent">
-          <Compass className="h-6 w-6" aria-hidden="true" />
-        </div>
-        <p className="font-mono text-xs font-bold uppercase tracking-widest text-accent">
-          404 · Uncharted Coordinate
-        </p>
-        <h1
-          id="not-found-heading"
-          className="mt-2 font-display text-2xl md:text-3xl font-extrabold tracking-tight text-text-primary"
-        >
-          Page not found
-        </h1>
-        <p className="mt-3 text-sm leading-relaxed text-text-secondary">
-          The page, character, or story world coordinate you requested does not exist or is no longer public in this universe. Return to Discover to browse characters and story worlds.
-        </p>
-        <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
-          <Link
-            href="/"
-            className="btn-island inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold"
-          >
-            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
-            <span>Back to Discover</span>
-          </Link>
-          <Link
-            href="/stories"
-            className="inline-flex items-center justify-center gap-2 rounded-full border border-border-subtle bg-white/5 px-5 py-2.5 text-sm font-semibold text-text-primary transition hover:bg-white/10"
-          >
-            Explore Story Worlds
-          </Link>
+      <div className="double-bezel-shell w-full max-w-[560px]">
+        <div className="double-bezel-core flex flex-col items-center gap-5 px-8 py-10 text-center">
+          <span className="rounded-pill border border-accent-border bg-accent-soft px-3.5 py-1.5 font-mono text-xs uppercase tracking-[0.16em] text-accent">
+            404 · Signal Lost
+          </span>
+
+          <h1 id="not-found-title" className="m-0">
+            Page Not Found
+          </h1>
+
+          <p className="m-0 max-w-[42ch] text-sm leading-relaxed text-text-secondary">
+            The character, story world, or route you requested doesn&apos;t exist or is no longer public in My C.AI Universe.
+          </p>
+
+          <div className="mt-2 flex flex-wrap items-center justify-center gap-3.5">
+            <Link href="/" className="btn-island">
+              <span>Discover Characters</span>
+              <span className="btn-island-icon" aria-hidden="true">
+                →
+              </span>
+            </Link>
+
+            <Link href="/stories" className="btn-secondary">
+              Explore Story Worlds
+            </Link>
+          </div>
         </div>
       </div>
     </section>
