@@ -206,12 +206,12 @@ export function VoicePickerModal({
       onClose={onClose}
       variant="modal"
       labelledBy={titleId}
-      className="relative w-full max-w-3xl max-h-[85vh] bg-[#0f1117] border border-white/10 rounded-2xl shadow-2xl overflow-hidden double-bezel"
+      className="relative w-full max-w-3xl max-h-[85vh] bg-core border border-border-subtle rounded-2xl shadow-2xl overflow-hidden double-bezel"
     >
       {/* Header */}
-      <div className="flex items-center justify-between px-6 py-4 border-b border-white/10 bg-white/[0.02]">
+      <div className="flex items-center justify-between px-6 py-4 border-b border-border-hairline bg-white/[0.02]">
         <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-purple-500/10 border border-purple-500/20 flex items-center justify-center text-purple-400">
+          <div className="w-9 h-9 rounded-xl bg-accent/10 border border-accent/25 flex items-center justify-center text-accent">
             <Mic className="w-5 h-5" />
           </div>
           <div>
@@ -235,26 +235,28 @@ export function VoicePickerModal({
       </div>
 
         {/* Tab switch */}
-        <div className="flex border-b border-white/10 px-6 bg-white/[0.01]">
+        <div className="flex border-b border-border-hairline px-6 bg-white/[0.01]">
           <button
+            type="button"
             onClick={() => setActiveTab('search')}
             className={cn(
               'px-4 py-3 text-sm font-medium border-b-2 transition-colors flex items-center gap-2',
               activeTab === 'search'
-                ? 'border-purple-500 text-purple-400'
-                : 'border-transparent text-white/50 hover:text-white'
+                ? 'border-accent text-accent'
+                : 'border-transparent text-text-muted hover:text-text-primary'
             )}
           >
             <Search className="w-4 h-4" />
             Search Community Voices
           </button>
           <button
+            type="button"
             onClick={() => setActiveTab('upload')}
             className={cn(
               'px-4 py-3 text-sm font-medium border-b-2 transition-colors flex items-center gap-2',
               activeTab === 'upload'
-                ? 'border-purple-500 text-purple-400'
-                : 'border-transparent text-white/50 hover:text-white'
+                ? 'border-accent text-accent'
+                : 'border-transparent text-text-muted hover:text-text-primary'
             )}
           >
             <Upload className="w-4 h-4" />
@@ -275,7 +277,7 @@ export function VoicePickerModal({
                   placeholder="Search by character or seiyuu (e.g. Kana Arima, Furina, Megumin)..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className="w-full pl-10 pr-4 py-2.5 bg-white/5 border border-white/10 rounded-xl text-sm text-white placeholder:text-white/30 focus:border-purple-500/50 transition-all"
+                  className="w-full pl-10 pr-4 py-2.5 bg-input border border-border-hairline rounded-xl text-sm text-text-primary placeholder:text-text-muted focus:border-accent transition-all"
                 />
                 {searchQuery && (
                   <button
@@ -294,17 +296,18 @@ export function VoicePickerModal({
                 onChange={(e) => setLanguage(e.target.value)}
                 aria-label="Filter voices by language"
                 title="Filter voices by language"
-                className="px-3 py-2.5 bg-white/5 border border-white/10 rounded-xl text-xs text-white focus:border-purple-500/50 cursor-pointer"
+                className="px-3 py-2.5 bg-input border border-border-hairline rounded-xl text-xs text-text-primary focus:border-accent cursor-pointer"
               >
-                <option value="ja" className="bg-[#0f1117]">🇯🇵 Japanese</option>
-                <option value="all" className="bg-[#0f1117]">🌐 All Languages</option>
-                <option value="en" className="bg-[#0f1117]">🇺🇸 English</option>
-                <option value="zh" className="bg-[#0f1117]">🇨🇳 Chinese</option>
-                <option value="ko" className="bg-[#0f1117]">🇰🇷 Korean</option>
+                <option value="ja" className="bg-core">🇯🇵 Japanese</option>
+                <option value="all" className="bg-core">🌐 All Languages</option>
+                <option value="en" className="bg-core">🇺🇸 English</option>
+                <option value="zh" className="bg-core">🇨🇳 Chinese</option>
+                <option value="ko" className="bg-core">🇰🇷 Korean</option>
               </select>
 
               {selectedVoiceId && (
                 <button
+                  type="button"
                   onClick={() => {
                     onSelectVoice('', '');
                     onClose();
@@ -319,20 +322,21 @@ export function VoicePickerModal({
 
             {/* Author Default Informational Pill */}
             {authorDefaultVoiceName && (
-              <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-purple-500/10 border border-purple-500/20 text-xs text-purple-300">
-                <span className="font-semibold text-purple-200">Author&apos;s Default Voice:</span>
-                <span>{authorDefaultVoiceName}</span>
-                <span className="text-purple-400/60 ml-auto text-[10px]">Active unless customized for this chat</span>
+              <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-accent/10 border border-accent/25 text-xs text-text-secondary">
+                <span className="font-semibold text-accent">Author&apos;s Default Voice:</span>
+                <span className="text-text-primary">{authorDefaultVoiceName}</span>
+                <span className="text-text-muted ml-auto text-[10px]">Active unless customized for this chat</span>
               </div>
             )}
 
             {/* Quick search chips */}
             <div className="flex flex-wrap items-center gap-1.5 text-xs">
-              <span className="text-white/40 mr-1 flex items-center gap-1">
-                <Sparkles className="w-3 h-3 text-purple-400" /> Popular:
+              <span className="text-text-muted mr-1 flex items-center gap-1">
+                <Sparkles className="w-3 h-3 text-accent" /> Popular:
               </span>
               {POPULAR_SEARCHES.map((tag) => (
                 <button
+                  type="button"
                   key={tag}
                   onClick={() => setSearchQuery(tag)}
                   className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 text-white/70 hover:text-white border border-white/5 transition-colors"
@@ -358,8 +362,8 @@ export function VoicePickerModal({
             {/* Voice Cards Grid */}
             <div className="flex-1 overflow-y-auto space-y-2 pr-1 custom-scrollbar">
               {isLoading ? (
-                <div className="flex flex-col items-center justify-center py-16 text-white/40 space-y-2">
-                  <Loader2 className="w-6 h-6 animate-spin text-purple-400" />
+                <div className="flex flex-col items-center justify-center py-16 text-text-muted space-y-2">
+                  <Loader2 className="w-6 h-6 animate-spin text-accent" />
                   <p className="text-xs">Searching Fish Audio voice library...</p>
                 </div>
               ) : voices.length === 0 ? (
@@ -379,19 +383,20 @@ export function VoicePickerModal({
                       className={cn(
                         'flex items-center justify-between p-3.5 rounded-xl border transition-all',
                         isSelected
-                          ? 'bg-purple-500/10 border-purple-500/40 shadow-sm shadow-purple-500/5'
-                          : 'bg-white/[0.02] border-white/5 hover:border-white/10 hover:bg-white/[0.04]'
+                          ? 'bg-accent/10 border-accent/40'
+                          : 'bg-white/[0.02] border-border-hairline hover:border-border-subtle hover:bg-white/[0.04]'
                       )}
                     >
                       <div className="flex items-center gap-3.5 min-w-0 pr-4">
                         {/* Play preview button */}
                         {voice.sampleAudio ? (
                           <button
+                            type="button"
                             onClick={() => togglePlayPreview(voice)}
                             className={cn(
                               'w-9 h-9 rounded-lg flex items-center justify-center transition-all shrink-0',
                               isPlaying
-                                ? 'bg-purple-500 text-white shadow-lg shadow-purple-500/25 animate-pulse'
+                                ? 'bg-accent text-text-on-accent hover:bg-accent-hover'
                                 : 'bg-white/10 hover:bg-white/20 text-white/80 hover:text-white'
                             )}
                             title={isPlaying ? 'Stop Preview' : 'Play Preview'}
@@ -417,7 +422,7 @@ export function VoicePickerModal({
                           {voice.tags.length > 0 && (
                             <div className="flex items-center gap-1 mt-1 overflow-hidden">
                               {voice.tags.slice(0, 3).map((tag, idx) => (
-                                <span key={idx} className="text-[9px] px-1.5 py-0.2 rounded bg-purple-500/10 text-purple-300">
+                                <span key={idx} className="text-[9px] px-1.5 py-0.5 rounded bg-accent/10 text-accent">
                                   #{tag}
                                 </span>
                               ))}
@@ -428,6 +433,7 @@ export function VoicePickerModal({
 
                       {/* Select Voice Action */}
                       <button
+                        type="button"
                         onClick={() => {
                           onSelectVoice(voice.id, voice.title);
                           onClose();
@@ -435,7 +441,7 @@ export function VoicePickerModal({
                         className={cn(
                           'px-3.5 py-1.5 text-xs font-medium rounded-lg transition-all shrink-0 flex items-center gap-1.5',
                           isSelected
-                            ? 'bg-purple-500 text-white shadow-sm shadow-purple-500/20'
+                            ? 'bg-accent text-text-on-accent hover:bg-accent-hover font-semibold'
                             : 'bg-white/10 hover:bg-white/20 text-white/90 hover:text-white'
                         )}
                       >
@@ -475,27 +481,27 @@ export function VoicePickerModal({
                 placeholder="e.g. Kana Arima (Han Megumi)"
                 value={customTitle}
                 onChange={(e) => setCustomTitle(e.target.value)}
-                className="w-full px-3.5 py-2.5 bg-white/5 border border-white/10 rounded-xl text-sm text-white placeholder:text-white/30 focus:border-purple-500/50"
+                className="w-full px-3.5 py-2.5 bg-input border border-border-hairline rounded-xl text-sm text-text-primary placeholder:text-text-muted focus:border-accent"
               />
             </div>
 
             <div>
-              <label htmlFor="voice-upload-desc" className="block text-xs font-medium text-white/70 mb-1.5">Short Description</label>
+              <label htmlFor="voice-upload-desc" className="block text-xs font-medium text-text-secondary mb-1.5">Short Description</label>
               <input
                 id="voice-upload-desc"
                 type="text"
                 placeholder="e.g. Tsundere anime seiyuu voice sample (10s clean)"
                 value={customDesc}
                 onChange={(e) => setCustomDesc(e.target.value)}
-                className="w-full px-3.5 py-2.5 bg-white/5 border border-white/10 rounded-xl text-sm text-white placeholder:text-white/30 focus:border-purple-500/50"
+                className="w-full px-3.5 py-2.5 bg-input border border-border-hairline rounded-xl text-sm text-text-primary placeholder:text-text-muted focus:border-accent"
               />
             </div>
 
             <div>
-              <label htmlFor="voice-file-upload" className="block text-xs font-medium text-white/70 mb-1.5">
+              <label htmlFor="voice-file-upload" className="block text-xs font-medium text-text-secondary mb-1.5">
                 Reference Audio Sample * (WAV / MP3, 10–30s clean speech, &le; 4MB)
               </label>
-              <div className="relative border-2 border-dashed border-white/10 hover:border-purple-500/40 focus-within:border-purple-400 focus-within:ring-2 focus-within:ring-purple-500/70 focus-within:ring-offset-2 focus-within:ring-offset-[#0f1117] rounded-xl p-6 text-center transition-colors cursor-pointer bg-white/[0.01]">
+              <div className="relative border-2 border-dashed border-border-subtle hover:border-accent/50 focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/60 focus-within:ring-offset-2 focus-within:ring-offset-core rounded-xl p-6 text-center transition-colors cursor-pointer bg-white/[0.01]">
                 <input
                   type="file"
                   accept="audio/wav,audio/mp3,audio/mpeg,audio/ogg,audio/webm"
@@ -504,7 +510,7 @@ export function VoicePickerModal({
                   id="voice-file-upload"
                 />
                 <label htmlFor="voice-file-upload" className="cursor-pointer block space-y-2">
-                  <Upload className="w-8 h-8 mx-auto text-purple-400 opacity-80" />
+                  <Upload className="w-8 h-8 mx-auto text-accent opacity-80" />
                   {customAudioFile ? (
                     <div>
                       <p className="text-sm font-medium text-white">{customAudioFile.name}</p>
@@ -531,7 +537,7 @@ export function VoicePickerModal({
               <button
                 type="submit"
                 disabled={isUploading || !customAudioFile || !customTitle.trim()}
-                className="px-5 py-2.5 text-xs font-medium bg-purple-600 hover:bg-purple-500 disabled:opacity-50 text-white rounded-xl shadow-lg shadow-purple-600/20 transition-all flex items-center gap-2"
+                className="px-5 py-2.5 text-xs font-semibold bg-accent text-text-on-accent hover:bg-accent-hover disabled:opacity-50 rounded-xl transition-colors flex items-center gap-2"
               >
                 {isUploading ? (
                   <>
