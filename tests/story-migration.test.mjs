@@ -301,8 +301,8 @@ test('Oshi no Ko recovery migration leaves user-owned story untouched and rolls 
       args: []
     });
     await conflictClient.execute({
-      sql: `INSERT INTO story_cast (id, story_id, name, created_at, updated_at)
-            VALUES ('oshi-no-ko-ruby', 'other-story', 'Conflicting Cast', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`,
+      sql: `INSERT INTO story_cast (id, story_id, name)
+            VALUES ('oshi-no-ko-ruby', 'other-story', 'Conflicting Cast')`,
       args: []
     });
 
