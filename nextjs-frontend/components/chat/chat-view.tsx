@@ -834,7 +834,7 @@ export function ChatView({
       {actionError && !isHistoryOpen && (
         <div className="atlas-chat-action-error" role="alert">
           <span>{actionError}</span>
-          <button className="btn-secondary btn-sm" onClick={() => setActionError('')}>Dismiss</button>
+          <button type="button" className="btn-secondary btn-sm" onClick={() => setActionError('')}>Dismiss</button>
         </div>
       )}
 

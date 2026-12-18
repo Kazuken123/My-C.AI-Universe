@@ -10,84 +10,25 @@ export const metadata: Metadata = {
 
 export default function NotFound() {
   return (
-    <main
-      className="content-container"
-      style={{
-        minHeight: 'calc(100dvh - 120px)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        padding: '2.5rem 1.25rem',
-      }}
+    <section
+      aria-labelledby="not-found-title"
+      className="content-container atlas-workspace flex min-h-[calc(100dvh-120px)] items-center justify-center px-5 py-10"
     >
-      <div
-        className="double-bezel-shell"
-        style={{
-          width: '100%',
-          maxWidth: '560px',
-        }}
-      >
-        <div
-          className="double-bezel-core"
-          style={{
-            padding: '2.5rem 2rem',
-            textAlign: 'center',
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            gap: '1.25rem',
-          }}
-        >
-          <span
-            style={{
-              fontFamily: 'var(--font-mono)',
-              fontSize: '0.8rem',
-              letterSpacing: '0.16em',
-              textTransform: 'uppercase',
-              color: 'var(--accent)',
-              background: 'var(--accent-soft)',
-              border: '1px solid var(--accent-border)',
-              borderRadius: 'var(--radius-pill)',
-              padding: '0.35rem 0.9rem',
-            }}
-          >
+      <div className="double-bezel-shell w-full max-w-[560px]">
+        <div className="double-bezel-core flex flex-col items-center gap-5 px-8 py-10 text-center">
+          <span className="rounded-pill border border-accent-border bg-accent-soft px-3.5 py-1.5 font-mono text-xs uppercase tracking-[0.16em] text-accent">
             404 · Signal Lost
           </span>
 
-          <h1
-            style={{
-              fontFamily: 'var(--font-display)',
-              fontSize: 'clamp(1.75rem, 4vw, 2.35rem)',
-              fontWeight: 700,
-              lineHeight: 1.15,
-              margin: 0,
-              color: 'var(--text-primary)',
-            }}
-          >
+          <h1 id="not-found-title" className="m-0">
             Page Not Found
           </h1>
 
-          <p
-            style={{
-              margin: 0,
-              maxWidth: '42ch',
-              fontSize: '0.98rem',
-              lineHeight: 1.6,
-              color: 'var(--text-secondary)',
-            }}
-          >
+          <p className="m-0 max-w-[42ch] text-sm leading-relaxed text-text-secondary">
             The character, story world, or route you requested doesn&apos;t exist or is no longer public in My C.AI Universe.
           </p>
 
-          <div
-            style={{
-              display: 'flex',
-              flexWrap: 'wrap',
-              justifyContent: 'center',
-              gap: '0.85rem',
-              marginTop: '0.5rem',
-            }}
-          >
+          <div className="mt-2 flex flex-wrap items-center justify-center gap-3.5">
             <Link href="/" className="btn-island">
               <span>Discover Characters</span>
               <span className="btn-island-icon" aria-hidden="true">
@@ -95,28 +36,12 @@ export default function NotFound() {
               </span>
             </Link>
 
-            <Link
-              href="/stories"
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '0.5rem',
-                padding: '0.7rem 1.25rem',
-                borderRadius: 'var(--radius-pill)',
-                background: 'rgba(255, 255, 255, 0.05)',
-                border: '1px solid var(--border-subtle)',
-                color: 'var(--text-primary)',
-                fontWeight: 600,
-                fontSize: '0.88rem',
-                textDecoration: 'none',
-              }}
-            >
+            <Link href="/stories" className="btn-secondary">
               Explore Story Worlds
             </Link>
           </div>
         </div>
       </div>
-    </main>
+    </section>
   );
 }
