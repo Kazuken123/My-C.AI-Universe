@@ -286,8 +286,15 @@ function resolveStartingArcOrHook(story = {}, storyConfig = {}) {
   return { kind: 'none', item: null };
 }
 
+const FORBIDDEN_LEDGER_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
+
+function isSafeLedgerKey(key) {
+  return typeof key === 'string' && key.length > 0 && !FORBIDDEN_LEDGER_KEYS.has(key);
+}
+
 function normalizeFactionKey(name) {
-  return String(name || '').trim().toLowerCase().replace(/\s+/g, ' ').slice(0, 80);
+  const normalized = String(name || '').trim().toLowerCase().replace(/\s+/g, ' ').slice(0, 80);
+  return isSafeLedgerKey(normalized) ? normalized : '';
 }
 
 function mergeKnownFacts(existing = [], additions = []) {
@@ -305,8 +312,10 @@ function mergeKnownFacts(existing = [], additions = []) {
 }
 
 function pruneFactions(factions = {}) {
-  const entries = Object.entries(factions);
-  if (entries.length <= MAX_ACTIVE_FACTIONS) return factions;
+  const entries = Object.entries(factions).filter(([key]) => isSafeLedgerKey(key));
+  if (entries.length <= MAX_ACTIVE_FACTIONS) {
+    return Object.fromEntries(entries);
+  }
   entries.sort((a, b) => Number(b[1]?.lastUpdatedTurn ?? 0) - Number(a[1]?.lastUpdatedTurn ?? 0));
   return Object.fromEntries(entries.slice(0, MAX_ACTIVE_FACTIONS));
 }
@@ -327,6 +336,7 @@ export function initWorldLedger(
   const npcs = {};
   for (const member of npcRoster) {
     const cid = String(member.id);
+    if (!isSafeLedgerKey(cid)) continue;
     const isPresent = presentSet.has(cid);
     const agendaSource = member.motivation || member.canonArcIntro || member.personality || 'Pursuing personal goals';
     npcs[cid] = {
@@ -345,7 +355,7 @@ export function initWorldLedger(
 
   for (const entry of factionLore.slice(0, MAX_ACTIVE_FACTIONS)) {
     const key = normalizeFactionKey(entry.title);
-    if (!key || factions[key]) continue;
+    if (!isSafeLedgerKey(key) || Object.hasOwn(factions, key)) continue;
     factions[key] = {
       name: String(entry.title).trim().slice(0, 80),
       location: 'Off-screen',
@@ -366,20 +376,29 @@ function ensureWorldLedger(storyState, story = {}, storyConfig = {}) {
     turnIndex: storyState?.turnIndex ?? 0
   });
 
-  if (!storyState.worldLedger || typeof storyState.worldLedger !== 'object') {
+  if (!isPlainObject(storyState.worldLedger)) {
     storyState.worldLedger = initial;
     return storyState.worldLedger;
   }
 
-  if (!storyState.worldLedger.npcs || typeof storyState.worldLedger.npcs !== 'object') {
+  if (!isPlainObject(storyState.worldLedger.npcs)) {
     storyState.worldLedger.npcs = {};
+  } else {
+    storyState.worldLedger.npcs = Object.fromEntries(
+      Object.entries(storyState.worldLedger.npcs).filter(([key]) => isSafeLedgerKey(key))
+    );
   }
-  if (!storyState.worldLedger.factions || typeof storyState.worldLedger.factions !== 'object') {
+  if (!isPlainObject(storyState.worldLedger.factions)) {
     storyState.worldLedger.factions = {};
+  } else {
+    storyState.worldLedger.factions = Object.fromEntries(
+      Object.entries(storyState.worldLedger.factions).filter(([key]) => isSafeLedgerKey(key))
+    );
   }
 
   for (const [cid, entry] of Object.entries(initial.npcs)) {
-    if (!storyState.worldLedger.npcs[cid]) {
+    if (!isSafeLedgerKey(cid)) continue;
+    if (!Object.hasOwn(storyState.worldLedger.npcs, cid) || !isPlainObject(storyState.worldLedger.npcs[cid])) {
       storyState.worldLedger.npcs[cid] = entry;
     } else {
       const existing = storyState.worldLedger.npcs[cid];
@@ -395,7 +414,8 @@ function ensureWorldLedger(storyState, story = {}, storyConfig = {}) {
   }
 
   for (const [fkey, entry] of Object.entries(initial.factions)) {
-    if (!storyState.worldLedger.factions[fkey] && Object.keys(storyState.worldLedger.factions).length < MAX_ACTIVE_FACTIONS) {
+    if (!isSafeLedgerKey(fkey)) continue;
+    if (!Object.hasOwn(storyState.worldLedger.factions, fkey) && Object.keys(storyState.worldLedger.factions).length < MAX_ACTIVE_FACTIONS) {
       storyState.worldLedger.factions[fkey] = entry;
     }
   }
@@ -412,9 +432,9 @@ export function applyWorldLedgerUpdates(
   rawUpdates,
   { npcRoster = [], story = {}, storyConfig = {}, turnIndex = 0 } = {}
 ) {
-  if (!worldLedger || typeof worldLedger !== 'object' || !rawUpdates) return [];
-  if (!worldLedger.npcs || typeof worldLedger.npcs !== 'object') worldLedger.npcs = {};
-  if (!worldLedger.factions || typeof worldLedger.factions !== 'object') worldLedger.factions = {};
+  if (!isPlainObject(worldLedger) || !rawUpdates) return [];
+  if (!isPlainObject(worldLedger.npcs)) worldLedger.npcs = {};
+  if (!isPlainObject(worldLedger.factions)) worldLedger.factions = {};
 
   const playerCastId = resolvePlayerCastId(storyConfig);
   const playerMember = playerCastId
@@ -461,14 +481,17 @@ export function applyWorldLedgerUpdates(
 
     if (isNpc && matchedNpc) {
       const cid = String(matchedNpc.id);
-      const existing = worldLedger.npcs[cid] || {
-        name: matchedNpc.name,
-        location: 'Off-screen',
-        status: 'Active off-screen',
-        agenda: String(matchedNpc.motivation || matchedNpc.canonArcIntro || 'Pursuing personal goals').slice(0, 180),
-        knownFacts: [],
-        lastUpdatedTurn: safeTurn
-      };
+      if (!isSafeLedgerKey(cid)) continue;
+      const existing = (Object.hasOwn(worldLedger.npcs, cid) && isPlainObject(worldLedger.npcs[cid]))
+        ? worldLedger.npcs[cid]
+        : {
+            name: matchedNpc.name,
+            location: 'Off-screen',
+            status: 'Active off-screen',
+            agenda: String(matchedNpc.motivation || matchedNpc.canonArcIntro || 'Pursuing personal goals').slice(0, 180),
+            knownFacts: [],
+            lastUpdatedTurn: safeTurn
+          };
 
       if (typeof raw.location === 'string' && raw.location.trim()) {
         existing.location = raw.location.trim().slice(0, 120);
@@ -495,15 +518,17 @@ export function applyWorldLedgerUpdates(
       });
     } else if (explicitType !== 'npc') {
       const fkey = normalizeFactionKey(targetRaw);
-      if (!fkey) continue;
-      const existing = worldLedger.factions[fkey] || {
-        name: targetRaw.slice(0, 80),
-        location: 'Off-screen',
-        status: 'Active',
-        agenda: 'Pursuing faction interests',
-        knownFacts: [],
-        lastUpdatedTurn: safeTurn
-      };
+      if (!isSafeLedgerKey(fkey)) continue;
+      const existing = (Object.hasOwn(worldLedger.factions, fkey) && isPlainObject(worldLedger.factions[fkey]))
+        ? worldLedger.factions[fkey]
+        : {
+            name: targetRaw.slice(0, 80),
+            location: 'Off-screen',
+            status: 'Active',
+            agenda: 'Pursuing faction interests',
+            knownFacts: [],
+            lastUpdatedTurn: safeTurn
+          };
 
       if (typeof raw.location === 'string' && raw.location.trim()) {
         existing.location = raw.location.trim().slice(0, 120);
@@ -563,7 +588,9 @@ export function initStoryState(story = {}, storyConfig = {}) {
 
   const npcRelations = {};
   for (const member of npcRoster) {
-    npcRelations[String(member.id)] = {
+    const cid = String(member.id);
+    if (!isSafeLedgerKey(cid)) continue;
+    npcRelations[cid] = {
       name: member.name,
       trust: 0,
       affinity: 0,
@@ -773,6 +800,7 @@ export class StoryDirectorService {
     // Decay loreCooldowns & npcCooldowns by 1, removing <= 0
     const nextLoreCooldowns = {};
     for (const [key, val] of Object.entries(nextState.loreCooldowns || {})) {
+      if (!isSafeLedgerKey(key)) continue;
       const decayed = Number(val) - 1;
       if (decayed > 0) nextLoreCooldowns[key] = decayed;
     }
@@ -780,6 +808,7 @@ export class StoryDirectorService {
 
     const nextNpcCooldowns = {};
     for (const [key, val] of Object.entries(nextState.npcCooldowns || {})) {
+      if (!isSafeLedgerKey(key)) continue;
       const decayed = Number(val) - 1;
       if (decayed > 0) nextNpcCooldowns[key] = decayed;
     }
@@ -819,8 +848,8 @@ export class StoryDirectorService {
     const offscreenCandidates = [];
     for (const member of absentNpcs) {
       const cid = String(member.id);
-      const ledgerEntry = worldLedger.npcs[cid];
-      const rel = npcRelations[cid] || {};
+      const ledgerEntry = Object.hasOwn(worldLedger.npcs, cid) ? worldLedger.npcs[cid] : null;
+      const rel = Object.hasOwn(npcRelations, cid) ? npcRelations[cid] : {};
       const isImportant = member.roleTier === 'lead' || member.roleTier === 'antagonist' ||
         Number(rel.trust ?? 0) >= 10 || Number(rel.affinity ?? 0) >= 10;
       const isKeyAlly = member.roleTier !== 'antagonist' && (
@@ -1170,7 +1199,8 @@ export class StoryDirectorService {
       const targetNpc = slashCommand.args ? findSummonTarget(slashCommand.args, npcRoster, nextState) : findSummonTarget('', npcRoster, nextState);
       const ledgerFactions = Object.values(nextState?.worldLedger?.factions || {});
       const queryLower = String(slashCommand.args || '').trim().toLowerCase();
-      const targetFaction = !targetNpc && queryLower
+      const safeFactionKey = normalizeFactionKey(slashCommand.args);
+      const targetFaction = !targetNpc && queryLower && safeFactionKey
         ? ledgerFactions.find(f => f.name.toLowerCase().includes(queryLower) || queryLower.includes(f.name.toLowerCase())) || { name: slashCommand.args.slice(0, 80) }
         : null;
 
@@ -1356,11 +1386,13 @@ export class StoryDirectorService {
       if (member) {
         if (!nextState.presentCastIds.includes(cid)) nextState.presentCastIds.push(cid);
         if (!nextState.presentCastNames.includes(member.name)) nextState.presentCastNames.push(member.name);
-        nextState.npcCooldowns[cid] = 3;
-        if (worldLedger.npcs[cid]) {
-          worldLedger.npcs[cid].location = nextState.location || worldLedger.npcs[cid].location;
-          worldLedger.npcs[cid].status = 'In current scene';
-          worldLedger.npcs[cid].lastUpdatedTurn = nextState.turnIndex;
+        if (isSafeLedgerKey(cid)) {
+          nextState.npcCooldowns[cid] = 3;
+          if (Object.hasOwn(worldLedger.npcs, cid) && isPlainObject(worldLedger.npcs[cid])) {
+            worldLedger.npcs[cid].location = nextState.location || worldLedger.npcs[cid].location;
+            worldLedger.npcs[cid].status = 'In current scene';
+            worldLedger.npcs[cid].lastUpdatedTurn = nextState.turnIndex;
+          }
         }
       }
     }
@@ -2135,13 +2167,16 @@ export class StoryDirectorService {
           const member = rosterById.get(String(key)) || rosterByName.get(String(key).toLowerCase().trim());
           if (!member) continue;
           const cid = String(member.id);
-          const existing = nextState.npcRelations[cid] || {
-            name: member.name,
-            trust: 0,
-            affinity: 0,
-            disposition: 'Neutral',
-            note: ''
-          };
+          if (!isSafeLedgerKey(cid)) continue;
+          const existing = (Object.hasOwn(nextState.npcRelations, cid) && isPlainObject(nextState.npcRelations[cid]))
+            ? nextState.npcRelations[cid]
+            : {
+                name: member.name,
+                trust: 0,
+                affinity: 0,
+                disposition: 'Neutral',
+                note: ''
+              };
           prevNotesById.set(cid, existing.note || '');
           const trustDelta = isFiniteNumericInput(delta.trust) ? clampInt(delta.trust, -10, 10, 0) : 0;
           const affDelta = isFiniteNumericInput(delta.affinity) ? clampInt(delta.affinity, -10, 10, 0) : 0;
@@ -2198,14 +2233,14 @@ export class StoryDirectorService {
     // Keep present cast ledger locations/statuses in sync with current scene
     const nextPresentSet = new Set((nextState.presentCastIds || []).map(String));
     for (const cid of nextPresentSet) {
-      if (worldLedger.npcs[cid]) {
+      if (isSafeLedgerKey(cid) && Object.hasOwn(worldLedger.npcs, cid) && isPlainObject(worldLedger.npcs[cid])) {
         worldLedger.npcs[cid].location = nextState.location || worldLedger.npcs[cid].location;
         worldLedger.npcs[cid].status = 'In current scene';
         worldLedger.npcs[cid].lastUpdatedTurn = nextState.turnIndex;
       }
     }
     for (const cid of prevPresentSet) {
-      if (!nextPresentSet.has(cid) && worldLedger.npcs[cid] && worldLedger.npcs[cid].status === 'In current scene') {
+      if (!nextPresentSet.has(cid) && isSafeLedgerKey(cid) && Object.hasOwn(worldLedger.npcs, cid) && isPlainObject(worldLedger.npcs[cid]) && worldLedger.npcs[cid].status === 'In current scene') {
         worldLedger.npcs[cid].status = 'Left current scene';
         worldLedger.npcs[cid].lastUpdatedTurn = nextState.turnIndex;
       }
@@ -2236,7 +2271,7 @@ export class StoryDirectorService {
       }
       for (const loreId of triggeredLoreIds) {
         const id = String(loreId || '');
-        if (!id) continue;
+        if (!isSafeLedgerKey(id)) continue;
         const entry = loreById.get(id);
         const cd = entry && entry.cooldownTurns !== undefined ? Number(entry.cooldownTurns) : 2;
         if (cd > 0) {

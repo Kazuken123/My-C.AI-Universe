@@ -172,6 +172,77 @@ describe('World Ledger initialization, bounds, and rewind snapshots', () => {
     assert.equal(ledger.factions['iron watch'], undefined, 'Oldest stale faction must be evicted');
   });
 
+  it('rejects prototype-polluting faction keys in initWorldLedger, /meanwhile, and [[STORY_STATE]] offscreenDeltas', async () => {
+    const storyWithDangerousLore = {
+      ...SAMPLE_STORY,
+      lorebooks: [
+        ...SAMPLE_STORY.lorebooks,
+        { id: 'lore_proto', title: '__proto__', category: 'faction', keywords: ['proto'], content: 'Should be ignored' },
+        { id: 'lore_ctor', title: 'constructor', category: 'faction', keywords: ['ctor'], content: 'Should be ignored' }
+      ]
+    };
+
+    const ledger = initWorldLedger(storyWithDangerousLore, {}, { presentCastIds: ['npc_lyra'], location: 'Courtyard', turnIndex: 0 });
+    assert.equal(Object.hasOwn(ledger.factions, '__proto__'), false);
+    assert.equal(Object.hasOwn(ledger.factions, 'constructor'), false);
+
+    try {
+      const applied = applyWorldLedgerUpdates(ledger, [
+        { entityType: 'faction', target: '__proto__', location: 'Polluted', status: 'Polluted', agenda: 'Polluted' },
+        { entityType: 'faction', target: 'constructor', location: 'Polluted', status: 'Polluted', agenda: 'Polluted' },
+        { entityType: 'faction', target: 'prototype', location: 'Polluted', status: 'Polluted', agenda: 'Polluted' }
+      ], { npcRoster: SAMPLE_STORY.cast, story: SAMPLE_STORY, turnIndex: 1 });
+
+      assert.deepEqual(applied, []);
+      assert.equal(({}).status, undefined, 'Object.prototype.status must never be polluted');
+      assert.equal(({}).location, undefined, 'Object.prototype.location must never be polluted');
+      assert.equal(({}).agenda, undefined, 'Object.prototype.agenda must never be polluted');
+      assert.equal(({}).knownFacts, undefined, 'Object.prototype.knownFacts must never be polluted');
+      assert.equal(({}).lastUpdatedTurn, undefined, 'Object.prototype.lastUpdatedTurn must never be polluted');
+      assert.equal(Object.status, undefined, 'Object.status must never be polluted');
+
+      const director = new StoryDirectorService({
+        ai: { async generateStructured() { return null; } }
+      });
+      const storyConfig = { openingHookIndex: 0, playerRoleType: 'canon', canonCastId: 'npc_pc' };
+      const state = initStoryState(SAMPLE_STORY, storyConfig);
+      const protoCmd = parseStoryCommand('/meanwhile __proto__');
+
+      const evalRes = await director.evaluateStoryBeat({
+        story: SAMPLE_STORY,
+        session: { storyConfig },
+        storyState: state,
+        slashCommand: protoCmd
+      });
+      assert.equal(({}).status, undefined, '/meanwhile __proto__ must not pollute Object.prototype during evaluateStoryBeat');
+
+      const craftedReply = '*Shadows shift in the citadel.*\n\n[[STORY_STATE:{"location":"Courtyard","time":"Night","offscreenDeltas":{"__proto__":{"entityType":"faction","status":"Poisoned","location":"Poisoned","agenda":"Poisoned"},"constructor":{"entityType":"faction","status":"Poisoned"}}}]]';
+      await director.applyStoryTurnState({
+        story: SAMPLE_STORY,
+        session: { id: 'sess_proto_guard', storyConfig },
+        storyState: evalRes.storyState,
+        rawReply: craftedReply,
+        directorBeat: evalRes.directorBeat,
+        slashCommand: protoCmd
+      });
+
+      assert.equal(({}).status, undefined, 'applyStoryTurnState must never pollute Object.prototype');
+      assert.equal(({}).location, undefined, 'applyStoryTurnState must never pollute Object.prototype.location');
+      assert.equal(Object.status, undefined, 'applyStoryTurnState must never mutate Object.status');
+    } finally {
+      delete Object.prototype.status;
+      delete Object.prototype.location;
+      delete Object.prototype.agenda;
+      delete Object.prototype.knownFacts;
+      delete Object.prototype.lastUpdatedTurn;
+      delete Object.status;
+      delete Object.location;
+      delete Object.agenda;
+      delete Object.knownFacts;
+      delete Object.lastUpdatedTurn;
+    }
+  });
+
   it('preserves worldLedger inside narrativeState.story snapshots for rewind compatibility', () => {
     const state0 = initStoryState(SAMPLE_STORY, { openingHookIndex: 0 });
     const session = new ChatSession({

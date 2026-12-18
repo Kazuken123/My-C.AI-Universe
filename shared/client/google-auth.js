@@ -1,5 +1,6 @@
-export const DEFAULT_GOOGLE_CLIENT_ID =
-  '254873060516-vtieqsbihjcle1lqgpqfp3u5lpgocf7g.apps.googleusercontent.com';
+import { DEFAULT_GOOGLE_CLIENT_ID } from '../domain/oauth-config.js';
+
+export { DEFAULT_GOOGLE_CLIENT_ID };
 
 const GSI_SCRIPT_SRC = 'https://accounts.google.com/gsi/client';
 

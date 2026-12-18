@@ -15,13 +15,17 @@ export class AppError extends Error {
  * Custom error class for AI-related errors
  */
 export class AIError extends AppError {
-  constructor(message, code = 500, originalError = null) {
+  constructor(message, code = 500, originalError = null, options = {}) {
     const httpStatus = typeof code === 'number' && Number.isInteger(code) && code >= 400 && code <= 599 ? code : 500;
     super(message, httpStatus, code);
     this.name = 'AIError';
     this.status = code;
     this.statusCode = httpStatus;
     this.originalError = originalError;
+    this.exposeMessage = Boolean(options?.exposeMessage);
+    this.publicMessage = typeof options?.publicMessage === 'string' && options.publicMessage.trim()
+      ? options.publicMessage.trim()
+      : null;
   }
 }
 

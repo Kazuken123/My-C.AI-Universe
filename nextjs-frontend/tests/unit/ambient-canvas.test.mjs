@@ -64,6 +64,7 @@ function createAmbientEnv({
     },
     save() {},
     restore() {},
+    translate() {},
     beginPath() {},
     closePath() {},
     moveTo() {},
@@ -74,6 +75,15 @@ function createAmbientEnv({
     fill() {},
     stroke() {},
     createLinearGradient() {
+      stats.gradients += 1;
+      return {
+        stops: [],
+        addColorStop(offset, color) {
+          this.stops.push([offset, color]);
+        },
+      };
+    },
+    createRadialGradient() {
       stats.gradients += 1;
       return {
         stops: [],
