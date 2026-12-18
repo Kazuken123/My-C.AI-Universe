@@ -73,7 +73,7 @@ export const StoryStreamingBubble = React.memo(function StoryStreamingBubble({
         <img src={safeStoryImgSrc(story.coverImage)} alt={story.title} className="h-full w-full object-cover" />
       </div>
       <div className="flex flex-col items-start max-w-3xl space-y-1">
-        <div className="relative rounded-2xl border border-ai-bubble-border bg-ai-bubble px-4 py-3 text-text-primary shadow-sm w-full">
+        <div className="relative rounded-2xl border border-bubble-ai-border bg-bubble-ai px-4 py-3 text-text-primary shadow-sm w-full">
           {streamingBuffer ? (
             <MultiSpeakerContent
               text={streamingBuffer}

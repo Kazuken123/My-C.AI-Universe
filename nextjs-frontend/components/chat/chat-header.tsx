@@ -128,8 +128,8 @@ export const ChatHeader = React.memo(function ChatHeader({
             />
             <span
               className={cn(
-                'absolute bottom-0.5 right-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-core',
-                isSpeaking ? 'bg-amber-400 animate-ping' : 'bg-emerald-500'
+                'absolute bottom-0.5 right-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-core transition-colors',
+                isSpeaking ? 'bg-amber-400 ring-amber-400/40' : 'bg-emerald-500'
               )}
             />
           </div>
@@ -203,7 +203,7 @@ export const ChatHeader = React.memo(function ChatHeader({
 
           {/* C.AI Style Options Popover Menu */}
           {isOptionsOpen && (
-            <div className="absolute right-0 top-full mt-2 w-72 rounded-xl border border-border-subtle bg-[#16161a] p-2 shadow-2xl backdrop-blur-2xl z-50 flex flex-col gap-1 text-xs">
+            <div className="absolute right-0 top-full mt-2 w-72 rounded-xl border border-border-subtle bg-core-elevated p-2 shadow-2xl backdrop-blur-2xl z-50 flex flex-col gap-1 text-xs">
               {/* Persona Row */}
               {personas.length > 0 && (
                 <div className="flex items-center justify-between p-2 rounded-lg hover:bg-white/[0.04]">
@@ -261,7 +261,7 @@ export const ChatHeader = React.memo(function ChatHeader({
                   className="flex items-center justify-between p-2 rounded-lg hover:bg-white/[0.04] text-left w-full"
                 >
                   <div className="flex items-center gap-2 text-text-secondary">
-                    <Mic className="h-4 w-4 text-purple-400" />
+                    <Mic className="h-4 w-4 text-accent" />
                     <span>Voice</span>
                   </div>
                   <span className="text-text-muted font-mono text-[11px] truncate max-w-[100px]">

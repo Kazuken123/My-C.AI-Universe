@@ -63,7 +63,21 @@ router.post('/integrations/colab-glm/register', verifyGlmWebhookSecret, adminCon
 router.post('/integrations/colab-glm/unregister', verifyGlmWebhookSecret, adminController.unregisterColabGlmWebhook);
 
 // All administrative routes require authenticated admin role
-router.use('/admin', requireAdmin);
+router.use('/admin', requireAdmin, adminController.requireActor);
+
+router.get('/admin/operations', adminController.getOperations);
+router.post('/admin/probes', adminController.probeServices);
+router.get('/admin/logs', adminController.getLogs);
+router.delete('/admin/logs', adminController.clearLogs);
+router.get('/admin/stories', adminController.getStories);
+router.put('/admin/stories/:id/visibility', adminController.updateStoryVisibility);
+router.delete('/admin/stories/:id', adminController.deleteStory);
+router.get('/admin/memories/quarantined', adminController.getQuarantinedMemories);
+router.put('/admin/memories/:id/visibility', adminController.updateMemoryVisibility);
+router.delete('/admin/memories/:id', adminController.deleteMemory);
+router.delete('/admin/runtime-settings/:key', adminController.deleteRuntimeSetting);
+router.post('/admin/maintenance/purge-resets', adminController.purgeResets);
+router.post('/admin/maintenance/expire-lab-trials', adminController.expireTrials);
 
 router.get('/admin/overview', adminController.getOverview);
 router.get('/admin/users', adminController.getUsers);

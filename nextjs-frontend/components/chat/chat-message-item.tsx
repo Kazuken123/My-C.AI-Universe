@@ -99,7 +99,7 @@ export const ChatMessageItem = React.memo(function ChatMessageItem({
           </span>
 
           {isEditing ? (
-            <div className="w-full space-y-2 rounded-2xl border border-accent/40 bg-user-bubble p-3">
+            <div className="w-full space-y-2 rounded-2xl border border-accent/40 bg-bubble-user p-3">
               <textarea
                 aria-label="Edit your message"
                 value={editText}
@@ -125,7 +125,7 @@ export const ChatMessageItem = React.memo(function ChatMessageItem({
               </div>
             </div>
           ) : (
-            <div className="relative rounded-2xl border border-user-bubble-border bg-user-bubble px-4 py-3 text-text-primary shadow-sm">
+            <div className="relative rounded-2xl border border-bubble-user-border bg-bubble-user px-4 py-3 text-text-primary shadow-sm">
               {renderUserContent ? (
                 renderUserContent(displayContent, msg)
               ) : (
@@ -201,7 +201,7 @@ export const ChatMessageItem = React.memo(function ChatMessageItem({
           </span>
 
           {msg.isPinned && (
-            <span className="inline-flex items-center gap-0.5 rounded-full bg-accent/15 px-1.5 py-0.2 font-mono text-[9px] text-accent">
+            <span className="inline-flex items-center gap-0.5 rounded-full bg-accent/15 px-1.5 py-0.5 font-mono text-[9px] text-accent">
               <Pin className="h-2.5 w-2.5" />
               Pinned
             </span>
@@ -209,7 +209,7 @@ export const ChatMessageItem = React.memo(function ChatMessageItem({
         </div>
 
         {isEditing ? (
-          <div className="w-full space-y-2 rounded-2xl border border-accent/40 bg-ai-bubble p-3">
+          <div className="w-full space-y-2 rounded-2xl border border-accent/40 bg-bubble-ai p-3">
             <textarea
               aria-label={`Edit ${modelName} message`}
               value={editText}
@@ -235,7 +235,7 @@ export const ChatMessageItem = React.memo(function ChatMessageItem({
             </div>
           </div>
         ) : (
-          <div className="relative rounded-2xl border border-ai-bubble-border bg-ai-bubble px-4 py-3 text-text-primary shadow-sm w-full">
+          <div className="relative rounded-2xl border border-bubble-ai-border bg-bubble-ai px-4 py-3 text-text-primary shadow-sm w-full">
             {renderModelContent(msg, displayContent)}
           </div>
         )}

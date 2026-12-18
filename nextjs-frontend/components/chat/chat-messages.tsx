@@ -117,12 +117,12 @@ const ChatStreamingBubble = React.memo(function ChatStreamingBubble({
           <span className="font-display font-bold text-xs text-text-primary">
             {characterName}
           </span>
-          <span className="inline-flex items-center gap-1 rounded border border-accent/40 bg-accent/15 px-1 py-0.2 font-mono text-[9px] uppercase tracking-wider text-accent animate-pulse">
+          <span className="inline-flex items-center gap-1 rounded border border-accent/40 bg-accent/15 px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-wider text-accent">
             STREAMING
           </span>
         </div>
 
-        <div className="relative rounded-2xl border border-accent/40 bg-ai-bubble px-4 py-3 text-text-primary shadow-md min-h-[44px]">
+        <div className="relative rounded-2xl border border-accent/40 bg-bubble-ai px-4 py-3 text-text-primary shadow-md min-h-[44px]">
           {streamingBuffer.trim() ? (
             <FormattedRoleplayText text={streamingBuffer} />
           ) : (
