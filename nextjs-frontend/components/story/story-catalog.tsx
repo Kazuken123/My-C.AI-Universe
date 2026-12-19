@@ -1,6 +1,6 @@
 'use client';
 
-import React, { Suspense, useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
+import React, { Suspense, useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { sortStoryCatalog } from '../../../shared/domain/story-catalog.js';
@@ -45,21 +45,31 @@ function safeImageSrc(src?: string | null, fallback = '/favicon.svg'): string {
   return fallback;
 }
 
-export function StoryCatalog() {
+export interface StoryCatalogProps {
+  initialStories?: StorySummaryWithLike[] | null;
+  initialError?: string | null;
+}
+
+export function StoryCatalog({
+  initialStories,
+  initialError = null,
+}: StoryCatalogProps = {}) {
   const router = useRouter();
+  const hasInitialData = Array.isArray(initialStories);
   const { user } = useAuth();
   const searchInputRef = useRef<HTMLInputElement>(null);
   const requestId = useRef(0);
 
   const [hydrated, setHydrated] = useState(false);
-  const [stories, setStories] = useState<StorySummaryWithLike[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [stories, setStories] = useState<StorySummaryWithLike[]>(hasInitialData ? initialStories : []);
+  const [loading, setLoading] = useState(!hasInitialData && !initialError);
+  const [error, setError] = useState<string | null>(hasInitialData ? null : initialError);
   const [search, setSearch] = useState('');
   const [originFilter, setOriginFilter] = useState<OriginFilter>('all');
   const [sort, setSort] = useState<'popular' | 'likes' | 'newest'>('popular');
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [enterDir, setEnterDir] = useState<DiscoverEnterDirection>('none');
+  const prevFiltersRef = useRef({ originFilter: 'all' as OriginFilter, search: '' });
 
   useEffect(() => {
     setHydrated(true);
@@ -69,7 +79,7 @@ export function StoryCatalog() {
     setOriginFilter((prev) => (prev === nextOrigin ? prev : nextOrigin));
   }, []);
 
-  useLayoutEffect(() => {
+  useEffect(() => {
     const dir = consumeDiscoverTransition('stories');
     if (dir !== 'none') setEnterDir(dir);
   }, []);
@@ -95,13 +105,21 @@ export function StoryCatalog() {
   }, [originFilter, search]);
 
   useEffect(() => {
+    const prev = prevFiltersRef.current;
+    const filtersChanged = prev.originFilter !== originFilter || prev.search !== search;
+    prevFiltersRef.current = { originFilter, search };
+
+    if (!filtersChanged && (hasInitialData || Boolean(initialError))) {
+      return;
+    }
+
     const delay = search.trim() ? 160 : 0;
     const timer = window.setTimeout(fetchStories, delay);
     return () => {
       window.clearTimeout(timer);
       requestId.current += 1;
     };
-  }, [fetchStories, search]);
+  }, [fetchStories, originFilter, search, hasInitialData, initialError]);
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {

@@ -3,6 +3,7 @@ import cors from 'cors';
 import { rateLimit } from 'express-rate-limit';
 import path from 'node:path';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { config, validateEnvironment } from './config/index.js';
 import apiRoutes from './routes/index.js';
@@ -31,6 +32,20 @@ import {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..');
+
+function resolveDefaultNextDir() {
+  if (process.env.STATIC_WEB_DIR) {
+    return null;
+  }
+  if (process.env.NODE_ENV === 'test' && process.env.ENABLE_NEXT_SSR !== '1') {
+    return null;
+  }
+  const nextDir = path.join(ROOT_DIR, 'nextjs-frontend');
+  if (fs.existsSync(path.join(nextDir, '.next', 'BUILD_ID'))) {
+    return nextDir;
+  }
+  return null;
+}
 
 const PROTECTED_ADMIN_WEB_PATH_RE =
   /^\/(?:admin(?:\.(?:html|txt)|\/.*)?|response-lab(?:\.(?:html|txt)|\/.*)?|js\/admin-page\.js|css\/admin\.css)$/i;
@@ -100,14 +115,22 @@ function resolveDefaultStaticWebDir() {
  * ApplicationServer (HTTP server composition, middleware pipeline, and lifecycle manager).
  */
 export class ApplicationServer {
-  constructor({ staticWebDir, healthCacheMs = 5000 } = {}) {
+  constructor({ staticWebDir, nextDir, healthCacheMs = 5000 } = {}) {
     this.app = express();
     this.httpServer = null;
     this.dbConnection = DatabaseConnection.getInstance();
+    this.nextDir =
+      nextDir !== undefined
+        ? (nextDir ? path.resolve(nextDir) : null)
+        : (staticWebDir ? null : resolveDefaultNextDir());
     this.staticWebDir =
       staticWebDir !== undefined
         ? (staticWebDir ? path.resolve(staticWebDir) : null)
-        : resolveDefaultStaticWebDir();
+        : (this.nextDir ? null : resolveDefaultStaticWebDir());
+    this.nextApp = null;
+    this.nextRequestHandler = null;
+    this.nextReadyPromise = null;
+    this.ssrCatalogLoader = null;
     this.healthCacheMs = Math.max(0, Number(healthCacheMs) || 0);
     this.healthCache = { expiresAt: 0, payload: null, inFlight: null };
     this.staticHtmlPages = new Map();
@@ -115,9 +138,58 @@ export class ApplicationServer {
 
     this.#preloadStaticPages();
     this.#initializeDatabase();
+    this.#registerSsrCatalogLoader();
     this.#configureMiddleware();
     this.#configureRoutes();
     this.#configureErrorHandling();
+  }
+
+  #hasNextBuild() {
+    return Boolean(this.nextDir && fs.existsSync(path.join(this.nextDir, '.next', 'BUILD_ID')));
+  }
+
+  #registerSsrCatalogLoader() {
+    if (!this.#hasNextBuild()) return;
+    this.ssrCatalogLoader = {
+      getPublicCharacters: async () => {
+        const characters = await characterRepository.findAllFiltered({ sort: 'popular' });
+        return characters.map((c) => (typeof c?.toJSON === 'function' ? c.toJSON() : c));
+      },
+      getPublicStories: async () => {
+        const stories = await storyRepository.findAllFiltered({
+          origin: null,
+          q: '',
+          mine: false,
+          viewerUserId: null,
+          isAdmin: false
+        });
+        return stories.map((s) => (typeof s?.toJSON === 'function' ? s.toJSON() : s));
+      }
+    };
+    globalThis.__CAI_SSR_CATALOG_LOADER__ = this.ssrCatalogLoader;
+  }
+
+  async #prepareNextApp() {
+    if (this.nextRequestHandler) return this.nextRequestHandler;
+    if (!this.nextReadyPromise) {
+      this.nextReadyPromise = (async () => {
+        const requireFromNext = createRequire(path.join(this.nextDir, 'package.json'));
+        const nextFactory = requireFromNext('next');
+        const nextApp = nextFactory({
+          dev: false,
+          dir: this.nextDir,
+          quiet: process.env.NODE_ENV === 'test'
+        });
+        await nextApp.prepare();
+        this.nextApp = nextApp;
+        this.nextRequestHandler = nextApp.getRequestHandler();
+        return this.nextRequestHandler;
+      })().catch((err) => {
+        this.nextReadyPromise = null;
+        throw err;
+      });
+    }
+    return this.nextReadyPromise;
   }
 
   #initializeDatabase() {
@@ -350,7 +422,11 @@ export class ApplicationServer {
       return res.send(`<!doctype html><html><head><meta charset="utf-8"><title>${fallbackTitle}</title></head><body><h1>${fallbackHeading}</h1></body></html>`);
     };
 
-    this.app.get(['/admin', '/admin.html'], requireAdminWebAccess, (_req, res) => {
+    this.app.get(['/admin', '/admin.html'], (req, res, next) => {
+      if (this.#hasNextBuild() && !this.staticWebDir) {
+        if (req.path === '/admin.html') return res.redirect(302, '/admin');
+        return next();
+      }
       return sendStaticOrFallbackHtml(
         res,
         ['admin.html', path.join('admin', 'index.html')],
@@ -359,7 +435,11 @@ export class ApplicationServer {
       );
     });
 
-    this.app.get(['/response-lab', '/response-lab.html'], requireAdminWebAccess, (_req, res) => {
+    this.app.get(['/response-lab', '/response-lab.html'], (req, res, next) => {
+      if (this.#hasNextBuild() && !this.staticWebDir) {
+        if (req.path === '/response-lab.html') return res.redirect(302, '/response-lab');
+        return next();
+      }
       return sendStaticOrFallbackHtml(
         res,
         ['response-lab.html', path.join('response-lab', 'index.html')],
@@ -370,7 +450,55 @@ export class ApplicationServer {
 
     this.app.use(discoveryRoutes);
 
-    if (this.staticWebDir && fs.existsSync(this.staticWebDir)) {
+    const pageAliases = new Map([
+      ['/dashboard', '/'],
+      ['/login', '/auth'],
+      ['/setup', '/profile-setup'],
+      ['/forgot-password', '/reset-password'],
+      ['/create-story', '/stories/create'],
+      ['/story', '/stories']
+    ]);
+
+    const applyNoindexHeader = (req, res, next) => {
+      let rawPath = String(req.path || '/');
+      try {
+        rawPath = decodeURIComponent(rawPath);
+      } catch {
+        // Keep rawPath when percent-encoding is malformed.
+      }
+      const normalizedPath = this.#stripTrailingDotsAndSpaces(
+        this.#stripTrailingSlashes(
+          path.posix
+            .normalize(rawPath.replace(/\\/g, '/'))
+            .replace(/\/+/g, '/')
+        )
+      );
+
+      if (/^\/(auth|chats|personas|profile|profile-setup|reset-password|login|setup|forgot-password)(\.html|\/index\.html)?$/i.test(normalizedPath)) {
+        res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+      }
+      next();
+    };
+
+    if (this.#hasNextBuild()) {
+      this.app.use(applyNoindexHeader);
+      this.app.all(/.*/, async (req, res, next) => {
+        if (req.path === '/api' || req.path.startsWith('/api/')) return next();
+        const normalizedPath = req.path.length > 1 ? this.#stripTrailingSlashes(req.path) : req.path;
+        const aliasTarget = pageAliases.get(normalizedPath);
+        if (aliasTarget) {
+          const queryIndex = req.originalUrl.indexOf('?');
+          const search = queryIndex >= 0 ? req.originalUrl.slice(queryIndex) : '';
+          return res.redirect(301, `${aliasTarget}${search}`);
+        }
+        try {
+          const handle = await this.#prepareNextApp();
+          return handle(req, res);
+        } catch (err) {
+          return next(err);
+        }
+      });
+    } else if (this.staticWebDir && fs.existsSync(this.staticWebDir)) {
       const nextStaticDir = path.resolve(this.staticWebDir, '_next', 'static') + path.sep;
 
       // Block internal Next.js static-export _shell placeholder routes before static serving.
@@ -397,26 +525,7 @@ export class ApplicationServer {
         }
       });
 
-      this.app.use((req, res, next) => {
-        let rawPath = String(req.path || '/');
-        try {
-          rawPath = decodeURIComponent(rawPath);
-        } catch {
-          // Keep rawPath when percent-encoding is malformed.
-        }
-        const normalizedPath = this.#stripTrailingDotsAndSpaces(
-          this.#stripTrailingSlashes(
-            path.posix
-              .normalize(rawPath.replace(/\\/g, '/'))
-              .replace(/\/+/g, '/')
-          )
-        );
-
-        if (/^\/(auth|chats|personas|profile|profile-setup|reset-password|login|setup|forgot-password)(\.html|\/index\.html)?$/i.test(normalizedPath)) {
-          res.setHeader('X-Robots-Tag', 'noindex, nofollow');
-        }
-        next();
-      });
+      this.app.use(applyNoindexHeader);
 
       // Directories such as out/stories/ coexist with out/stories.html in a Next export,
       // so directory redirects are disabled and clean URLs are resolved below.
@@ -436,15 +545,6 @@ export class ApplicationServer {
           }
         }
       }));
-
-      const pageAliases = new Map([
-        ['/dashboard', '/'],
-        ['/login', '/auth'],
-        ['/setup', '/profile-setup'],
-        ['/forgot-password', '/reset-password'],
-        ['/create-story', '/stories/create'],
-        ['/story', '/stories']
-      ]);
 
       this.app.get(/.*/, async (req, res, next) => {
         try {
@@ -717,12 +817,18 @@ export class ApplicationServer {
   }
 
   start(port = config.PORT) {
+    if (this.#hasNextBuild()) {
+      void this.#prepareNextApp().catch((err) => {
+        logger.error('next.prepare_failed', { message: err?.message });
+      });
+    }
     this.httpServer = this.app.listen(port, '0.0.0.0', () => {
       logger.info('server.started', {
         port,
         database: this.dbConnection.engineName,
         aiProvider: config.AI_PROVIDER,
-        geminiModel: config.GEMINI_MODEL
+        geminiModel: config.GEMINI_MODEL,
+        nextSsr: this.#hasNextBuild()
       });
     });
     return this.httpServer;
@@ -733,6 +839,15 @@ export class ApplicationServer {
       await new Promise(resolve => this.httpServer.close(resolve));
       this.httpServer = null;
     }
+    if (this.ssrCatalogLoader && globalThis.__CAI_SSR_CATALOG_LOADER__ === this.ssrCatalogLoader) {
+      delete globalThis.__CAI_SSR_CATALOG_LOADER__;
+    }
+    if (this.nextApp && typeof this.nextApp.close === 'function') {
+      await this.nextApp.close();
+    }
+    this.nextApp = null;
+    this.nextRequestHandler = null;
+    this.nextReadyPromise = null;
     await backgroundTaskRegistry.drain(5000);
     await shutdownTracing();
     this.dbConnection.close();

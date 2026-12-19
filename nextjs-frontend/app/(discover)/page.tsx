@@ -1,6 +1,7 @@
 import React from 'react';
 import type { Metadata } from 'next';
 import { CharacterCatalog } from '@/components/characters/character-catalog';
+import { fetchPublicCharactersServer } from '@/lib/server-catalog';
 import { JsonLd } from '@/components/seo/json-ld';
 import {
   DEFAULT_DESCRIPTION,
@@ -8,6 +9,8 @@ import {
   buildCollectionPageJsonLd,
   buildPageMetadata,
 } from '@/lib/seo';
+
+export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = {
   ...buildPageMetadata({
@@ -27,11 +30,12 @@ const homeCollectionJsonLd = buildCollectionPageJsonLd({
   path: '/',
 });
 
-export default function HomePage() {
+export default async function HomePage() {
+  const { items, error } = await fetchPublicCharactersServer();
   return (
     <>
       <JsonLd data={homeCollectionJsonLd} />
-      <CharacterCatalog />
+      <CharacterCatalog initialCharacters={items} initialError={error} />
     </>
   );
 }
