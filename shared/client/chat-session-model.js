@@ -179,19 +179,66 @@ export class ChatSessionModel {
       this._pendingVariantSyncs.delete(msgId);
       try {
         const res = await this.client.updateChatMessage(sessionId, msgId, { selectedVariantIndex });
-        if (res?.revision !== undefined || res?.updatedAt !== undefined) {
-          const curr = this.state.session;
-          if (curr && curr.id === sessionId) {
-            this.state = {
-              ...this.state,
-              session: {
-                ...curr,
-                ...(res.revision !== undefined ? { revision: res.revision } : {}),
-                ...(res.updatedAt !== undefined ? { updatedAt: res.updatedAt } : {}),
-              },
-            };
-            this._emit();
+        const curr = this.state.session;
+        if (!curr || curr.id !== sessionId) return;
+
+        let changed = false;
+        const sessionPatch = {};
+        if (res?.revision !== undefined) {
+          sessionPatch.revision = res.revision;
+          changed = true;
+        }
+        if (res?.updatedAt !== undefined) {
+          sessionPatch.updatedAt = res.updatedAt;
+          changed = true;
+        }
+
+        let nextMessages = curr.messages;
+        let nextNarrativeState = curr.narrativeState;
+        let nextStateStoryState = this.state.storyState;
+
+        if (Array.isArray(curr.messages)) {
+          const msgIdx = curr.messages.findIndex((m) => m.id === msgId);
+          if (msgIdx !== -1 && curr.messages[msgIdx].selectedVariantIndex === selectedVariantIndex) {
+            const currMsg = curr.messages[msgIdx];
+            const nextStoryState = res?.narrativeState?.story || res?.session?.narrativeState?.story;
+            const nextMetadata = res?.message?.metadata;
+            const isStory = this._isStoryMode(curr);
+
+            if (nextMetadata && typeof nextMetadata === 'object' && !Array.isArray(nextMetadata)) {
+              nextMessages = curr.messages.slice();
+              nextMessages[msgIdx] = {
+                ...currMsg,
+                metadata: nextMetadata,
+              };
+              changed = true;
+            }
+
+            if (nextStoryState && typeof nextStoryState === 'object' && !Array.isArray(nextStoryState)) {
+              nextNarrativeState = {
+                ...(curr.narrativeState || {}),
+                story: nextStoryState,
+              };
+              if (isStory) {
+                nextStateStoryState = nextStoryState;
+              }
+              changed = true;
+            }
           }
+        }
+
+        if (changed) {
+          this.state = {
+            ...this.state,
+            storyState: nextStateStoryState,
+            session: {
+              ...curr,
+              ...sessionPatch,
+              ...(nextNarrativeState !== undefined ? { narrativeState: nextNarrativeState } : {}),
+              messages: nextMessages,
+            },
+          };
+          this._emit();
         }
       } catch (err) {
         console.warn('Background variant sync error:', err?.message || err);

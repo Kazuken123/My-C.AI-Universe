@@ -50,21 +50,24 @@ const UPSERT_CHAT_MESSAGE_SUFFIX = `
     metadata_json = excluded.metadata_json
 `;
 
-const UPSERT_MESSAGE_VARIANT_PREFIX = 'INSERT INTO message_variants (id, message_id, variant_index, text, created_at)';
+const UPSERT_MESSAGE_VARIANT_PREFIX = 'INSERT INTO message_variants (id, message_id, variant_index, text, metadata_json, story_state_json, story_memories_json, created_at)';
 
 const UPSERT_MESSAGE_VARIANT_SUFFIX = `
   ON CONFLICT(id) DO UPDATE SET
     variant_index = excluded.variant_index,
-    text = excluded.text
+    text = excluded.text,
+    metadata_json = excluded.metadata_json,
+    story_state_json = excluded.story_state_json,
+    story_memories_json = excluded.story_memories_json
 `;
 
 const UPSERT_MESSAGE_VARIANT_SQL = `
   ${UPSERT_MESSAGE_VARIANT_PREFIX}
-  VALUES (?, ?, ?, ?, ?)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   ${UPSERT_MESSAGE_VARIANT_SUFFIX}
 `;
 
-const MAX_UPSERT_BIND_PARAMS = 500;
+const MAX_UPSERT_BIND_PARAMS = 800;
 
 async function runChunkedUpsert(db, { prefix, suffix, columnsPerRow, params }) {
   if (params.length === 0) return;
@@ -169,6 +172,67 @@ export class ChatSessionRepository extends BaseRepository {
           JSON.stringify(event.after ?? snapshot(session)),
           new Date().toISOString()
         );
+    }
+
+    if (opts.updateStateEvent) {
+      const ev = opts.updateStateEvent;
+      const afterJson = JSON.stringify(ev.after ?? snapshot(session));
+      let updatedChanges = 0;
+      if (ev.messageId) {
+        const updateRes = await db.prepare(
+          'UPDATE chat_state_events SET after_state = ? WHERE session_id = ? AND message_id = ?'
+        ).run(afterJson, session.id, ev.messageId);
+        updatedChanges = updateRes?.changes || 0;
+      }
+      if (updatedChanges === 0) {
+        await db.prepare(
+          'INSERT INTO chat_state_events (id,session_id,message_id,position,kind,before_state,after_state,created_at) VALUES (?,?,?,?,?,?,?,?)'
+        ).run(
+          randomUUID(),
+          session.id,
+          ev.messageId ?? null,
+          ev.position ?? 0,
+          ev.kind || 'turn',
+          JSON.stringify(ev.before ?? snapshot(session)),
+          afterJson,
+          new Date().toISOString()
+        );
+      }
+    }
+
+    if (opts.replaceTurnStoryMemories) {
+      const {
+        previousMemories = [],
+        nextMemories = [],
+        storyId = session.storyId
+      } = opts.replaceTurnStoryMemories;
+      const validKinds = new Set(['event', 'fact', 'npc_update', 'divergence']);
+
+      for (const mem of (Array.isArray(previousMemories) ? previousMemories : [])) {
+        if (!mem || typeof mem !== 'object') continue;
+        if (mem.id) {
+          await db.prepare('DELETE FROM story_memories WHERE session_id = ? AND id = ?')
+            .run(session.id, String(mem.id));
+        } else if (mem.content) {
+          const kind = validKinds.has(mem.kind) ? mem.kind : 'event';
+          await db.prepare('DELETE FROM story_memories WHERE session_id = ? AND kind = ? AND content = ?')
+            .run(session.id, kind, String(mem.content).trim());
+        }
+      }
+
+      for (const mem of (Array.isArray(nextMemories) ? nextMemories : [])) {
+        if (!mem || typeof mem !== 'object') continue;
+        const content = String(mem.content || '').trim();
+        const targetStoryId = mem.storyId || storyId || session.storyId;
+        if (!content || !targetStoryId) continue;
+        const kind = validKinds.has(mem.kind) ? mem.kind : 'event';
+        const memId = mem.id ? String(mem.id) : `smem_${randomUUID().replace(/-/g, '').slice(0, 12)}`;
+        const createdAt = mem.createdAt || new Date().toISOString();
+        await db.prepare(`
+          INSERT OR REPLACE INTO story_memories (id, story_id, session_id, kind, content, created_at)
+          VALUES (?, ?, ?, ?, ?, ?)
+        `).run(memId, targetStoryId, session.id, kind, content, createdAt);
+      }
     }
   }
 
@@ -583,6 +647,25 @@ export class ChatSessionRepository extends BaseRepository {
   }
 
   /**
+   * Find the latest model message position and identifier in a session without hydrating messages (1 SQL query)
+   * @param {string} sessionId
+   * @param {Object} [targetDb]
+   * @returns {Promise<{ position: number, messageId: string|null }>}
+   */
+  async findLastModelMessagePosition(sessionId, targetDb = null) {
+    if (!sessionId) return { position: -1, messageId: null };
+    const conn = targetDb || this.db;
+    const row = await conn
+      .prepare("SELECT id, position FROM chat_messages WHERE session_id = ? AND role = 'model' ORDER BY position DESC, created_at DESC LIMIT 1")
+      .get(sessionId);
+    if (!row) return { position: -1, messageId: null };
+    return {
+      position: Number(row.position ?? 0),
+      messageId: row.id || null
+    };
+  }
+
+  /**
    * Find a single chat session by ID
    * @param {string} sessionId
    * @param {string|null} userId
@@ -663,6 +746,9 @@ export class ChatSessionRepository extends BaseRepository {
             msg.id,
             varIdx,
             v.text,
+            JSON.stringify(v.metadata || {}),
+            v.storyState ? JSON.stringify(v.storyState) : null,
+            JSON.stringify(Array.isArray(v.storyMemories) ? v.storyMemories : []),
             v.createdAt
           );
         }
@@ -679,7 +765,7 @@ export class ChatSessionRepository extends BaseRepository {
     await runChunkedUpsert(db, {
       prefix: UPSERT_MESSAGE_VARIANT_PREFIX,
       suffix: UPSERT_MESSAGE_VARIANT_SUFFIX,
-      columnsPerRow: 5,
+      columnsPerRow: 8,
       params: variantParams
     });
   }
@@ -785,14 +871,23 @@ export class ChatSessionRepository extends BaseRepository {
         message.id,
         newVariant.variantIndex ?? (message.variants.length - 1),
         newVariant.text,
+        JSON.stringify(newVariant.metadata || {}),
+        newVariant.storyState ? JSON.stringify(newVariant.storyState) : null,
+        JSON.stringify(Array.isArray(newVariant.storyMemories) ? newVariant.storyMemories : []),
         newVariant.createdAt
       );
 
       await db.prepare(`
         UPDATE chat_messages
-        SET content = ?, selected_variant_index = ?
+        SET content = ?, selected_variant_index = ?, metadata_json = ?
         WHERE id = ? AND session_id = ?
-      `).run(message.content, message.selectedVariantIndex, message.id, session.id);
+      `).run(
+        message.content,
+        message.selectedVariantIndex,
+        JSON.stringify(message.metadata || {}),
+        message.id,
+        session.id
+      );
 
       await db.prepare(`
         UPDATE chat_sessions SET updated_at = ? WHERE id = ?
@@ -830,6 +925,10 @@ export class ChatSessionRepository extends BaseRepository {
     if (typeof fields.rating === 'number') {
       sets.push('rating = ?');
       params.push(fields.rating);
+    }
+    if (fields.metadata && typeof fields.metadata === 'object' && !Array.isArray(fields.metadata)) {
+      sets.push('metadata_json = ?');
+      params.push(JSON.stringify(fields.metadata));
     }
 
     if (sets.length === 0) return false;
