@@ -12,11 +12,19 @@ assert.doesNotMatch(
   'memory_service.py must not leak raw str(e) exception text in HTTP responses'
 );
 
-// 2. Ensure GET /memories requires character_id and returns HTTP 400 when missing
-assert.match(
-  pySource,
-  /def\s+get_memories\s*\(\s*\)\s*:[\s\S]*?if\s+not\s+character_id\s*:\s*return\s+jsonify\s*\(\s*\{['"]error['"]\s*:\s*['"]character_id is required['"]\}\s*\)\s*,\s*400/,
-  'GET /memories must require character_id and return 400 when omitted'
+// 2. Ensure unused GET /memories is removed and POST /memories + POST /memories/retrieve require character_id
+assert.equal(
+  pySource.includes("@app.route('/memories', methods=['GET'])"),
+  false,
+  'Unused GET /memories endpoint must remain removed'
+);
+const charIdChecks = pySource.match(
+  /if\s+not\s+character_id\s+or\s+not\s+isinstance\s*\(\s*character_id\s*,\s*str\s*\)\s*:\s*return\s+jsonify\s*\(\s*\{['"]error['"]\s*:\s*['"]character_id is required['"]\}\s*\)\s*,\s*400/g
+) || [];
+assert.equal(
+  charIdChecks.length >= 2,
+  true,
+  'POST /memories and POST /memories/retrieve must require a valid character_id and return 400 when omitted'
 );
 
 console.log('✅ [PASS] TASK-04: Python Memory Service prevents internal error leakage and enforces character_id scoping.');

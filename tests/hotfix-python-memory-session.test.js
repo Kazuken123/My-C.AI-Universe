@@ -26,11 +26,11 @@ assert.match(
   'memory_service.py must filter story_summary records case-insensitively'
 );
 
-// 3. Ensure session isolation is enforced in get_all_memories and exercised by Python unit tests
+// 3. Ensure session isolation is enforced in retrieve_relevant_memories and exercised by Python unit tests
 assert.match(
   pySource,
-  /def\s+get_all_memories\b[\s\S]*?\bin\s*\(\s*None\s*,\s*session_id\s*\)/,
-  'get_all_memories must preserve global (None) and active session_id memories'
+  /def\s+retrieve_relevant_memories\b[\s\S]*?if\s+mem_session_id\s+is\s+not\s+None\s+and\s+mem_session_id\s*!=\s*session_id\s*:[\s\S]*?if\s+mem_session_id\s+is\s+not\s+None\s*:/,
+  'retrieve_relevant_memories must preserve global (None) and active session_id memories'
 );
 assert.match(
   pyTestSource,
