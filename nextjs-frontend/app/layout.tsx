@@ -18,6 +18,7 @@ import { MotionPreferenceProvider } from '@/context/motion-preference-context';
 import { AmbientCanvas } from '@/components/layout/ambient-canvas';
 import { ShellLayout } from '@/components/layout/shell-layout';
 import { UniverseRuntime } from '@/components/layout/universe-runtime';
+import { APP_TITLE_NAME, APP_TITLE_TEMPLATE } from '@/lib/page-title';
 import { JsonLd } from '@/components/seo/json-ld';
 import {
   buildRootMetadata,
@@ -34,6 +35,10 @@ const siteOrigin = resolveSiteOrigin(
 
 export const metadata: Metadata = {
   ...buildRootMetadata(siteOrigin),
+  title: {
+    default: APP_TITLE_NAME,
+    template: APP_TITLE_TEMPLATE,
+  },
   verification: { google: 'S1pYsR8abbu0k_LLGCiy3OBaROyg3qHZ2jylM-LTqJw' },
   metadataBase: new URL(siteOrigin),
 };

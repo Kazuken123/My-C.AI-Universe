@@ -10,6 +10,7 @@ export const metadata: Metadata = {
       'Build an interactive fandom or original story world with custom characters, settings, and branching story arcs.',
     path: '/stories/create',
   }),
+  title: 'Create a Story World',
   alternates: {
     canonical: '/stories/create',
   },

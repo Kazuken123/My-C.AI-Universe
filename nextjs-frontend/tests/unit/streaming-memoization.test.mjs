@@ -277,6 +277,9 @@ function loadTsxModule(relPath, customMocks = {}) {
     if (specifier === '@/context/live-announcer-context') {
       return { useLiveAnnouncer: () => stableLiveAnnouncerMock };
     }
+    if (specifier === '@/hooks/use-document-title') {
+      return { useDocumentTitle: () => {} };
+    }
     if (specifier === '@/components/ui/status-banner') {
       return {
         StatusBanner: ({ children, ...rest }) => React.createElement('div', rest, children),

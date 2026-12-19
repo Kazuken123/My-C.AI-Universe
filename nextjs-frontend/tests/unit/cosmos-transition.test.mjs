@@ -57,11 +57,11 @@ test('the shell retains the sky through navigation and waits for a warm, measure
 });
 
 test('all account screens share monochrome glass, form accessibility and the same exit controller', () => {
-  const page = read('app/auth/page.tsx');
+  const page = read('app/auth/client-entry.tsx');
   const stage = read('components/auth/auth-stage.tsx');
   const password = read('components/auth/password-input.tsx');
   for (const file of ['styles/atlas.css', 'styles/auth.css', 'components/layout/shell-layout.tsx',
-    'components/auth/auth-stage.tsx', 'app/auth/page.tsx', 'components/auth/login-form.tsx',
+    'components/auth/auth-stage.tsx', 'app/auth/page.tsx', 'app/auth/client-entry.tsx', 'components/auth/login-form.tsx',
     'components/auth/register-form.tsx']) {
     assert.doesNotMatch(read(file), /#(?:c084fc|c4b5fd|8b5cf6)|(?:168,\s*85,\s*247|196,\s*181,\s*253|139,\s*92,\s*246)/i);
   }

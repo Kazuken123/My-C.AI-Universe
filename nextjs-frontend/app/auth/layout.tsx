@@ -9,6 +9,7 @@ export const metadata: Metadata = {
     path: '/auth',
     noIndex: true,
   }),
+  title: 'Sign In',
   alternates: { canonical: '/auth' },
 };
 

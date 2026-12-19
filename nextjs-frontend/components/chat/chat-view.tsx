@@ -19,6 +19,7 @@ import { createStreamingBufferStore, type StreamingBufferStore } from '@/lib/str
 import { ChatSessionModel } from '../../../shared/client/chat-session-model.js';
 import { characterChatHref } from '@/lib/routes';
 import { useAuth } from '@/context/auth-context';
+import { useDocumentTitle } from '@/hooks/use-document-title';
 import { ChatHeader } from './chat-header';
 import { ChatMessages } from './chat-messages';
 import { ChatInput } from './chat-input';
@@ -44,6 +45,7 @@ export function ChatView({
 
   // State
   const [character, setCharacter] = useState<Character | null>(null);
+  useDocumentTitle(character?.name, 'Roleplay Scene');
   const [session, setSession] = useState<ChatSession | null>(null);
   const [personas, setPersonas] = useState<UserPersona[]>([]);
   const [activePersonaId, setActivePersonaId] = useState<string>('persona_default');
@@ -298,6 +300,19 @@ export function ChatView({
   }, []);
 
   const userId = user?.id;
+  useEffect(() => {
+    if (authLoading || userId || !characterId || characterId === '_shell') return;
+    let cancelled = false;
+    api.getCharacter(characterId)
+      .then((nextCharacter) => {
+        if (!cancelled && nextCharacter) setCharacter(nextCharacter);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [authLoading, userId, characterId]);
+
   useLayoutEffect(() => {
     if (authLoading || !userId) return;
     const timer = window.setTimeout(initWorkspace, 0);

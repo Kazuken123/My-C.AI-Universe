@@ -8,6 +8,7 @@ export const metadata: Metadata = {
     path: '/admin',
     noIndex: true,
   }),
+  title: 'Admin Console',
   alternates: {
     canonical: '/admin',
   },
