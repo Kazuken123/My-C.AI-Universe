@@ -435,7 +435,7 @@ export class UniverseClient {
 
   getChatSessions(characterId?: string | null): Promise<any>;
   createChatSession(payload: unknown): Promise<any>;
-  getChatSession(sessionId: string): Promise<any>;
+  getChatSession(sessionId: string, options?: { signal?: AbortSignal }): Promise<any>;
   deleteChatSession(sessionId: string): Promise<any>;
   updateSessionRelationship(sessionId: string, payload: unknown): Promise<any>;
   updateSessionVoice(sessionId: string, payload: unknown): Promise<any>;
