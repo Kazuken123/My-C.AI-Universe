@@ -453,8 +453,8 @@ export class UniverseClient {
     });
   }
 
-  getChatSession(sessionId) {
-    return this.request(`/api/chats/${encodeURIComponent(sessionId)}`);
+  getChatSession(sessionId, { signal } = {}) {
+    return this.request(`/api/chats/${encodeURIComponent(sessionId)}`, { signal });
   }
 
   deleteChatSession(sessionId) {

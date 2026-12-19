@@ -273,6 +273,22 @@
   object-fit: cover;
   object-position: center top;
   display: block;
+  transition: transform 620ms cubic-bezier(0.16, 1, 0.3, 1), filter 500ms ease;
+}
+.atlas-workspace[data-discover-mode="stories"] .card-shell {
+  background: linear-gradient(180deg, rgba(20, 23, 42, 0.88) 0%, rgba(11, 13, 26, 0.94) 100%);
+  border-color: rgba(255, 255, 255, 0.11);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 12px 30px rgba(0, 0, 0, 0.36);
+  transition: transform 420ms cubic-bezier(0.16, 1, 0.3, 1), border-color 320ms ease, box-shadow 420ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.atlas-workspace[data-discover-mode="stories"] .card-shell:hover {
+  transform: translate3d(0, -5px, 0);
+  border-color: rgba(244, 239, 228, 0.3);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 22px 44px -10px rgba(0, 0, 0, 0.72);
+}
+.atlas-workspace[data-discover-mode="stories"] .card-shell:hover .story-card-cover {
+  transform: scale(1.06);
+  filter: saturate(1.08);
 }
 .story-card-header-badges {
   display: flex;
@@ -1311,13 +1327,41 @@ nav.atlas-discover-mode-toggle a:focus-visible,
   overflow: hidden;
   display: flex;
   align-items: flex-end;
-  min-height: clamp(220px, 28vw, 340px);
-  margin-bottom: 1.5rem;
-  border-radius: var(--radius-lg);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: #0d0e13;
+  min-height: clamp(270px, 31vw, 396px);
+  margin-bottom: 1.75rem;
+  border-radius: 22px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: #090b16;
   color: #fafafa;
   text-decoration: none;
+  box-shadow:
+    0 24px 64px -12px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  transition:
+    transform 460ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 320ms ease,
+    box-shadow 460ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.story-feature:hover {
+  transform: translate3d(0, -3px, 0);
+  border-color: rgba(244, 239, 228, 0.34);
+  box-shadow:
+    0 32px 76px -14px rgba(0, 0, 0, 0.84),
+    inset 0 1px 0 rgba(255, 255, 255, 0.26);
+}
+.story-feature::before {
+  content: '';
+  position: absolute;
+  inset: -40% auto -40% -28%;
+  width: 48%;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(108deg, transparent 22%, rgba(255, 255, 255, 0.08) 50%, transparent 78%);
+  transform: translate3d(-110%, 0, 0) skewX(-18deg);
+  transition: transform 900ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.story-feature:hover::before {
+  transform: translate3d(320%, 0, 0) skewX(-18deg);
 }
 .story-feature::after,
 .story-feature-cover {
@@ -1329,45 +1373,145 @@ nav.atlas-discover-mode-toggle a:focus-visible,
 }
 .story-feature-cover {
   object-fit: cover;
-  object-position: center 38%;
-  transition: transform 420ms cubic-bezier(0.23, 1, 0.32, 1);
+  object-position: center 26%;
+  transition: transform 680ms cubic-bezier(0.16, 1, 0.3, 1), filter 560ms ease;
 }
 .story-feature:hover .story-feature-cover {
-  transform: scale(1.03);
+  transform: scale(1.045);
+  filter: saturate(1.08) brightness(1.04);
 }
 .story-feature::after {
   content: '';
-  background: linear-gradient(88deg, rgba(8, 9, 13, 0.94) 0%, rgba(8, 9, 13, 0.76) 40%, rgba(8, 9, 13, 0.12) 82%);
+  background:
+    linear-gradient(96deg, rgba(6, 8, 16, 0.95) 0%, rgba(6, 8, 16, 0.78) 44%, rgba(6, 8, 16, 0.22) 78%, rgba(6, 8, 16, 0.04) 100%),
+    linear-gradient(0deg, rgba(6, 8, 16, 0.76) 0%, transparent 48%);
 }
 .story-feature-copy {
-  max-width: min(100%, 36rem);
-  padding: clamp(1.25rem, 4vw, 3rem);
+  position: relative;
+  z-index: 2;
+  max-width: min(100%, 40rem);
+  padding: clamp(1.4rem, 4vw, 3rem);
+}
+.story-feature-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: .85rem;
+  padding: 5px 12px;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.09);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: #f4efe4;
+  font: 600 .66rem var(--font-mono);
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+.story-feature-kicker-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #79c9ef;
+  box-shadow: 0 0 10px rgba(121, 201, 239, 0.85);
 }
 .story-feature-copy h2 {
-  font: 500 clamp(2.3rem, 5vw, 4.2rem)/1.05 var(--font-serif, Georgia);
-  margin: 0 0 .5rem;
+  font: 500 clamp(2.4rem, 5.2vw, 4.4rem)/1.03 var(--font-serif, Georgia);
+  letter-spacing: -.035em;
+  margin: 0 0 .6rem;
   color: inherit;
+  text-shadow: 0 6px 28px rgba(0, 0, 0, 0.55);
 }
-.story-feature-copy p { margin: 0 0 1.2rem; max-width: 40ch; line-height: 1.5; color: rgba(255, 255, 255, 0.84); }
+.story-feature-copy p {
+  margin: 0 0 1.25rem;
+  max-width: 44ch;
+  line-height: 1.58;
+  color: rgba(244, 242, 255, 0.86);
+}
+.story-feature-meta-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+.story-feature-cast-strip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 12px 4px 5px;
+  border-radius: 9999px;
+  background: rgba(8, 10, 20, 0.58);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  font: 500 .72rem var(--font-mono);
+  color: rgba(244, 242, 255, 0.82);
+}
 .story-feature-action {
   display: inline-flex;
   align-items: center;
-  gap: .8rem;
-  padding: .6rem 1.05rem;
+  gap: .75rem;
+  padding: .68rem 1.2rem;
   border-radius: var(--radius-pill);
   color: #09090b;
-  background: #ffffff;
+  background: #f4efe4;
   font-weight: 700;
-  transition: background-color 160ms ease-out, transform 140ms ease-out;
+  font-size: .86rem;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.36);
+  transition: background-color 180ms ease-out, transform 180ms cubic-bezier(0.23, 1, 0.32, 1), box-shadow 220ms ease;
+}
+.story-feature-action-arrow {
+  display: inline-block;
+  transition: transform 220ms cubic-bezier(0.23, 1, 0.32, 1);
 }
 .story-feature:hover .story-feature-action {
-  background: #e4e4e7;
+  background: #ffffff;
+  box-shadow: 0 10px 28px rgba(244, 239, 228, 0.22);
+}
+.story-feature:hover .story-feature-action-arrow {
+  transform: translate3d(2px, -2px, 0);
 }
 .story-feature:active .story-feature-action {
   transform: scale(0.97);
 }
 .character-rail[hidden], #featured-story[hidden] { display: none !important; }
 @media (max-width: 600px) {
-  .story-feature { min-height: 245px; }
-  .story-feature::after { background: linear-gradient(0deg, rgba(8, 9, 13, 0.96), rgba(8, 9, 13, 0.78) 40%, transparent 100%); }
+  .story-feature { min-height: 270px; border-radius: 16px; }
+  .story-feature::after { background: linear-gradient(0deg, rgba(6, 8, 16, 0.96), rgba(6, 8, 16, 0.78) 46%, transparent 100%); }
+}
+[data-orbit-motion="paused"] .story-feature,
+[data-orbit-motion="paused"] .story-feature::before,
+[data-orbit-motion="paused"] .story-feature-cover,
+[data-orbit-motion="paused"] .story-feature-action,
+[data-orbit-motion="paused"] .story-feature-action-arrow,
+[data-orbit-motion="paused"] .atlas-workspace[data-discover-mode="stories"] .card-shell,
+[data-orbit-motion="paused"] .story-card-cover {
+  transition: none !important;
+}
+[data-orbit-motion="paused"] .story-feature:hover,
+[data-orbit-motion="paused"] .story-feature:hover .story-feature-cover,
+[data-orbit-motion="paused"] .story-feature:hover .story-feature-action-arrow,
+[data-orbit-motion="paused"] .story-feature:active .story-feature-action,
+[data-orbit-motion="paused"] .atlas-workspace[data-discover-mode="stories"] .card-shell:hover,
+[data-orbit-motion="paused"] .atlas-workspace[data-discover-mode="stories"] .card-shell:hover .story-card-cover {
+  transform: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .story-feature,
+  .story-feature::before,
+  .story-feature-cover,
+  .story-feature-action,
+  .story-feature-action-arrow,
+  .atlas-workspace[data-discover-mode="stories"] .card-shell,
+  .story-card-cover {
+    transition: none !important;
+  }
+  .story-feature:hover,
+  .story-feature:hover .story-feature-cover,
+  .story-feature:hover .story-feature-action-arrow,
+  .story-feature:active .story-feature-action,
+  .atlas-workspace[data-discover-mode="stories"] .card-shell:hover,
+  .atlas-workspace[data-discover-mode="stories"] .card-shell:hover .story-card-cover {
+    transform: none !important;
+  }
 }

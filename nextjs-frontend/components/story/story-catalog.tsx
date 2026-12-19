@@ -223,9 +223,39 @@ export function StoryCatalog() {
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img className="story-feature-cover" src={safeImageSrc(featured.coverImage)} alt="" />
           <div className="story-feature-copy">
+            <span className="story-feature-kicker">
+              <span className="story-feature-kicker-dot" aria-hidden="true" />
+              Featured World · {featured.originType === 'wiki' ? 'Wiki Universe' : 'Original'}
+            </span>
             <h2>{featured.title}</h2>
             <p>{featured.tagline}</p>
-            <span className="story-feature-action">Enter story <span aria-hidden="true">↗</span></span>
+            <div className="story-feature-meta-row">
+              <span className="story-feature-action">
+                Enter story <span className="story-feature-action-arrow" aria-hidden="true">↗</span>
+              </span>
+              {Array.isArray(featured.cast) && featured.cast.length > 0 && (
+                <span className="story-feature-cast-strip">
+                  <span className="story-card-cast-stack" aria-hidden="true">
+                    {featured.cast.slice(0, 4).map((member, idx) => (
+                      /* eslint-disable-next-line @next/next/no-img-element */
+                      <img
+                        key={member.id || `featured_c_${idx}`}
+                        className="story-card-cast-avatar"
+                        src={safeImageSrc(member?.avatar, '/favicon.svg')}
+                        alt=""
+                      />
+                    ))}
+                  </span>
+                  <span>
+                    {(() => {
+                      const arcCount = Number(featured.arcCount ?? (Array.isArray(featured.arcs) ? featured.arcs.length : 0));
+                      const leadCount = Number(featured.castCount ?? featured.cast.length);
+                      return `${arcCount} ${arcCount === 1 ? 'arc' : 'arcs'} · ${leadCount} ${leadCount === 1 ? 'playable lead' : 'playable leads'}`;
+                    })()}
+                  </span>
+                </span>
+              )}
+            </div>
           </div>
         </Link>
       )}

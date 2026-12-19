@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import React, { act, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { renderToStaticMarkup } from 'react-dom/server';
 import ts from 'typescript';
 import { createStreamingBufferStore } from '../../lib/streaming-buffer-store.ts';
 import { getErrorMessage, isAbortError, runAsyncAction } from '../../lib/client-resilience.ts';
@@ -25,6 +26,7 @@ function installDomShim() {
       this.nodeName = tagName.toUpperCase();
       this.tagName = tagName.toUpperCase();
       this.childNodes = [];
+      if (this.tagName === 'SELECT') this.options = this.childNodes;
       this.parentNode = null;
       this.attributes = new Map();
       this.style = {
@@ -213,6 +215,9 @@ function loadTsxModule(relPath, customMocks = {}) {
     }
     if (specifier === '@/components/ui/accent-button') {
       return loadTsxModule('components/ui/accent-button.tsx');
+    }
+    if (specifier === '@/components/chat/inline-roleplay-text') {
+      return loadTsxModule('components/chat/inline-roleplay-text.tsx');
     }
     if (specifier === '@/lib/character-utils') {
       return { resolveAvatarUrl: (url) => url || '/avatar.png' };
@@ -479,17 +484,96 @@ test('ChatMessages isolates streaming tokens so historical ChatMessageRow and Fo
   });
 });
 
+function loadStoryView(mocks = {}) {
+  return loadTsxModule('components/story/story-chat-view.tsx', {
+    './multi-speaker-content': mocks['./multi-speaker-content'] ?? loadTsxModule('components/story/multi-speaker-content.tsx'),
+    './story-hud': { StoryHud: () => null },
+    './story-slash-bar': { StorySlashBar: () => null },
+    './story-drawer': { StoryDrawer: () => null },
+    ...mocks,
+  });
+}
+
+test('Story and character messages render one, two and three asterisks safely', () => {
+  const { StoryMessageRow } = loadStoryView();
+  const { FormattedRoleplayText } = loadTsxModule('components/chat/chat-messages.tsx');
+  const text = '*knock on the door* **Hello** ***Louder*** <b>plain</b> ___BOLD_START___ ***unfinished**';
+  const story = { title: 'Scene', cast: [] };
+  const row = (role, content) => React.createElement(StoryMessageRow, {
+    msg: { id: 'm1', role, content }, story, userPersonaName: 'Traveler',
+  });
+  for (const view of [
+    row('user', text),
+    row('model', '**Alex**: ' + text),
+    row('model', text),
+    React.createElement(FormattedRoleplayText, { text }),
+  ]) {
+    const html = renderToStaticMarkup(view);
+    assert.match(html, /<em[^>]*>knock on the door<\/em>/);
+    assert.match(html, /<strong[^>]*>Hello<\/strong>/);
+    assert.match(html, /<strong[^>]*><em[^>]*>Louder<\/em><\/strong>/);
+    assert.match(html, /&lt;b&gt;plain&lt;\/b&gt; ___BOLD_START___ \*\*\*unfinished\*\*/);
+  }
+});
+
+test('StoryChatView restores an unsaved action after stream recovery and lets the user retry', async () => {
+  const doc = installDomShim();
+  const container = doc.createElement('div');
+  const root = createRoot(container);
+  const story = { id: 'story', title: 'Scene', cast: [] };
+  const session = { id: 's', mode: 'story', storyId: story.id, messages: [] };
+  let composer;
+  let attempts = 0;
+  const api = {
+    getStory: async () => ({ story }),
+    getPersonas: async () => [],
+    getChatSession: async () => structuredClone(session),
+    sendStoryTurnStream: async ({ message }, callbacks) => {
+      if (++attempts === 1) {
+        const error = new Error('Generation failed');
+        callbacks.onError?.(error);
+        throw error;
+      }
+      const userMessage = { id: 'u' + attempts, role: 'user', content: message };
+      const aiMessage = { id: 'a' + attempts, role: 'model', content: 'Come in.' };
+      session.messages = [...session.messages, userMessage, aiMessage];
+      if (attempts === 3) throw new Error('Connection closed after the server saved the turn');
+      await callbacks.onDone({ userMessage, aiMessage });
+    },
+  };
+  const { StoryChatView } = loadStoryView({
+    '@/lib/api': { api },
+    './story-slash-bar': { StorySlashBar: props => { composer = props; return null; } },
+  });
+  try {
+    await act(async () => root.render(React.createElement(StoryChatView, { storyId: story.id, initialSessionId: session.id })));
+    act(() => composer.onChange('*knock*'));
+    await act(async () => composer.onSend(composer.value));
+    assert.equal(composer.isStreaming, false);
+    assert.equal(composer.value, '*knock*');
+    assert.match(container.textContent, /Generation failed/);
+    assert.equal(container.querySelectorAll('[data-turn-id]').length, 0);
+    await act(async () => composer.onSend(composer.value));
+    assert.equal(composer.value, '');
+    assert.doesNotMatch(container.textContent, /Generation failed/);
+    assert.match(container.textContent, /Come in/);
+    assert.equal(container.querySelectorAll('[data-turn-id]').length, 2);
+    // A later identical action was committed, but its completion frame was lost.
+    await act(async () => composer.onSend('*knock*'));
+    assert.equal(container.querySelectorAll('[data-turn-id]').length, 4);
+    assert.equal(composer.value, '');
+    assert.doesNotMatch(container.textContent, /Connection closed/);
+  } finally {
+    act(() => root.unmount());
+  }
+});
+
 test('StoryChatView isolates ChatSessionModel token emissions so historical StoryMessageRow and MultiSpeakerContent execute zero re-renders', async () => {
   const doc = installDomShim();
   const multiSpeakerMod = loadTsxModule('components/story/multi-speaker-content.tsx');
   const { MultiSpeakerContent } = multiSpeakerMod;
 
-  const storyViewMod = loadTsxModule('components/story/story-chat-view.tsx', {
-    './multi-speaker-content': multiSpeakerMod,
-    './story-hud': { StoryHud: React.memo(function MockStoryHud() { return null; }) },
-    './story-slash-bar': { StorySlashBar: React.memo(function MockStorySlashBar() { return null; }) },
-    './story-drawer': { StoryDrawer: () => null },
-  });
+  const storyViewMod = loadStoryView({ './multi-speaker-content': multiSpeakerMod });
   const { StoryMessageRow, StoryStreamingBubble } = storyViewMod;
 
   const REACT_MEMO_TYPE = Symbol.for('react.memo');

@@ -4,6 +4,7 @@ import React from 'react';
 import { Clapperboard } from 'lucide-react';
 import type { StoryNarrativeState, StoryTurnDirectorEvent, StoryWithLike } from '@/types/story';
 import { stripStreamingStateTags } from '@/lib/chat-utils';
+import { InlineRoleplayText } from '@/components/chat/inline-roleplay-text';
 import { resolveStorySpeakerAvatar } from '../../../shared/domain/character-expressions.js';
 import { safeStoryImgSrc } from './story-studio-editors';
 
@@ -55,49 +56,9 @@ function getSpeakerVisual(
 }
 
 const InlineFormattedParagraph = React.memo(function InlineFormattedParagraph({ text }: { text: string }) {
-  const formatted = text
-    .replace(/\*\*([^*]+)\*\*/g, '___BOLD_START___$1___BOLD_END___')
-    .replace(/\*([^*]+)\*/g, '___ITALIC_START___$1___ITALIC_END___');
-
-  const parts = formatted.split(/(___(?:BOLD|ITALIC)_(?:START|END)___)/);
-  let inBold = false;
-  let inItalic = false;
-
   return (
     <p className="break-words" style={{ margin: 0 }}>
-      {parts.map((part, pIdx) => {
-        if (part === '___BOLD_START___') {
-          inBold = true;
-          return null;
-        }
-        if (part === '___BOLD_END___') {
-          inBold = false;
-          return null;
-        }
-        if (part === '___ITALIC_START___') {
-          inItalic = true;
-          return null;
-        }
-        if (part === '___ITALIC_END___') {
-          inItalic = false;
-          return null;
-        }
-        if (inBold) {
-          return (
-            <strong key={pIdx} className="font-semibold text-text-primary">
-              {part}
-            </strong>
-          );
-        }
-        if (inItalic) {
-          return (
-            <em key={pIdx} className="italic text-text-secondary">
-              {part}
-            </em>
-          );
-        }
-        return <span key={pIdx}>{part}</span>;
-      })}
+      <InlineRoleplayText text={text} />
     </p>
   );
 });
