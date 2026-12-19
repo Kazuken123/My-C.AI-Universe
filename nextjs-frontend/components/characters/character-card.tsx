@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { Pencil, MessageCircle } from 'lucide-react';
 import type { Character } from '@/types/character';
 import { formatCount, resolveAvatarUrl } from '@/lib/character-utils';
 import { api } from '@/lib/api';
@@ -167,7 +168,7 @@ export function CharacterCard({
                   title="Edit character"
                   aria-label={`Edit ${character.name}`}
                 >
-                  <i className="ph-light ph-pencil-simple" aria-hidden="true" />
+                  <Pencil size="1em" strokeWidth={1.6} aria-hidden="true" />
                 </Link>
               )}
               <Link
@@ -176,7 +177,7 @@ export function CharacterCard({
                 aria-label={`Chat with ${character.name}`}
                 title={`Chat with ${character.name}`}
               >
-                <i className="ph-light ph-chat-circle-dots" aria-hidden="true" />
+                <MessageCircle size="1em" strokeWidth={1.6} aria-hidden="true" />
                 <span>
                   Chat<span className="sr-only"> with {character.name}</span>
                 </span>

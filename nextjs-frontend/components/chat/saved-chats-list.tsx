@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
+import '@/app/atlas-chat.css';
 import { Trash2, ArrowRight } from 'lucide-react';
 import type { ChatSessionSummary } from '@/types/chat';
 import { useAuth } from '@/context/auth-context';

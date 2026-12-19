@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { Clapperboard } from 'lucide-react';
 import type { StoryNarrativeState, StoryTurnDirectorEvent, StoryWithLike } from '@/types/story';
 import { stripStreamingStateTags } from '@/lib/chat-utils';
 import { InlineRoleplayText } from '@/components/chat/inline-roleplay-text';
@@ -134,7 +135,7 @@ export const MultiSpeakerContent = React.memo(function MultiSpeakerContent({
     <div>
       {showBanner && directorBeat && (
         <div className="story-director-banner" data-beat-type={directorBeat.beatType}>
-          <i className="ph-light ph-film-slate" aria-hidden="true" />
+          <Clapperboard size="1em" strokeWidth={1.6} aria-hidden="true" />
           <span>{directorBeat.label || directorBeat.beatType}</span>
         </div>
       )}

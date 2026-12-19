@@ -3,6 +3,16 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import {
+  Settings,
+  X,
+  UserCircle,
+  ArrowRight,
+  User,
+  Contact2,
+  ExternalLink,
+  Check,
+} from 'lucide-react';
 import { useAuth } from '@/context/auth-context';
 import { api } from '@/lib/api';
 import { AvatarUploader } from '@/components/profile/avatar-uploader';
@@ -172,7 +182,7 @@ export function SettingsModal({ isOpen, onClose, onSaved }: SettingsModalProps) 
         <header className="settings-modal-header">
           <div className="settings-modal-title-group">
             <span className="settings-modal-icon" aria-hidden="true">
-              <i className="ph-light ph-gear" aria-hidden="true" />
+              <Settings size="1em" strokeWidth={1.6} aria-hidden="true" />
             </span>
             <div>
               <h2 className="settings-modal-title" id="settingsModalTitle">Settings</h2>
@@ -186,7 +196,7 @@ export function SettingsModal({ isOpen, onClose, onSaved }: SettingsModalProps) 
             aria-label="Close Settings"
             onClick={onClose}
           >
-            <i className="ph-light ph-x" aria-hidden="true" />
+            <X size="1em" strokeWidth={1.6} aria-hidden="true" />
           </button>
         </header>
 
@@ -194,7 +204,7 @@ export function SettingsModal({ isOpen, onClose, onSaved }: SettingsModalProps) 
           <div className="settings-modal-body">
             <div className="settings-modal-guest">
               <span className="settings-modal-icon" aria-hidden="true" style={{ width: 44, height: 44, fontSize: '1.35rem' }}>
-                <i className="ph-light ph-user-circle" aria-hidden="true" />
+                <UserCircle size="1em" strokeWidth={1.6} aria-hidden="true" />
               </span>
               <p>Sign in to customize your display name, avatar, username handle, and active roleplay persona.</p>
               <Link
@@ -204,7 +214,7 @@ export function SettingsModal({ isOpen, onClose, onSaved }: SettingsModalProps) 
               >
                 <span>Sign In / Register</span>
                 <span className="btn-island-icon" aria-hidden="true">
-                  <i className="ph-light ph-arrow-right" aria-hidden="true" />
+                  <ArrowRight size="1em" strokeWidth={1.6} aria-hidden="true" />
                 </span>
               </Link>
             </div>
@@ -242,14 +252,14 @@ export function SettingsModal({ isOpen, onClose, onSaved }: SettingsModalProps) 
                 value="account"
                 className={cn('settings-modal-tab', activeTab === 'account' && 'active')}
               >
-                <i className="ph-light ph-user" aria-hidden="true" />
+                <User size="1em" strokeWidth={1.6} aria-hidden="true" />
                 <span>Account</span>
               </Tab>
               <Tab
                 value="persona"
                 className={cn('settings-modal-tab', activeTab === 'persona' && 'active')}
               >
-                <i className="ph-light ph-identification-card" aria-hidden="true" />
+                <Contact2 size="1em" strokeWidth={1.6} aria-hidden="true" />
                 <span>Active Persona</span>
               </Tab>
             </TabList>
@@ -373,11 +383,11 @@ export function SettingsModal({ isOpen, onClose, onSaved }: SettingsModalProps) 
               <footer className="settings-modal-footer">
                 <div className="settings-modal-footer-links">
                   <Link href="/personas" className="settings-modal-link" onClick={onClose}>
-                    <i className="ph-light ph-identification-card" aria-hidden="true" />
+                    <Contact2 size="1em" strokeWidth={1.6} aria-hidden="true" />
                     <span>All Personas</span>
                   </Link>
                   <Link href="/profile" className="settings-modal-link" onClick={onClose}>
-                    <i className="ph-light ph-arrow-square-out" aria-hidden="true" />
+                    <ExternalLink size="1em" strokeWidth={1.6} aria-hidden="true" />
                     <span>Full Page</span>
                   </Link>
                 </div>
@@ -398,7 +408,7 @@ export function SettingsModal({ isOpen, onClose, onSaved }: SettingsModalProps) 
                   >
                     <span>{isSaving ? 'Saving...' : 'Save Changes'}</span>
                     <span className="btn-island-icon" aria-hidden="true">
-                      <i className="ph-light ph-check" aria-hidden="true" />
+                      <Check size="1em" strokeWidth={1.6} aria-hidden="true" />
                     </span>
                   </button>
                 </div>

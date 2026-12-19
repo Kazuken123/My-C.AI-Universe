@@ -3,6 +3,16 @@
 import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import {
+  Menu,
+  Settings,
+  Compass,
+  BookOpen,
+  Sparkles,
+  MessagesSquare,
+  Contact2,
+  LayoutGrid,
+} from 'lucide-react';
 import { CosmosBackdrop } from '@/components/layout/cosmos-backdrop';
 import { Sidebar } from '@/components/layout/sidebar';
 import { SettingsModal } from '@/components/layout/settings-modal';
@@ -141,7 +151,7 @@ function ShellContent({ isStandaloneAuth, children }: { isStandaloneAuth: boolea
           aria-controls="primary-navigation"
           onClick={() => setIsMobileOpen(true)}
         >
-          <i className="ph-light ph-list" aria-hidden="true" />
+          <Menu size="1em" strokeWidth={1.6} aria-hidden="true" />
         </button>
         <Link href="/" className="mobile-brand">
           <span className="brand-mark" aria-hidden="true">
@@ -158,7 +168,7 @@ function ShellContent({ isStandaloneAuth, children }: { isStandaloneAuth: boolea
             title="Settings"
             onClick={() => setIsSettingsOpen(true)}
           >
-            <i className="ph-light ph-gear" aria-hidden="true" />
+            <Settings size="1em" strokeWidth={1.6} aria-hidden="true" />
           </button>
         </div>
       </header>
@@ -200,23 +210,23 @@ function ShellContent({ isStandaloneAuth, children }: { isStandaloneAuth: boolea
       {/* Mobile Bottom Navigation Dock */}
       <nav ref={mobileBottomNavRef} className="mobile-bottom-nav" aria-label="Mobile Navigation">
         <Link href="/" className={cn('mobile-nav-tab', pathname === '/' && 'active')} aria-current={pathname === '/' ? 'page' : undefined} data-page="discover">
-          <i className="ph-light ph-compass" aria-hidden="true" />
+          <Compass size="1em" strokeWidth={1.6} aria-hidden="true" />
           <span>Discover</span>
         </Link>
         <Link href="/stories" className={cn('mobile-nav-tab', pathname.startsWith('/stories') && 'active')} aria-current={pathname.startsWith('/stories') ? 'page' : undefined} data-page="stories">
-          <i className="ph-light ph-book-open-text" aria-hidden="true" />
+          <BookOpen size="1em" strokeWidth={1.6} aria-hidden="true" />
           <span>Stories</span>
         </Link>
         <Link href="/create" className={cn('mobile-nav-tab', pathname.startsWith('/create') && 'active')} aria-current={pathname.startsWith('/create') ? 'page' : undefined} data-page="create">
-          <i className="ph-light ph-sparkle" aria-hidden="true" />
+          <Sparkles size="1em" strokeWidth={1.6} aria-hidden="true" />
           <span>Studio</span>
         </Link>
         <Link href="/chats" className={cn('mobile-nav-tab', pathname.startsWith('/chats') && 'active')} aria-current={pathname.startsWith('/chats') ? 'page' : undefined} data-page="chats">
-          <i className="ph-light ph-chats-circle" aria-hidden="true" />
+          <MessagesSquare size="1em" strokeWidth={1.6} aria-hidden="true" />
           <span>Chats</span>
         </Link>
         <Link href="/personas" className={cn('mobile-nav-tab', pathname.startsWith('/personas') && 'active')} aria-current={pathname.startsWith('/personas') ? 'page' : undefined} data-page="personas">
-          <i className="ph-light ph-identification-card" aria-hidden="true" />
+          <Contact2 size="1em" strokeWidth={1.6} aria-hidden="true" />
           <span>Personas</span>
         </Link>
         <button
@@ -228,7 +238,7 @@ function ShellContent({ isStandaloneAuth, children }: { isStandaloneAuth: boolea
           aria-controls="primary-navigation"
           onClick={() => setIsMobileOpen((prev) => !prev)}
         >
-          <i className="ph-light ph-squares-four" aria-hidden="true" />
+          <LayoutGrid size="1em" strokeWidth={1.6} aria-hidden="true" />
           <span>Menu</span>
         </button>
       </nav>

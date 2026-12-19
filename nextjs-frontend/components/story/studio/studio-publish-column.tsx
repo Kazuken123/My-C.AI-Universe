@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { Check } from 'lucide-react';
 import { FormField } from '@/components/ui/form-field';
 import type { StoryDraftState } from './story-studio-types';
 
@@ -90,7 +91,7 @@ export function StudioPublishColumn({
             >
               <span>{isSaving ? 'Saving...' : editStoryId ? 'Save Story Changes' : 'Publish Story'}</span>
               <span className="btn-island-icon" aria-hidden="true">
-                <i className="ph-light ph-check" />
+                <Check size="1em" strokeWidth={1.6} />
               </span>
             </button>
             <button

@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { AuthStage } from '@/components/auth/auth-stage';
 import { useRouter, useSearchParams } from 'next/navigation';
+import '@/app/auth.css';
 import { AlertCircle, ArrowRight, CheckCircle2, Loader2 } from 'lucide-react';
 import { useAuth } from '@/context/auth-context';
 import { api } from '@/lib/api';

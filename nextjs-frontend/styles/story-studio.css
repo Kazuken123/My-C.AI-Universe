@@ -113,7 +113,8 @@
   align-items: center;
   gap: 8px;
 }
-.story-origin-points i {
+.story-origin-points i,
+.story-origin-points svg {
   color: var(--accent);
   flex-shrink: 0;
 }

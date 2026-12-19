@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef, useCallback, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
+import '@/app/auth.css';
 import { AuthStage, WorkspaceLink } from '@/components/auth/auth-stage';
 import { useAuth } from '@/hooks/use-auth';
 import { useCosmosTransition } from '@/components/layout/cosmos-backdrop';

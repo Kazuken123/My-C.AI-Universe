@@ -2,8 +2,11 @@
 
 import React, { useState, useEffect, useLayoutEffect, useCallback, useRef, useSyncExternalStore } from 'react';
 import Link from 'next/link';
+import '@/app/chat.css';
+import '@/app/atlas-chat.css';
 import {
   AlertCircle,
+  ArrowLeft,
   ChevronLeft,
   ChevronRight,
   Copy,
@@ -724,7 +727,7 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
       <header className="atlas-chat-header shrink-0 flex flex-col md:flex-row md:items-center justify-between gap-2 md:gap-3 border-b border-border-hairline px-4 py-2.5 backdrop-blur-md">
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
           <Link href="/stories" className="icon-btn shrink-0" title="Back to Stories" aria-label="Back to Stories">
-            <i className="ph-light ph-arrow-left" aria-hidden="true" />
+            <ArrowLeft size="1em" strokeWidth={1.6} aria-hidden="true" />
           </Link>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img

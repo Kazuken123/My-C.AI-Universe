@@ -282,6 +282,9 @@ function loadTsxModule(relPath, customMocks = {}) {
         StatusBanner: ({ children, ...rest }) => React.createElement('div', rest, children),
       };
     }
+    if (specifier.endsWith('.css')) {
+      return {};
+    }
     return require(specifier);
   };
 

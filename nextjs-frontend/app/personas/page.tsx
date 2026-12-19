@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
+import '@/app/personas.css';
 import { useAuth } from '@/context/auth-context';
 import { api } from '@/lib/api';
 import { UserPersona } from '@/types/persona';
