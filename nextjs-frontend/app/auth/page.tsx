@@ -16,17 +16,12 @@ import {
 } from '@/lib/google-auth';
 import { ArrowRight, LogOut, Loader2 } from 'lucide-react';
 import { StatusBanner } from '@/components/ui/status-banner';
-import { sanitizeReturnUrl } from '../../../shared/domain/ui-helpers.js';
+import { sanitizeReturnUrl, isSafeImageUrl } from '@/lib/url-safety';
 
 function AuthPageSkeleton() {
   return (
     <div className="auth-session-check" role="status">Loading account…</div>
   );
-}
-
-function isSafeImageUrl(val?: string | null): boolean {
-  if (!val) return false;
-  return /^(https?:\/\/|\/(?!\/)|data:image\/(png|jpeg|jpg|webp|gif);base64,)/i.test(val.trim());
 }
 
 function AuthContent() {
