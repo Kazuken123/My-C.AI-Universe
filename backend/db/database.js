@@ -24,7 +24,14 @@ function resolveSqlitePath(env = process.env, { defaultSqlitePath = DEFAULT_SQLI
 function isTransientNetworkError(err) {
   const msg = String(err?.message || '');
   const code = err?.code || err?.cause?.code;
-  return msg.includes('fetch failed') || code === 'ECONNRESET' || code === 'ETIMEDOUT';
+  return (
+    msg.includes('fetch failed') ||
+    msg.includes('SQLITE_BUSY') ||
+    msg.includes('database is locked') ||
+    code === 'ECONNRESET' ||
+    code === 'ETIMEDOUT' ||
+    code === 'SQLITE_BUSY'
+  );
 }
 
 async function executeOperationWithRetry(operation, { retryEnabled = true, maxRetries = 2, retryDelayMs = 120 } = {}) {
@@ -91,7 +98,10 @@ export class LibsqlStatementWrapper {
   }
 
   async run(...args) {
-    if (this.dbConnection) await this.dbConnection.ensureReady();
+    if (this.dbConnection) {
+      await this.dbConnection.ensureReady();
+      await this.dbConnection.waitForTransactions();
+    }
     const flat = this.#flattenArgs(args);
     const res = await this.#executeWithRetry({ sql: this.sql, args: flat });
     return {
@@ -265,23 +275,34 @@ export class DatabaseConnection {
     await this.#seedInitialCharactersIfEmpty(raw);
   }
 
+  #txQueue = Promise.resolve();
+
+  async waitForTransactions() {
+    await this.#txQueue;
+  }
+
   async runTransaction(callback) {
     this.connect();
     await this.ensureReady();
-    const tx = await this.#rawClient.transaction();
-    const txWrapper = new LibsqlConnectionWrapper(tx, null, {
-      retryEnabled: false,
-      maxRetries: this.#maxRetries,
-      retryDelayMs: this.#retryDelayMs
-    });
-    try {
-      const result = await callback(txWrapper);
-      await tx.commit();
-      return result;
-    } catch (error) {
-      await tx.rollback().catch(() => {});
-      throw error;
-    }
+    const execute = async () => {
+      const tx = await this.#rawClient.transaction();
+      const txWrapper = new LibsqlConnectionWrapper(tx, null, {
+        retryEnabled: false,
+        maxRetries: this.#maxRetries,
+        retryDelayMs: this.#retryDelayMs
+      });
+      try {
+        const result = await callback(txWrapper);
+        await tx.commit();
+        return result;
+      } catch (error) {
+        await tx.rollback().catch(() => {});
+        throw error;
+      }
+    };
+    const next = this.#txQueue.then(execute, execute);
+    this.#txQueue = next.catch(() => {});
+    return next;
   }
 
   close() {

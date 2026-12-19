@@ -42,6 +42,8 @@ export async function streamOrChatReply({
   history,
   aiOptions,
   signal = aiOptions?.signal,
+  turnDeadline = null,
+  minFallbackBudgetMs = 0,
   stream = false,
   onToken,
   onThought,
@@ -50,6 +52,19 @@ export async function streamOrChatReply({
   let fullReply = '';
   let streamedThought = '';
   const extractFn = relationshipService?.extractAndStripStateTag ?? extractAndStripStateTag;
+  const effectiveSignal = turnDeadline?.signal || signal;
+
+  const buildAttemptOptions = () => {
+    if (!turnDeadline) return aiOptions;
+    const rem = turnDeadline.remainingMs();
+    return {
+      ...aiOptions,
+      signal: turnDeadline.signal,
+      deadlineMs: rem,
+      deadlineAt: turnDeadline.deadlineAt,
+      timeout: rem
+    };
+  };
 
   if (stream) {
     const sanitizer = createStreamSanitizer(
@@ -61,8 +76,8 @@ export async function streamOrChatReply({
     );
 
     try {
-      for await (const chunk of ai.chatStream(subject, userInput, history, aiOptions)) {
-        if (signal?.aborted) throw signal.reason || new Error('Client disconnected');
+      for await (const chunk of ai.chatStream(subject, userInput, history, buildAttemptOptions())) {
+        if (effectiveSignal?.aborted) throw effectiveSignal.reason || new Error('Client disconnected');
         fullReply += chunk;
         sanitizer.push(chunk);
       }
@@ -70,19 +85,26 @@ export async function streamOrChatReply({
     } catch (streamErr) {
       console.warn(logLabel, streamErr?.message || streamErr);
       if (fullReply) throw streamErr;
+      const errStatus = streamErr?.status ?? streamErr?.statusCode;
       if (
-        signal?.aborted ||
+        effectiveSignal?.aborted ||
         streamErr?.name === 'AbortError' ||
-        NON_RETRYABLE_STREAM_STATUSES.has(streamErr?.status ?? streamErr?.statusCode)
+        NON_RETRYABLE_STREAM_STATUSES.has(errStatus) ||
+        (turnDeadline && (
+          turnDeadline.isExpired() ||
+          streamErr?.code === 'TURN_DEADLINE_EXCEEDED' ||
+          errStatus === 504 ||
+          (minFallbackBudgetMs > 0 && !turnDeadline.hasBudget(minFallbackBudgetMs))
+        ))
       ) {
         throw streamErr;
       }
-      fullReply = await ai.chat(subject, userInput, history, aiOptions);
+      fullReply = await ai.chat(subject, userInput, history, buildAttemptOptions());
       const { cleanText: fallbackClean } = extractFn(fullReply);
       onToken?.(fallbackClean);
     }
   } else {
-    fullReply = await ai.chat(subject, userInput, history, aiOptions);
+    fullReply = await ai.chat(subject, userInput, history, buildAttemptOptions());
   }
 
   return { fullReply, streamedThought };

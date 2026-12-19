@@ -13,7 +13,7 @@ import { responsePreferencesService } from '../response-preferences.service.js';
 import { normalizeReasoningLevel } from '../../ai/providers/colabGlm.js';
 import { generateDefaultGreeting } from '../../core/character-defaults.js';
 import { config } from '../../config/index.js';
-import { withSpan, OpenInferenceSpanKind, SemanticConventions } from '../../core/tracing.js';
+import { withSpan, withSyncSpan, OpenInferenceSpanKind, SemanticConventions } from '../../core/tracing.js';
 
 export { RELATIONSHIP_KEYS, snapshot, textFingerprint, memoryKey, activeMemories };
 
@@ -63,6 +63,29 @@ export function narrativeContext(session, query = '') {
   };
 }
 
+export function getValidatedLookaheadAppraisal(session) {
+  const lookahead = session?.narrativeState?.lookaheadAppraisal;
+  if (!lookahead || !lookahead.appraisal || typeof lookahead.appraisal !== 'object') {
+    return null;
+  }
+  const currentRevision = session?.revision;
+  const currentMessageCount = Array.isArray(session?.messages) ? session.messages.length : 0;
+  if (
+    lookahead.sourceRevision !== undefined &&
+    currentRevision !== undefined &&
+    Number(lookahead.sourceRevision) !== Number(currentRevision)
+  ) {
+    return null;
+  }
+  if (
+    lookahead.sourceMessageCount !== undefined &&
+    Number(lookahead.sourceMessageCount) !== currentMessageCount
+  ) {
+    return null;
+  }
+  return lookahead;
+}
+
 // Shared by normal chat and the lab. Callers control persistence; this only prepares a turn.
 export async function prepareResponseContext({
   character,
@@ -77,6 +100,9 @@ export async function prepareResponseContext({
   provider,
   reasoningLevel = 'off',
   evaluate = true,
+  useLookahead = false,
+  precomputedLookahead = undefined,
+  writingPreferences: preloadedPreferences = undefined,
   userId = null,
   preloadedPreferenceRows = undefined,
   preloadedPreferencePersonaId = undefined,
@@ -88,6 +114,7 @@ export async function prepareResponseContext({
   const resolvedPersonaId = persona?.id || null;
   const canSplitPreferences = Boolean(
     userId &&
+    preloadedPreferences === undefined &&
     typeof preferences?.loadRows === 'function' &&
     typeof preferences?.selectFromRows === 'function'
   );
@@ -97,44 +124,10 @@ export async function prepareResponseContext({
     (preloadedPreferencePersonaId ?? null) === resolvedPersonaId
   );
 
-  // If a speculative preload promise was passed for a different personaId, prevent unhandled rejection.
+  // If a speculative preload promise was passed for a different personaId (or unused), prevent unhandled rejection.
   if (preloadedPreferenceRows && !canUsePreloadedPreferences && typeof preloadedPreferenceRows.catch === 'function') {
     preloadedPreferenceRows.catch(() => {});
   }
-
-  const appraisalPromise = evaluate
-    ? withSpan(
-        'turn.appraisal',
-        {
-          kind: OpenInferenceSpanKind.EVALUATOR,
-          attributes: {
-            'character.id': character?.id,
-            [SemanticConventions.SESSION_ID]: session?.id,
-            'appraisal.provider': session?.provider || provider
-          }
-        },
-        async (appraisalSpan) => {
-          const result = await appraiser.appraise({
-            character,
-            session,
-            userText: message.trim(),
-            history,
-            memories: context.memories,
-            persona,
-            pinnedMessages,
-            storySummary,
-            retrievedMemories: memories
-          });
-          appraisalSpan.setAttributes({
-            'appraisal.status': result ? 'verified' : 'unavailable',
-            'appraisal.intent': result?.intent,
-            'appraisal.mood': result?.mood,
-            'appraisal.memories_extracted': Array.isArray(result?.memories) ? result.memories.length : 0
-          });
-          return result;
-        }
-      )
-    : Promise.resolve(null);
 
   const preferenceRowsPromise = canSplitPreferences
     ? (canUsePreloadedPreferences
@@ -146,14 +139,86 @@ export async function prepareResponseContext({
           }))
     : Promise.resolve(null);
 
-  const [appraisal, preferenceRows] = await Promise.all([
-    appraisalPromise,
-    preferenceRowsPromise
-  ]);
-  const evaluatedState = relationships.evaluateAppraisal({ userText: message || '', session, character, appraisal });
+  let appraisal;
+  let evaluatedState;
+  let preferenceRows;
+
+  if (useLookahead) {
+    appraisal = withSyncSpan(
+      'turn.appraisal',
+      {
+        kind: OpenInferenceSpanKind.EVALUATOR,
+        attributes: {
+          'character.id': character?.id,
+          [SemanticConventions.SESSION_ID]: session?.id,
+          'appraisal.provider': session?.provider || provider,
+          'appraisal.mode': 'lookahead'
+        }
+      },
+      (appraisalSpan) => {
+        const lookahead = precomputedLookahead !== undefined
+          ? precomputedLookahead
+          : getValidatedLookaheadAppraisal(session);
+        const result = lookahead?.appraisal || null;
+        appraisalSpan.setAttributes({
+          'appraisal.status': result ? 'verified' : 'pending',
+          'appraisal.intent': result?.intent,
+          'appraisal.mood': result?.mood,
+          'appraisal.memories_extracted': Array.isArray(result?.memories) ? result.memories.length : 0
+        });
+        return result;
+      }
+    );
+    preferenceRows = await preferenceRowsPromise;
+    // Lookahead appraisal deltas were already committed to session state post-turn;
+    // evaluate deterministically with appraisal: null to preserve scores without double-counting.
+    evaluatedState = relationships.evaluateAppraisal({ userText: message || '', session, character, appraisal: null });
+  } else {
+    const appraisalPromise = evaluate
+      ? withSpan(
+          'turn.appraisal',
+          {
+            kind: OpenInferenceSpanKind.EVALUATOR,
+            attributes: {
+              'character.id': character?.id,
+              [SemanticConventions.SESSION_ID]: session?.id,
+              'appraisal.provider': session?.provider || provider,
+              'appraisal.mode': 'sync'
+            }
+          },
+          async (appraisalSpan) => {
+            const result = await appraiser.appraise({
+              character,
+              session,
+              userText: message.trim(),
+              history,
+              memories: context.memories,
+              persona,
+              pinnedMessages,
+              storySummary,
+              retrievedMemories: memories
+            });
+            appraisalSpan.setAttributes({
+              'appraisal.status': result ? 'verified' : 'unavailable',
+              'appraisal.intent': result?.intent,
+              'appraisal.mood': result?.mood,
+              'appraisal.memories_extracted': Array.isArray(result?.memories) ? result.memories.length : 0
+            });
+            return result;
+          }
+        )
+      : Promise.resolve(null);
+
+    [appraisal, preferenceRows] = await Promise.all([
+      appraisalPromise,
+      preferenceRowsPromise
+    ]);
+    evaluatedState = relationships.evaluateAppraisal({ userText: message || '', session, character, appraisal });
+  }
+
   // Review examples steer writing only; they never enter appraisal or story state.
-  let writingPreferences = null;
-  if (userId) {
+  let writingPreferences = preloadedPreferences !== undefined ? preloadedPreferences : null;
+  if (preloadedPreferences === undefined && userId) {
     if (canSplitPreferences) {
       writingPreferences = preferences.selectFromRows(preferenceRows, {
         stage: evaluatedState.relationshipStage,
