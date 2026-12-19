@@ -1,4 +1,4 @@
-# 🌟 My C.AI Universe (v2.8 — Enterprise High-Capacity & Unified Next.js Edition)
+# 🌟 My C.AI Universe (v2.8.0 — Enterprise High-Capacity & Unified Next.js Edition)
 
 A full-stack **Character.AI (`c.ai`)** roleplay and interactive story platform built with layered Node.js OOP/repository architecture, a **Relational SQL Database (`Turso Cloud` / `libSQL` / local `SQLite`)**, an isomorphic `shared/` domain/client core, and a unified **`nextjs-frontend/`** supporting both web deployment (`npm run build`) and static mobile/desktop app packaging (`npm run build:app`).
 
@@ -58,7 +58,7 @@ My C.AI Universe/
 │   ├── scripts/             # Static app export helper (build-app.mjs)
 │   ├── styles/              # Consolidated Orbit & Space Atlas stylesheets
 │   └── tests/unit/          # Frontend unit tests
-├── memory-service/          # Optional Python FastAPI embedding sidecar
+├── memory-service/          # Optional Python Flask 2.3.3 embedding sidecar (localhost:5001)
 ├── scripts/                 # Syntax, architecture, test runner & DB migration scripts
 ├── tests/                   # 78 isolated unit, regression, API & hermetic 4-tier E2E suites
 ├── docs/                    # Architecture diagrams, CI guide, audit ledger

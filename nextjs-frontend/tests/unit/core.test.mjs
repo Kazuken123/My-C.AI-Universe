@@ -407,16 +407,18 @@ test('A11Y-01: FormField primitive wires useId/htmlFor/hint and ESLint enables j
   assert.match(formFieldSrc, /labelExtra/, 'FormField must support labelExtra');
   assert.match(formFieldSrc, /describedBy:\s*hintId/, 'FormField must wire hint via describedBy');
 
-  const eslintCfg = JSON.parse(
-    readFileSync(path.resolve(baseDir, '../../.eslintrc.json'), 'utf8')
+  const { default: eslintCfg } = await import('../../eslint.config.mjs');
+  const mergedRules = Object.assign(
+    {},
+    ...eslintCfg.map((entry) => entry?.rules || {})
   );
   assert.ok(
-    eslintCfg.rules?.['jsx-a11y/label-has-associated-control'],
-    '.eslintrc.json must enable jsx-a11y/label-has-associated-control'
+    mergedRules['jsx-a11y/label-has-associated-control'],
+    'eslint.config.mjs must enable jsx-a11y/label-has-associated-control'
   );
   assert.ok(
-    eslintCfg.rules?.['jsx-a11y/control-has-associated-label'],
-    '.eslintrc.json must enable jsx-a11y/control-has-associated-label'
+    mergedRules['jsx-a11y/control-has-associated-label'],
+    'eslint.config.mjs must enable jsx-a11y/control-has-associated-label'
   );
 });
 
