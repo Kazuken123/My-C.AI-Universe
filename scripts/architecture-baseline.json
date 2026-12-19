@@ -35,11 +35,6 @@
       "from": "backend/controllers/story.controller.js",
       "to": "backend/repositories/index.js",
       "reason": "Legacy story controller direct repository access"
-    },
-    {
-      "from": "backend/routes/response-lab.route.js",
-      "to": "backend/services/response-lab.service.js",
-      "reason": "Legacy response-lab route direct service import"
     }
   ]
 }
