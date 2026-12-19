@@ -405,11 +405,13 @@ describe('UniverseClient SSE parsing & Next.js Chat UI regression checks', () =>
 
   it('Next.js ChatView uses ChatSessionModel and composer send button CSS keeps relative positioning', () => {
     const chatViewSrc = readFileSync(new URL('../nextjs-frontend/components/chat/chat-view.tsx', import.meta.url), 'utf8');
+    const sessionModelSrc = readFileSync(new URL('../shared/client/chat-session-model.js', import.meta.url), 'utf8');
     const chatCss = readFileSync(new URL('../nextjs-frontend/styles/chat.css', import.meta.url), 'utf8');
     const nextChatCssWrapper = readFileSync(new URL('../nextjs-frontend/app/chat.css', import.meta.url), 'utf8');
 
-    assert.match(chatViewSrc, /ChatSessionModel/);
-    assert.match(chatViewSrc, /setIsStreaming\(false\)/);
+    assert.match(chatViewSrc, /useChatSessionModel/);
+    assert.doesNotMatch(chatViewSrc, /api\.sendChatMessageStream/);
+    assert.match(sessionModelSrc, /isStreaming:\s*false/);
     assert.equal(nextChatCssWrapper.trim(), "@import '../styles/chat.css';");
 
     const sendBtnCss = chatCss.match(/\.composer-send-btn\s*\{[^}]*\}/);

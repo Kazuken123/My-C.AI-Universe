@@ -304,7 +304,7 @@ export class ChatSessionModel {
     };
   }
 
-  async sendMessage(text, { onToken, onDone, onDirector, onError, autoPlay = false, memoryLimit = 40 } = {}) {
+  async sendMessage(text, { onToken, onDone, onDirector, onError, abortController, autoPlay = false, memoryLimit = 40 } = {}) {
     const { character, story, session, isStreaming, activePersonaId, provider, reasoningLevel } = this.state;
     if (!session || isStreaming) return null;
 
@@ -401,17 +401,21 @@ export class ChatSessionModel {
           onToken: handleToken,
           onDone: handleDone,
           onError,
+          ...(abortController ? { abortController } : {}),
         });
       } else {
         await this.client.sendChatMessageStream(
           payload,
           handleToken,
           handleDone,
-          { onDirector: handleDirector, onError }
+          { onDirector: handleDirector, onError, ...(abortController ? { abortController } : {}) }
         );
       }
       return finalized;
     } catch (err) {
+      if (err?.name === 'AbortError') {
+        throw err;
+      }
       try {
         // Check whether the turn was committed, but never leave the composer
         // waiting indefinitely for a second request after a failed stream.
@@ -447,29 +451,118 @@ export class ChatSessionModel {
   }
 
   async regenerateVariant(messageId, overrides = {}) {
-    const { character, story, session, activePersonaId, provider, reasoningLevel } = this.state;
-    if (!session) return null;
+    const { character, story, session, isStreaming, activePersonaId, provider, reasoningLevel } = this.state;
+    if (!session || isStreaming) return null;
     const isStory = this._isStoryMode(session);
     const storyId = story?.id || session.storyId;
     if (isStory ? !storyId : !character) return null;
 
-    const res = await this.client.sendChatMessage({
-      ...(isStory ? { storyId } : { charId: character.id }),
-      sessionId: session.id,
-      personaId: activePersonaId,
-      provider,
-      ...(provider === 'colab_glm' ? { reasoningLevel } : {}),
-      message: '',
-      regenerate: true,
-      messageId,
-      ...overrides,
-    });
+    this.state = {
+      ...this.state,
+      isStreaming: true,
+      streamingBuffer: '',
+      activeDirectorBeat: null,
+    };
+    this._emit();
 
-    if (res?.message) {
+    try {
+      const res = await this.client.sendChatMessage({
+        ...(isStory ? { storyId } : { charId: character.id }),
+        sessionId: session.id,
+        personaId: activePersonaId,
+        provider,
+        ...(provider === 'colab_glm' ? { reasoningLevel } : {}),
+        message: '',
+        regenerate: true,
+        messageId,
+        ...overrides,
+      });
+
+      if (res?.message) {
+        const curr = this.state.session;
+        if (curr && curr.id === session.id) {
+          const nextStoryState = res.storyState ?? curr.narrativeState?.story ?? this.state.storyState ?? null;
+          const nextNarrativeState = res.storyState
+            ? { ...(curr.narrativeState || {}), story: res.storyState }
+            : curr.narrativeState;
+          this.state = {
+            ...this.state,
+            storyState: isStory ? nextStoryState : this.state.storyState,
+            session: {
+              ...curr,
+              ...(nextNarrativeState !== undefined ? { narrativeState: nextNarrativeState } : {}),
+              messages: curr.messages.map((m) => (m.id === messageId ? res.message : m)),
+              relationshipMood: res.relationship?.relationshipMood ?? curr.relationshipMood,
+              relationship: res.relationship || curr.relationship,
+            },
+          };
+          this._emit();
+        }
+      } else {
+        const updated = await this.client.getChatSession(res?.sessionId || session.id);
+        this.setSession(updated);
+      }
+
+      return res;
+    } finally {
+      this.state = {
+        ...this.state,
+        isStreaming: false,
+        streamingBuffer: '',
+        activeDirectorBeat: null,
+      };
+      this._emit();
+    }
+  }
+
+  async continueScene(overrides = {}) {
+    const { character, story, session, isStreaming, activePersonaId, provider, reasoningLevel } = this.state;
+    if (!session || isStreaming) return null;
+    const isStory = this._isStoryMode(session);
+    const storyId = story?.id || session.storyId;
+    if (isStory ? !storyId : !character) return null;
+
+    this.state = {
+      ...this.state,
+      isStreaming: true,
+      streamingBuffer: '',
+      activeDirectorBeat: null,
+    };
+    this._emit();
+
+    try {
+      const res = await this.client.sendChatMessage({
+        ...(isStory ? { storyId } : { charId: character.id }),
+        sessionId: session.id,
+        personaId: activePersonaId,
+        provider,
+        ...(provider === 'colab_glm' ? { reasoningLevel } : {}),
+        message: '',
+        continue: true,
+        ...overrides,
+      });
+
+      const mergedMetadata = { ...(res?.messageMetadata || {}), ...(res?.message?.metadata || {}) };
+      const hasMetadata = Object.keys(mergedMetadata).length > 0;
+      const finalAiMsg = res?.message
+        ? { ...res.message, ...(hasMetadata ? { metadata: mergedMetadata } : {}) }
+        : {
+            id: `msg_model_${Date.now()}`,
+            role: 'model',
+            content: res?.response || '',
+            selectedVariantIndex: 0,
+            variants: [{ id: `v_${Date.now()}`, text: res?.response || '', createdAt: new Date().toISOString() }],
+            isPinned: false,
+            rating: 0,
+            createdAt: new Date().toISOString(),
+            ...(hasMetadata ? { metadata: mergedMetadata } : {}),
+          };
+
       const curr = this.state.session;
       if (curr && curr.id === session.id) {
-        const nextStoryState = res.storyState ?? curr.narrativeState?.story ?? this.state.storyState ?? null;
-        const nextNarrativeState = res.storyState
+        const rel = res?.relationship;
+        const nextStoryState = res?.storyState ?? curr.narrativeState?.story ?? this.state.storyState ?? null;
+        const nextNarrativeState = res?.storyState
           ? { ...(curr.narrativeState || {}), story: res.storyState }
           : curr.narrativeState;
         this.state = {
@@ -477,83 +570,30 @@ export class ChatSessionModel {
           storyState: isStory ? nextStoryState : this.state.storyState,
           session: {
             ...curr,
+            id: res?.sessionId || curr.id,
             ...(nextNarrativeState !== undefined ? { narrativeState: nextNarrativeState } : {}),
-            messages: curr.messages.map((m) => (m.id === messageId ? res.message : m)),
-            relationshipMood: res.relationship?.relationshipMood ?? curr.relationshipMood,
-            relationship: res.relationship || curr.relationship,
+            messages: [...curr.messages, finalAiMsg],
+            affinity: rel?.affinity ?? curr.affinity,
+            trust: rel?.trust ?? curr.trust,
+            strain: rel?.strain ?? curr.strain,
+            relationshipStage: rel?.relationshipStage ?? curr.relationshipStage,
+            relationshipMood: rel?.relationshipMood ?? curr.relationshipMood,
+            relationship: rel || curr.relationship,
           },
         };
         this._emit();
       }
-    } else {
-      const updated = await this.client.getChatSession(res?.sessionId || session.id);
-      this.setSession(updated);
-    }
 
-    return res;
-  }
-
-  async continueScene(overrides = {}) {
-    const { character, story, session, activePersonaId, provider, reasoningLevel } = this.state;
-    if (!session) return null;
-    const isStory = this._isStoryMode(session);
-    const storyId = story?.id || session.storyId;
-    if (isStory ? !storyId : !character) return null;
-
-    const res = await this.client.sendChatMessage({
-      ...(isStory ? { storyId } : { charId: character.id }),
-      sessionId: session.id,
-      personaId: activePersonaId,
-      provider,
-      ...(provider === 'colab_glm' ? { reasoningLevel } : {}),
-      message: '',
-      continue: true,
-      ...overrides,
-    });
-
-    const mergedMetadata = { ...(res?.messageMetadata || {}), ...(res?.message?.metadata || {}) };
-    const hasMetadata = Object.keys(mergedMetadata).length > 0;
-    const finalAiMsg = res?.message
-      ? { ...res.message, ...(hasMetadata ? { metadata: mergedMetadata } : {}) }
-      : {
-          id: `msg_model_${Date.now()}`,
-          role: 'model',
-          content: res?.response || '',
-          selectedVariantIndex: 0,
-          variants: [{ id: `v_${Date.now()}`, text: res?.response || '', createdAt: new Date().toISOString() }],
-          isPinned: false,
-          rating: 0,
-          createdAt: new Date().toISOString(),
-          ...(hasMetadata ? { metadata: mergedMetadata } : {}),
-        };
-
-    const curr = this.state.session;
-    if (curr && curr.id === session.id) {
-      const rel = res?.relationship;
-      const nextStoryState = res?.storyState ?? curr.narrativeState?.story ?? this.state.storyState ?? null;
-      const nextNarrativeState = res?.storyState
-        ? { ...(curr.narrativeState || {}), story: res.storyState }
-        : curr.narrativeState;
+      return { ...res, message: finalAiMsg };
+    } finally {
       this.state = {
         ...this.state,
-        storyState: isStory ? nextStoryState : this.state.storyState,
-        session: {
-          ...curr,
-          id: res?.sessionId || curr.id,
-          ...(nextNarrativeState !== undefined ? { narrativeState: nextNarrativeState } : {}),
-          messages: [...curr.messages, finalAiMsg],
-          affinity: rel?.affinity ?? curr.affinity,
-          trust: rel?.trust ?? curr.trust,
-          strain: rel?.strain ?? curr.strain,
-          relationshipStage: rel?.relationshipStage ?? curr.relationshipStage,
-          relationshipMood: rel?.relationshipMood ?? curr.relationshipMood,
-          relationship: rel || curr.relationship,
-        },
+        isStreaming: false,
+        streamingBuffer: '',
+        activeDirectorBeat: null,
       };
       this._emit();
     }
-
-    return { ...res, message: finalAiMsg };
   }
 
   _applyMessageUpdateDelta(sessionId, messageId, res) {
