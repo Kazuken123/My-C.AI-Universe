@@ -1,6 +1,7 @@
 import { config } from '../../config/index.js';
 import { normalizeReasoningLevel } from '../../ai/providers/colabGlm.js';
 import { resolveStoredProviderName, resolveStageRoute } from '../../ai/providerSelection.js';
+import { buildTurnContextWindow, getMessageText } from '../../ai/prompt/context-budget.js';
 import { ValidationError, NotFoundError, ForbiddenError } from '../../core/errors.js';
 import { backgroundTaskRegistry } from '../../core/background-tasks.js';
 import { withSpan, OpenInferenceSpanKind, SemanticConventions } from '../../core/tracing.js';
@@ -10,7 +11,6 @@ import { resolveDirectorEffort } from '../story-director.service.js';
 import { resolveActivePersona } from './turn-context.js';
 import {
   applyAutoAgreeRating,
-  buildHistoryWindow,
   collectExcludedVariants,
   persistRegeneratedVariant,
   resolveAutoAgreeTarget,
@@ -216,11 +216,11 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
     'turn.is_new_session': isNewSession
   });
 
-  const pinnedMessages = session.getPinnedMessages().map(m => m.toJSON());
+  const rawPinnedMessages = session.getPinnedMessages().map(m => m.toJSON());
   const personaContext = activePersona ? activePersona.toJSON() : null;
   const retrievalQuery = trimmedMessage || session.messages
     .slice(-2)
-    .map(m => (m.variants && m.variants[m.selectedVariantIndex]?.text) || m.content)
+    .map(m => getMessageText(m))
     .filter(Boolean)
     .join(' ');
   const loadStoryMemories = () => withSpan(
@@ -251,24 +251,38 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
                 : await pipeline.storiesRepo.findMemoriesBySession(session.id, 10)));
       memSpan.setAttributes({
         'retrieval.documents_count': Array.isArray(retrieved) ? retrieved.length : 0,
-        'retrieval.skipped_new_session': isNewSession
+        'retrieval.skipped_new_session': isNewSession,
+        'retrieval.has_story_summary': Boolean(rawStorySummary && String(rawStorySummary).trim())
       });
       return retrieved;
     }
   );
   const storySubject = { ...story, name: story.title, mode: 'story' };
-  let storySummary = String(
-    (fetchedStoryChronicle !== undefined ? fetchedStoryChronicle : '') ||
+  const hasPreloadedSummaryCheckpoint = Boolean(
+    !isNewSession &&
+    preloaded &&
+    preloaded.sessionId === session.id &&
+    preloaded.summaryCheckpoint !== undefined
+  );
+  const [summaryCheckpoint, fallbackChronicle] = await Promise.all([
+    hasPreloadedSummaryCheckpoint
+      ? Promise.resolve(preloaded.summaryCheckpoint)
+      : ((!isNewSession && typeof pipeline.sessionsRepo?.getSummaryCheckpoint === 'function')
+          ? pipeline.sessionsRepo.getSummaryCheckpoint(session.id).catch(() => null)
+          : Promise.resolve(null)),
+    (!isNewSession && fetchedStoryChronicle === undefined && typeof pipeline.memoryService?.getStoryChronicle === 'function')
+      ? pipeline.memoryService.getStoryChronicle(session.id, pipeline.storiesRepo).catch(() => '')
+      : Promise.resolve('')
+  ]);
+  let rawStorySummary = String(
+    (fetchedStoryChronicle !== undefined ? fetchedStoryChronicle : fallbackChronicle) ||
+    (typeof summaryCheckpoint?.summary_text === 'string' ? summaryCheckpoint.summary_text : '') ||
     session.narrativeState?.story?.rollingSummary ||
     session.narrativeState?.storySummary ||
     ''
   ).trim();
-  if (!storySummary && !isNewSession && fetchedStoryChronicle === undefined) {
-    if (typeof pipeline.memoryService?.getStoryChronicle === 'function') {
-      storySummary = await pipeline.memoryService.getStoryChronicle(session.id, pipeline.storiesRepo);
-    } else if (typeof pipeline.memoryService?.getSessionStorySummary === 'function') {
-      storySummary = await pipeline.memoryService.getSessionStorySummary(session.id);
-    }
+  if (!rawStorySummary && !isNewSession && !hasPreloadedSummaryCheckpoint && typeof pipeline.memoryService?.getSessionStorySummary === 'function') {
+    rawStorySummary = String(await pipeline.memoryService.getSessionStorySummary(session.id).catch(() => '') || '').trim();
   }
   const prefsService = pipeline.preferencesService || responsePreferencesService;
   const hasPreloadedStoryPrefs = Boolean(
@@ -307,13 +321,17 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
     const precedingMsg = targetModelIdx > 0 ? sessionMsgs[targetModelIdx - 1] : null;
     const isAutoOrigin = !precedingMsg || precedingMsg.role !== 'user';
     const promptInput = !isAutoOrigin
-      ? precedingMsg.getSelectedText()
+      ? getMessageText(precedingMsg)
       : (trimmedMessage || '');
 
-    const historyBeforeTarget = buildHistoryWindow(
-      sessionMsgs.slice(0, isAutoOrigin ? targetModelIdx : targetModelIdx - 1),
-      config.MAX_MEMORY_MESSAGES
-    );
+    const regenWindow = buildTurnContextWindow({
+      messages: sessionMsgs,
+      pinnedMessages: rawPinnedMessages,
+      storySummary: rawStorySummary,
+      summaryCheckpoint,
+      sliceEndIndex: isAutoOrigin ? targetModelIdx : targetModelIdx - 1
+    });
+    const historyBeforeTarget = regenWindow.history;
 
     const existingVariants = collectExcludedVariants({
       targetModelMsg,
@@ -333,8 +351,8 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
       storyState: currentStoryState,
       storyConfig: session.storyConfig,
       persona: personaContext,
-      pinnedMessages,
-      storySummary,
+      pinnedMessages: regenWindow.pinnedMessages,
+      storySummary: regenWindow.storySummary,
       storyMemories,
       memories: storyMemories,
       writingPreferences: resolvedRegenPrefs,
@@ -376,7 +394,15 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
     await onReady();
   }
 
-  const effectiveHistory = buildHistoryWindow(session.messages, config.MAX_MEMORY_MESSAGES);
+  const contextWindow = buildTurnContextWindow({
+    messages: session.messages,
+    pinnedMessages: rawPinnedMessages,
+    storySummary: rawStorySummary,
+    summaryCheckpoint
+  });
+  const effectiveHistory = contextWindow.history;
+  const pinnedMessages = contextWindow.pinnedMessages;
+  const storySummary = contextWindow.storySummary;
 
   const beforeState = snapshot(session);
   const preTurnStory = session.narrativeState?.story
@@ -548,7 +574,7 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
     .slice(-config.MAX_MEMORY_MESSAGES)
     .map(m => ({
       role: m.role,
-      content: (m.variants && m.variants[m.selectedVariantIndex]?.text) || m.content
+      content: getMessageText(m)
     }));
 
   if (typeof pipeline.scheduleBackground === 'function') {

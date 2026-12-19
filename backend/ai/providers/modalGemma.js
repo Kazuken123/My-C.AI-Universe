@@ -114,6 +114,45 @@ export class ModalGemmaPort {
     });
   }
 
+  async generateRaw({
+    model,
+    prompt,
+    systemInstruction,
+    temperature = 0.3,
+    maxOutputTokens,
+    timeout,
+    signal
+  } = {}) {
+    const apiKey = this.apiKey;
+    if (!apiKey) {
+      throw new AIError('MODAL_API_KEY environment variable is required for Modal Gemma requests', 503);
+    }
+
+    const url = `${this.endpointUrl}/v1/chat/completions`;
+    const timeoutMs = timeout || defaultTimeoutFor('modal_gemma');
+    const messages = [
+      ...(systemInstruction ? [{ role: 'system', content: String(systemInstruction) }] : []),
+      { role: 'user', content: String(prompt || '') }
+    ];
+
+    return postOpenAICompatibleChat({
+      url,
+      apiKey,
+      payload: {
+        model: model || this.modelName,
+        messages,
+        temperature,
+        max_tokens: maxOutputTokens || 512,
+        stream: false
+      },
+      signal,
+      timeout: timeoutMs,
+      label: 'Modal Gemma',
+      logTag: 'MODAL GEMMA',
+      timeoutHint: 'cold start or scaling'
+    });
+  }
+
   async generateReply(character, userMsg, memory = null, options = {}) {
     return this.generateChat(character, userMsg, memory, options);
   }
