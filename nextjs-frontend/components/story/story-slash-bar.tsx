@@ -65,13 +65,20 @@ export const StorySlashBar = React.memo(function StorySlashBar({
     : [];
 
   const options = [...cmdItems, ...castItems];
-  const showPalette = isSlashTyping && options.length > 0;
+  const showPalette = !isStreaming && isSlashTyping && options.length > 0;
   const safeActiveIndex = options.length > 0 ? Math.min(activeIndex, options.length - 1) : 0;
   const activeOptionId = showPalette ? `story-slash-option-${safeActiveIndex}` : undefined;
 
   useEffect(() => {
     setActiveIndex(0);
   }, [trimmedStart, forceOpen]);
+
+  useEffect(() => {
+    const field = textareaRef.current;
+    if (!field || CSS.supports('field-sizing', 'content')) return;
+    field.style.height = 'auto';
+    field.style.height = `${field.scrollHeight}px`;
+  }, [value]);
 
   const selectOption = (opt: (typeof options)[number]) => {
     if (opt.kind === 'command') {
@@ -169,11 +176,12 @@ export const StorySlashBar = React.memo(function StorySlashBar({
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="atlas-composer-pill flex min-w-0 items-end gap-2 rounded-2xl border border-border-subtle px-2.5 py-2">
+        <form onSubmit={handleSubmit} className="atlas-composer-pill story-composer flex min-w-0 items-center gap-2 rounded-2xl border border-border-subtle px-2.5 py-2">
           <button
             type="button"
             className="btn-secondary btn-sm shrink-0"
             aria-label="Toggle slash commands"
+            disabled={isStreaming}
             aria-expanded={showPalette}
             aria-controls={showPalette ? 'storySlashPalette' : undefined}
             title="Director Slash Commands (/event, /summon, /timeskip, /meanwhile, /recap)"
@@ -189,6 +197,7 @@ export const StorySlashBar = React.memo(function StorySlashBar({
           <button
             type="button"
             className="btn-secondary btn-sm story-autoplay-btn shrink-0"
+            aria-label="Auto-Play"
             disabled={isStreaming}
             title="Let the Story Director advance the ensemble scene automatically"
             onClick={onAutoPlay}
@@ -200,8 +209,8 @@ export const StorySlashBar = React.memo(function StorySlashBar({
           <textarea
             ref={textareaRef}
             aria-label={`Compose action in ${story.title}`}
-            className="min-w-0 flex-1 resize-none border-0 bg-transparent px-2 py-1.5 text-sm text-text-primary placeholder:text-text-muted focus:outline-none disabled:opacity-50"
-            rows={2}
+            className="min-w-0 flex-1 resize-none overflow-y-auto border-0 bg-transparent px-2 py-2.5 text-sm text-text-primary placeholder:text-text-muted focus:outline-none disabled:opacity-50"
+            rows={1}
             value={value}
             disabled={isStreaming}
             role="combobox"
@@ -209,13 +218,14 @@ export const StorySlashBar = React.memo(function StorySlashBar({
             aria-expanded={showPalette}
             aria-controls={showPalette ? 'storySlashPalette' : undefined}
             aria-activedescendant={activeOptionId}
-            placeholder={`Act in ${story.title} or type / for /event, /summon, /timeskip, /meanwhile, /recap...`}
+            placeholder="Act or type / for commands…"
             onChange={(e) => {
               onChange(e.target.value);
               setDismissed(false);
               if (!e.target.value.startsWith('/')) setForceOpen(false);
             }}
             onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing) return;
               if (showPalette) {
                 const nextIdx = getNextOptionIndex(safeActiveIndex, options.length, e.key);
                 if (nextIdx !== null) {
@@ -240,7 +250,6 @@ export const StorySlashBar = React.memo(function StorySlashBar({
                 handleSubmit();
               }
             }}
-            style={{ minHeight: '40px', maxHeight: '140px' }}
           />
 
           <button

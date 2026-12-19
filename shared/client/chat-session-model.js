@@ -417,7 +417,9 @@ export class ChatSessionModel {
         throw err;
       }
       try {
-        const recovered = await this.client.getChatSession(session.id);
+        // Check whether the turn was committed, but never leave the composer
+        // waiting indefinitely for a second request after a failed stream.
+        const recovered = await this.client.getChatSession(session.id, { signal: AbortSignal.timeout(8000) });
         this.setSession(recovered);
       } catch {
         const curr = this.state.session;

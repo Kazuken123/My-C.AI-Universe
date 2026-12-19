@@ -109,7 +109,7 @@ export function AiProviderSelect({
       aria-label={ariaLabel || 'AI Engine'}
       value={resolvedValue}
       onChange={handleChange}
-      className="select-control"
+      className="select-control min-w-0 max-w-full flex-[1_1_10rem] truncate"
       style={{ minHeight: '34px', fontSize: '.76rem', width: 'auto' }}
     >
       {providers.map((prov) => (
@@ -219,7 +219,7 @@ export function GlmReasoningSelect({
       aria-label="GLM Reasoning Level"
       value={value}
       onChange={handleChange}
-      className="select-control"
+      className="select-control min-w-0 max-w-full truncate"
       style={{ minHeight: '34px', fontSize: '.76rem', width: 'auto' }}
     >
       {GLM_REASONING_LEVELS.map((lvl) => (

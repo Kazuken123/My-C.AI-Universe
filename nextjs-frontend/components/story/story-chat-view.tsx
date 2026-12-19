@@ -72,7 +72,7 @@ export const StoryStreamingBubble = React.memo(function StoryStreamingBubble({
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={safeStoryImgSrc(story.coverImage)} alt={story.title} className="h-full w-full object-cover" />
       </div>
-      <div className="flex flex-col items-start max-w-3xl space-y-1">
+      <div className="flex min-w-0 flex-col items-start max-w-3xl space-y-1">
         <div className="atlas-stream-bubble relative rounded-2xl border border-accent/35 bg-bubble-ai px-4 py-3 text-text-primary shadow-sm w-full">
           {streamingBuffer ? (
             <>
@@ -196,10 +196,18 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
     setActionError('');
     setComposerValue('');
     try {
-      await model.sendMessage(text, {
-        onError: (err) => setActionError(err.message || 'Story turn failed.'),
-      });
+      await model.sendMessage(text);
     } catch (err: unknown) {
+      // A dropped stream can still have saved the turn. Check the recovered
+      // session before offering a draft to send again.
+      const recovered = model.getState().session;
+      if (recovered?.id !== session.id) return;
+      const previousIds = new Set(session.messages.map((message) => message.id));
+      const saved = recovered.messages.some((message) =>
+        message.role === 'user' && message.content === text && !previousIds.has(message.id)
+      );
+      if (saved) return;
+      setComposerValue((current) => current || text);
       setActionError(err instanceof Error ? err.message : 'Story turn failed.');
     }
   };
@@ -218,9 +226,7 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
     if (!session || isStreaming) return;
     setActionError('');
     try {
-      await model.autoPlayTurn({
-        onError: (err) => setActionError(err.message || 'Auto-Play failed.'),
-      });
+      await model.autoPlayTurn();
     } catch (err: unknown) {
       setActionError(err instanceof Error ? err.message : 'Auto-Play failed.');
     }
@@ -361,9 +367,9 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
   return (
     <div className="atlas-chat-reader chat-main-column flex h-full min-h-0 w-full flex-col overflow-hidden bg-transparent text-text-primary">
       {/* Header */}
-      <header className="atlas-chat-header shrink-0 flex items-center justify-between gap-3 border-b border-border-hairline px-4 py-2.5 backdrop-blur-md">
+      <header className="atlas-chat-header shrink-0 flex flex-col md:flex-row md:items-center justify-between gap-2 md:gap-3 border-b border-border-hairline px-4 py-2.5 backdrop-blur-md">
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
-          <Link href="/stories" className="icon-btn" title="Back to Stories" aria-label="Back to Stories">
+          <Link href="/stories" className="icon-btn shrink-0" title="Back to Stories" aria-label="Back to Stories">
             <i className="ph-light ph-arrow-left" aria-hidden="true" />
           </Link>
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -387,7 +393,7 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
           </div>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           <AiProviderSelect
             layout="toolbar"
             value={aiProvider}
@@ -416,7 +422,7 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
             title="New playthrough setup in Lobby"
           >
             <Plus size={14} aria-hidden="true" />
-            <span>Lobby</span>
+            <span className="max-sm:sr-only">Lobby</span>
           </Link>
 
           <button
@@ -428,7 +434,7 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
             }}
           >
             <Sliders size={14} aria-hidden="true" />
-            <span>World &amp; Cast</span>
+            <span className="max-sm:sr-only">World &amp; Cast</span>
           </button>
         </div>
       </header>

@@ -116,7 +116,7 @@ export interface FrontendApiClient extends AdminOperationsClient {
   // Chat Sessions & Streaming
   getChatSessions(characterId?: string): Promise<ChatSessionSummary[]>;
   createChatSession(payload: CreateChatSessionPayload): Promise<ChatSession>;
-  getChatSession(sessionId: string): Promise<ChatSession>;
+  getChatSession(sessionId: string, options?: { signal?: AbortSignal }): Promise<ChatSession>;
   deleteChatSession(sessionId: string): Promise<{ success: boolean; deletedId: string }>;
   updateSessionRelationship(
     sessionId: string,

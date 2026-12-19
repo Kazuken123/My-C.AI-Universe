@@ -14,6 +14,7 @@ import {
 import type { ChatMessage } from '@/types/chat';
 import { cn } from '@/lib/utils';
 import { AccentButton } from '@/components/ui/accent-button';
+import { InlineRoleplayText } from '@/components/chat/inline-roleplay-text';
 
 export interface ChatMessageItemProps {
   message: ChatMessage;
@@ -93,7 +94,7 @@ export const ChatMessageItem = React.memo(function ChatMessageItem({
   if (isUser) {
     return (
       <div data-turn-id={msg.id} tabIndex={-1} className="atlas-turn-row flex justify-end gap-3 group">
-        <div className="flex flex-col items-end max-w-xl space-y-1">
+        <div className="flex min-w-0 flex-col items-end max-w-xl space-y-1">
           <span className="font-mono text-[11px] text-text-muted px-1">
             {userPersonaName}
           </span>
@@ -125,11 +126,13 @@ export const ChatMessageItem = React.memo(function ChatMessageItem({
               </div>
             </div>
           ) : (
-            <div className="relative rounded-2xl border border-bubble-user-border bg-bubble-user px-4 py-3 text-text-primary shadow-sm">
+            <div className="relative max-w-full rounded-2xl border border-bubble-user-border bg-bubble-user px-4 py-3 text-text-primary shadow-sm">
               {renderUserContent ? (
                 renderUserContent(displayContent, msg)
               ) : (
-                <p style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{displayContent}</p>
+                <p className="whitespace-pre-wrap break-words" style={{ margin: 0 }}>
+                  <InlineRoleplayText text={displayContent} />
+                </p>
               )}
             </div>
           )}
@@ -194,7 +197,7 @@ export const ChatMessageItem = React.memo(function ChatMessageItem({
         <img src={modelAvatarUrl} alt={modelName} className="h-full w-full object-cover" />
       </div>
 
-      <div className={cn('flex flex-col items-start space-y-1', modelBubbleMaxWidthClass)}>
+      <div className={cn('flex min-w-0 flex-col items-start space-y-1', modelBubbleMaxWidthClass)}>
         <div className="flex items-center gap-2 px-1">
           <span className={modelHeaderClassName}>
             {modelName}
@@ -269,7 +272,7 @@ export const ChatMessageItem = React.memo(function ChatMessageItem({
         )}
 
         {!isEditing && (
-          <div className="atlas-turn-actions opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-within:opacity-100 transition-opacity flex items-center gap-2 pt-0.5 px-1 text-text-muted text-[11px]">
+          <div className="atlas-turn-actions max-w-full flex-wrap opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-within:opacity-100 transition-opacity flex items-center gap-2 pt-0.5 px-1 text-text-muted text-[11px]">
             {variantStyle === 'inline' && variants.length > 1 && (
               <div className="flex items-center gap-1 rounded-md border border-border-hairline bg-input px-1.5 py-0.5 text-[10px]">
                 <button
