@@ -77,19 +77,28 @@
   align-items: center;
   gap: 9px;
   background: var(--bg-core);
-  border: 1px solid var(--border-hairline);
+  border: 1px solid var(--border-control);
   border-radius: var(--radius-md);
   padding: 8px 12px;
   width: 310px;
   transition: border-color 0.2s ease;
 }
 
+.search-box:hover {
+  border-color: var(--border-control-hover);
+}
+
 .search-box:focus-within {
-  border-color: var(--focus-ring-outer, #fdba74);
+  border-color: var(--border-control-focus);
   box-shadow:
     0 0 0 2px var(--focus-ring-inner, #090b18),
     0 0 0 4.5px var(--focus-ring-outer, #fdba74),
     0 0 12px 2px var(--focus-ring-glow, rgba(253, 186, 116, 0.35));
+}
+
+.search-box:has(input:focus-visible) {
+  outline: 2px solid var(--border-control-focus);
+  outline-offset: 2px;
 }
 
 .search-icon {

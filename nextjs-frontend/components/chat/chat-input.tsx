@@ -83,7 +83,7 @@ export const ChatInput = React.memo(function ChatInput({
     <div className="atlas-chat-composer shrink-0 border-t border-border-hairline bg-rail/85 backdrop-blur-xl px-3 pt-3 pb-3.5 md:px-4 md:pt-3.5 md:pb-4">
       <div className="max-w-4xl mx-auto space-y-2">
         {/* Input Bar */}
-        <div className="atlas-composer-pill relative flex items-end gap-2 rounded-2xl border border-border-subtle p-2">
+        <div className="atlas-composer-pill relative flex items-end gap-2 rounded-2xl border border-border-control hover:border-border-control-hover p-2 focus-within:border-accent has-[textarea:focus-visible]:outline has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:outline-offset-2 has-[textarea:focus-visible]:outline-accent">
           <textarea
             ref={textareaRef}
             aria-label="Message"

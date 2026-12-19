@@ -479,7 +479,7 @@ export function CharacterStudio() {
                       invalid: Boolean(statusMessage?.type === 'error' && errorField === 'name'),
                       errorId: STUDIO_ERROR_ID,
                     })}
-                    className="w-full rounded-lg border border-border-hairline bg-input px-3 py-2 text-sm text-text-primary focus:border-accent"
+                    className="w-full rounded-lg border border-border-control hover:border-border-control-hover bg-input px-3 py-2 text-sm text-text-primary focus:border-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                   />
                 )}
               </FormField>
@@ -492,7 +492,7 @@ export function CharacterStudio() {
                     value={tagline}
                     onChange={(e) => setTagline(e.target.value)}
                     placeholder="e.g. Neuroscientist & Tsundere Lab Member 004"
-                    className="w-full rounded-lg border border-border-hairline bg-input px-3 py-2 text-sm text-text-primary focus:border-accent"
+                    className="w-full rounded-lg border border-border-control hover:border-border-control-hover bg-input px-3 py-2 text-sm text-text-primary focus:border-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                   />
                 )}
               </FormField>
@@ -533,7 +533,7 @@ export function CharacterStudio() {
                       setPreviewExpressionKey('');
                     }}
                     placeholder="https://... or Dicebear seed"
-                    className="w-full rounded-lg border border-border-hairline bg-input px-3 py-2 text-sm text-text-primary focus:border-accent"
+                    className="w-full rounded-lg border border-border-control hover:border-border-control-hover bg-input px-3 py-2 text-sm text-text-primary focus:border-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                   />
                 )}
               </FormField>
@@ -546,7 +546,7 @@ export function CharacterStudio() {
                     value={categories}
                     onChange={(e) => setCategories(e.target.value)}
                     placeholder="Roleplay, Anime, Sci-Fi"
-                    className="w-full rounded-lg border border-border-hairline bg-input px-3 py-2 text-sm text-text-primary focus:border-accent"
+                    className="w-full rounded-lg border border-border-control hover:border-border-control-hover bg-input px-3 py-2 text-sm text-text-primary focus:border-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                   />
                 )}
               </FormField>
@@ -644,7 +644,7 @@ export function CharacterStudio() {
                   value={greeting}
                   onChange={(e) => setGreeting(e.target.value)}
                   placeholder="*Adjusts lab coat and glares suspiciously at your phone.* Who are you, and how did you find this laboratory?"
-                  className="w-full rounded-lg border border-border-hairline bg-input p-3 text-sm text-text-primary focus:border-accent"
+                  className="w-full rounded-lg border border-border-control hover:border-border-control-hover bg-input p-3 text-sm text-text-primary focus:border-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                 />
               )}
             </FormField>
