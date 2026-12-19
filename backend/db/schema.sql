@@ -281,6 +281,7 @@ CREATE TABLE IF NOT EXISTS media_assets (
 CREATE INDEX IF NOT EXISTS idx_personas_user_id ON user_personas(user_id);
 CREATE INDEX IF NOT EXISTS idx_chat_sessions_user_id ON chat_sessions(user_id);
 CREATE INDEX IF NOT EXISTS idx_chat_sessions_user_updated ON chat_sessions(user_id, updated_at DESC);
+CREATE INDEX IF NOT EXISTS idx_chat_sessions_user_character_updated ON chat_sessions(user_id, character_id, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_characters_interactions ON characters(interactions DESC);
 CREATE INDEX IF NOT EXISTS idx_characters_likes ON characters(likes DESC);
 CREATE INDEX IF NOT EXISTS idx_characters_created_at ON characters(created_at DESC);
@@ -292,6 +293,7 @@ CREATE INDEX IF NOT EXISTS idx_story_lorebooks_story ON story_lorebooks(story_id
 CREATE INDEX IF NOT EXISTS idx_story_memories_session ON story_memories(session_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_chat_sessions_character ON chat_sessions(character_id, updated_at DESC);
 CREATE INDEX IF NOT EXISTS idx_chat_messages_session ON chat_messages(session_id, position ASC);
+CREATE INDEX IF NOT EXISTS idx_chat_messages_session_latest ON chat_messages(session_id, position DESC, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_message_variants_message ON message_variants(message_id, variant_index ASC);
 CREATE INDEX IF NOT EXISTS idx_character_memories_character ON character_memories(character_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_character_memories_session_source ON character_memories(session_id, source);
