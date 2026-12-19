@@ -249,7 +249,7 @@ test('4. AIGateway story fallback never treats the Story title as a character pe
   assert.doesNotMatch(reply, /Oshi no Ko pauses|Oshi no Ko shifts|Oshi no Ko blinks|Oshi no Ko lets out/i);
 });
 
-test('5. ChatController SSE surfaces safe AIError message instead of hiding behind generic save error', async () => {
+async function getStreamFailureEvents(error) {
   const events = [];
   const res = {
     headersSent: false,
@@ -269,7 +269,7 @@ test('5. ChatController SSE surfaces safe AIError message instead of hiding behi
   controller.pipeline = {
     async executeTurn(_input, hooks) {
       await hooks.onReady?.();
-      throw new AIError('Gemini quota exceeded', 429);
+      throw error;
     }
   };
 
@@ -278,8 +278,21 @@ test('5. ChatController SSE surfaces safe AIError message instead of hiding behi
     res
   );
 
+  return events;
+}
+
+test('5. ChatController SSE surfaces safe AIError message instead of hiding behind generic save error', async () => {
+  const events = await getStreamFailureEvents(new AIError('Gemini quota exceeded', 429));
   assert.equal(events.length, 1);
   assert.match(events[0].error, /Gemini quota exceeded/i);
+});
+
+test('ChatController keeps raw model error payloads out of streamed turns', async () => {
+  const raw = JSON.stringify({ error: { code: 400, message: 'Penalty is not enabled for this model', status: 'INVALID_ARGUMENT' } });
+  const events = await getStreamFailureEvents(new AIError(raw, 503, new Error(raw)));
+  assert.equal(events.length, 1);
+  assert.doesNotMatch(events[0].error, /\{|Penalty|INVALID_ARGUMENT/);
+  assert.match(events[0].error, /try again/i);
 });
 
 test('6. direct-turn-executor rethrows non-retryable 400/401/403/429/499 and abort errors without calling pipeline.ai.chat', async () => {

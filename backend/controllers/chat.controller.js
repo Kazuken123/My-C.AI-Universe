@@ -354,9 +354,13 @@ export class ChatController extends BaseController {
         return sse?.end();
       }
       if (res.headersSent) {
-        const safeMsg = error?.name === 'AIError' && error?.message
-          ? error.message
-          : 'Turn could not be saved. Reload the conversation before retrying.';
+        let safeMsg = 'Turn could not be saved. Reload the conversation before retrying.';
+        if (error?.name === 'AIError') {
+          // SDK failures can contain a serialized upstream response. Apply the
+          // same public-message policy here as for a regular HTTP failure.
+          const canExpose = error.exposeMessage || error.statusCode < 500;
+          safeMsg = error.publicMessage || (canExpose && error.message) || 'Could not generate a reply. Please try again.';
+        }
         sse?.writeEvent({ error: safeMsg });
         return sse?.end();
       }

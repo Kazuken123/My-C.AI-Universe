@@ -895,6 +895,18 @@
   line-height: 1.7;
 }
 
+.story-composer textarea {
+  field-sizing: content;
+  min-height: 2.5rem;
+  max-height: 8.75rem;
+}
+
+.story-composer > button {
+  min-width: 2.5rem;
+  min-height: 2.5rem;
+  justify-content: center;
+}
+
 .story-autoplay-btn {
   display: inline-flex;
   align-items: center;
@@ -1146,19 +1158,27 @@
     max-height: min(240px, 42dvh);
   }
 
-  .story-autoplay-btn {
-    padding: 0 .55rem;
-    min-width: 38px;
-    height: 38px;
-    justify-content: center;
+  .story-composer {
+    flex-wrap: wrap;
   }
 
-  .story-autoplay-btn span {
-    display: none;
+  .story-composer textarea {
+    order: -1;
+    flex-basis: 100%;
+  }
+
+  .story-composer .atlas-composer-submit {
+    margin-inline-start: auto;
   }
 
   .story-hud-context {
     font-size: .7rem;
+  }
+}
+
+@media (max-width: 359px) {
+  .story-autoplay-btn span {
+    display: none;
   }
 }
 
