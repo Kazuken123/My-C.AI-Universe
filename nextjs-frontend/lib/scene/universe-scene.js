@@ -466,9 +466,19 @@ import { getMotionController } from './motion-preference.js';
   export const SHADER_SOURCES = { vertexSource, fragmentSource, lensVertex, lensFragment };
 
   const mountedHosts = new WeakMap();
+  const seededHosts = new WeakMap();
+  const defaultCenter = compact => compact ? [.78, .66] : [.77, .58];
+  const isPoint = value => Number.isFinite(value?.[0]) && Number.isFinite(value?.[1]);
+  const isScale = value => Number.isFinite(value) && value > 0;
 
-  export function mountUniverseScene(host, env = globalThis) {
+  // Pass a one-shot handoff through the host, even if the automatic scanner mounts it first.
+  export function seedUniverseScene(host, options) {
+    if (!mountedHosts.has(host)) seededHosts.set(host, options);
+  }
+
+  export function mountUniverseScene(host, env = globalThis, options = seededHosts.get(host) ?? {}) {
     if (mountedHosts.has(host)) return mountedHosts.get(host);
+    seededHosts.delete(host);
     const {
       window = globalThis.window,
       document = globalThis.document,
@@ -491,18 +501,29 @@ import { getMotionController } from './motion-preference.js';
     const art = host.closest('.orbit-hero') || host.closest('.orbit-art') || host;
     let compact = (window.innerWidth || host.clientWidth) < 769;
     let geometry;
-    const pointer = [0, 0];
-    const target = [0, 0];
+    const pointer = isPoint(options.initialPointer) ? [...options.initialPointer] : [0, 0];
+    const target = [...pointer];
+    let followSnapshot = options.followSnapshot;
+    let customCenter = isPoint(options.center) ? [...options.center] : null;
+    let targetCenter = customCenter ?? defaultCenter(compact);
+    let center = [...targetCenter];
+    let radiusScale = isScale(options.radiusScale) ? options.radiusScale : 1;
+    let targetScale = radiusScale;
+    let poseRemaining = 0;
     let program;
     let buffer;
     let uniforms;
     let lensProgram, quad, skyTexture, framebuffer, lensUniforms, corner;
     let attributes = [];
     let frame = 0;
-    let visible = !('IntersectionObserver' in window);
+    // A warm route starts in view. Do not lag the source while the first
+    // IntersectionObserver notification waits behind shader compilation.
+    let visible = Boolean(followSnapshot) || !('IntersectionObserver' in window);
     let lost = false;
     let disposed = false;
-    let elapsed = 0;
+    const seededClock = Number.isFinite(options.initialElapsed) && options.initialElapsed >= 0;
+    let elapsed = seededClock ? options.initialElapsed : 0;
+    if (seededClock) host.style?.setProperty?.('--spiral-delay', `${-elapsed}s`);
     let previous = 0;
     let lastDraw = 0;
     let width = 1;
@@ -600,8 +621,48 @@ import { getMotionController } from './motion-preference.js';
       }
       gl.enable(gl.BLEND);
     }
-    function draw() {
+    function advancePose(ms) {
+      if (!poseRemaining) return;
+      poseRemaining = Math.max(0, poseRemaining - ms);
+      if (!poseRemaining) {
+        center = [...targetCenter];
+        radiusScale = targetScale;
+        return;
+      }
+      const blend = 1 - Math.exp(-ms / 55);
+      center[0] += (targetCenter[0] - center[0]) * blend;
+      center[1] += (targetCenter[1] - center[1]) * blend;
+      radiusScale += (targetScale - radiusScale) * blend;
+    }
+    function setPose(pose) {
+      if (disposed) return;
+      if (pose.center === null || isPoint(pose.center)) {
+        customCenter = pose.center && [...pose.center];
+        targetCenter = customCenter ?? defaultCenter(compact);
+      }
+      if (isScale(pose.radiusScale)) targetScale = pose.radiusScale;
+      if (targetCenter[0] === center[0] && targetCenter[1] === center[1] && targetScale === radiusScale) {
+        poseRemaining = 0;
+        return;
+      }
+      poseRemaining = 275;
+      if (pose.immediate || !canAnimate() || !program) {
+        advancePose(poseRemaining);
+        draw();
+      }
+    }
+    function sampleSource() {
+      const snapshot = followSnapshot?.() ?? null;
+      if (!snapshot) followSnapshot = null;
+      return snapshot;
+    }
+    function draw(source = sampleSource()) {
       if (!program || lost || disposed) return;
+      if (source) {
+        elapsed = source.elapsed;
+        pointer[0] = target[0] = source.pointer[0];
+        pointer[1] = target[1] = source.pointer[1];
+      }
       gl.viewport(0,0,canvas.width,canvas.height);
       gl.bindFramebuffer(gl.FRAMEBUFFER,framebuffer);
       gl.clearColor(0,0,0,1);
@@ -623,10 +684,9 @@ import { getMotionController } from './motion-preference.js';
       gl.vertexAttribPointer(corner,2,gl.FLOAT,false,0,0);
       gl.bindTexture(gl.TEXTURE_2D,skyTexture);
       gl.uniform1i(lensUniforms.uSky,0);
-      const narrow = (window.innerWidth || width) < 769;
       gl.uniform2f(lensUniforms.uSize,width,height);
-      gl.uniform2f(lensUniforms.uCenter,narrow ? .78 : .77,narrow ? .66 : .58);
-      gl.uniform1f(lensUniforms.uRadius,Math.min(width*(narrow ? .21 : .168),height*(narrow ? .19 : .31)));
+      gl.uniform2f(lensUniforms.uCenter,center[0],center[1]);
+      gl.uniform1f(lensUniforms.uRadius,radiusScale * Math.min(width*(compact ? .21 : .168),height*(compact ? .19 : .31)));
       gl.uniform1f(lensUniforms.uTime,elapsed);
       gl.uniform2f(lensUniforms.uPointer,pointer[0],pointer[1]);
       gl.drawArrays(gl.TRIANGLES,0,3);
@@ -638,6 +698,9 @@ import { getMotionController } from './motion-preference.js';
       gl.drawArrays(gl.POINTS,geometry.opaqueOffset,geometry.data.length/15-geometry.opaqueOffset);
       host.style?.setProperty?.('--pointer-x', pointer[0].toFixed(4));
       host.style?.setProperty?.('--pointer-y', pointer[1].toFixed(4));
+      // Scrub the CSS spiral on the same clock as the shader, including
+      // dropped frames, hidden tabs and the overlap between two canvases.
+      host.style?.setProperty?.('--spiral-delay', `${-elapsed}s`);
       host.dataset.universeReady = 'true';
     }
     // Ignore startup, GPU reallocation and hidden time. Eight slow submissions
@@ -665,14 +728,23 @@ import { getMotionController } from './motion-preference.js';
     function tick(now) {
       frame = 0;
       if (!canAnimate()) { previous = 0; return; }
-      if (previous) elapsed += (now - previous) / 1000;
-      previous = now;
-      // 30fps is plenty for this slow scene and keeps laptop GPU use modest.
-      if (now - lastDraw >= 1000 / 30) {
-        pointer[0] += (target[0] - pointer[0]) * 0.07;
-        pointer[1] += (target[1] - pointer[1]) * 0.07;
+      // Keep snapshots at the last displayed uniforms, even on skipped animation frames.
+      // During overlap the outgoing scene sets the cadence, regardless of mount time.
+      const source = sampleSource();
+      const sourceChanged = source && (elapsed !== source.elapsed ||
+        pointer[0] !== source.pointer[0] || pointer[1] !== source.pointer[1]);
+      const localFrameDue = (!source || poseRemaining > 0) && now - lastDraw >= 1000 / 30;
+      if (source || !previous) previous = now;
+      if (sourceChanged || localFrameDue) {
+        advancePose(lastDraw ? now - lastDraw : 1000 / 30);
+        if (!source) {
+          elapsed += (now - previous) / 1000;
+          previous = now;
+          pointer[0] += (target[0] - pointer[0]) * 0.07;
+          pointer[1] += (target[1] - pointer[1]) * 0.07;
+        }
         if (!adaptResolution(now)) {
-          draw();
+          draw(source);
           lastDraw = now;
         }
       }
@@ -706,6 +778,10 @@ import { getMotionController } from './motion-preference.js';
       const narrow = (window.innerWidth || width) < 769;
       if (compact !== narrow) {
         compact = narrow;
+        if (!customCenter) {
+          targetCenter = defaultCenter(compact);
+          if (!poseRemaining) center = [...targetCenter];
+        }
         geometry = null;
         if (program && !lost && !posterOnly) {
           geometry = createParticles(compact);
@@ -713,6 +789,9 @@ import { getMotionController } from './motion-preference.js';
           gl.bufferData(gl.ARRAY_BUFFER,geometry.data,gl.STATIC_DRAW);
         }
       }
+      // During the short bounds glide reuse the existing framebuffer. The
+      // uSize and uAspect uniforms still follow the changing projection.
+      if (host.dataset.universeAligning === 'true' && host.dataset.universeReady === 'true' && canAnimate()) return;
       // A panoramic canvas should not multiply GPU cost on high-density 4K displays.
       pixelRatio = Math.min(window.devicePixelRatio || 1, compact ? 1.25 : 1.5, Math.sqrt(1600000 / (width * height))) * resolutionScales[qualityLevel];
       canvas.width = Math.max(1, Math.round(width * pixelRatio));
@@ -793,8 +872,11 @@ import { getMotionController } from './motion-preference.js';
     if (canvas) start();
     else sync();
     const destroy = () => {
+      if (disposed) return;
       mountedHosts.delete(host);
       disposed = true;
+      followSnapshot = null;
+      host.style?.removeProperty?.('--spiral-delay');
       unsubscribeMotion();
       removeNarrowListener();
       if (fallbackVideo && !fallbackVideo.paused) fallbackVideo.pause();
@@ -811,6 +893,10 @@ import { getMotionController } from './motion-preference.js';
     const handle = {
       destroy,
       resize,
+      setPose,
+      getSnapshot() {
+        return { elapsed, pointer: [...pointer], center: [...center], radiusScale };
+      },
       setVisible(value) {
         visible = Boolean(value);
         host.dataset.universeVisible = String(visible);

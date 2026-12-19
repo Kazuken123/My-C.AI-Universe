@@ -2,12 +2,13 @@ import { BaseController } from './BaseController.js';
 import {
   userRepository,
   characterRepository,
-  storyRepository,
   chatSessionRepository,
   personaRepository,
   memoryRepository
 } from '../repositories/index.js';
 import { DatabaseConnection } from '../db/database.js';
+import { adminOpsService, probeIntegrations, databaseEngine } from '../services/admin-ops.service.js';
+import { clearRecentLogs, getRecentLogs, getLogStats, sanitizeText } from '../core/logger.js';
 import {
   globalRateLimiter,
   authRateLimiter,
@@ -17,57 +18,16 @@ import { ValidationError, NotFoundError, ForbiddenError } from '../core/errors.j
 import { config } from '../config/index.js';
 import { colabGlmService } from '../services/colab-glm.service.js';
 
-const SECURITY_CHECKLIST = Object.freeze([
-  {
-    id: 1,
-    rule: 'Secrets in Client Bundle',
-    status: 'pass',
-    severity: 'critical',
-    detail: 'Private API keys (Gemini, Turso, JWT) stay strictly on server. No client-side bundle exposure.'
-  },
-  {
-    id: 2,
-    rule: 'Ownership on Every Route',
-    status: 'pass',
-    severity: 'critical',
-    detail: 'Strict owner & RBAC verification enforced on character, persona, memory, and chat storylines.'
-  },
-  {
-    id: 3,
-    rule: 'Database Security & Boundaries',
-    status: 'pass',
-    severity: 'high',
-    detail: 'libSQL/Turso mediated strictly via Express backend without public anon keys or direct client query access.'
-  },
-  {
-    id: 4,
-    rule: 'Mass Assignment Prevention',
-    status: 'pass',
-    severity: 'high',
-    detail: 'Strict field whitelisting. Server-generated IDs, stats isolation, and role immutability from client inputs.'
-  },
-  {
-    id: 5,
-    rule: 'Checkout & Webhook Integrity',
-    status: 'info',
-    severity: 'medium',
-    detail: 'No metered client prices or payment webhooks in app. System is protected against client state tampering.'
-  },
-  {
-    id: 6,
-    rule: 'Targeted Rate Limiting',
-    status: 'pass',
-    severity: 'high',
-    detail: 'IP-based auth brute-force limiter (15 req/m) and authenticated user compute quotas active.'
-  },
-  {
-    id: 7,
-    rule: 'Automated Negative Auth Tests',
-    status: 'pass',
-    severity: 'high',
-    detail: 'Automated E2E negative boundary verification asserting 401/403 on cross-tenant operations.'
+// Preserve the seven legacy slots, with outcomes supplied by the runtime checks.
+const SECURITY_CHECKLIST = Object.freeze([1, 2, 3, 4, 5, 6, 7]);
+
+function resourceId(req) {
+  const id = req.params?.id;
+  if (typeof id !== 'string' || !id.trim() || id.length > 128) {
+    throw new ValidationError('A valid ID is required', 'id');
   }
-]);
+  return id;
+}
 
 /**
  * AdminController Class (extends BaseController)
@@ -78,7 +38,6 @@ export class AdminController extends BaseController {
     super();
     this.userRepo = userRepository;
     this.charRepo = characterRepository;
-    this.storyRepo = storyRepository;
     this.sessionRepo = chatSessionRepository;
     this.personaRepo = personaRepository;
     this.memoryRepo = memoryRepository;
@@ -97,6 +56,51 @@ export class AdminController extends BaseController {
     this.updateGlmEndpoint = this.updateGlmEndpoint.bind(this);
     this.deleteGlmEndpoint = this.deleteGlmEndpoint.bind(this);
   }
+
+  // Enforce the actor on all mounted endpoints, including legacy read handlers.
+  requireActor = (req, res, next) => {
+    try {
+      this.#assertAdminActor(req);
+    } catch (error) {
+      return this.handleError(res, error);
+    }
+    return next();
+  };
+
+  #operation(action) {
+    return async (req, res) => {
+      try {
+        this.#assertAdminActor(req);
+        return this.sendJson(res, await action(req));
+      } catch (error) {
+        return this.handleError(res, error, 'Admin operation failed');
+      }
+    };
+  }
+
+  getOperations = this.#operation(() => adminOpsService.getOperations());
+  probeServices = this.#operation(probeIntegrations);
+  getLogs = this.#operation(({ query = {} }) => {
+    const { level = 'all', search = '', limit = '100' } = query;
+    if (typeof limit !== 'string' || !['all', 'error', 'warn', 'info'].includes(level) || typeof search !== 'string' ||
+        search.length > 200 || !/^\d{1,3}$/.test(limit) || Number(limit) < 1) {
+      throw new ValidationError('Invalid log filter');
+    }
+    return { logs: getRecentLogs({ level, search, limit: Math.min(250, Number(limit)) }), stats: getLogStats() };
+  });
+  clearLogs = this.#operation(() => {
+    clearRecentLogs();
+    return { success: true };
+  });
+  getStories = this.#operation(() => adminOpsService.getStories());
+  updateStoryVisibility = this.#operation(req => adminOpsService.updateStoryVisibility(resourceId(req), req.body?.visibility));
+  deleteStory = this.#operation(req => adminOpsService.deleteStory(resourceId(req)));
+  getQuarantinedMemories = this.#operation(() => adminOpsService.getQuarantinedMemories());
+  updateMemoryVisibility = this.#operation(req => adminOpsService.updateMemoryVisibility(resourceId(req), req.body?.visibility));
+  deleteMemory = this.#operation(req => adminOpsService.deleteMemory(resourceId(req)));
+  deleteRuntimeSetting = this.#operation(req => adminOpsService.deleteRuntimeSetting(req.params.key));
+  purgeResets = this.#operation(() => adminOpsService.purgeExpiredPasswordResets());
+  expireTrials = this.#operation(() => adminOpsService.expireStaleResponseLabTrials());
 
   #formatMemoryUsage() {
     const memUsage = process.memoryUsage();
@@ -128,7 +132,8 @@ export class AdminController extends BaseController {
         sessionsCount,
         memoriesCount,
         personasCount,
-        messagesCount
+        messagesCount,
+        extras
       ] = await Promise.all([
         typeof this.userRepo?.count === 'function' ? this.userRepo.count() : 0,
         typeof this.userRepo?.countAdmins === 'function' ? this.userRepo.countAdmins() : 0,
@@ -138,7 +143,10 @@ export class AdminController extends BaseController {
         typeof this.personaRepo?.count === 'function' ? this.personaRepo.count() : 0,
         typeof this.sessionRepo?.countMessages === 'function'
           ? this.sessionRepo.countMessages()
-          : 0
+          : 0,
+        this.userRepo === userRepository && this.sessionRepo === chatSessionRepository
+          ? adminOpsService.getOverviewExtras()
+          : null
       ]);
 
       return this.sendJson(res, {
@@ -146,9 +154,9 @@ export class AdminController extends BaseController {
           uptimeSeconds: Math.floor(process.uptime()),
           nodeVersion: process.version,
           platform: process.platform,
-          databaseEngine: DatabaseConnection.getInstance().engineName,
-          aiProvider: config.AI_PROVIDER,
-          aiModel: config.GEMINI_MODEL,
+          databaseEngine: databaseEngine(DatabaseConnection.getInstance()),
+          aiProvider: sanitizeText(config.AI_PROVIDER),
+          aiModel: sanitizeText(config.GEMINI_MODEL),
           memory: this.#formatMemoryUsage()
         },
         counts: {
@@ -161,7 +169,8 @@ export class AdminController extends BaseController {
           personas: personasCount,
           memories: memoriesCount
         },
-        securityChecklist: SECURITY_CHECKLIST,
+        ...extras,
+        securityChecklist: (extras?.health.readiness || []).filter(check => SECURITY_CHECKLIST.includes(check.id)),
         rateLimiters: this.#collectRateLimiterStats()
       });
     } catch (error) {
@@ -174,6 +183,10 @@ export class AdminController extends BaseController {
    */
   async getUsers(_req, res) {
     try {
+      // Use the joined query for the application stores, preserving injected repositories.
+      if (this.userRepo === userRepository && this.sessionRepo === chatSessionRepository) {
+        return this.sendJson(res, await adminOpsService.getUsers());
+      }
       const [users, sessionCounts] = await Promise.all([
         this.userRepo.findAll(),
         typeof this.sessionRepo?.countByUser === 'function'
@@ -232,25 +245,7 @@ export class AdminController extends BaseController {
         throw new ValidationError('Role must be either "admin" or "user"', 'role');
       }
 
-      const normalizedRole = role.toLowerCase();
-      const targetUser = await this.userRepo.findById(id);
-      if (!targetUser) {
-        throw new NotFoundError('User not found');
-      }
-
-      if (req.user.id === targetUser.id && normalizedRole !== 'admin') {
-        throw new ValidationError('You cannot remove your own admin privileges');
-      }
-
-      if (targetUser.role === 'admin' && normalizedRole !== 'admin') {
-        const adminCount = await this.userRepo.countAdmins();
-        if (adminCount <= 1) {
-          throw new ValidationError('Cannot demote the last remaining administrator in the system');
-        }
-      }
-
-      await this.userRepo.updateRole(id, normalizedRole);
-      targetUser.role = normalizedRole;
+      const targetUser = await adminOpsService.updateUserRole(id, req.user.id, role.toLowerCase());
 
       return this.sendJson(res, {
         success: true,
@@ -273,33 +268,12 @@ export class AdminController extends BaseController {
         throw new ValidationError('Valid user ID is required', 'id');
       }
 
-      const targetUser = await this.userRepo.findById(id);
-      if (!targetUser) {
-        throw new NotFoundError('User not found');
-      }
-
-      if (req.user.id === targetUser.id) {
-        throw new ValidationError('You cannot delete your own admin account from this panel');
-      }
-
-      if (targetUser.role === 'admin') {
-        const adminCount = await this.userRepo.countAdmins();
-        if (adminCount <= 1) {
-          throw new ValidationError('Cannot delete the last remaining administrator in the system');
-        }
-      }
-
-      await this.userRepo.runInTransaction(async (tx) => {
-        await this.storyRepo.deleteDraftsByOwnerUserId(id, tx);
-        await this.storyRepo.anonymizeCreatorByOwnerUserId(id, '@deleted', tx);
-        await this.charRepo.anonymizeCreatorByOwnerUserId(id, '@deleted', tx);
-        await this.userRepo.deleteById(id, tx);
-      });
+      const targetUser = await adminOpsService.deleteUser(id, req.user.id);
 
       return this.sendJson(res, {
         success: true,
         deletedId: id,
-        message: `User @${targetUser.username} and all associated data deleted successfully`
+        message: `User @${targetUser.username} deleted. Published work was anonymized.`
       });
     } catch (error) {
       return this.handleError(res, error, 'Failed to delete user');
@@ -316,6 +290,7 @@ export class AdminController extends BaseController {
         id: c.id,
         name: c.name,
         tagline: c.tagline,
+        voiceModel: c.voiceModel || c.voiceName || '',
         avatar: c.avatar,
         creator: c.creator,
         ownerUserId: c.ownerUserId || null,
@@ -372,7 +347,7 @@ export class AdminController extends BaseController {
   /**
    * Unblock a throttled IP or User ID in rate limiters
    */
-  unblockClient(req, res) {
+  async unblockClient(req, res) {
     try {
       this.#assertAdminActor(req);
       const { key, limiter = 'all' } = req.body || {};
@@ -387,22 +362,16 @@ export class AdminController extends BaseController {
       }
 
       const cleanKey = key.trim();
-      let removed = false;
-      if (limiter === 'auth' || limiter === 'all') {
-        removed = authRateLimiter.resetKey(cleanKey) || removed;
-      }
-      if (limiter === 'global' || limiter === 'all') {
-        removed = globalRateLimiter.resetKey(cleanKey) || removed;
-      }
-      if (limiter === 'sensitiveAi' || limiter === 'all') {
-        removed = sensitiveEndpointLimiter.resetKey(cleanKey) || removed;
-      }
+      const targets = { global: globalRateLimiter, auth: authRateLimiter, sensitiveAi: sensitiveEndpointLimiter };
+      const stores = limiter === 'all' ? Object.values(targets) : [targets[limiter]];
+      const results = await Promise.all(stores.map(store => store.resetKey(cleanKey)));
+      const removed = results.some(Boolean);
 
       return this.sendJson(res, {
         success: true,
         key: cleanKey,
         removed,
-        message: `Key "${cleanKey}" successfully unblocked from ${limiter} rate limiter(s)`
+        message: removed ? `Cleared ${cleanKey} from ${limiter} rate limiter(s)` : 'No matching rate limit entry'
       });
     } catch (error) {
       return this.handleError(res, error, 'Failed to unblock client');

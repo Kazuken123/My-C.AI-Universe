@@ -1,5 +1,5 @@
 import { config } from '../../config/index.js';
-import { ValidationError } from '../../core/errors.js';
+import { AIError, ValidationError } from '../../core/errors.js';
 import { createStreamSanitizer, extractAndStripStateTag } from '../../core/llm-state-tags.js';
 
 export const NON_RETRYABLE_STREAM_STATUSES = new Set([400, 401, 403, 429, 499]);
@@ -170,11 +170,47 @@ export async function persistRegeneratedVariant({
 }) {
   const extractFn = relationshipService?.extractAndStripStateTag ?? extractAndStripStateTag;
   const { cleanText } = extractFn(rawReply);
-  if (!cleanText.trim()) throw new Error(emptyErrorMessage);
+  if (!cleanText.trim()) {
+    throw new AIError(`${emptyErrorMessage}. Please try swiping again.`, 502, null, {
+      exposeMessage: true
+    });
+  }
+
+  const prevSelectedIndex = targetModelMsg.selectedVariantIndex;
+  const prevContent = targetModelMsg.content;
+  const prevUpdatedAt = session.updatedAt;
 
   const newVariant = targetModelMsg.addVariant(cleanText);
+  const appendedSelectedIndex = targetModelMsg.selectedVariantIndex;
+  const appendedContent = targetModelMsg.content;
   session.touch();
-  await sessionsRepo.appendVariant(session, targetModelMsg, newVariant);
+  const appendedUpdatedAt = session.updatedAt;
+  try {
+    await sessionsRepo.appendVariant(session, targetModelMsg, newVariant);
+  } catch (error) {
+    let removedIdx = -1;
+    if (Array.isArray(targetModelMsg.variants)) {
+      removedIdx = targetModelMsg.variants.indexOf(newVariant);
+      if (removedIdx !== -1) {
+        targetModelMsg.variants.splice(removedIdx, 1);
+      }
+    }
+    const maxValidIndex = Array.isArray(targetModelMsg.variants)
+      ? Math.max(0, targetModelMsg.variants.length - 1)
+      : 0;
+    if (targetModelMsg.selectedVariantIndex === appendedSelectedIndex) {
+      targetModelMsg.selectedVariantIndex = Math.min(prevSelectedIndex, maxValidIndex);
+    } else if (removedIdx !== -1 && targetModelMsg.selectedVariantIndex > removedIdx) {
+      targetModelMsg.selectedVariantIndex = Math.max(0, targetModelMsg.selectedVariantIndex - 1);
+    }
+    if (targetModelMsg.content === appendedContent) {
+      targetModelMsg.content = prevContent;
+    }
+    if (session.updatedAt === appendedUpdatedAt) {
+      session.updatedAt = prevUpdatedAt;
+    }
+    throw error;
+  }
 
   return { cleanText, newVariant };
 }

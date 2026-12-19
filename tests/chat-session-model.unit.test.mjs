@@ -186,6 +186,28 @@ describe('ChatSessionModel', () => {
     assert.deepEqual(model.getState().session.messages[0].metadata, { narrator: true });
   });
 
+  it('bounds a stalled session reload after a story stream fails', async (t) => {
+    const { UniverseClient } = await import('../shared/client/universe-client.js');
+    const signal = AbortSignal.abort(new Error('Recovery timed out'));
+    const timeout = t.mock.method(AbortSignal, 'timeout', () => signal);
+    let reloadSignal;
+    const client = new UniverseClient({
+      fetchImpl: async (url, options) => {
+        if (url.includes('/api/chat?')) return new Response('data: {"error":"Generation failed"}\n\n');
+        reloadSignal = options.signal;
+        reloadSignal?.throwIfAborted();
+        return Response.json({ id: 's', messages: [] });
+      },
+    });
+    const model = new ChatSessionModel({ client, setActiveSession: () => {} });
+    model.setSession({ id: 's', mode: 'story', storyId: 'story', messages: [] });
+    await assert.rejects(model.sendMessage('*knock*'), /Generation failed/);
+    assert.equal(reloadSignal, signal);
+    assert.ok(timeout.mock.calls[0].arguments[0] > 0 && timeout.mock.calls[0].arguments[0] <= 10000);
+    assert.equal(model.getState().isStreaming, false);
+    assert.deepEqual(model.getState().session.messages, []);
+  });
+
   it('sendMessage recovers via getChatSession on stream error, and removes temp user msg if recovery fails', async () => {
     // 1. Recovery succeeds
     const { model: m1 } = createModel({

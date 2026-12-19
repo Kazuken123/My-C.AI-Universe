@@ -157,7 +157,7 @@ export function ProfileEditor({ user, onProfileUpdated }: ProfileEditorProps) {
       {successMessage && (
         <StatusBanner
           variant="success"
-          className="rounded-xl border-emerald-500/40 p-3.5 text-emerald-200 animate-in fade-in"
+          className="rounded-xl border-emerald-500/40 p-3.5 text-emerald-200 transition-opacity"
         >
           <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />
           <span>{successMessage}</span>
@@ -169,7 +169,7 @@ export function ProfileEditor({ user, onProfileUpdated }: ProfileEditorProps) {
         <StatusBanner
           id={PROFILE_ERROR_ID}
           variant="error"
-          className="rounded-xl border-rose-500/40 bg-rose-500/10 p-3.5 text-rose-200 animate-in fade-in"
+          className="rounded-xl border-rose-500/40 bg-rose-500/10 p-3.5 text-rose-200 transition-opacity"
         >
           <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
           <span>{errorMessage}</span>
@@ -214,7 +214,7 @@ export function ProfileEditor({ user, onProfileUpdated }: ProfileEditorProps) {
               errorId: PROFILE_ERROR_ID,
             })}
             className={cn(
-              'w-full rounded-xl border bg-input px-3.5 py-2.5 font-sans text-sm text-text-primary placeholder:text-text-muted/60 transition-colors',
+              'w-full rounded-xl border bg-input px-3.5 py-2.5 font-sans text-sm text-text-primary placeholder:text-text-muted transition-colors',
               errorField === 'displayName'
                 ? 'border-rose-500 focus:border-rose-500'
                 : 'border-border-hairline focus:border-accent'
@@ -254,7 +254,7 @@ export function ProfileEditor({ user, onProfileUpdated }: ProfileEditorProps) {
                 errorId: PROFILE_ERROR_ID,
               })}
               className={cn(
-                'w-full rounded-xl border bg-input pl-8 pr-3.5 py-2.5 font-mono text-sm text-text-primary placeholder:text-text-muted/60 transition-colors',
+                'w-full rounded-xl border bg-input pl-8 pr-3.5 py-2.5 font-mono text-sm text-text-primary placeholder:text-text-muted transition-colors',
                 errorField === 'username'
                   ? 'border-rose-500 focus:border-rose-500'
                   : 'border-border-hairline focus:border-accent'
@@ -272,7 +272,7 @@ export function ProfileEditor({ user, onProfileUpdated }: ProfileEditorProps) {
             type="button"
             onClick={handleReset}
             disabled={!isDirty || isSubmitting}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-border-hairline px-4 py-2.5 text-xs font-semibold text-text-secondary hover:bg-white/5 active:scale-98 disabled:opacity-40 disabled:pointer-events-none transition-all cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-border-hairline px-4 py-2.5 text-xs font-semibold text-text-secondary hover:bg-white/5 active:scale-[0.98] disabled:opacity-40 disabled:pointer-events-none transition-all cursor-pointer"
           >
             <RotateCcw className="h-3.5 w-3.5" />
             <span>Discard</span>

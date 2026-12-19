@@ -21,7 +21,9 @@ export { PERMISSIVE_SAFETY_SETTINGS, sanitizePromptForGemini, isGemini35Model };
  * Determine model-family capabilities for Gemini sampling & thinkingConfig translation.
  * - Gemini 3.x (e.g., gemini-3.5-flash-lite, gemini-3.1-flash-lite): thinkingConfig.thinkingLevel
  * - Gemini 2.5 (e.g., gemini-2.5-flash): thinkingConfig.thinkingBudget
- * - Legacy / unknown models: omit thinkingConfig and penalties to avoid HTTP 400
+ * - Legacy / unknown models: omit thinkingConfig
+ * Penalty support is independent of thinking mode. Keep it opt-in because
+ * a rejected penalty field breaks generation across the entire fallback chain.
  */
 export function getGeminiModelCapabilities(model) {
   const name = typeof model === 'string' ? model.trim().toLowerCase() : '';
@@ -29,14 +31,14 @@ export function getGeminiModelCapabilities(model) {
     return {
       family: 'gemini-3',
       thinkingMode: 'level',
-      supportsPenalties: true
+      supportsPenalties: false
     };
   }
   if (/^gemini-2\.5(-|$)/.test(name)) {
     return {
       family: 'gemini-2.5',
       thinkingMode: 'budget',
-      supportsPenalties: true
+      supportsPenalties: false
     };
   }
   return {

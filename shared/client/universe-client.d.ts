@@ -1,3 +1,6 @@
+import type { AdminOperationsClient } from './admin-types.js';
+export * from './admin-types.js';
+
 export class ApiError extends Error {
   status: number;
   code?: number;
@@ -432,7 +435,7 @@ export class UniverseClient {
 
   getChatSessions(characterId?: string | null): Promise<any>;
   createChatSession(payload: unknown): Promise<any>;
-  getChatSession(sessionId: string): Promise<any>;
+  getChatSession(sessionId: string, options?: { signal?: AbortSignal }): Promise<any>;
   deleteChatSession(sessionId: string): Promise<any>;
   updateSessionRelationship(sessionId: string, payload: unknown): Promise<any>;
   updateSessionVoice(sessionId: string, payload: unknown): Promise<any>;
@@ -475,14 +478,13 @@ export class UniverseClient {
   deleteMemory(id: string): Promise<any>;
 
   getAdminOverview(options?: UniverseRequestOptions): Promise<any>;
-  getAdminUsers(): Promise<any>;
   updateUserRole(userId: string, role: string): Promise<any>;
   deleteAdminUser(userId: string): Promise<any>;
-  getAdminCharacters(): Promise<any>;
   deleteAdminCharacter(characterId: string): Promise<any>;
   getAdminRateLimits(options?: UniverseRequestOptions): Promise<any>;
-  unblockClient(key: string, limiter?: string): Promise<any>;
   getColabGlmStatus(options?: UniverseRequestOptions & { force?: boolean }): Promise<GlmEndpointStatus>;
   updateColabGlmEndpoint(payload: UpdateGlmEndpointPayload): Promise<GlmEndpointStatus & { success?: boolean }>;
   clearColabGlmEndpoint(): Promise<GlmEndpointStatus & { success?: boolean }>;
 }
+
+export interface UniverseClient extends AdminOperationsClient {}

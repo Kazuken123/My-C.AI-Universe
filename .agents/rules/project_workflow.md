@@ -33,7 +33,7 @@ Whenever working on this codebase in any session, you **MUST ALWAYS** follow the
   ```bash
   graphify update .
   ```
-- For architectural queries or understanding symbol relationships, consult `graphify-out/` (`graphify query "<topic>"`) before inspecting raw files.
+- Always resolve files, symbols, and relationships through `graphify-out/` instead of keyword grep or recursive file search (see `.agents/rules/graphify.md`).
 
 ---
 
