@@ -7,16 +7,16 @@ const pyTestPath = path.resolve(process.cwd(), 'memory-service/tests/test_memory
 const pySource = fs.readFileSync(pyPath, 'utf8');
 const pyTestSource = fs.readFileSync(pyTestPath, 'utf8');
 
-// 1. Ensure save_memories performs atomic writes via unique NamedTemporaryFile + os.replace
+// 1. Ensure persistence uses SQLite WAL transactions and atomic os.replace for legacy migration
 assert.match(
   pySource,
-  /tempfile\.NamedTemporaryFile\s*\(/,
-  'save_memories must write via a unique tempfile.NamedTemporaryFile'
+  /PRAGMA\s+journal_mode\s*=\s*WAL/i,
+  'memory_service.py must persist mutations via SQLite WAL mode'
 );
 assert.match(
   pySource,
   /\bos\.replace\s*\(/,
-  'save_memories must atomically swap files via os.replace'
+  'memory_service.py must atomically rename migrated legacy JSON files via os.replace'
 );
 
 // 2. Ensure story_summary filtering is case-insensitive

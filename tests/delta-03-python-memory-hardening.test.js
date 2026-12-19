@@ -7,7 +7,7 @@ const pyTestPath = path.resolve(process.cwd(), 'memory-service/tests/test_memory
 const pySource = fs.readFileSync(pyPath, 'utf8');
 const pyTestSource = fs.readFileSync(pyTestPath, 'utf8');
 
-// 1. Ensure save_memories uses locking, fsync, and atomic os.replace
+// 1. Ensure MemoryService uses locking, SQLite WAL durability, and atomic os.replace for legacy migration
 assert.match(
   pySource,
   /threading\.RLock\s*\(/,
@@ -15,13 +15,13 @@ assert.match(
 );
 assert.match(
   pySource,
-  /\bos\.fsync\s*\(/,
-  'save_memories must flush and fsync temporary files before replacing'
+  /PRAGMA\s+journal_mode\s*=\s*WAL/i,
+  'MemoryService must persist mutations via SQLite WAL transactions'
 );
 assert.match(
   pySource,
   /\bos\.replace\s*\(/,
-  'save_memories must atomically replace memories.json via os.replace'
+  'MemoryService must atomically rename migrated legacy JSON files via os.replace'
 );
 
 // 2. Ensure retrieve_relevant_memories uses float32 np.dot similarity
