@@ -53,14 +53,31 @@ function addMediaChangeListener(mediaQuery, handler) {
   return () => {};
 }
 
+function getSafeStorage(env, win) {
+  try {
+    if (env?.localStorage) return env.localStorage;
+  } catch {}
+  try {
+    if (win?.localStorage) return win.localStorage;
+  } catch {}
+  return null;
+}
+
+function getSafeMediaQuery(win) {
+  try {
+    return typeof win?.matchMedia === 'function' ? win.matchMedia(REDUCED_MOTION_QUERY) : null;
+  } catch {
+    return null;
+  }
+}
+
 export function createMotionController(env = globalThis) {
   const win = env?.window;
   const doc = env?.document;
-  const storage = env?.localStorage ?? win?.localStorage;
+  const storage = getSafeStorage(env, win);
   const listeners = new Set();
 
-  const mediaQuery =
-    typeof win?.matchMedia === 'function' ? win.matchMedia(REDUCED_MOTION_QUERY) : null;
+  const mediaQuery = getSafeMediaQuery(win);
 
   let override = readStoredOverride(storage);
   let osReducedMotion = Boolean(mediaQuery?.matches);
