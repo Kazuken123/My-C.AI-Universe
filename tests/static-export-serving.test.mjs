@@ -146,14 +146,24 @@ test('Express serves a Next.js static export with clean URLs, aliases, 404 page,
     assert.match(home.csp, /https:\/\/api\.fontshare\.com/);
     assert.match(home.csp, /https:\/\/cdn\.fontshare\.com/);
 
+    const seoDirectoryPages = [
+      ['/stories', /Stories Page/],
+      [`/stories?id=${publicStoryId}`, /Stories Page/],
+      ['/characters', /Characters Page/]
+    ];
+    for (const [route, expectedPattern] of seoDirectoryPages) {
+      const res = await page(route);
+      assert.equal(res.status, 200, `Expected 200 on ${route}`);
+      assert.match(res.body, expectedPattern);
+      assert.match(res.body, /rel="canonical"/);
+      assert.equal(res.robotsTag, null, `Expected no X-Robots-Tag on public route ${route}`);
+    }
+
     const publicPages = [
-      ['/stories', '<html>Stories Page</html>'],
-      [`/stories?id=${publicStoryId}`, '<html>Stories Page</html>'],
       ['/stories/create', '<html>Story Create Page</html>'],
       ['/chat', '<html>Chat Page</html>'],
       [`/chat?id=${charId}`, '<html>Chat Page</html>'],
-      [`/chat/story?id=${publicStoryId}`, '<html>Story Chat Page</html>'],
-      ['/characters', '<html>Characters Page</html>'],
+      [`/chat/story?id=${publicStoryId}`, '<html>Story Chat Page</html>']
     ];
     for (const [route, expectedBody] of publicPages) {
       const res = await page(route);
@@ -244,9 +254,12 @@ test('Express serves a Next.js static export with clean URLs, aliases, 404 page,
     assert.equal(deepStoryChat.status, 302);
     assert.equal(deepStoryChat.location, `/chat/story?id=${publicStoryId}&session=s1`);
 
+    // Public story canonical URLs return HTTP 200 with injected SEO HTML (no 302 redirect)
     const deepStoryLobby = await page(`/stories/${publicStoryId}`);
-    assert.equal(deepStoryLobby.status, 302);
-    assert.equal(deepStoryLobby.location, `/stories?id=${publicStoryId}`);
+    assert.equal(deepStoryLobby.status, 200);
+    assert.equal(deepStoryLobby.location, null);
+    assert.match(deepStoryLobby.body, /Oshi no Ko Stage/);
+    assert.match(deepStoryLobby.body, /rel="canonical"/);
 
     // Nonexistent dynamic entity deep links return HTTP 404 directly (no 302)
     for (const missingPath of ['/stories/nonexistent', '/chat/nonexistent', '/chat/story/nonexistent']) {
@@ -294,9 +307,10 @@ test('Express serves a Next.js static export with clean URLs, aliases, 404 page,
     assert.equal((await page(`/chat/story/${draftStoryId}`)).status, 404);
     assert.equal((await page(`/stories/${draftStoryId}`, { Authorization: `Bearer ${otherToken}` })).status, 404);
 
-    const ownerDraftRedirect = await page(`/stories/${draftStoryId}`, { Authorization: `Bearer ${ownerToken}` });
-    assert.equal(ownerDraftRedirect.status, 302);
-    assert.equal(ownerDraftRedirect.location, `/stories?id=${draftStoryId}`);
+    const ownerDraftPage = await page(`/stories/${draftStoryId}`, { Authorization: `Bearer ${ownerToken}` });
+    assert.equal(ownerDraftPage.status, 200);
+    assert.equal(ownerDraftPage.location, null);
+    assert.equal(ownerDraftPage.cacheControl, 'private, no-store');
 
     const ownerDraftQuery = await page(`/stories?id=${draftStoryId}`, { Cookie: `cai_auth_token=${ownerToken}` });
     assert.equal(ownerDraftQuery.status, 200);

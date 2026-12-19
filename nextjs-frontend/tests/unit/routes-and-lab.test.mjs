@@ -1,23 +1,26 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-test('web mode builds path based chat and story routes with encoded ids', async () => {
-  const { characterChatHref, storyChatHref, storyLobbyHref } = await import('../../lib/routes.ts');
+test('web mode builds path based chat, character profile, and story routes with encoded ids', async () => {
+  const { characterChatHref, characterProfileHref, storyChatHref, storyLobbyHref } = await import('../../lib/routes.ts');
   assert.equal(characterChatHref('kana', null, 'web'), '/chat/kana');
   assert.equal(characterChatHref('a/b c', 's1', 'web'), '/chat/a%2Fb%20c?session=s1');
+  assert.equal(characterProfileHref('kana'), '/characters/kana');
+  assert.equal(characterProfileHref('a/b c'), '/characters/a%2Fb%20c');
   assert.equal(storyChatHref('oshi', 's2', 'web'), '/chat/story/oshi?session=s2');
   assert.equal(storyChatHref('oshi', null, 'web'), '/chat/story/oshi');
   assert.equal(storyLobbyHref('oshi', 'web'), '/stories/oshi');
 });
 
-test('static mode builds query based routes for exported apps', async () => {
-  const { characterChatHref, storyChatHref, storyLobbyHref, isStaticAppMode } = await import('../../lib/routes.ts');
+test('static mode builds query based chat routes and clean canonical profile/story routes for exported apps', async () => {
+  const { characterChatHref, characterProfileHref, storyChatHref, storyLobbyHref, isStaticAppMode } = await import('../../lib/routes.ts');
   assert.equal(isStaticAppMode('static'), true);
   assert.equal(isStaticAppMode('web'), false);
   assert.equal(characterChatHref('kana', null, 'static'), '/chat?id=kana');
   assert.equal(characterChatHref('kana', 's1', 'static'), '/chat?id=kana&session=s1');
+  assert.equal(characterProfileHref('kana'), '/characters/kana');
   assert.equal(storyChatHref('oshi', 's2', 'static'), '/chat/story?id=oshi&session=s2');
-  assert.equal(storyLobbyHref('oshi', 'static'), '/stories?id=oshi');
+  assert.equal(storyLobbyHref('oshi', 'static'), '/stories/oshi');
 });
 
 test('route helpers trim blank ids instead of throwing', async () => {

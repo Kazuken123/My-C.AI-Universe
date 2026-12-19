@@ -15,6 +15,7 @@ import {
 } from '../repositories/index.js';
 import { wikiScraperService } from '../services/wiki.service.js';
 import { wikiUniverseService } from '../services/wiki-universe.service.js';
+import { seoHtmlService } from '../services/seo-html.service.js';
 import { isSafeImageRef } from '../../shared/domain/image-ref.js';
 import { storyDirectorService, normalizeDirectorEffort } from '../services/story-director.service.js';
 import { normalizeProviderName, enforceProviderAccess } from '../ai/index.js';
@@ -205,6 +206,7 @@ export class StoryController extends BaseController {
 
       story.validate();
       const saved = await this.repository.saveStoryWithAssets(story, cast, lorebooks);
+      seoHtmlService.invalidateStory(saved.id);
       return this.sendJson(res, { story: saved.toJSON() }, 201);
     } catch (error) {
       return this.handleError(res, error, 'Failed to create story');
@@ -272,6 +274,7 @@ export class StoryController extends BaseController {
       story.validate();
       story.touch();
       const saved = await this.repository.saveStoryWithAssets(story, nextCast ?? [], nextLore ?? []);
+      seoHtmlService.invalidateStory(saved.id);
       return this.sendJson(res, { story: saved.toJSON() });
     } catch (error) {
       return this.handleError(res, error, 'Failed to update story');
@@ -291,6 +294,7 @@ export class StoryController extends BaseController {
         return this.sendError(res, 'You do not have permission to delete this story', 403);
       }
       await this.repository.deleteById(story.id);
+      seoHtmlService.invalidateStory(story.id);
       return this.sendJson(res, { deleted: true, id: story.id });
     } catch (error) {
       return this.handleError(res, error, 'Failed to delete story');
@@ -318,6 +322,7 @@ export class StoryController extends BaseController {
       if (!result) {
         throw new NotFoundError('Story not found');
       }
+      seoHtmlService.invalidateStory(req.params.id);
       return this.sendJson(res, {
         liked: Boolean(result.liked ?? result.isLiked),
         isLiked: Boolean(result.isLiked ?? result.liked),
