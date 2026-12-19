@@ -2,5 +2,9 @@
   "name": "gemini-relay",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22" }
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "check": "node --check api/relay.js && node --check lib/relay.js && node -e \"JSON.parse(require('node:fs').readFileSync('vercel.json', 'utf8'))\"",
+    "test": "node --test ../tests/gemini-relay.test.mjs"
+  }
 }
