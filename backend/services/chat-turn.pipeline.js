@@ -158,6 +158,7 @@ export class ChatTurnPipeline {
       sessionRes,
       charRes,
       storySummaryRes,
+      summaryCheckpointRes,
       contextMemoriesRes,
       storyRes,
       storyMemoriesRes,
@@ -168,6 +169,9 @@ export class ChatTurnPipeline {
       sessionId ? this.sessionsRepo.findById(sessionId, userId) : Promise.resolve(null),
       preloadCharacterMode ? this.charsRepo.findById(charId) : Promise.resolve(undefined),
       (preloadCharacterMode && sessionId) ? this.memoryService.getSessionStorySummary(sessionId) : Promise.resolve(undefined),
+      (sessionId && typeof this.sessionsRepo?.getSummaryCheckpoint === 'function')
+        ? this.sessionsRepo.getSummaryCheckpoint(sessionId)
+        : Promise.resolve(undefined),
       canPreloadContextMemories ? this.memoryService.preloadContextMemories(charId, sessionId) : Promise.resolve(undefined),
       preloadStoryMode ? this.storiesRepo.findById(storyId) : Promise.resolve(undefined),
       (preloadStoryMode && sessionId)
@@ -209,6 +213,7 @@ export class ChatTurnPipeline {
         storyMemories: preloadStoryMode && sessionId && storyMemoriesRes.status === 'fulfilled' ? storyMemoriesRes.value : undefined,
         storyMemoriesError: preloadStoryMode && sessionId && storyMemoriesRes.status === 'rejected' ? storyMemoriesRes.reason : null,
         storyChronicle: preloadStoryMode && sessionId && storyChronicleRes.status === 'fulfilled' ? storyChronicleRes.value : undefined,
+        summaryCheckpoint: sessionId && summaryCheckpointRes.status === 'fulfilled' ? summaryCheckpointRes.value : undefined,
         sessionId: sessionId || null,
         persona: canPreloadPersona && personaRes.status === 'fulfilled' ? personaRes.value : undefined,
         personaError: canPreloadPersona && personaRes.status === 'rejected' ? personaRes.reason : null,
@@ -240,6 +245,7 @@ export class ChatTurnPipeline {
       charId: preloadCharacterMode ? charId : null,
       storySummary: preloadCharacterMode && sessionId && storySummaryRes.status === 'fulfilled' ? storySummaryRes.value : undefined,
       storySummaryError: preloadCharacterMode && sessionId && storySummaryRes.status === 'rejected' ? storySummaryRes.reason : null,
+      summaryCheckpoint: sessionId && summaryCheckpointRes.status === 'fulfilled' ? summaryCheckpointRes.value : undefined,
       contextMemories: canPreloadContextMemories && contextMemoriesRes.status === 'fulfilled' ? contextMemoriesRes.value : undefined,
       contextMemoriesError: canPreloadContextMemories && contextMemoriesRes.status === 'rejected' ? contextMemoriesRes.reason : null,
       sessionId: sessionId || null,

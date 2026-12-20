@@ -249,6 +249,47 @@ export class ColabGlmPort {
     }
   }
 
+  async generateRaw({
+    model,
+    prompt,
+    systemInstruction,
+    temperature = 0.3,
+    maxOutputTokens,
+    timeout,
+    signal
+  } = {}) {
+    try {
+      const active = await this.#resolveActiveConfig();
+      const targetModel = model || active.modelName;
+      const url = `${active.endpointUrl}/v1/chat/completions`;
+      const timeoutMs = timeout || defaultTimeoutFor('colab_glm');
+      const reasoning = buildReasoningPayload('off', maxOutputTokens || 512);
+      const messages = [
+        ...(systemInstruction ? [{ role: 'system', content: String(systemInstruction) }] : []),
+        { role: 'user', content: String(prompt || '') }
+      ];
+
+      return await postOpenAICompatibleChat({
+        url,
+        apiKey: active.apiKey,
+        payload: {
+          model: targetModel,
+          messages,
+          temperature,
+          ...reasoning,
+          stream: false
+        },
+        signal,
+        timeout: timeoutMs,
+        label: 'Colab GLM',
+        logTag: 'COLAB GLM',
+        transformContent: stripThinkingTags
+      });
+    } catch (error) {
+      throw mapOpenAICompatibleError(error, { label: 'Colab GLM', signal });
+    }
+  }
+
   async generateReply(character, userMsg, memory = null, options = {}) {
     return this.generateChat(character, userMsg, memory, options);
   }

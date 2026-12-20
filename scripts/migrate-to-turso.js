@@ -121,7 +121,7 @@ export const MIGRATION_TABLES = [
   {
     name: 'chat_summary_checkpoints',
     pk: 'session_id',
-    cols: ['session_id', 'message_count', 'revision']
+    cols: ['session_id', 'message_count', 'summarized_count', 'revision', 'summary_text', 'updated_at']
   },
   {
     name: 'media_assets',

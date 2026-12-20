@@ -18,6 +18,7 @@ import {
   sanitizeRegenerationInstruction
 } from '../../../shared/domain/story-style.js';
 import { withSyncSpan, OpenInferenceSpanKind } from '../../core/tracing.js';
+import { capPinnedMessages, capSummaryText } from './context-budget.js';
 
 const MAX_DEPTH0_CHARS = 720;
 
@@ -373,12 +374,14 @@ export function compileStorySystemPrompt(story = {}, session = {}, context = {})
   }
   if (lorebookBlock) sections.push(lorebookBlock);
 
-  if (context.storySummary && String(context.storySummary).trim()) {
-    sections.push(`[STORY CHRONICLE / RECAP]\n${String(context.storySummary).trim()}`);
+  const cappedStorySummary = capSummaryText(context.storySummary, context.summaryTokenBudget);
+  if (cappedStorySummary) {
+    sections.push(`[STORY CHRONICLE / RECAP]\n${cappedStorySummary}`);
   }
 
-  if (Array.isArray(context.pinnedMessages) && context.pinnedMessages.length > 0) {
-    const pinnedText = context.pinnedMessages
+  const cappedPinnedMessages = capPinnedMessages(context.pinnedMessages || [], context.pinBudget || {});
+  if (cappedPinnedMessages.length > 0) {
+    const pinnedText = cappedPinnedMessages
       .map(m => `- ${m.role === 'user' ? userDisplayName : 'Story'}: ${m.content}`)
       .join('\n');
     sections.push(`[PINNED STORY EVENTS]\n${pinnedText}`);

@@ -14,6 +14,7 @@ import { applyCharacterExpressionsMigration } from './migrations/20261204-charac
 import { applyStoryCastExpressionsMigration } from './migrations/20261206-story-cast-expressions.js';
 import { applyResponseLabReviewedBatchesMigration } from './migrations/20261211-response-lab-reviewed-batches.js';
 import { applyStoryChronicleMemoryMigration } from './migrations/20261211-story-chronicle-memory.js';
+import { applySessionSummaryCheckpointsMigration } from './migrations/20261212-session-summary-checkpoints.js';
 import { applyRestoreOshiNoKoStoryMigration } from './migrations/20261218-restore-oshi-no-ko-story.js';
 import { applyUserPreferencesMigration } from './migrations/20261220-user-preferences.js';
 
@@ -33,6 +34,7 @@ export const SCHEMA_MIGRATIONS = [
   { name: '20261206-story-cast-expressions', apply: applyStoryCastExpressionsMigration, content: true, selfTracked: true },
   { name: '20261211-response-lab-reviewed-batches', apply: applyResponseLabReviewedBatchesMigration },
   { name: '20261211-story-chronicle-memory', apply: applyStoryChronicleMemoryMigration },
+  { name: '20261212-session-summary-checkpoints', apply: applySessionSummaryCheckpointsMigration },
   { name: '20261218-restore-oshi-no-ko-story', apply: applyRestoreOshiNoKoStoryMigration, content: true, selfTracked: true },
   { name: '20261220-user-preferences', apply: applyUserPreferencesMigration }
 ];
