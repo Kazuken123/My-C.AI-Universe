@@ -1,4 +1,9 @@
-import { UniverseClient, type UniverseRequestOptions } from '../../shared/client/universe-client.js';
+import {
+  UniverseClient,
+  type ChatSessionListOptions,
+  type UniverseCacheResource,
+  type UniverseRequestOptions,
+} from '../../shared/client/universe-client.js';
 import { getAuthToken, setAuthToken, removeAuthToken } from './auth';
 import type {
   HealthResponse,
@@ -78,10 +83,17 @@ import type {
   WikiDiscoverResponse,
 } from '@/types/story';
 
-export type { UniverseRequestOptions as RequestOptions } from '../../shared/client/universe-client.js';
+export type {
+  ChatSessionListOptions,
+  UniverseCacheResource,
+  UniverseRequestOptions as RequestOptions,
+} from '../../shared/client/universe-client.js';
 
 export interface FrontendApiClient extends AdminOperationsClient {
   request<T>(endpoint: string, options?: UniverseRequestOptions): Promise<T>;
+  clearCache(): void;
+  invalidateCache(resource?: UniverseCacheResource): void;
+  onCacheInvalidate(listener: (resource: UniverseCacheResource) => void): () => void;
 
   // Authentication & Profile
   register(payload: RegisterPayload): Promise<AuthResponse>;
@@ -117,7 +129,7 @@ export interface FrontendApiClient extends AdminOperationsClient {
   deletePersona(id: string): Promise<{ success: boolean; deletedId: string }>;
 
   // Chat Sessions & Streaming
-  getChatSessions(characterId?: string): Promise<ChatSessionSummary[]>;
+  getChatSessions(characterIdOrOptions?: string | ChatSessionListOptions | null): Promise<ChatSessionSummary[]>;
   createChatSession(payload: CreateChatSessionPayload): Promise<ChatSession>;
   getChatSession(sessionId: string, options?: { signal?: AbortSignal }): Promise<ChatSession>;
   deleteChatSession(sessionId: string): Promise<{ success: boolean; deletedId: string }>;

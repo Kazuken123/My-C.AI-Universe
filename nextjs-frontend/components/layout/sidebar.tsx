@@ -84,6 +84,8 @@ export function Sidebar({
     avatar: 'TR',
   });
 
+  const userId = user?.id ?? null;
+
   useEffect(() => {
     setHydrated(true);
   }, []);
@@ -95,38 +97,58 @@ export function Sidebar({
   }, []);
 
   useEffect(() => {
-    if (!user) {
+    if (!userId) {
       setSessions([]);
       setActivePersona({ name: 'Traveler', avatar: 'TR' });
       return;
     }
     let isCancelled = false;
-    api.getChatSessions()
-      .then((data) => {
-        if (!isCancelled && Array.isArray(data)) {
-          setSessions(deduplicateSessionsByCharacter(data));
-        }
-      })
-      .catch(() => {
-        if (!isCancelled) setSessions([]);
-      });
 
-    api.getPersonas()
-      .then((data) => {
-        if (!isCancelled && Array.isArray(data) && data.length > 0) {
-          const def = data.find((p) => p.isDefault) || data[0];
-          setActivePersona({
-            name: def.name || 'Traveler',
-            avatar: def.avatar || 'TR',
-          });
-        }
-      })
-      .catch(() => {});
+    const loadSessions = () => {
+      api.getChatSessions()
+        .then((data) => {
+          if (!isCancelled && Array.isArray(data)) {
+            setSessions(deduplicateSessionsByCharacter(data));
+          }
+        })
+        .catch(() => {
+          if (!isCancelled) setSessions([]);
+        });
+    };
+
+    const loadPersonas = () => {
+      api.getPersonas()
+        .then((data) => {
+          if (!isCancelled && Array.isArray(data) && data.length > 0) {
+            const def = data.find((p) => p.isDefault) || data[0];
+            setActivePersona({
+              name: def.name || 'Traveler',
+              avatar: def.avatar || 'TR',
+            });
+          }
+        })
+        .catch(() => {});
+    };
+
+    loadSessions();
+    loadPersonas();
+
+    const unsubscribe = typeof api.onCacheInvalidate === 'function'
+      ? api.onCacheInvalidate((resource) => {
+          if (isCancelled) return;
+          if (resource === 'chats') {
+            loadSessions();
+          } else if (resource === 'personas') {
+            loadPersonas();
+          }
+        })
+      : () => {};
 
     return () => {
       isCancelled = true;
+      unsubscribe();
     };
-  }, [user, pathname, profileVersion]);
+  }, [userId, profileVersion]);
 
   const trimmedFilter = storylineFilter.trim().toLowerCase();
   const filteredSessions = trimmedFilter

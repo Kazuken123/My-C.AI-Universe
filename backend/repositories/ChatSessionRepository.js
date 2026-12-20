@@ -474,9 +474,10 @@ export class ChatSessionRepository extends BaseRepository {
    * without hydrating all messages and variants. Uses 1 SQL query total.
    * @param {string|null} characterId
    * @param {string|null} userId
+   * @param {string|null} [storyId]
    * @returns {Promise<Object[]>}
    */
-  async findAllLean(characterId = null, userId = null) {
+  async findAllLean(characterId = null, userId = null, storyId = null) {
     let query = `
       SELECT
         s.id, s.user_id, s.character_id, s.mode, s.story_id, s.story_config_json, s.persona_id,
@@ -510,6 +511,11 @@ export class ChatSessionRepository extends BaseRepository {
     if (characterId) {
       query += ' AND s.character_id = ?';
       params.push(characterId);
+    }
+
+    if (storyId) {
+      query += ' AND s.story_id = ?';
+      params.push(storyId);
     }
 
     query += ' GROUP BY s.id ORDER BY s.updated_at DESC';
