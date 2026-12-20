@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import {
   ArrowLeft,
@@ -37,6 +37,7 @@ import {
 } from '@/lib/chat-utils';
 import type { GlmEndpointStatus } from '@/types/api';
 import { useAuth } from '@/context/auth-context';
+import { useUserPreferences } from '@/context/user-preferences-context';
 import { FormField } from '@/components/ui/form-field';
 
 const STRICTNESS_OPTIONS = [
@@ -73,7 +74,9 @@ function makeLobbyOverrideId(): string {
 export function StoryLobby({ storyId }: { storyId: string }) {
   const router = useRouter();
   const { user, loading: authLoading } = useAuth();
+  const { accountPreferences, hydrated: prefsHydrated } = useUserPreferences();
   const isAdmin = user?.role === 'admin';
+  const appliedDefaultsRef = useRef(false);
 
   const [story, setStory] = useState<StoryWithLike | null>(null);
   const [personas, setPersonas] = useState<UserPersona[]>([]);
@@ -88,9 +91,15 @@ export function StoryLobby({ storyId }: { storyId: string }) {
   const [canonStrictness, setCanonStrictness] = useState<'faithful' | 'butterfly' | 'au'>('butterfly');
   const [openingHookIndex, setOpeningHookIndex] = useState<number>(0);
   const [personaId, setPersonaId] = useState<string>('');
-  const [provider, setProvider] = useState<string>('gemini');
-  const [writingStyle, setWritingStyle] = useState<StoryWritingStyleId>('default');
-  const [outputLength, setOutputLength] = useState<StoryOutputLengthId>('default');
+  const [provider, setProvider] = useState<string>(() =>
+    resolveSupportedProvider(accountPreferences.storyDefaults.defaultProvider, isAdmin)
+  );
+  const [writingStyle, setWritingStyle] = useState<StoryWritingStyleId>(
+    accountPreferences.storyDefaults.writingStyle
+  );
+  const [outputLength, setOutputLength] = useState<StoryOutputLengthId>(
+    accountPreferences.storyDefaults.outputLength
+  );
   const [glmStatus, setGlmStatus] = useState<GlmEndpointStatus | null>(null);
   const [sessionOverrides, setSessionOverrides] = useState<CanonOverride[]>([]);
   const [isLaunching, setIsLaunching] = useState(false);
@@ -132,6 +141,15 @@ export function StoryLobby({ storyId }: { storyId: string }) {
       loadLobby();
     }
   }, [authLoading, loadLobby]);
+
+  useEffect(() => {
+    if (!prefsHydrated || appliedDefaultsRef.current) return;
+    appliedDefaultsRef.current = true;
+    const defaults = accountPreferences.storyDefaults;
+    setProvider(resolveSupportedProvider(defaults.defaultProvider, isAdmin));
+    setWritingStyle(defaults.writingStyle);
+    setOutputLength(defaults.outputLength);
+  }, [prefsHydrated, accountPreferences.storyDefaults, isAdmin]);
 
   useEffect(() => {
     if (!isAdmin) {
@@ -282,9 +300,14 @@ export function StoryLobby({ storyId }: { storyId: string }) {
 
       const res = await api.createStorySession(story.id, {
         personaId: playerRoleType === 'oc' ? personaId || undefined : undefined,
-        provider: provider || 'gemini',
+        provider: resolveSupportedProvider(provider || 'gemini', isAdmin),
         writingStyle,
         outputLength,
+        thinkingDepth: accountPreferences.storyDefaults.thinkingDepth,
+        directorEffort: accountPreferences.storyDefaults.directorEffort,
+        ...(accountPreferences.storyDefaults.globalUserNote
+          ? { userNote: accountPreferences.storyDefaults.globalUserNote }
+          : {}),
         ...(isWiki
           ? {
               startingArcId: selectedArc?.id || undefined,

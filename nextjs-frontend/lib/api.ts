@@ -8,6 +8,7 @@ import type {
   GlmEndpointStatus,
   UpdateGlmEndpointPayload,
 } from '@/types/api';
+import type { AccountPreferences, AccountPreferencesPatch } from '../../shared/domain/user-preferences.js';
 import type {
   AuthConfigResponse,
   AuthResponse,
@@ -89,6 +90,7 @@ export interface FrontendApiClient extends AdminOperationsClient {
   getAuthConfig(): Promise<AuthConfigResponse>;
   getMe(token?: string): Promise<AuthMeResponse>;
   updateProfile(payload: UpdateProfilePayload): Promise<{ user: User; message: string }>;
+  updatePreferences(preferences: AccountPreferencesPatch): Promise<{ user: User; preferences: AccountPreferences; message: string }>;
   uploadAvatar(base64Image: string): Promise<UploadAvatarResponse>;
   forgotPassword(payload: ForgotPasswordPayload): Promise<ForgotPasswordResponse>;
   verifyResetCode(payload: VerifyResetCodePayload): Promise<VerifyResetCodeResponse>;

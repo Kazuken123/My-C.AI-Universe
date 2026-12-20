@@ -1,17 +1,23 @@
 :where(.atlas-chat-reader) {
-  --atlas-reading-width: 55rem;
   --atlas-chat-surface: var(--bg-core, var(--rail));
 }
 
 .atlas-chat-reader .chat-stream-inner,
 .atlas-chat-transcript > div {
-  width: min(100%, var(--atlas-reading-width));
+  width: min(100%, var(--atlas-reading-width, 55rem));
   margin-inline: auto;
 }
 
 .atlas-chat-reader .chat-composer-inner,
-.atlas-chat-composer > div {
-  max-width: var(--atlas-reading-width);
+.atlas-chat-composer > div,
+.atlas-chat-composer-inner {
+  width: 100%;
+  max-width: var(--atlas-reading-width, 55rem);
+  margin-inline: auto;
+}
+
+.atlas-turn-bubble-wrap {
+  max-width: min(100%, calc(var(--atlas-reading-width, 55rem) - 4.25rem));
 }
 
 .atlas-chat-transcript {
@@ -23,13 +29,71 @@
 .atlas-chat-reader .msg-bubble,
 .atlas-chat-transcript .atlas-turn-copy {
   overflow-wrap: anywhere;
-  font-size: clamp(.95rem, 1.5vw, 1.07rem);
-  line-height: 1.75;
+  font-family: var(--atlas-chat-prose-font, var(--font-sans));
+  font-size: var(--atlas-chat-font-size, clamp(.95rem, 1.5vw, 1.07rem));
+  line-height: var(--atlas-chat-line-height, 1.75);
 }
 
 .atlas-chat-transcript .atlas-turn-copy p {
   font-size: inherit;
   line-height: inherit;
+}
+
+.story-speaker-list {
+  font-family: var(--atlas-chat-prose-font, var(--font-sans));
+  font-size: var(--atlas-chat-font-size, 1rem);
+  line-height: var(--atlas-chat-line-height, 1.75);
+}
+
+.story-narration-block {
+  font-family: var(--atlas-chat-prose-font, var(--font-sans));
+  font-size: calc(var(--atlas-chat-font-size, 1rem) * 0.96);
+  line-height: var(--atlas-chat-line-height, 1.75);
+}
+
+/* Chat Style Modes: Classic (compact bubbles) & Novel (editorial continuous prose) */
+[data-chat-style="classic"] .atlas-chat-transcript {
+  gap: 0.9rem;
+}
+[data-chat-style="classic"] .atlas-turn-row {
+  margin-block: 0.35rem;
+}
+[data-chat-style="classic"] .atlas-chat-reader .bg-bubble-ai,
+[data-chat-style="classic"] .atlas-chat-reader .bg-bubble-user {
+  padding: 0.62rem 0.9rem;
+  border-radius: 1.15rem;
+}
+[data-chat-style="classic"] .atlas-chat-reader .bg-bubble-user {
+  border-bottom-right-radius: 0.3rem;
+}
+[data-chat-style="classic"] .atlas-chat-reader .bg-bubble-ai {
+  border-bottom-left-radius: 0.3rem;
+}
+
+[data-chat-style="novel"] .atlas-chat-reader .bg-bubble-ai {
+  background: transparent !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  padding-inline: 0.25rem;
+  border-radius: 0;
+}
+[data-chat-style="novel"] .atlas-chat-reader .bg-bubble-user {
+  background: rgba(255, 255, 255, 0.035) !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
+  border-inline-start: 2px solid var(--accent-border) !important;
+  border-radius: 0 0.75rem 0.75rem 0;
+}
+[data-chat-style="novel"] .atlas-chat-reader .atlas-turn-row {
+  padding-block: 0.65rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.055);
+}
+[data-chat-style="novel"] .atlas-chat-reader .story-speaker-block {
+  border-inline-start-width: 1.5px;
+  padding-inline-start: 1rem;
+}
+
+[data-show-expressions="false"] .story-speaker-expr-pill {
+  display: none !important;
 }
 
 .atlas-chat-reader .msg-row:focus-within .msg-action-btns,
@@ -907,6 +971,8 @@
   display: flex;
   flex-wrap: wrap;
   gap: .45rem;
+  width: min(100%, var(--atlas-reading-width, 55rem));
+  margin-inline: auto;
   padding: .45rem 1rem .1rem;
   border-top: 1px solid color-mix(in srgb, var(--border-hairline) 70%, transparent);
   background: transparent;

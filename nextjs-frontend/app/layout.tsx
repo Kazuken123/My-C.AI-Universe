@@ -10,6 +10,7 @@ import './base.css';
 import './orbit.css';
 import './atlas.css';
 import { AuthProvider } from '@/context/auth-context';
+import { UserPreferencesProvider } from '@/context/user-preferences-context';
 import { LiveAnnouncerProvider } from '@/context/live-announcer-context';
 import { MotionPreferenceProvider } from '@/context/motion-preference-context';
 import { AmbientCanvas } from '@/components/layout/ambient-canvas';
@@ -94,9 +95,11 @@ export default function RootLayout({
           <UniverseRuntime />
           <LiveAnnouncerProvider>
             <AuthProvider>
-              <AmbientCanvas />
-              <div className="ambient-grain" aria-hidden="true" />
-              <ShellLayout>{children}</ShellLayout>
+              <UserPreferencesProvider>
+                <AmbientCanvas />
+                <div className="ambient-grain" aria-hidden="true" />
+                <ShellLayout>{children}</ShellLayout>
+              </UserPreferencesProvider>
             </AuthProvider>
           </LiveAnnouncerProvider>
         </MotionPreferenceProvider>

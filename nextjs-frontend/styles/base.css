@@ -153,6 +153,7 @@
 }
 
 html {
+  font-size: var(--atlas-root-font-size, 16px);
   scroll-padding-top: 0;
   scroll-padding-bottom: 0;
 }
@@ -164,13 +165,16 @@ html, body {
   background-attachment: fixed;
   color: var(--text-primary);
   font-family: var(--font-sans);
-  font-size: 16px;
   line-height: 1.6;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
   position: relative;
+}
+
+body {
+  font-size: 1rem;
 }
 
 /* Long text, dialogue & roleplay prose typography readability (Agency Grade) */
@@ -1053,7 +1057,7 @@ textarea::placeholder {
 }
 
 .sidebar {
-  width: 270px;
+  width: var(--atlas-sidebar-width, 256px);
   height: 100dvh;
   max-height: 100dvh;
   flex-shrink: 0;
@@ -2047,7 +2051,7 @@ body.show-nav-kbd .nav-kbd {
 
 .content-container {
   width: 100%;
-  max-width: 1400px;
+  max-width: var(--atlas-container-max, 1440px);
   margin: 0 auto;
   padding: 32px 36px 80px;
 }
