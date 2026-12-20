@@ -852,6 +852,49 @@ export class ChatSessionRepository extends BaseRepository {
   }
 
   /**
+   * O(1) single-row update for a message's metadata_json without rewriting session history.
+   * @param {string} sessionId
+   * @param {string} messageId
+   * @param {Object} metadata
+   * @param {ChatSession|null} [session]
+   * @param {Object} [stateOptions]
+   */
+  async updateMessageMetadata(sessionId, messageId, metadata = {}, session = null, stateOptions = {}) {
+    if (!sessionId || !messageId) return false;
+    const now = new Date().toISOString();
+    await this.runInTransaction(async (db) => {
+      if (session) await this.claimRevision(db, session);
+      else await db.prepare('UPDATE chat_sessions SET revision = revision + 1 WHERE id = ?').run(sessionId);
+      await db.prepare('UPDATE chat_messages SET metadata_json = ? WHERE id = ? AND session_id = ?')
+        .run(JSON.stringify(metadata || {}), messageId, sessionId);
+      await db.prepare('UPDATE chat_sessions SET updated_at = ? WHERE id = ?').run(now, sessionId);
+      if (session) await this.writeState(db, session, stateOptions);
+    });
+    if (session) this.committed(session);
+    return true;
+  }
+
+  /**
+   * O(1) single-row update for Story Mode session configuration (style, length, thinking depth,
+   * director effort, persistent User Note) without rewriting messages or variants.
+   * @param {string} sessionId
+   * @param {Object} storyConfig
+   * @param {ChatSession|null} [session]
+   */
+  async updateStoryConfig(sessionId, storyConfig = {}, session = null) {
+    if (!sessionId) return false;
+    const now = new Date().toISOString();
+    await this.runInTransaction(async (db) => {
+      if (session) await this.claimRevision(db, session);
+      else await db.prepare('UPDATE chat_sessions SET revision = revision + 1 WHERE id = ?').run(sessionId);
+      await db.prepare('UPDATE chat_sessions SET story_config_json = ?, updated_at = ? WHERE id = ?')
+        .run(JSON.stringify(storyConfig || {}), now, sessionId);
+    });
+    if (session) this.committed(session);
+    return true;
+  }
+
+  /**
    * O(1) Fast update for session relationship state and metrics
    * @param {string} sessionId
    * @param {Object} state

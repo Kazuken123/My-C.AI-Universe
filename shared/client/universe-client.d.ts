@@ -134,6 +134,11 @@ export interface StorySessionConfig {
   canonStrictness?: 'faithful' | 'butterfly' | 'au';
   openingHookIndex?: number;
   sessionOverrides?: CanonOverride[];
+  directorEffort?: 'off' | 'low' | 'medium' | 'high';
+  writingStyle?: 'default' | 'romance' | 'hard_boiled' | 'comic' | 'literary';
+  outputLength?: 'default' | '1.5x' | '2x' | '3x';
+  thinkingDepth?: 'off' | 'basic' | 'deep' | 'deeper';
+  userNote?: string;
 }
 
 export interface StoryNpcRelationState {
@@ -166,7 +171,8 @@ export interface StoryNarrativeState {
   canonDivergence: number;
   tensionLevel: number;
   triggeredMilestones: string[];
-  lastBeat?: { beatType: string; label?: string; eventHook?: any } | null;
+  lastSuggestedActions?: string[];
+  lastBeat?: { beatType: string; label?: string; eventHook?: any; directorDirective?: string; characterAgendas?: any[] } | null;
 }
 
 export interface WikiDiscoverCandidate {
@@ -248,6 +254,7 @@ export interface StoryTurnStreamPayload {
   autoPlay?: boolean;
   continue?: boolean;
   regenerate?: boolean;
+  regenerationInstruction?: string;
   messageId?: string;
   provider?: string;
   reasoningLevel?: ReasoningLevel;
@@ -439,6 +446,10 @@ export class UniverseClient {
   deleteChatSession(sessionId: string): Promise<any>;
   updateSessionRelationship(sessionId: string, payload: unknown): Promise<any>;
   updateSessionVoice(sessionId: string, payload: unknown): Promise<any>;
+  updateStoryConfig(
+    sessionId: string,
+    payload: Partial<Pick<StorySessionConfig, 'writingStyle' | 'outputLength' | 'thinkingDepth' | 'directorEffort' | 'userNote'>>
+  ): Promise<{ success: boolean; sessionId: string; storyConfig: StorySessionConfig; updatedAt: string }>;
 
   searchVoiceModels(params?: Record<string, any>): Promise<any>;
   createCustomVoice(payload: unknown): Promise<any>;
