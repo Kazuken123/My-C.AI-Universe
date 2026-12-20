@@ -175,3 +175,25 @@ To gain `ooc.ai`-level immersion **without** regressing our existing 1:1 charact
 1. **Phase A (Zero-DB Prompt & Lorebook Upgrade)**: Add `story` mode flag on `generateCharacterPrompt`, upgrade `lorebook.js` with priority scoring + `maxEntries` cap + uniform provider `userMsg` forwarding, and validate via `npm run eval:chat`.
 2. **Phase B (Stateful `StoryDirectorService` + `narrativeState.story`)**: Add `StoryDirectorService` with deterministic pacing + conditional structured beat generation, wire into `ChatTurnPipeline.executeTurn` (including `isContinue`!), and emit `storyState` in SSE `done`.
 3. **Phase C (Frontend Cast/Event UI)**: Render multi-speaker dialogue styling, active scene/cast header pill, `/slash` quick-steering chips, and event cards across Express & Next.js.
+
+---
+
+## 6. 2026-12-20 Fresh REA Verification & Live Playtest Addendum
+
+### 6.1 Directly Verified Artifacts & Receipts
+
+| Source / Artifact | Evidence / Receipt | Key Findings |
+| :--- | :--- | :--- |
+| `rea inspect-web-page` (`https://ooc.ai/`) | Evidence ID `ev_5b04bf42b9275989fbc0de129f7aff1e83f3c44b9daa20a8810c1662a13fa827` (`3,706,635` B, SHA-256 `5fcc8a883add76fed19f6b5b042ba61ce608f494affe5abaf0adf156357cf6ef`) | Live Edge capture of public client bundle and network surface. |
+| `rea export-web-scripts` | Evidence ID `ev_83ccf5f838934edae07c8b471dea14656b28f0c3ea5b54a18a88aa8c8c405991` (`61` scripts) | Exported client bundles including `index.cf13e13b35.js` (`310,680` B, SHA-256 `41a8e92c4eda92e4259e7615422ac1fc9da9b471476a6e45e9d0f2fc81697e71`), `app-shared.4498870238.js` (`31,075` B, SHA-256 `a7c6c86c298bc84dc40118bac57a3ee5a0842f4500d730e2df6559d967aa4e58`), and `0f.22afddd257.js` (`6,370` B, SHA-256 `04a7ac1e99854953e6895900cd4aa89cb0b961879098f42a106cf218d2d805e6`). |
+| `rea analyze-javascript-application` | Evidence ID `ev_74a0103acd3fb5269ee2a8b5537570d63774b55333851a102c096274313334fc` (`850` nodes, `1,866` edges, SHA-256 `95269fc64722eaac0dd31839169dd80ebe3fd993e276969651369a8ead7ad0a3`) | Located `/v3/prose-style-presets` (`@55839`), `maxOutputMultiplier` + `thinkingLevel` gating (`@271169`), `MaxOutputModal`, `UserNoteModal`, `/ooc-gen/socket.io` namespace `/v3/chats`, and one-shot regeneration UI copy (`Regeneration instructions`, `How should the response change?`, `Your instructions won't be saved.`). |
+| `GET https://api.ooc.ai/ooc-gen/v3/prose-style-presets` | HTTP `200`, `1,370` B | Returned 5 live writing style presets: `default`, `romance`, `hardBoiled`, `comic`, `literary`. |
+| Top 11 `ooc.ai` Stories + Live Signed-In Playtest | `GET /ooc-api/stories?limit=30` + live browser session on `Psychic Academy NOVA` and `Sharing an apartment with the popular girl` | Observed ~210–270 word cinematic multi-beat cadence (room reaction -> sensory weave -> involuntary physical subtext -> NPC-to-NPC interruption -> active world hook), continuous muted-narration/bright-dialogue novel typography, up to 3 contextual reply chips, persistent User Note (`0/1000`, expandable), length-coupled thinking depth (`Off` when length is `Default`), and optional `0/300` regeneration instructions. Also caught a bug in `ooc.ai`'s live regenerate where state rolled back to Turn 1. |
+
+### 6.2 Provenance Separation
+
+| Layer | Status | Basis |
+| :--- | :--- | :--- |
+| Client API endpoints, bundle structure, `/v3/prose-style-presets`, live output cadence, modals, and regenerate rollback bug | **Observed Directly** | REA capture + SHA-256 receipts + live HTTP fetch + signed-in browser playtest on `https://ooc.ai/`. |
+| Server-side internal prompt templates discussed in `r/OOC_official` posts (`1xrshkb`, `1waruee`, `1v5e5l4`, `1v07i74`, `1xrn9pz`) | **Community-Reported (Unverified Server Internals)** | Third-party reports; NOT wire-observed in `ooc.ai` responses. |
+| Story Mode overhaul in `My C.AI Universe` (`shared/domain/story-style.js`, `storyExemplars.js`, `buildStoryRecencyDirectives`, `resolveStorySamplingOverrides`, `PUT /api/chats/:sessionId/story-config`, `Style & Note` drawer tab, `Regenerate Take` modal, Suggested Action chips, streamlined playable-novel typography) | **Implemented in Repo** | Modeled on directly observed craft/UX while avoiding `ooc.ai`'s Turn-1 regen rollback bug by preserving `targetModelMsg.metadata.directorBeat` and turn history, reserving additive thinking headroom (`baseMaxTokens + thinkingBudget`), and extracting `suggestedActions` from `[[STORY_STATE:...]]` with zero extra LLM calls. |

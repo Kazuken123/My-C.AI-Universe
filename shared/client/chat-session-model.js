@@ -703,6 +703,30 @@ export class ChatSessionModel {
     return res;
   }
 
+  applyStoryConfig(nextStoryConfig, updatedAt) {
+    const curr = this.state.session;
+    if (!curr || !nextStoryConfig) return;
+    this.state = {
+      ...this.state,
+      session: {
+        ...curr,
+        storyConfig: { ...(curr.storyConfig || {}), ...nextStoryConfig },
+        ...(updatedAt ? { updatedAt } : {}),
+      },
+    };
+    this._emit();
+  }
+
+  async updateStoryConfig(payload) {
+    const session = this.state.session;
+    if (!session || typeof this.client.updateStoryConfig !== 'function') return null;
+    const res = await this.client.updateStoryConfig(session.id, payload);
+    if (res?.storyConfig) {
+      this.applyStoryConfig(res.storyConfig, res.updatedAt);
+    }
+    return res;
+  }
+
   async deleteSession(sessionId, scopeId) {
     const targetId = sessionId || this.state.session?.id;
     const targetScopeKey =

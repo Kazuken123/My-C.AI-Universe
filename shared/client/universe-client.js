@@ -478,6 +478,14 @@ export class UniverseClient {
     });
   }
 
+  updateStoryConfig(sessionId, payload) {
+    return this.request(`/api/chats/${encodeURIComponent(sessionId)}/story-config`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+      silent: true,
+    });
+  }
+
   searchVoiceModels(params = {}) {
     const qs = new URLSearchParams();
     if (params.search) qs.set('search', params.search);
