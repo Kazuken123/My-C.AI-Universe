@@ -474,28 +474,36 @@ export class ChatSessionRepository extends BaseRepository {
    * without hydrating all messages and variants. Uses 1 SQL query total.
    * @param {string|null} characterId
    * @param {string|null} userId
+   * @param {Object} [options]
+   * @param {number} [options.limit]
+   * @param {number} [options.offset]
+   * @param {Object} [targetDb]
    * @returns {Promise<Object[]>}
    */
-  async findAllLean(characterId = null, userId = null) {
+  async findAllLean(characterId = null, userId = null, options = {}, targetDb = null) {
+    const conn = targetDb || this.db;
+    const opts = options && typeof options === 'object' ? options : {};
     let query = `
       SELECT
-        s.id, s.user_id, s.character_id, s.mode, s.story_id, s.story_config_json, s.persona_id,
+        s.id, s.user_id, s.character_id, s.mode, s.story_id, s.persona_id,
         s.title, s.provider, s.affinity, s.trust, s.strain,
         s.relationship_stage, s.relationship_mood,
         s.created_at, s.updated_at,
         st.title AS story_title,
         st.cover_image AS story_cover_image,
         st.origin_type AS story_origin_type,
-        COUNT(m.id) AS message_count,
         (
-          SELECT cm.content FROM chat_messages cm
+          SELECT COUNT(*) FROM chat_messages cm_cnt
+          WHERE cm_cnt.session_id = s.id
+        ) AS message_count,
+        (
+          SELECT substr(cm.content, 1, 200) FROM chat_messages cm
           WHERE cm.session_id = s.id
           ORDER BY cm.position DESC, cm.created_at DESC
           LIMIT 1
         ) AS last_message
       FROM chat_sessions s
       LEFT JOIN stories st ON st.id = s.story_id
-      LEFT JOIN chat_messages m ON m.session_id = s.id
       WHERE 1=1
     `;
     const params = [];
@@ -512,8 +520,23 @@ export class ChatSessionRepository extends BaseRepository {
       params.push(characterId);
     }
 
-    query += ' GROUP BY s.id ORDER BY s.updated_at DESC';
-    return await this.db.prepare(query).all(...params);
+    query += ' ORDER BY s.updated_at DESC';
+
+    const rawLimit = typeof opts.limit === 'string' ? opts.limit.trim() : opts.limit;
+    const parsedLimit = rawLimit !== undefined && rawLimit !== null && rawLimit !== ''
+      ? Number(rawLimit)
+      : NaN;
+    if (Number.isInteger(parsedLimit) && parsedLimit > 0) {
+      const rawOffset = typeof opts.offset === 'string' ? opts.offset.trim() : opts.offset;
+      const parsedOffset = rawOffset !== undefined && rawOffset !== null && rawOffset !== ''
+        ? Number(rawOffset)
+        : NaN;
+      const safeOffset = Number.isInteger(parsedOffset) && parsedOffset >= 0 ? parsedOffset : 0;
+      query += ' LIMIT ? OFFSET ?';
+      params.push(parsedLimit, safeOffset);
+    }
+
+    return await conn.prepare(query).all(...params);
   }
 
   /**
