@@ -335,6 +335,21 @@ function loadTsxModule(relPath, customMocks = {}) {
         StatusBanner: ({ children, ...rest }) => React.createElement('div', rest, children),
       };
     }
+    if (specifier === './chat-message-item' || specifier === '@/components/chat/chat-message-item') {
+      return loadTsxModule('components/chat/chat-message-item.tsx', customMocks);
+    }
+    if (specifier === './chat-transcript' || specifier === '@/components/chat/chat-transcript') {
+      return loadTsxModule('components/chat/chat-transcript.tsx', customMocks);
+    }
+    if (specifier === './provider-controls' || specifier === '@/components/chat/provider-controls') {
+      return loadTsxModule('components/chat/provider-controls.tsx', customMocks);
+    }
+    if (specifier === '@/hooks/use-chat-session-model') {
+      return loadTsxModule('hooks/use-chat-session-model.ts', customMocks);
+    }
+    if (specifier === '@/hooks/use-glm-status') {
+      return loadTsxModule('hooks/use-glm-status.ts', customMocks);
+    }
     return require(specifier);
   };
 
@@ -377,21 +392,26 @@ test('createStreamingBufferStore notifies subscribers on append/set/reset and de
   assert.equal(notifications, 3);
 });
 
-test('ChatMessages isolates streaming tokens so historical ChatMessageRow and FormattedRoleplayText execute zero re-renders', () => {
+test('ChatMessages isolates streaming tokens so historical ChatMessageItem and FormattedRoleplayText execute zero re-renders', () => {
   const doc = installDomShim();
-  const chatMessagesMod = loadTsxModule('components/chat/chat-messages.tsx');
-  const { ChatMessages, ChatMessageRow, FormattedRoleplayText } = chatMessagesMod;
+  const chatMessageItemMod = loadTsxModule('components/chat/chat-message-item.tsx');
+  const { ChatMessageItem } = chatMessageItemMod;
+  const chatMessagesMod = loadTsxModule('components/chat/chat-messages.tsx', {
+    './chat-message-item': chatMessageItemMod,
+    '@/components/chat/chat-message-item': chatMessageItemMod,
+  });
+  const { ChatMessages, FormattedRoleplayText } = chatMessagesMod;
 
   // Verify React.memo wrappers exist
   const REACT_MEMO_TYPE = Symbol.for('react.memo');
-  assert.equal(ChatMessageRow.$$typeof, REACT_MEMO_TYPE, 'ChatMessageRow must be wrapped with React.memo');
+  assert.equal(ChatMessageItem.$$typeof, REACT_MEMO_TYPE, 'ChatMessageItem must be wrapped with React.memo');
   assert.equal(FormattedRoleplayText.$$typeof, REACT_MEMO_TYPE, 'FormattedRoleplayText must be wrapped with React.memo');
 
   // Wrap underlying memo .type to count actual renders of each historical row and formatter
   const rowRenderCounts = new Map();
-  const origRowType = ChatMessageRow.type;
-  ChatMessageRow.type = function TrackedChatMessageRow(props) {
-    rowRenderCounts.set(props.msg.id, (rowRenderCounts.get(props.msg.id) || 0) + 1);
+  const origRowType = ChatMessageItem.type;
+  ChatMessageItem.type = function TrackedChatMessageItem(props) {
+    rowRenderCounts.set(props.message.id, (rowRenderCounts.get(props.message.id) || 0) + 1);
     return origRowType(props);
   };
 
@@ -545,13 +565,41 @@ function loadStoryView(mocks = {}) {
 }
 
 test('Story and character messages render one, two and three asterisks safely', () => {
-  const { StoryMessageRow } = loadStoryView();
+  const { ChatMessageItem } = loadTsxModule('components/chat/chat-message-item.tsx');
+  const { MultiSpeakerContent } = loadTsxModule('components/story/multi-speaker-content.tsx');
   const { FormattedRoleplayText } = loadTsxModule('components/chat/chat-messages.tsx');
   const text = '*knock on the door* **Hello** ***Louder*** <b>plain</b> ___BOLD_START___ ***unfinished**';
   const story = { title: 'Scene', cast: [] };
-  const row = (role, content) => React.createElement(StoryMessageRow, {
-    msg: { id: 'm1', role, content }, story, userPersonaName: 'Traveler',
-  });
+  const noop = () => {};
+  const row = (role, content) =>
+    React.createElement(ChatMessageItem, {
+      message: { id: 'm1', role, content },
+      isLatest: true,
+      isStreaming: false,
+      userPersonaName: 'Traveler',
+      userInitials: 'TR',
+      modelName: story.title,
+      modelAvatarUrl: '/cover.png',
+      isEditing: false,
+      editText: '',
+      isCopied: false,
+      onEditTextChange: noop,
+      onStartEdit: noop,
+      onCancelEdit: noop,
+      onSaveEdit: noop,
+      onCopy: noop,
+      onSelectVariant: noop,
+      onRegenerate: noop,
+      onPinMessage: noop,
+      onRewindMessage: noop,
+      renderModelContent: (_msg, displayText) =>
+        React.createElement(MultiSpeakerContent, {
+          text: displayText,
+          story,
+          directorBeat: null,
+          storyState: null,
+        }),
+    });
   for (const view of [
     row('user', text),
     row('model', '**Alex**: ' + text),
@@ -618,23 +666,38 @@ test('StoryChatView restores an unsaved action after stream recovery and lets th
   }
 });
 
-test('StoryChatView isolates ChatSessionModel token emissions so historical StoryMessageRow and MultiSpeakerContent execute zero re-renders', async () => {
+test('StoryChatView isolates ChatSessionModel token emissions so historical ChatMessageItem and MultiSpeakerContent execute zero re-renders', async () => {
   const doc = installDomShim();
   const multiSpeakerMod = loadTsxModule('components/story/multi-speaker-content.tsx');
   const { MultiSpeakerContent } = multiSpeakerMod;
+  const chatMessageItemMod = loadTsxModule('components/chat/chat-message-item.tsx');
+  const { ChatMessageItem } = chatMessageItemMod;
+  const chatTranscriptMod = loadTsxModule('components/chat/chat-transcript.tsx', {
+    './chat-message-item': chatMessageItemMod,
+    '@/components/chat/chat-message-item': chatMessageItemMod,
+  });
+  const { ChatTranscript } = chatTranscriptMod;
 
-  const storyViewMod = loadStoryView({ './multi-speaker-content': multiSpeakerMod });
-  const { StoryMessageRow, StoryStreamingBubble } = storyViewMod;
+  const storyViewMod = loadStoryView({
+    './multi-speaker-content': multiSpeakerMod,
+    './chat-message-item': chatMessageItemMod,
+    '@/components/chat/chat-message-item': chatMessageItemMod,
+    '@/components/chat/chat-transcript': chatTranscriptMod,
+    './story-hud': { StoryHud: React.memo(function MockStoryHud() { return null; }) },
+    './story-slash-bar': { StorySlashBar: React.memo(function MockStorySlashBar() { return null; }) },
+    './story-drawer': { StoryDrawer: () => null },
+  });
+  const { StoryStreamingBubble } = storyViewMod;
 
   const REACT_MEMO_TYPE = Symbol.for('react.memo');
   assert.equal(MultiSpeakerContent.$$typeof, REACT_MEMO_TYPE, 'MultiSpeakerContent must be wrapped with React.memo');
-  assert.equal(StoryMessageRow.$$typeof, REACT_MEMO_TYPE, 'StoryMessageRow must be wrapped with React.memo');
+  assert.equal(ChatMessageItem.$$typeof, REACT_MEMO_TYPE, 'ChatMessageItem must be wrapped with React.memo');
   assert.equal(StoryStreamingBubble.$$typeof, REACT_MEMO_TYPE, 'StoryStreamingBubble must be wrapped with React.memo');
 
   const rowRenderCounts = new Map();
-  const origStoryRowType = StoryMessageRow.type;
-  StoryMessageRow.type = function TrackedStoryMessageRow(props) {
-    rowRenderCounts.set(props.msg.id, (rowRenderCounts.get(props.msg.id) || 0) + 1);
+  const origStoryRowType = ChatMessageItem.type;
+  ChatMessageItem.type = function TrackedStoryMessageItem(props) {
+    rowRenderCounts.set(props.message.id, (rowRenderCounts.get(props.message.id) || 0) + 1);
     return origStoryRowType(props);
   };
 
@@ -746,42 +809,49 @@ test('StoryChatView isolates ChatSessionModel token emissions so historical Stor
     const stableNoop = useCallback(noop, []);
 
     const messages = session?.messages || [];
-    return React.createElement(
-      'div',
-      null,
-      messages.map((msg, idx) =>
-        React.createElement(StoryMessageRow, {
-          key: msg.id,
-          msg,
-          isLatest: idx === messages.length - 1,
-          isStreaming: isStreaming && (idx === messages.length - 1 || (msg.variants?.length ?? 0) > 1),
+    const renderModelContent = useCallback(
+      (msg, displayText) =>
+        React.createElement(MultiSpeakerContent, {
+          text: displayText,
+          story,
+          directorBeat: msg.metadata?.directorBeat || null,
+          storyState,
+        }),
+      [storyState]
+    );
+    const renderStreamingContent = useCallback(
+      (_buf, onBufferUpdate) =>
+        React.createElement(StoryStreamingBubble, {
+          model,
           story,
           storyState,
-          userPersonaName: 'Traveler',
-          userInitials: 'TR',
-          isEditing: false,
-          editText: '',
-          isCopied: false,
-          onEditTextChange: stableNoop,
-          onStartEdit: stableNoop,
-          onCancelEdit: stableNoop,
-          onSaveEdit: stableNoop,
-          onCopy: stableNoop,
-          onSwipeVariant: stableNoop,
-          onRegenerateVariant: stableNoop,
-          onTogglePin: stableNoop,
-          onRewind: stableNoop,
-        })
-      ),
-      isStreaming
-        ? React.createElement(StoryStreamingBubble, {
-            model,
-            story,
-            storyState,
-            onStreamUpdate,
-          })
-        : null
+          onStreamUpdate: () => {
+            onStreamUpdate();
+            onBufferUpdate();
+          },
+        }),
+      [storyState, onStreamUpdate]
     );
+
+    return React.createElement(ChatTranscript, {
+      messages,
+      userPersonaName: 'Traveler',
+      modelName: story.title,
+      modelAvatarUrl: '/cover.png',
+      isStreaming,
+      onSelectVariant: stableNoop,
+      onRegenerate: stableNoop,
+      onPinMessage: stableNoop,
+      onEditMessage: stableNoop,
+      onRewindMessage: stableNoop,
+      allowUserRewind: true,
+      allowModelEdit: true,
+      allowRewindOnLatest: true,
+      showUserCopy: false,
+      variantStyle: 'inline',
+      renderModelContent,
+      renderStreamingContent,
+    });
   }
 
   const container = doc.createElement('div');

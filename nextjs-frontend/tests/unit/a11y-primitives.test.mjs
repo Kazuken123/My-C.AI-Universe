@@ -72,19 +72,23 @@ test('LiveAnnouncerProvider mounts in root layout with permanent sr-only polite 
 });
 
 test('ChatMessages and StoryChatView announce streaming milestones, take switches, and copy without aria-live on streaming bubble', () => {
+  const transcriptSource = readFrontendFile('components/chat/chat-transcript.tsx');
+  assert.match(transcriptSource, /useLiveAnnouncer/);
+  assert.match(transcriptSource, /announce\(`\$\{modelName\} is replying\.\.\.`,\s*'polite'\)/);
+  assert.match(transcriptSource, /announce\('Message copied to clipboard',\s*'polite'\)/);
+  assert.match(transcriptSource, /announce\(`Take \$\{nextIndex \+ 1\} of \$\{totalVariants\}`,\s*'polite'\)/);
+  assert.doesNotMatch(transcriptSource, /aria-live=/);
+
+  const itemSource = readFrontendFile('components/chat/chat-message-item.tsx');
+  assert.match(itemSource, /aria-label="Copy message"/);
+  assert.doesNotMatch(itemSource, /aria-live=/);
+
   const chatMessagesSource = readFrontendFile('components/chat/chat-messages.tsx');
-  assert.match(chatMessagesSource, /useLiveAnnouncer/);
-  assert.match(chatMessagesSource, /announce\(`?\$\{character\.name\} is replying\.\.\.`?,\s*'polite'\)/);
-  assert.match(chatMessagesSource, /announce\('Message copied to clipboard',\s*'polite'\)/);
-  assert.match(chatMessagesSource, /announce\(`Take \$\{nextIndex \+ 1\} of \$\{totalVariants\}`,\s*'polite'\)/);
+  assert.match(chatMessagesSource, /<ChatTranscript\b/);
   assert.doesNotMatch(chatMessagesSource, /aria-live=/);
 
   const storyChatSource = readFrontendFile('components/story/story-chat-view.tsx');
-  assert.match(storyChatSource, /useLiveAnnouncer/);
-  assert.match(storyChatSource, /announce\(`\$\{speakerName\} is replying\.\.\.`,\s*'polite'\)/);
-  assert.match(storyChatSource, /announce\('Message copied to clipboard',\s*'polite'\)/);
-  assert.match(storyChatSource, /announce\(`Take \$\{nextIndex \+ 1\} of \$\{totalVariants\}`,\s*'polite'\)/);
-  assert.match(storyChatSource, /aria-label="Copy message"/);
+  assert.match(storyChatSource, /<ChatTranscript\b/);
   assert.doesNotMatch(storyChatSource, /aria-live=/);
 });
 
