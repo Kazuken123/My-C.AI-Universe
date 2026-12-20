@@ -1,5 +1,14 @@
 # 📈 Project Progress & Architecture Log — My C.AI Universe
 
+## 2026-12-20 - Full-Width Discover Feature Strip & Stronger Frosted Sidebar Glass
+
+- **Edge-to-Edge Discover Strip & Content (`nextjs-frontend/styles/orbit.css`)**:
+  - Added `--discover-gutter: clamp(28px, 4vw, 72px)` on `.orbit-discover` (with responsive `22px` at `<= 768px` and `16px` at `<= 380px`) and shared it across `.orbit-discover`, the desktop sidebar overlap offset, and `.orbit-art.universe-art`.
+  - Stretched `.universe-strip` ("Memories that stay / Stories that unfold / A universe to make your own"), `.orbit-roster`, `.orbit-continue`, and `.orbit-footer` full-width from the sidebar's right border to the right edge of the viewport via `margin-inline: calc(var(--discover-gutter) * -1)` with `padding-inline: clamp(16px, 2vw, 28px)` (`16px` at `<= 768px`, `12px` at `<= 380px`).
+- **Sidebar Frosted-Glass Blur & Layout Boundary (`nextjs-frontend/styles/orbit.css`)**:
+  - Replaced the faded transparent desktop sidebar styling (`backdrop-filter: none`, `border-right: 0`, right-fading `::before` mask) with a translucent slate gradient (`rgba(6, 9, 18, 0.78)` to `rgba(12, 17, 30, 0.56)`), `backdrop-filter: blur(28px) saturate(165%)`, a subtle `1px solid rgba(255, 255, 255, 0.12)` right border, and shadow separation so the sidebar and main workspace read as distinct layers.
+  - Verified with `node --test tests/dashboard-story-and-taskbar-ui.test.mjs` (`7/7` passed), `npm run build:web` (`22/22` static routes prerendered), and `npm test` (`117/117` test files passed).
+
 ## 2026-12-18 - Oshi no Ko Live Recovery, Chat Resilience & Space Atlas Motion Redesign
 
 - **Oshi no Ko Production Recovery Migration (`backend/db/migrations/20261204-oshi-no-ko-story.js`, `backend/db/migrations/20261218-restore-oshi-no-ko-story.js`, `backend/db/migration-runner.js`, `tests/story-migration.test.mjs`)**:
