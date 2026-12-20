@@ -1,6 +1,7 @@
 /** A full-width, dependency-free multiscale WebGL cosmos shared by both frontends. */
 
 import { getMotionController } from './motion-preference.js';
+import { getRenderQualitySpec } from '../../../shared/domain/user-preferences.js';
 
   const vertexSource = `
     attribute vec3 aPosition;
@@ -539,6 +540,10 @@ import { getMotionController } from './motion-preference.js';
       sampleStart = samples = slowSamples = lastDraw = 0;
     }
     const motion = getMotionController(env);
+    const resolveActiveQualitySpec = () => {
+      const tier = document?.documentElement?.dataset?.renderQuality;
+      return getRenderQualitySpec(tier || 'balanced');
+    };
     const isMotionPaused = () => motion.isPaused() || document.documentElement?.dataset?.orbitMotion === 'paused';
     const sceneIsActive = () => visible && !document.hidden && !isMotionPaused();
     const canAnimate = () => !disposed && !lost && sceneIsActive() && !posterOnly;
@@ -733,10 +738,11 @@ import { getMotionController } from './motion-preference.js';
       const source = sampleSource();
       const sourceChanged = source && (elapsed !== source.elapsed ||
         pointer[0] !== source.pointer[0] || pointer[1] !== source.pointer[1]);
-      const localFrameDue = (!source || poseRemaining > 0) && now - lastDraw >= 1000 / 30;
+      const spec = resolveActiveQualitySpec();
+      const localFrameDue = (!source || poseRemaining > 0) && now - lastDraw >= 1000 / spec.targetFps;
       if (source || !previous) previous = now;
       if (sourceChanged || localFrameDue) {
-        advancePose(lastDraw ? now - lastDraw : 1000 / 30);
+        advancePose(lastDraw ? now - lastDraw : 1000 / spec.targetFps);
         if (!source) {
           elapsed += (now - previous) / 1000;
           previous = now;
@@ -792,12 +798,15 @@ import { getMotionController } from './motion-preference.js';
       // During the short bounds glide reuse the existing framebuffer. The
       // uSize and uAspect uniforms still follow the changing projection.
       if (host.dataset.universeAligning === 'true' && host.dataset.universeReady === 'true' && canAnimate()) return;
-      // A panoramic canvas should not multiply GPU cost on high-density 4K displays.
-      pixelRatio = Math.min(window.devicePixelRatio || 1, compact ? 1.25 : 1.5, Math.sqrt(1600000 / (width * height))) * resolutionScales[qualityLevel];
+      // Scale backing pixels adaptively from the resolved hardware/user render quality spec.
+      const spec = resolveActiveQualitySpec();
+      const maxDpr = compact ? spec.maxDprCompact : spec.maxDprDesktop;
+      pixelRatio = Math.min(window.devicePixelRatio || 1, maxDpr, Math.sqrt(spec.pixelBudget / (width * height))) * resolutionScales[qualityLevel];
       canvas.width = Math.max(1, Math.round(width * pixelRatio));
       canvas.height = Math.max(1, Math.round(height * pixelRatio));
       if (!program || lost || posterOnly) return;
       host.dataset.universeQuality = String(resolutionScales[qualityLevel]);
+      host.dataset.universeRenderTier = spec.id;
       gl.bindTexture(gl.TEXTURE_2D,skyTexture);
       gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,canvas.width,canvas.height,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
       gl.bindFramebuffer(gl.FRAMEBUFFER,framebuffer);
@@ -861,6 +870,16 @@ import { getMotionController } from './motion-preference.js';
     document.addEventListener('pointerleave', resetPointer, { signal });
     if (typeof window.addEventListener === 'function') {
       window.addEventListener('blur', resetPointer, { signal });
+      window.addEventListener('cai:display-quality-change', () => {
+        if (disposed || lost) return;
+        qualityLevel = 0;
+        if (posterOnly) {
+          posterOnly = false;
+          start();
+          return;
+        }
+        if (program) resize();
+      }, { signal });
     }
     canvas?.addEventListener('webglcontextlost', event => {
       event.preventDefault(); lost = true; delete host.dataset.universeReady; sync();
@@ -886,6 +905,7 @@ import { getMotionController } from './motion-preference.js';
       viewObserver?.disconnect();
       delete host.dataset.sceneActive;
       delete host.dataset.universeQuality;
+      delete host.dataset.universeRenderTier;
       delete host.dataset.universeVisible;
       release();
       delete host.dataset.universeReady;

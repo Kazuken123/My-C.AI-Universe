@@ -1,4 +1,10 @@
 import { getSamplingProfileEnvOverrides } from '../config/index.js';
+import {
+  STORY_OUTPUT_LENGTH_BY_ID,
+  STORY_THINKING_DEPTH_BY_ID,
+  normalizeStoryOutputLength,
+  resolveEffectiveStoryThinkingDepth
+} from '../../shared/domain/story-style.js';
 
 export const STAGE_PROFILE_NAMES = Object.freeze([
   'chat_prose',
@@ -266,5 +272,42 @@ export function resolveSamplingProfile({
       thinkingLevel: finalParams.thinkingLevel,
       thinkingBudget: finalParams.thinkingBudget
     }
+  };
+}
+
+/**
+ * Compute additive token-budget and thinking-depth overrides for a Story Mode turn.
+ * Keeps thinking off for 'default' output length and reserves thinking headroom
+ * so internal reasoning never truncates visible story prose or [[STORY_STATE:...]].
+ */
+export function resolveStorySamplingOverrides({
+  outputLength = 'default',
+  thinkingDepth = 'off',
+  env = process.env
+} = {}) {
+  const lenId = normalizeStoryOutputLength(outputLength, { defaultValue: 'default' });
+  const lenSpec = STORY_OUTPUT_LENGTH_BY_ID[lenId] || STORY_OUTPUT_LENGTH_BY_ID.default;
+  const effectiveDepth = resolveEffectiveStoryThinkingDepth(lenId, thinkingDepth);
+  const depthSpec = STORY_THINKING_DEPTH_BY_ID[effectiveDepth] || STORY_THINKING_DEPTH_BY_ID.off;
+
+  const envOverrides = getSamplingProfileEnvOverrides('story_prose', env);
+  const envMax = clampInt(
+    envOverrides?.maxOutputTokens,
+    SAMPLING_BOUNDS.maxOutputTokens.min,
+    SAMPLING_BOUNDS.maxOutputTokens.max
+  );
+  const baseMaxTokens = envMax !== undefined ? Math.max(lenSpec.maxOutputTokens, envMax) : lenSpec.maxOutputTokens;
+  const maxOutputTokens = Math.min(
+    SAMPLING_BOUNDS.maxOutputTokens.max,
+    baseMaxTokens + depthSpec.thinkingBudget
+  );
+
+  return {
+    outputLength: lenId,
+    thinkingDepth: effectiveDepth,
+    reasoningLevel: depthSpec.reasoningLevel,
+    thinkingLevel: depthSpec.thinkingLevel,
+    thinkingBudget: depthSpec.thinkingBudget,
+    maxOutputTokens
   };
 }

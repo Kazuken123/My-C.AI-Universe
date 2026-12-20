@@ -1,8 +1,14 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { playableStoryCast, storySignInUrl } from '../../../shared/domain/story-role.js';
+import {
+  STORY_WRITING_STYLES,
+  STORY_OUTPUT_LENGTHS,
+  type StoryWritingStyleId,
+  type StoryOutputLengthId,
+} from '../../../shared/domain/story-style.js';
 import { useRouter } from 'next/navigation';
 import type { CanonOverride, StoryWithLike } from '@/types/story';
 import type { ChatSessionSummary } from '@/types/chat';
@@ -18,6 +24,7 @@ import {
 } from '@/lib/chat-utils';
 import type { GlmEndpointStatus } from '@/types/api';
 import { useAuth } from '@/context/auth-context';
+import { useUserPreferences } from '@/context/user-preferences-context';
 import { FormField } from '@/components/ui/form-field';
 
 const STRICTNESS_OPTIONS = [
@@ -54,7 +61,9 @@ function makeLobbyOverrideId(): string {
 export function StoryLobby({ storyId }: { storyId: string }) {
   const router = useRouter();
   const { user, loading: authLoading } = useAuth();
+  const { accountPreferences, hydrated: prefsHydrated } = useUserPreferences();
   const isAdmin = user?.role === 'admin';
+  const appliedDefaultsRef = useRef(false);
 
   const [story, setStory] = useState<StoryWithLike | null>(null);
   const [personas, setPersonas] = useState<UserPersona[]>([]);
@@ -69,7 +78,15 @@ export function StoryLobby({ storyId }: { storyId: string }) {
   const [canonStrictness, setCanonStrictness] = useState<'faithful' | 'butterfly' | 'au'>('butterfly');
   const [openingHookIndex, setOpeningHookIndex] = useState<number>(0);
   const [personaId, setPersonaId] = useState<string>('');
-  const [provider, setProvider] = useState<string>('gemini');
+  const [provider, setProvider] = useState<string>(() =>
+    resolveSupportedProvider(accountPreferences.storyDefaults.defaultProvider, isAdmin)
+  );
+  const [writingStyle, setWritingStyle] = useState<StoryWritingStyleId>(
+    accountPreferences.storyDefaults.writingStyle
+  );
+  const [outputLength, setOutputLength] = useState<StoryOutputLengthId>(
+    accountPreferences.storyDefaults.outputLength
+  );
   const [glmStatus, setGlmStatus] = useState<GlmEndpointStatus | null>(null);
   const [sessionOverrides, setSessionOverrides] = useState<CanonOverride[]>([]);
   const [isLaunching, setIsLaunching] = useState(false);
@@ -111,6 +128,15 @@ export function StoryLobby({ storyId }: { storyId: string }) {
       loadLobby();
     }
   }, [authLoading, loadLobby]);
+
+  useEffect(() => {
+    if (!prefsHydrated || appliedDefaultsRef.current) return;
+    appliedDefaultsRef.current = true;
+    const defaults = accountPreferences.storyDefaults;
+    setProvider(resolveSupportedProvider(defaults.defaultProvider, isAdmin));
+    setWritingStyle(defaults.writingStyle);
+    setOutputLength(defaults.outputLength);
+  }, [prefsHydrated, accountPreferences.storyDefaults, isAdmin]);
 
   useEffect(() => {
     if (!isAdmin) {
@@ -261,7 +287,14 @@ export function StoryLobby({ storyId }: { storyId: string }) {
 
       const res = await api.createStorySession(story.id, {
         personaId: playerRoleType === 'oc' ? personaId || undefined : undefined,
-        provider: provider || 'gemini',
+        provider: resolveSupportedProvider(provider || 'gemini', isAdmin),
+        writingStyle,
+        outputLength,
+        thinkingDepth: accountPreferences.storyDefaults.thinkingDepth,
+        directorEffort: accountPreferences.storyDefaults.directorEffort,
+        ...(accountPreferences.storyDefaults.globalUserNote
+          ? { userNote: accountPreferences.storyDefaults.globalUserNote }
+          : {}),
         ...(isWiki
           ? {
               startingArcId: selectedArc?.id || undefined,
@@ -818,6 +851,42 @@ export function StoryLobby({ storyId }: { storyId: string }) {
                       : '○ Colab G4 Offline'}
                   </div>
                 )}
+              </div>
+
+              <div className="form-group" style={{ marginBottom: 0 }}>
+                <label htmlFor="lobbyWritingStyleSelect">Writing Style</label>
+                <div className="select-wrap">
+                  <select
+                    className="select-control"
+                    id="lobbyWritingStyleSelect"
+                    value={writingStyle}
+                    onChange={(e) => setWritingStyle(e.target.value as StoryWritingStyleId)}
+                  >
+                    {STORY_WRITING_STYLES.map((style) => (
+                      <option key={style.id} value={style.id}>
+                        {style.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="form-group" style={{ marginBottom: 0 }}>
+                <label htmlFor="lobbyOutputLengthSelect">Output Length</label>
+                <div className="select-wrap">
+                  <select
+                    className="select-control"
+                    id="lobbyOutputLengthSelect"
+                    value={outputLength}
+                    onChange={(e) => setOutputLength(e.target.value as StoryOutputLengthId)}
+                  >
+                    {STORY_OUTPUT_LENGTHS.map((len) => (
+                      <option key={len.id} value={len.id}>
+                        {len.multiplierLabel} · {len.label} (~{len.targetWords}w)
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
 
               <button

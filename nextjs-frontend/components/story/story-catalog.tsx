@@ -237,7 +237,11 @@ export function StoryCatalog() {
                     ))}
                   </span>
                   <span>
-                    {Number(featured.arcCount ?? (Array.isArray(featured.arcs) ? featured.arcs.length : 0))} arcs · {Number(featured.castCount ?? featured.cast.length)} playable leads
+                    {(() => {
+                      const arcCount = Number(featured.arcCount ?? (Array.isArray(featured.arcs) ? featured.arcs.length : 0));
+                      const leadCount = Number(featured.castCount ?? featured.cast.length);
+                      return `${arcCount} ${arcCount === 1 ? 'arc' : 'arcs'} · ${leadCount} ${leadCount === 1 ? 'playable lead' : 'playable leads'}`;
+                    })()}
                   </span>
                 </span>
               )}

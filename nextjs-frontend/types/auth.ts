@@ -1,3 +1,5 @@
+import type { AccountPreferences, AccountPreferencesPatch } from '../../shared/domain/user-preferences.js';
+
 export type UserRole = 'user' | 'admin';
 
 /**
@@ -12,6 +14,7 @@ export interface User {
   role: UserRole;
   authProvider?: string;
   providerId?: string | null;
+  preferences?: AccountPreferences;
   createdAt: string;
   updatedAt?: string;
 }
@@ -111,6 +114,7 @@ export interface UpdateProfilePayload {
   displayName?: string;
   username?: string;
   avatar?: string;
+  preferences?: AccountPreferencesPatch;
 }
 
 /**

@@ -2,23 +2,48 @@
 
 import React, { useState, useEffect, useId } from 'react';
 import Link from 'next/link';
-import type { StoryMemoryItem, StoryNarrativeState, StoryNpcRelationState, StoryWithLike } from '@/types/story';
+import type { StoryMemoryItem, StoryNarrativeState, StoryNpcRelationState, StorySessionConfig, StoryWithLike } from '@/types/story';
 import type { ChatSession } from '@/types/chat';
 import { api } from '@/lib/api';
 import { storyLobbyHref } from '@/lib/routes';
 import { useAuth } from '@/context/auth-context';
 import { Tabs, TabList, Tab, TabPanel } from '@/components/ui/tabs';
 import { ModalDialog } from '@/components/ui/modal-dialog';
+import { InlineRoleplayText } from '@/components/chat/inline-roleplay-text';
 import { safeStoryImgSrc } from './story-studio-editors';
+import {
+  STORY_WRITING_STYLES,
+  STORY_WRITING_STYLE_BY_ID,
+  STORY_OUTPUT_LENGTHS,
+  STORY_THINKING_DEPTHS,
+  MAX_STORY_USER_NOTE_CHARS,
+  normalizeStoryWritingStyle,
+  normalizeStoryOutputLength,
+  normalizeStoryThinkingDepth,
+  resolveEffectiveStoryThinkingDepth,
+  type StoryWritingStyleId,
+  type StoryOutputLengthId,
+  type StoryThinkingDepthId,
+} from '../../../shared/domain/story-style.js';
+
+const DIRECTOR_EFFORT_OPTIONS = [
+  { id: 'off' as const, label: 'Off' },
+  { id: 'low' as const, label: 'Low' },
+  { id: 'medium' as const, label: 'Medium' },
+  { id: 'high' as const, label: 'High' },
+];
+
+export type StoryDrawerTab = 'cast' | 'events' | 'memories' | 'style';
 
 export interface StoryDrawerProps {
   open: boolean;
-  initialTab?: 'cast' | 'events' | 'memories';
+  initialTab?: StoryDrawerTab;
   story: StoryWithLike;
   session: ChatSession;
   storyState: StoryNarrativeState | null;
   onClose: () => void;
   onPrefillSummon: (name: string) => void;
+  onStoryConfigUpdated?: (nextConfig: StorySessionConfig, updatedAt?: string) => void;
 }
 
 export function StoryDrawer({
@@ -29,16 +54,38 @@ export function StoryDrawer({
   storyState,
   onClose,
   onPrefillSummon,
+  onStoryConfigUpdated,
 }: StoryDrawerProps) {
   const titleId = useId();
   const { user } = useAuth();
-  const [tab, setTab] = useState<'cast' | 'events' | 'memories'>(initialTab);
+  const [tab, setTab] = useState<StoryDrawerTab>(initialTab);
   const [memories, setMemories] = useState<StoryMemoryItem[]>([]);
   const [loadingMemories, setLoadingMemories] = useState(false);
+
+  const [draftStyle, setDraftStyle] = useState<StoryWritingStyleId>('default');
+  const [draftLength, setDraftLength] = useState<StoryOutputLengthId>('default');
+  const [draftThinking, setDraftThinking] = useState<StoryThinkingDepthId>('off');
+  const [draftEffort, setDraftEffort] = useState<'off' | 'low' | 'medium' | 'high'>('medium');
+  const [draftUserNote, setDraftUserNote] = useState('');
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [settingsStatus, setSettingsStatus] = useState<{ kind: 'saved' | 'error'; text: string } | null>(null);
 
   useEffect(() => {
     setTab(initialTab);
   }, [initialTab]);
+
+  useEffect(() => {
+    if (!open) return;
+    const cfg = session?.storyConfig || {};
+    const len = normalizeStoryOutputLength(cfg.outputLength);
+    setDraftStyle(normalizeStoryWritingStyle(cfg.writingStyle));
+    setDraftLength(len);
+    setDraftThinking(resolveEffectiveStoryThinkingDepth(len, normalizeStoryThinkingDepth(cfg.thinkingDepth)));
+    const eff = cfg.directorEffort;
+    setDraftEffort(eff === 'off' || eff === 'low' || eff === 'medium' || eff === 'high' ? eff : 'medium');
+    setDraftUserNote(typeof cfg.userNote === 'string' ? cfg.userNote : '');
+    setSettingsStatus(null);
+  }, [open, session?.id, session?.storyConfig]);
 
   useEffect(() => {
     if (!open || !session?.id) return;
@@ -95,6 +142,51 @@ export function StoryDrawer({
     .slice(-8)
     .reverse();
 
+  const selectedStylePreset = STORY_WRITING_STYLE_BY_ID[draftStyle] || STORY_WRITING_STYLE_BY_ID.default;
+  const effectiveDraftThinking = resolveEffectiveStoryThinkingDepth(draftLength, draftThinking);
+
+  const handleSelectLength = (nextLen: StoryOutputLengthId) => {
+    setDraftLength(nextLen);
+    if (nextLen === 'default') {
+      setDraftThinking('off');
+    }
+    setSettingsStatus(null);
+  };
+
+  const handleSelectThinking = (nextDepth: StoryThinkingDepthId) => {
+    if (nextDepth !== 'off' && draftLength === 'default') {
+      setDraftLength('1.5x');
+    }
+    setDraftThinking(nextDepth);
+    setSettingsStatus(null);
+  };
+
+  const handleSaveSettings = async () => {
+    if (!session?.id || savingSettings) return;
+    setSavingSettings(true);
+    setSettingsStatus(null);
+    try {
+      const res = await api.updateStoryConfig(session.id, {
+        writingStyle: draftStyle,
+        outputLength: draftLength,
+        thinkingDepth: effectiveDraftThinking,
+        directorEffort: draftEffort,
+        userNote: draftUserNote,
+      });
+      if (res?.storyConfig) {
+        onStoryConfigUpdated?.(res.storyConfig, res.updatedAt);
+      }
+      setSettingsStatus({ kind: 'saved', text: 'Story settings saved.' });
+    } catch (err: unknown) {
+      setSettingsStatus({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Could not save story settings.',
+      });
+    } finally {
+      setSavingSettings(false);
+    }
+  };
+
   return (
     <ModalDialog
       isOpen={open}
@@ -142,10 +234,13 @@ export function StoryDrawer({
               Cast ({cast.length})
             </Tab>
             <Tab value="events" className="story-drawer-tab">
-              Canon &amp; Events
+              Events
             </Tab>
             <Tab value="memories" className="story-drawer-tab">
               Memories
+            </Tab>
+            <Tab value="style" className="story-drawer-tab">
+              Style &amp; Note
             </Tab>
           </TabList>
 
@@ -337,6 +432,152 @@ export function StoryDrawer({
                   </div>
                 ))
               )}
+            </TabPanel>
+
+            <TabPanel value="style">
+              <div className="story-style-section">
+                <div className="story-style-label">Writing Style</div>
+                <div className="story-style-cards" role="group" aria-label="Writing style presets">
+                  {STORY_WRITING_STYLES.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      className="story-style-card"
+                      aria-pressed={draftStyle === preset.id}
+                      onClick={() => {
+                        setDraftStyle(preset.id);
+                        setSettingsStatus(null);
+                      }}
+                    >
+                      <span className="story-style-card-title">
+                        <span>{preset.name}</span>
+                        {draftStyle === preset.id && <span className="mono-tag">Active</span>}
+                      </span>
+                      <span className="story-style-card-desc">{preset.description}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="story-style-section">
+                <div className="story-style-label">Style Preview · {selectedStylePreset.name}</div>
+                <div className="story-style-preview">
+                  {selectedStylePreset.exampleText.split('\n').map((line, i) => (
+                    <p key={i} style={{ margin: 0 }}>
+                      <InlineRoleplayText text={line} />
+                    </p>
+                  ))}
+                </div>
+              </div>
+
+              <div className="story-style-section">
+                <div className="story-style-label">Output Length</div>
+                <div className="story-segmented" role="group" aria-label="Output length">
+                  {STORY_OUTPUT_LENGTHS.map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      className="story-segmented-btn"
+                      aria-pressed={draftLength === opt.id}
+                      onClick={() => handleSelectLength(opt.id)}
+                    >
+                      <span>{opt.multiplierLabel}</span>
+                      <span style={{ fontSize: '.64rem', opacity: 0.78 }}>{opt.label}</span>
+                    </button>
+                  ))}
+                </div>
+                <div style={{ fontSize: '.72rem', color: 'var(--text-muted)' }}>
+                  Target beat: ~
+                  {STORY_OUTPUT_LENGTHS.find((o) => o.id === draftLength)?.targetWords || '190–270'} words per turn.
+                </div>
+              </div>
+
+              <div className="story-style-section">
+                <div className="story-style-label">Thinking Depth</div>
+                <div className="story-segmented" role="group" aria-label="Thinking depth">
+                  {STORY_THINKING_DEPTHS.map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      className="story-segmented-btn"
+                      aria-pressed={effectiveDraftThinking === opt.id}
+                      onClick={() => handleSelectThinking(opt.id)}
+                    >
+                      <span>{opt.label}</span>
+                    </button>
+                  ))}
+                </div>
+                <div style={{ fontSize: '.72rem', color: 'var(--text-muted)' }}>
+                  {draftLength === 'default'
+                    ? 'Choosing Basic, Deep, or Deeper automatically raises Output Length to 1.5× so thinking never shortens prose.'
+                    : 'Reserves dedicated thinking headroom on top of your prose token budget.'}
+                </div>
+              </div>
+
+              <div className="story-style-section">
+                <div className="story-style-label">Director Effort</div>
+                <div className="story-segmented" role="group" aria-label="Director effort">
+                  {DIRECTOR_EFFORT_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      className="story-segmented-btn"
+                      aria-pressed={draftEffort === opt.id}
+                      onClick={() => {
+                        setDraftEffort(opt.id);
+                        setSettingsStatus(null);
+                      }}
+                    >
+                      <span>{opt.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="story-style-section">
+                <label className="story-style-label" htmlFor="storyUserNoteInput">
+                  User Note (Injected Every Turn)
+                </label>
+                <textarea
+                  id="storyUserNoteInput"
+                  className="story-note-textarea"
+                  maxLength={MAX_STORY_USER_NOTE_CHARS}
+                  value={draftUserNote}
+                  onChange={(e) => {
+                    setDraftUserNote(e.target.value);
+                    setSettingsStatus(null);
+                  }}
+                  placeholder="Persistent scene instructions, character abilities, secrets, or tone rules..."
+                />
+                <div className="story-note-footer">
+                  <span>Stays pinned at recency across long sessions.</span>
+                  <span className="font-mono">
+                    {draftUserNote.length} / {MAX_STORY_USER_NOTE_CHARS}
+                  </span>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', gap: '.6rem', flexWrap: 'wrap', paddingBottom: '1rem' }}>
+                <button
+                  type="button"
+                  className="btn-island btn-sm"
+                  disabled={savingSettings}
+                  onClick={handleSaveSettings}
+                >
+                  {savingSettings ? 'Saving...' : 'Save Settings'}
+                </button>
+                {settingsStatus && (
+                  <span
+                    role="status"
+                    style={{
+                      fontSize: '.76rem',
+                      color: settingsStatus.kind === 'saved' ? 'var(--accent)' : 'var(--danger, #f87171)',
+                    }}
+                  >
+                    {settingsStatus.text}
+                  </span>
+                )}
+              </div>
             </TabPanel>
           </div>
         </Tabs>

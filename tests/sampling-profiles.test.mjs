@@ -212,6 +212,47 @@ describe('AIGateway — Profile Resolution & Forwarding across Chat, Stream, Tex
 });
 
 describe('GeminiPort — Model-Family Capability Translation & Fallback', () => {
+  it('streams a story turn when the model rejects penalty fields', async () => {
+    const calls = [];
+    const port = new GeminiPort({ clientFactory: () => ({
+      models: {
+        async generateContentStream({ model, config }) {
+          calls.push(model);
+          if ('presencePenalty' in config || 'frequencyPenalty' in config) {
+            throw Object.assign(new Error('Penalty is not enabled for this model'), { status: 400 });
+          }
+          return (async function* () { yield { text: 'The door opens.' }; })();
+        }
+      }
+    }) });
+    const gateway = new AIGateway({ ports: { gemini: port } });
+    const stream = gateway.chatStream({ name: 'Ensemble', mode: 'story' }, '*knock on the door*', [], {
+      provider: 'gemini', storyMode: true
+    });
+    assert.equal((await Array.fromAsync(stream)).join(''), 'The door opens.');
+    assert.deepEqual(calls, [port.modelName]);
+  });
+
+  it('omits penalties from Gemini prose requests even with regenerate boosts or explicit overrides', () => {
+    const profiles = ['chat_prose', 'story_prose'];
+    const models = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-2.5-flash', 'gemini-2.0-flash'];
+    for (const profile of profiles) {
+      for (const isRegenerate of [true, false]) {
+        const sampling = resolveSamplingProfile({
+          profile, isRegenerate, env: {}, overrides: { presencePenalty: 0.4, frequencyPenalty: 0.3 }
+        });
+        for (const model of models) {
+          const cfg = buildGeminiConfig(model, sampling);
+          assert.equal('presencePenalty' in cfg, false, model);
+          assert.equal('frequencyPenalty' in cfg, false, model);
+          assert.equal(cfg.temperature, sampling.temperature);
+          assert.equal(cfg.topP, sampling.topP);
+          assert.equal(cfg.topK, sampling.topK);
+        }
+      }
+    }
+  });
+
   it('translates thinkingConfig to thinkingLevel on Gemini 3.x, thinkingBudget on Gemini 2.5, and omits on legacy', () => {
     assert.equal(getGeminiModelCapabilities('gemini-3.5-flash-lite').thinkingMode, 'level');
     assert.equal(getGeminiModelCapabilities('gemini-3.1-flash-lite').thinkingMode, 'level');
@@ -223,15 +264,12 @@ describe('GeminiPort — Model-Family Capability Translation & Fallback', () => 
     const cfg35 = buildGeminiConfig('gemini-3.5-flash-lite', sampling);
     assert.deepEqual(cfg35.thinkingConfig, { thinkingLevel: 'MINIMAL' });
     assert.equal('thinkingBudget' in cfg35.thinkingConfig, false);
-    assert.equal(cfg35.presencePenalty, sampling.presencePenalty);
-    assert.equal(cfg35.frequencyPenalty, sampling.frequencyPenalty);
     assert.equal(cfg35.maxOutputTokens, sampling.maxOutputTokens);
     assert.deepEqual(cfg35.safetySettings, PERMISSIVE_SAFETY_SETTINGS);
 
     const cfg25 = buildGeminiConfig('gemini-2.5-flash', sampling);
     assert.deepEqual(cfg25.thinkingConfig, { thinkingBudget: 0 });
     assert.equal('thinkingLevel' in cfg25.thinkingConfig, false);
-    assert.equal(cfg25.presencePenalty, sampling.presencePenalty);
 
     const cfgLegacy = buildGeminiConfig('gemini-2.0-flash', sampling);
     assert.equal(cfgLegacy.thinkingConfig, undefined);
