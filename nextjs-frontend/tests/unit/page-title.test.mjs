@@ -113,7 +113,7 @@ test('useDocumentTitle updates document.title via useEffect and handles SSR safe
   }
 });
 
-test('all 19 Next.js routes are Server Components exporting explicit base metadata.title', () => {
+test('all 20 Next.js routes are Server Components exporting explicit base metadata.title', () => {
   const appDir = path.join(FRONTEND_DIR, 'app');
   const pageFiles = [];
 
@@ -129,7 +129,7 @@ test('all 19 Next.js routes are Server Components exporting explicit base metada
   }
 
   walk(appDir);
-  assert.equal(pageFiles.length, 19, `Expected 19 page.tsx routes, found ${pageFiles.length}`);
+  assert.equal(pageFiles.length, 20, `Expected 20 page.tsx routes, found ${pageFiles.length}`);
 
   for (const pageFile of pageFiles) {
     const relPath = path.relative(FRONTEND_DIR, pageFile);

@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { promisify } from 'node:util';
 import { ValidationError } from '../core/errors.js';
 import { validateUsername } from '../../shared/domain/username.js';
+import { normalizeAccountPreferences } from '../../shared/domain/user-preferences.js';
 
 const scryptAsync = promisify(crypto.scrypt);
 
@@ -19,6 +20,7 @@ export class User {
     role = 'user',
     authProvider = 'local',
     providerId = null,
+    preferences = undefined,
     createdAt = new Date().toISOString(),
     updatedAt = new Date().toISOString()
   } = {}) {
@@ -31,6 +33,7 @@ export class User {
     this.role = String(role || 'user').trim().toLowerCase();
     this.authProvider = String(authProvider || 'local');
     this.providerId = providerId ? String(providerId) : null;
+    this.preferences = normalizeAccountPreferences(preferences, { isAdmin: this.role === 'admin' });
     this.createdAt = createdAt;
     this.updatedAt = updatedAt;
   }
@@ -114,6 +117,7 @@ export class User {
       avatar: this.avatar,
       role: this.role,
       authProvider: this.authProvider,
+      preferences: this.preferences,
       createdAt: this.createdAt,
       updatedAt: this.updatedAt
     };
@@ -124,6 +128,16 @@ export class User {
    */
   static fromDatabaseRow(row) {
     if (!row) return null;
+    let parsedPreferences = {};
+    if (typeof row.preferences_json === 'string' && row.preferences_json.trim()) {
+      try {
+        parsedPreferences = JSON.parse(row.preferences_json);
+      } catch {
+        parsedPreferences = {};
+      }
+    } else if (row.preferences_json && typeof row.preferences_json === 'object') {
+      parsedPreferences = row.preferences_json;
+    }
     return new User({
       id: row.id,
       username: row.username,
@@ -134,6 +148,7 @@ export class User {
       role: row.role || 'user',
       authProvider: row.auth_provider,
       providerId: row.provider_id,
+      preferences: parsedPreferences,
       createdAt: row.created_at,
       updatedAt: row.updated_at
     });

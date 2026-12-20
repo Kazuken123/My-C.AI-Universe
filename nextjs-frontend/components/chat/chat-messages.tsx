@@ -18,6 +18,7 @@ import { getInitials, stripStreamingRelState } from '@/lib/chat-utils';
 import type { StreamingBufferStore } from '@/lib/streaming-buffer-store';
 import { resolveCharacterExpressionAvatar } from '../../../shared/domain/character-expressions.js';
 import { useLiveAnnouncer } from '@/context/live-announcer-context';
+import { useUserPreferences } from '@/context/user-preferences-context';
 import { cn } from '@/lib/utils';
 import { AccentButton } from '@/components/ui/accent-button';
 import { InlineRoleplayText } from '@/components/chat/inline-roleplay-text';
@@ -138,7 +139,7 @@ export const ChatMessageRow = React.memo(function ChatMessageRow({
   if (isUser) {
     return (
       <div data-turn-id={msg.id} tabIndex={-1} className="atlas-turn-row flex justify-end gap-3 group">
-        <div className="flex flex-col items-end max-w-xl space-y-1">
+        <div className="atlas-turn-bubble-wrap flex flex-col items-end space-y-1">
           <span className="font-mono text-[11px] text-text-muted px-1">
             {userPersonaName}
           </span>
@@ -218,7 +219,7 @@ export const ChatMessageRow = React.memo(function ChatMessageRow({
         <img src={avatarUrl} alt={characterName} className="h-full w-full object-cover" />
       </div>
 
-      <div className="flex flex-col items-start max-w-xl space-y-1">
+      <div className="atlas-turn-bubble-wrap flex flex-col items-start space-y-1">
         <div className="flex items-center gap-2 px-1">
           <span className="font-display font-bold text-xs text-text-primary">
             {characterName}
@@ -394,7 +395,7 @@ const ChatStreamingBubble = React.memo(function ChatStreamingBubble({
         <img src={avatarUrl} alt={characterName} className="h-full w-full object-cover" />
       </div>
 
-      <div className="flex flex-col items-start max-w-xl space-y-1">
+      <div className="atlas-turn-bubble-wrap flex flex-col items-start space-y-1">
         <div className="flex items-center gap-2 px-1">
           <span className="font-display font-bold text-xs text-text-primary">
             {characterName}
@@ -449,6 +450,10 @@ export function ChatMessages({
   const messagesRef = useRef(messages);
   messagesRef.current = messages;
   const { announce } = useLiveAnnouncer();
+  const { accountPreferences } = useUserPreferences();
+  const autoScroll = accountPreferences.chat.autoScroll;
+  const autoScrollRef = useRef(autoScroll);
+  autoScrollRef.current = autoScroll;
   const wasStreamingRef = useRef(isStreaming);
   const streamStartSignatureRef = useRef<string | null>(null);
 
@@ -475,14 +480,14 @@ export function ChatMessages({
         .find(element => element.dataset.turnId === anchor.id);
       if (row) container.scrollTop += row.getBoundingClientRect().top - anchor.top;
       historyAnchor.current = null;
-    } else if (keepAtBottom.current) {
+    } else if (autoScroll && keepAtBottom.current) {
       container.scrollTop = container.scrollHeight;
     }
-  }, [messages, visibleCount, isStreaming]);
+  }, [messages, visibleCount, isStreaming, autoScroll]);
 
   const scrollToBottomIfPinned = useCallback(() => {
     const container = containerRef.current;
-    if (container && keepAtBottom.current) {
+    if (container && autoScrollRef.current && keepAtBottom.current) {
       container.scrollTop = container.scrollHeight;
     }
   }, []);

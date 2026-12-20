@@ -20,6 +20,8 @@ import { ChatSessionModel } from '../../../shared/client/chat-session-model.js';
 import { characterChatHref } from '@/lib/routes';
 import { useAuth } from '@/context/auth-context';
 import { useDocumentTitle } from '@/hooks/use-document-title';
+import { useUserPreferences } from '@/context/user-preferences-context';
+import { playUiCue } from '@/lib/sound-effects';
 import { ChatHeader } from './chat-header';
 import { ChatMessages } from './chat-messages';
 import { ChatInput } from './chat-input';
@@ -41,7 +43,10 @@ export function ChatView({
   initialSessionId,
 }: ChatViewProps) {
   const { user, loading: authLoading } = useAuth();
+  const { accountPreferences } = useUserPreferences();
   const isAdmin = user?.role === 'admin';
+  const accountPreferencesRef = useRef(accountPreferences);
+  accountPreferencesRef.current = accountPreferences;
 
   // State
   const [character, setCharacter] = useState<Character | null>(null);
@@ -52,7 +57,7 @@ export function ChatView({
   const [aiProvider, setAiProvider] = useState<string>('gemini');
   const [reasoningLevel, setReasoningLevel] = useState<GlmReasoningLevel>('off');
   const [glmStatus, setGlmStatus] = useState<GlmEndpointStatus | null>(null);
-  const [autoTTS, setAutoTTS] = useState(false);
+  const [autoTTS, setAutoTTS] = useState(accountPreferences.audio.autoTTS);
   const [isSpeaking, setIsSpeaking] = useState(false);
 
   // Loading & Error states
@@ -99,6 +104,10 @@ export function ChatView({
   const isStreamingRef = useRef<boolean>(isStreaming);
   isStreamingRef.current = isStreaming;
   const sessionRevisionRef = useRef<number>(0);
+
+  useEffect(() => {
+    setAutoTTS(accountPreferences.audio.autoTTS);
+  }, [accountPreferences.audio.autoTTS]);
 
   const safeRefreshSession = useCallback(async (targetSessionId: string) => {
     const rev = ++sessionRevisionRef.current;
@@ -168,6 +177,7 @@ export function ChatView({
         const blobUrl = URL.createObjectURL(audioBlob);
         activeBlobUrlRef.current = blobUrl;
         const audio = new Audio(blobUrl);
+        audio.volume = accountPreferencesRef.current.audio.voiceVolume;
         currentAudioRef.current = audio;
 
         const onFinished = () => {
@@ -201,7 +211,8 @@ export function ChatView({
     }
 
     const utterance = new SpeechSynthesisUtterance(clean);
-    utterance.rate = 1.0;
+    utterance.volume = accountPreferencesRef.current.audio.voiceVolume;
+    utterance.rate = accountPreferencesRef.current.audio.speechRate;
     setIsSpeaking(true);
 
     const onEnd = () => setIsSpeaking(false);
@@ -277,7 +288,11 @@ export function ChatView({
       const targetId = initialSessionId || latestSessions[0]?.id;
       const next = targetId
         ? await api.getChatSession(targetId)
-        : await api.createChatSession({ characterId, provider: 'gemini', personaId: defaultPersonaId });
+        : await api.createChatSession({
+            characterId,
+            provider: resolveSupportedProvider(accountPreferencesRef.current.storyDefaults.defaultProvider, isAdmin),
+            personaId: defaultPersonaId,
+          });
 
       if (request !== sessionRequest.current) return;
       activateSession(next, defaultPersonaId);
@@ -289,7 +304,7 @@ export function ChatView({
     } finally {
       if (request === sessionRequest.current) setLoading(false);
     }
-  }, [characterId, initialSessionId, activateSession]);
+  }, [characterId, initialSessionId, activateSession, isAdmin]);
 
   const invalidateSessionRequest = useCallback(() => {
     // Late responses from the previous route must not commit state.
@@ -340,7 +355,14 @@ export function ChatView({
     try {
       const next = targetId
         ? await api.getChatSession(targetId)
-        : await api.createChatSession({ characterId, provider: aiProvider, personaId: activePersonaId });
+        : await api.createChatSession({
+            characterId,
+            provider: resolveSupportedProvider(
+              aiProvider || accountPreferencesRef.current.storyDefaults.defaultProvider,
+              isAdmin
+            ),
+            personaId: activePersonaId,
+          });
       if (request !== sessionRequest.current) return;
 
       const defaultPersona = personas.find(p => p.isDefault) || personas[0];
@@ -420,6 +442,9 @@ export function ChatView({
     setActionError('');
     streamingBufferStoreRef.current?.reset();
     setIsStreaming(true);
+    if (accountPreferencesRef.current.audio.soundEffects) {
+      playUiCue('send', accountPreferencesRef.current.audio.voiceVolume);
+    }
 
     const memoryPayload = session.messages.slice(-40).map((m) => ({
       role: m.role,
@@ -493,7 +518,10 @@ export function ChatView({
             };
           });
 
-          if (autoTTS && finalResponse) {
+          if (accountPreferencesRef.current.audio.soundEffects && finalResponse) {
+            playUiCue('receive', accountPreferencesRef.current.audio.voiceVolume);
+          }
+          if (autoTTSRef.current && finalResponse) {
             speakText(finalResponse, finalAiMsg.id, finalAiMsg.selectedVariantIndex ?? 0, doneChunk.sessionId || session.id);
           }
         },
@@ -527,6 +555,9 @@ export function ChatView({
     setActionError('');
     streamingBufferStoreRef.current?.reset();
     setIsStreaming(true);
+    if (accountPreferencesRef.current.audio.soundEffects) {
+      playUiCue('send', accountPreferencesRef.current.audio.voiceVolume);
+    }
 
     try {
       const res = await api.sendChatMessage({
@@ -565,6 +596,9 @@ export function ChatView({
         };
       });
 
+      if (accountPreferencesRef.current.audio.soundEffects && res.response) {
+        playUiCue('receive', accountPreferencesRef.current.audio.voiceVolume);
+      }
       if (autoTTS && res.response) {
         speakText(res.response, finalAiMsg.id, finalAiMsg.selectedVariantIndex ?? 0, res.sessionId || session.id);
       }
@@ -654,6 +688,9 @@ export function ChatView({
         setSession(current => current?.id === currentSession.id ? updated : current);
       }
 
+      if (accountPreferencesRef.current.audio.soundEffects && res.response) {
+        playUiCue('receive', accountPreferencesRef.current.audio.voiceVolume);
+      }
       if (autoTTSRef.current && res.response) {
         speakText(res.response, res.message?.id || messageId, res.message?.selectedVariantIndex ?? 0, res.sessionId || currentSession.id);
       }

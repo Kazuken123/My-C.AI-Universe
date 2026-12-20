@@ -4,6 +4,7 @@ import React, { createContext, useContext, useState, useEffect, useCallback, Rea
 import { api } from '@/lib/api';
 import { getAuthToken, removeAuthToken, TOKEN_STORAGE_KEY } from '@/lib/auth';
 import { hydrateAuthSession } from '@/lib/client-resilience';
+import type { AccountPreferencesPatch } from '../../shared/domain/user-preferences.js';
 import type { AuthResponse, User, LoginCredentials, RegisterPayload, SocialAuthPayload, UpdateProfilePayload } from '@/types/auth';
 
 export interface AuthContextType {
@@ -17,6 +18,7 @@ export interface AuthContextType {
   logout: () => Promise<void>;
   refreshUser: () => Promise<User | null>;
   updateProfile: (payload: UpdateProfilePayload) => Promise<User>;
+  updatePreferences: (preferences: AccountPreferencesPatch) => Promise<User>;
 }
 
 export const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -76,6 +78,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return res.user;
   }, []);
 
+  const updatePreferences = useCallback(async (preferences: AccountPreferencesPatch): Promise<User> => {
+    const res = await api.updatePreferences(preferences);
+    setUser(res.user);
+    return res.user;
+  }, []);
+
   // Initial session hydration
   useEffect(() => {
     refreshUser().finally(() => {
@@ -105,6 +113,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     logout,
     refreshUser,
     updateProfile,
+    updatePreferences,
   };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

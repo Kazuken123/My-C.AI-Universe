@@ -15,6 +15,7 @@ import { applyStoryCastExpressionsMigration } from './migrations/20261206-story-
 import { applyResponseLabReviewedBatchesMigration } from './migrations/20261211-response-lab-reviewed-batches.js';
 import { applyStoryChronicleMemoryMigration } from './migrations/20261211-story-chronicle-memory.js';
 import { applyRestoreOshiNoKoStoryMigration } from './migrations/20261218-restore-oshi-no-ko-story.js';
+import { applyUserPreferencesMigration } from './migrations/20261220-user-preferences.js';
 
 const DEFAULT_SCHEMA_SQL_PATH = path.join(DB_DIR, 'schema.sql');
 
@@ -32,7 +33,8 @@ export const SCHEMA_MIGRATIONS = [
   { name: '20261206-story-cast-expressions', apply: applyStoryCastExpressionsMigration, content: true, selfTracked: true },
   { name: '20261211-response-lab-reviewed-batches', apply: applyResponseLabReviewedBatchesMigration },
   { name: '20261211-story-chronicle-memory', apply: applyStoryChronicleMemoryMigration },
-  { name: '20261218-restore-oshi-no-ko-story', apply: applyRestoreOshiNoKoStoryMigration, content: true, selfTracked: true }
+  { name: '20261218-restore-oshi-no-ko-story', apply: applyRestoreOshiNoKoStoryMigration, content: true, selfTracked: true },
+  { name: '20261220-user-preferences', apply: applyUserPreferencesMigration }
 ];
 
 export const SCHEMA_MIGRATION_VERSIONS = Object.freeze(SCHEMA_MIGRATIONS.map((m) => m.name));

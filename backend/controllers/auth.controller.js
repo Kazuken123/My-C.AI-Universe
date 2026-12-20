@@ -16,6 +16,7 @@ export class AuthController extends BaseController {
     this.getAuthConfig = this.getAuthConfig.bind(this);
     this.me = this.me.bind(this);
     this.updateProfile = this.updateProfile.bind(this);
+    this.updatePreferences = this.updatePreferences.bind(this);
     this.socialAuth = this.socialAuth.bind(this);
     this.forgotPassword = this.forgotPassword.bind(this);
     this.verifyResetCode = this.verifyResetCode.bind(this);
@@ -80,16 +81,35 @@ export class AuthController extends BaseController {
 
   async updateProfile(req, res) {
     try {
-      const { displayName, username, avatar } = req.body || {};
+      const { displayName, username, avatar, preferences } = req.body || {};
       const result = await this.service.updateProfile({
         userId: req.user.id,
         displayName,
         username,
-        avatar
+        avatar,
+        preferences
       });
       return this.sendJson(res, { user: result, message: 'Profile updated successfully' }, 200);
     } catch (error) {
       return this.handleError(res, error, 'Failed to update profile');
+    }
+  }
+
+  async updatePreferences(req, res) {
+    try {
+      const body = req.body && typeof req.body === 'object' ? req.body : {};
+      const preferences = body.preferences !== undefined ? body.preferences : body;
+      const result = await this.service.updatePreferences({
+        userId: req.user.id,
+        preferences
+      });
+      return this.sendJson(
+        res,
+        { user: result, preferences: result.preferences, message: 'Preferences updated successfully' },
+        200
+      );
+    } catch (error) {
+      return this.handleError(res, error, 'Failed to update preferences');
     }
   }
 
@@ -148,6 +168,7 @@ export const {
   login,
   me,
   updateProfile,
+  updatePreferences,
   socialAuth,
   forgotPassword,
   verifyResetCode,

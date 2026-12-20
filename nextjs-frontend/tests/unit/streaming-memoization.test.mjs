@@ -183,6 +183,35 @@ function installDomShim() {
 
 const stableAuthMock = { user: { id: 'u1', displayName: 'Traveler' }, loading: false };
 const stableLiveAnnouncerMock = { announce: () => {}, clear: () => {} };
+const stableUserPreferencesMock = {
+  accountPreferences: {
+    chat: {
+      style: 'modern',
+      readingWidth: 'auto',
+      textSize: 'md',
+      proseFont: 'sans',
+      enterToSend: true,
+      autoScroll: true,
+      showSuggestedActions: true,
+      showExpressionBadges: true,
+    },
+    storyDefaults: {
+      defaultProvider: 'gemini',
+      writingStyle: 'default',
+      outputLength: 'default',
+      thinkingDepth: 'off',
+      directorEffort: 'medium',
+      globalUserNote: '',
+    },
+    audio: {
+      autoTTS: false,
+      voiceVolume: 0.85,
+      speechRate: 1.0,
+      soundEffects: false,
+    },
+  },
+  hydrated: true,
+};
 
 // ---------------------------------------------------------------------------
 // Transpile TSX components in-memory with lightweight module resolver
@@ -284,6 +313,12 @@ function loadTsxModule(relPath, customMocks = {}) {
     }
     if (specifier === '@/hooks/use-document-title') {
       return { useDocumentTitle: () => {} };
+    }
+    if (specifier === '@/context/user-preferences-context') {
+      return { useUserPreferences: () => stableUserPreferencesMock };
+    }
+    if (specifier === '@/lib/sound-effects') {
+      return { playUiCue: () => {} };
     }
     if (specifier.endsWith('story-style.js')) {
       return {

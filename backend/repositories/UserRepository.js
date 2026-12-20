@@ -22,8 +22,8 @@ export class UserRepository extends BaseRepository {
     user.validate();
 
     const stmt = conn.prepare(`
-      INSERT INTO users (id, username, email, password_hash, display_name, avatar, role, auth_provider, provider_id, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO users (id, username, email, password_hash, display_name, avatar, role, auth_provider, provider_id, preferences_json, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 
     await stmt.run(
@@ -36,6 +36,7 @@ export class UserRepository extends BaseRepository {
       user.role || 'user',
       user.authProvider,
       user.providerId || null,
+      JSON.stringify(user.preferences || {}),
       user.createdAt,
       user.updatedAt
     );
@@ -134,6 +135,7 @@ export class UserRepository extends BaseRepository {
         password_hash = ?,
         auth_provider = ?,
         provider_id = ?,
+        preferences_json = ?,
         updated_at = ?
       WHERE id = ?
     `);
@@ -145,10 +147,26 @@ export class UserRepository extends BaseRepository {
       user.passwordHash,
       user.authProvider || 'local',
       user.providerId || null,
+      JSON.stringify(user.preferences || {}),
       user.updatedAt,
       user.id
     );
     return user;
+  }
+
+  /**
+   * Update user preferences JSON directly (targeted single-column write)
+   * @param {string} userId
+   * @param {Object} preferences
+   * @param {Object} [targetDb]
+   */
+  async updatePreferences(userId, preferences, targetDb = null) {
+    const conn = targetDb || this.db;
+    const updatedAt = new Date().toISOString();
+    await conn
+      .prepare('UPDATE users SET preferences_json = ?, updated_at = ? WHERE id = ?')
+      .run(JSON.stringify(preferences || {}), updatedAt, userId);
+    return updatedAt;
   }
 
   /**

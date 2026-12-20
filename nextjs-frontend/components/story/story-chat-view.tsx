@@ -40,6 +40,8 @@ import { storyChatHref, storyLobbyHref } from '@/lib/routes';
 import { useAuth } from '@/context/auth-context';
 import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useLiveAnnouncer } from '@/context/live-announcer-context';
+import { useUserPreferences } from '@/context/user-preferences-context';
+import { playUiCue } from '@/lib/sound-effects';
 import { StoryHud } from './story-hud';
 import { MultiSpeakerContent } from './multi-speaker-content';
 import { StorySlashBar } from './story-slash-bar';
@@ -371,6 +373,9 @@ function getLatestAssistantReply(messages: ChatMessage[]) {
 export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps) {
   const { user, loading: authLoading } = useAuth();
   const { announce } = useLiveAnnouncer();
+  const { accountPreferences } = useUserPreferences();
+  const accountPreferencesRef = useRef(accountPreferences);
+  accountPreferencesRef.current = accountPreferences;
   const isAdmin = user?.role === 'admin';
 
   const [story, setStory] = useState<StoryWithLike | null>(null);
@@ -490,14 +495,14 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
 
   useLayoutEffect(() => {
     const el = transcriptRef.current;
-    if (el && keepAtBottomRef.current) {
+    if (el && accountPreferences.chat.autoScroll && keepAtBottomRef.current) {
       el.scrollTop = el.scrollHeight;
     }
-  }, [session?.messages, isStreaming]);
+  }, [session?.messages, isStreaming, accountPreferences.chat.autoScroll]);
 
   const scrollToBottomIfPinned = useCallback(() => {
     const el = transcriptRef.current;
-    if (el && keepAtBottomRef.current) {
+    if (el && accountPreferencesRef.current.chat.autoScroll && keepAtBottomRef.current) {
       el.scrollTop = el.scrollHeight;
     }
   }, []);
@@ -512,6 +517,9 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
       const latestReply = getLatestAssistantReply(sessionMessages);
       if (latestReply && latestReply.signature !== streamStartSignatureRef.current && latestReply.text) {
         announce(`${speakerName}: ${latestReply.text}`, 'polite');
+        if (accountPreferencesRef.current.audio.soundEffects) {
+          playUiCue('receive', accountPreferencesRef.current.audio.voiceVolume);
+        }
       }
       streamStartSignatureRef.current = null;
     }
@@ -546,9 +554,15 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
       if (targetSessionId) {
         nextSession = await api.getChatSession(targetSessionId);
       } else {
+        const defaults = accountPreferencesRef.current.storyDefaults;
         const created = await api.createStorySession(storyId, {
           personaId: defaultPersonaId,
-          provider: 'gemini',
+          provider: resolveSupportedProvider(defaults.defaultProvider, isAdmin),
+          writingStyle: defaults.writingStyle,
+          outputLength: defaults.outputLength,
+          thinkingDepth: defaults.thinkingDepth,
+          directorEffort: defaults.directorEffort,
+          ...(defaults.globalUserNote ? { userNote: defaults.globalUserNote } : {}),
         });
         nextSession = created.session;
       }
@@ -592,6 +606,9 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
     if (!model || !session || isStreaming) return;
     setActionError('');
     setComposerValue('');
+    if (accountPreferencesRef.current.audio.soundEffects) {
+      playUiCue('send', accountPreferencesRef.current.audio.voiceVolume);
+    }
     try {
       await model.sendMessage(text);
     } catch (err: unknown) {
@@ -987,7 +1004,7 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
       </div>
 
       {/* Contextual Suggested Player Actions */}
-      {latestSuggestions.length > 0 && (
+      {accountPreferences.chat.showSuggestedActions && latestSuggestions.length > 0 && (
         <div className="story-suggested-actions" aria-label="Suggested next moves">
           {latestSuggestions.slice(0, 3).map((suggestion: string, idx: number) => (
             <div className="story-suggested-chip" key={`${idx}-${suggestion.slice(0, 16)}`}>
