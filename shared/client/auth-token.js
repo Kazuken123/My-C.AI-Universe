@@ -126,7 +126,7 @@ export function isTokenExpired(token) {
     const base64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
     const payloadJson = typeof atob === 'function'
       ? atob(base64)
-      : Buffer.from(base64, 'base64').toString('utf8');
+      : globalThis.Buffer.from(base64, 'base64').toString('utf8');
     const payload = JSON.parse(payloadJson);
     if (!payload.exp) return false;
     return Date.now() >= payload.exp;

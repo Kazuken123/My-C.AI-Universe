@@ -5,15 +5,22 @@ import { fileURLToPath } from 'node:url';
 const defaultRoot = fileURLToPath(new URL('../', import.meta.url));
 const CODE_EXT_RE = /\.(?:js|mjs|cjs|ts|tsx)$/i;
 const SKIP_DIRS = new Set(['node_modules', '.next', 'out']);
+const IGNORED_RELATIVE_DIRS = new Set(['scripts/eval/results']);
 const RESOLVE_EXTENSIONS = ['.ts', '.tsx', '.js', '.mjs', '.cjs', '.d.ts', '.json'];
 
-function walkCodeFiles(dir, out = []) {
+function toPosixRel(root, absPath) {
+  return path.relative(root, absPath).replace(/\\/g, '/');
+}
+
+function walkCodeFiles(dir, root, out = []) {
   if (!fs.existsSync(dir)) return out;
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     if (SKIP_DIRS.has(entry.name)) continue;
     const fullPath = path.join(dir, entry.name);
     if (entry.isDirectory()) {
-      walkCodeFiles(fullPath, out);
+      const relDir = toPosixRel(root, fullPath);
+      if (IGNORED_RELATIVE_DIRS.has(relDir)) continue;
+      walkCodeFiles(fullPath, root, out);
     } else if (CODE_EXT_RE.test(entry.name)) {
       out.push(fullPath);
     }
@@ -21,8 +28,49 @@ function walkCodeFiles(dir, out = []) {
   return out;
 }
 
-function toPosixRel(root, absPath) {
-  return path.relative(root, absPath).replace(/\\/g, '/');
+function stripComments(source) {
+  let out = '';
+  let i = 0;
+  const len = source.length;
+  while (i < len) {
+    const ch = source[i];
+    const next = source[i + 1];
+    if (ch === '/' && next === '/') {
+      i += 2;
+      while (i < len && source[i] !== '\n') i++;
+      continue;
+    }
+    if (ch === '/' && next === '*') {
+      i += 2;
+      while (i < len && !(source[i] === '*' && source[i + 1] === '/')) {
+        if (source[i] === '\n') out += '\n';
+        i++;
+      }
+      i += 2;
+      out += ' ';
+      continue;
+    }
+    if (ch === '\'' || ch === '"' || ch === '`') {
+      const quote = ch;
+      out += ch;
+      i++;
+      while (i < len) {
+        const c = source[i];
+        out += c;
+        i++;
+        if (c === '\\' && i < len) {
+          out += source[i];
+          i++;
+          continue;
+        }
+        if (c === quote) break;
+      }
+      continue;
+    }
+    out += ch;
+    i++;
+  }
+  return out;
 }
 
 function escapeRegExp(value) {
@@ -71,20 +119,21 @@ function loadFrontendPathAliases(root) {
 }
 
 function extractLocalSpecifiers(source, aliasPrefixes = ['@/']) {
+  const cleaned = stripComments(source);
   const specs = [];
   const prefixAlternation = ['\\.', ...aliasPrefixes.map(escapeRegExp)].join('|');
   const staticImportRe = new RegExp(
-    `(?:import|export)\\s+(?:[^'"]*?\\s+from\\s+)?['"]((?:${prefixAlternation})[^'"]+)['"]`,
+    `(?:import|export)\\s+(?:type\\s+)?(?:[^'"]*?\\s+from\\s+)?['"]((?:${prefixAlternation})[^'"]+)['"]`,
     'g'
   );
   const dynamicImportRe = new RegExp(
     `import\\(\\s*['"]((?:${prefixAlternation})[^'"]+)['"]\\s*\\)`,
     'g'
   );
-  for (const match of source.matchAll(staticImportRe)) {
+  for (const match of cleaned.matchAll(staticImportRe)) {
     if (match[1]) specs.push(match[1]);
   }
-  for (const match of source.matchAll(dynamicImportRe)) {
+  for (const match of cleaned.matchAll(dynamicImportRe)) {
     if (match[1]) specs.push(match[1]);
   }
   return specs;
@@ -198,6 +247,7 @@ export function classifyNode(relPath) {
   if (relPath.startsWith('shared/domain/')) return 'shared/domain';
   if (relPath.startsWith('shared/client/')) return 'shared/client';
   if (relPath.startsWith('shared/')) return 'shared';
+  if (relPath.startsWith('gemini-relay/')) return 'gemini-relay';
   if (relPath.startsWith('nextjs-frontend/')) return 'nextjs-frontend';
   const match = relPath.match(/^backend\/(core|config|models|repositories|db|middlewares|ai|services|controllers|routes|scripts)\//);
   if (match) return `backend/${match[1]}`;
@@ -214,8 +264,22 @@ export function isAllowedDependency(fromFile, toFile) {
   }
 
   if (fromLayer === 'nextjs-frontend') {
-    if (toLayer === 'app' || toLayer.startsWith('backend/') || toFile.startsWith('backend/') || toFile === 'server.js') {
+    if (
+      toLayer === 'app' ||
+      toLayer === 'gemini-relay' ||
+      toLayer.startsWith('backend/') ||
+      toFile.startsWith('backend/') ||
+      toFile.startsWith('gemini-relay/') ||
+      toFile === 'server.js'
+    ) {
       return `${fromFile} (nextjs-frontend) must not import ${toFile} (${toLayer})`;
+    }
+    return null;
+  }
+
+  if (fromLayer === 'gemini-relay') {
+    if (toLayer !== 'gemini-relay') {
+      return `${fromFile} (gemini-relay) must not import ${toFile} (${toLayer})`;
     }
     return null;
   }
@@ -287,10 +351,19 @@ export function isAllowedDependency(fromFile, toFile) {
   return null;
 }
 
-function loadBaseline(root, baselinePathOption) {
+function loadBaseline(root, options = {}) {
+  if (Array.isArray(options.allowlist)) {
+    return options.allowlist.map((entry) => ({
+      from: String(entry.from || '').replace(/\\/g, '/'),
+      to: String(entry.to || '').replace(/\\/g, '/')
+    }));
+  }
+
+  const baselinePathOption = options.baselinePath !== undefined ? options.baselinePath : options.allowlistPath;
   if (baselinePathOption === null) return [];
+
   const isExplicit = typeof baselinePathOption === 'string';
-  const baselinePath = isExplicit
+  let baselinePath = isExplicit
     ? path.resolve(root, baselinePathOption)
     : path.join(root, 'scripts', 'architecture-baseline.json');
 
@@ -298,18 +371,27 @@ function loadBaseline(root, baselinePathOption) {
     if (isExplicit) {
       throw new Error(`Architecture baseline file not found: ${baselinePath}`);
     }
-    return [];
+    const legacyAllowlistPath = path.join(root, 'scripts', 'architecture-allowlist.json');
+    if (fs.existsSync(legacyAllowlistPath)) {
+      baselinePath = legacyAllowlistPath;
+    } else {
+      return [];
+    }
   }
 
   const parsed = JSON.parse(fs.readFileSync(baselinePath, 'utf8'));
-  const entries = Array.isArray(parsed) ? parsed : parsed?.allowedViolations;
+  const entries = Array.isArray(parsed)
+    ? parsed
+    : (Array.isArray(parsed?.allowedViolations) ? parsed.allowedViolations : parsed?.edges);
   if (!Array.isArray(entries)) {
     throw new Error(`Invalid architecture baseline format in ${baselinePath}`);
   }
-  return entries.map((entry) => ({
-    from: String(entry.from || '').replace(/\\/g, '/'),
-    to: String(entry.to || '').replace(/\\/g, '/')
-  }));
+  return entries
+    .filter((entry) => entry?.from && entry?.to)
+    .map((entry) => ({
+      from: String(entry.from).replace(/\\/g, '/'),
+      to: String(entry.to).replace(/\\/g, '/')
+    }));
 }
 
 export function checkArchitecture(root = defaultRoot, options = {}) {
@@ -317,7 +399,7 @@ export function checkArchitecture(root = defaultRoot, options = {}) {
   const aliasPrefixes = frontendAliases
     .filter((alias) => alias.kind === 'prefix')
     .map((alias) => alias.prefix);
-  const baselineEntries = loadBaseline(root, options.baselinePath);
+  const baselineEntries = loadBaseline(root, options);
 
   const baselineMap = new Map();
   const staleBaselineEntries = [];
@@ -332,9 +414,10 @@ export function checkArchitecture(root = defaultRoot, options = {}) {
 
   const candidates = [
     ...['server.js'].map((f) => path.join(root, f)).filter((p) => fs.existsSync(p)),
-    ...walkCodeFiles(path.join(root, 'backend')),
-    ...walkCodeFiles(path.join(root, 'shared')),
-    ...walkCodeFiles(path.join(root, 'nextjs-frontend'))
+    ...walkCodeFiles(path.join(root, 'backend'), root),
+    ...walkCodeFiles(path.join(root, 'shared'), root),
+    ...walkCodeFiles(path.join(root, 'gemini-relay'), root),
+    ...walkCodeFiles(path.join(root, 'nextjs-frontend'), root)
   ];
 
   const graph = new Map();
@@ -398,6 +481,8 @@ export function checkArchitecture(root = defaultRoot, options = {}) {
     layerViolations,
     baselinedViolations,
     staleBaselineEntries,
+    allowlistedViolations: baselinedViolations,
+    staleAllowlist: staleBaselineEntries,
     ok
   };
 }

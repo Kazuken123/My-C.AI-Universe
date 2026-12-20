@@ -33,6 +33,22 @@ export class ResponseLabService {
     Object.assign(this, { repo, chars, personas, sessions, users, memories, prepare, providers, preferences, screening, generationTimeoutMs });
     this.jobs = new Map();
   }
+  async listLabs(userId) {
+    return this.repo.list(userId);
+  }
+  async getLabWithTrials(userId, labId) {
+    const lab = await this.repo.get(labId, userId);
+    const trials = await this.repo.trials(labId, userId);
+    return { lab, trials };
+  }
+  async deleteLab(userId, labId) {
+    await this.repo.remove(labId, userId);
+    return { deleted: true };
+  }
+  async getTrial(userId, trialId) {
+    await this.repo.expire(userId);
+    return this.repo.trial(trialId, userId);
+  }
   async create(userId, input, user = null) {
     let source = null;
     if (input.sourceSessionId) {
