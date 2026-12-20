@@ -14,6 +14,7 @@ router.post('/auth/verify-code', authRateLimiter.middleware(), authController.ve
 router.post('/auth/reset-password', authRateLimiter.middleware(), authController.resetPassword);
 router.get('/auth/me', optionalAuth, authController.me);
 router.put('/auth/profile', requireAuth, authController.updateProfile);
+router.put('/auth/preferences', requireAuth, authController.updatePreferences);
 router.post('/auth/upload-avatar', requireAuth, uploadRateLimiter.middleware(), authController.uploadAvatar);
 router.post('/upload/avatar', requireAuth, uploadRateLimiter.middleware(), authController.uploadAvatar);
 router.post('/auth/logout', authController.logout);

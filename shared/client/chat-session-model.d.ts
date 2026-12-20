@@ -1,6 +1,7 @@
 import type {
   UniverseClient,
   StoryNarrativeState,
+  StorySessionConfig,
   StoryTurnDirectorEvent,
   StoryTurnStreamCallbacks,
 } from './universe-client.js';
@@ -35,7 +36,7 @@ export interface ChatSessionModelOptions {
       onDone?: (doneChunk: any) => Promise<void> | void,
       extraCallbacks?: Omit<StoryTurnStreamCallbacks, 'onToken' | 'onDone'>
     ) => Promise<void>;
-  } & Partial<Pick<UniverseClient, 'sendStoryTurnStream'>>;
+  } & Partial<Pick<UniverseClient, 'sendStoryTurnStream' | 'updateStoryConfig'>>;
   debounceMs?: number;
   setActiveSession?: (scopeKey?: string | null, sessionId?: string | null) => void;
   clearActiveSession?: (scopeKey?: string | null, expectedSessionId?: string | null) => void;
@@ -87,6 +88,10 @@ export class ChatSessionModel<TSession = any, TCharacter = any, TStory = any> {
   rateMessage(messageId: string, rating: number): Promise<any>;
   rewindToMessage(messageId: string): Promise<TSession | null>;
   updateRelationship(payload: Record<string, unknown>): Promise<any>;
+  applyStoryConfig(nextStoryConfig: StorySessionConfig, updatedAt?: string): void;
+  updateStoryConfig(
+    payload: Partial<Pick<StorySessionConfig, 'writingStyle' | 'outputLength' | 'thinkingDepth' | 'directorEffort' | 'userNote'>>
+  ): Promise<any>;
   deleteSession(sessionId?: string, scopeId?: string): Promise<void>;
   destroy(): void;
 }

@@ -8,6 +8,7 @@ import type {
   GlmEndpointStatus,
   UpdateGlmEndpointPayload,
 } from '@/types/api';
+import type { AccountPreferences, AccountPreferencesPatch } from '../../shared/domain/user-preferences.js';
 import type {
   AuthConfigResponse,
   AuthResponse,
@@ -66,6 +67,7 @@ import type {
   StoryAssistPayload,
   StoryListParams,
   StoryMemoryItem,
+  StorySessionConfig,
   StorySummaryWithLike,
   StoryTurnDoneEvent,
   StoryTurnStreamCallbacks,
@@ -88,6 +90,7 @@ export interface FrontendApiClient extends AdminOperationsClient {
   getAuthConfig(): Promise<AuthConfigResponse>;
   getMe(token?: string): Promise<AuthMeResponse>;
   updateProfile(payload: UpdateProfilePayload): Promise<{ user: User; message: string }>;
+  updatePreferences(preferences: AccountPreferencesPatch): Promise<{ user: User; preferences: AccountPreferences; message: string }>;
   uploadAvatar(base64Image: string): Promise<UploadAvatarResponse>;
   forgotPassword(payload: ForgotPasswordPayload): Promise<ForgotPasswordResponse>;
   verifyResetCode(payload: VerifyResetCodePayload): Promise<VerifyResetCodeResponse>;
@@ -129,6 +132,15 @@ export interface FrontendApiClient extends AdminOperationsClient {
     revision?: number;
     updatedAt?: string;
     session?: ChatSession;
+  }>;
+  updateStoryConfig(
+    sessionId: string,
+    payload: Partial<Pick<StorySessionConfig, 'writingStyle' | 'outputLength' | 'thinkingDepth' | 'directorEffort' | 'userNote'>>
+  ): Promise<{
+    success: boolean;
+    sessionId: string;
+    storyConfig: StorySessionConfig;
+    updatedAt: string;
   }>;
   sendChatMessage(payload: SendChatMessagePayload): Promise<SendChatMessageResponse>;
   sendChatMessageStream(

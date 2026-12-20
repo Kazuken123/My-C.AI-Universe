@@ -139,6 +139,7 @@ export interface SendChatMessagePayload {
   provider?: string;
   reasoningLevel?: 'off' | 'low' | 'medium' | 'high';
   regenerate?: boolean;
+  regenerationInstruction?: string;
   messageId?: string;
   excludeVariants?: string[];
   continue?: boolean;

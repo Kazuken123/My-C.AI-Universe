@@ -11,6 +11,11 @@ import ts from 'typescript';
 import { createStreamingBufferStore } from '../../lib/streaming-buffer-store.ts';
 import { getErrorMessage, isAbortError, runAsyncAction } from '../../lib/client-resilience.ts';
 import { ChatSessionModel } from '../../../shared/client/chat-session-model.js';
+import {
+  MAX_STORY_REGEN_INSTRUCTION_CHARS,
+  STORY_WRITING_STYLE_BY_ID,
+  normalizeStoryWritingStyle,
+} from '../../../shared/domain/story-style.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const frontendRoot = path.resolve(__dirname, '../..');
@@ -178,6 +183,35 @@ function installDomShim() {
 
 const stableAuthMock = { user: { id: 'u1', displayName: 'Traveler' }, loading: false };
 const stableLiveAnnouncerMock = { announce: () => {}, clear: () => {} };
+const stableUserPreferencesMock = {
+  accountPreferences: {
+    chat: {
+      style: 'modern',
+      readingWidth: 'auto',
+      textSize: 'md',
+      proseFont: 'sans',
+      enterToSend: true,
+      autoScroll: true,
+      showSuggestedActions: true,
+      showExpressionBadges: true,
+    },
+    storyDefaults: {
+      defaultProvider: 'gemini',
+      writingStyle: 'default',
+      outputLength: 'default',
+      thinkingDepth: 'off',
+      directorEffort: 'medium',
+      globalUserNote: '',
+    },
+    audio: {
+      autoTTS: false,
+      voiceVolume: 0.85,
+      speechRate: 1.0,
+      soundEffects: false,
+    },
+  },
+  hydrated: true,
+};
 
 // ---------------------------------------------------------------------------
 // Transpile TSX components in-memory with lightweight module resolver
@@ -276,6 +310,25 @@ function loadTsxModule(relPath, customMocks = {}) {
     }
     if (specifier === '@/context/live-announcer-context') {
       return { useLiveAnnouncer: () => stableLiveAnnouncerMock };
+    }
+    if (specifier === '@/context/user-preferences-context') {
+      return { useUserPreferences: () => stableUserPreferencesMock };
+    }
+    if (specifier === '@/lib/sound-effects') {
+      return { playUiCue: () => {} };
+    }
+    if (specifier.endsWith('story-style.js')) {
+      return {
+        MAX_STORY_REGEN_INSTRUCTION_CHARS,
+        STORY_WRITING_STYLE_BY_ID,
+        normalizeStoryWritingStyle,
+      };
+    }
+    if (specifier === '@/components/ui/modal-dialog') {
+      return {
+        ModalDialog: ({ isOpen, children, ...rest }) =>
+          isOpen ? React.createElement('dialog', { open: true, ...rest }, children) : null,
+      };
     }
     if (specifier === '@/components/ui/status-banner') {
       return {

@@ -193,6 +193,13 @@ export class UniverseClient {
     });
   }
 
+  updatePreferences(preferences) {
+    return this.request('/api/auth/preferences', {
+      method: 'PUT',
+      body: JSON.stringify({ preferences }),
+    });
+  }
+
   uploadAvatar(imageData) {
     return this.request('/api/auth/upload-avatar', {
       method: 'POST',
@@ -472,6 +479,14 @@ export class UniverseClient {
 
   updateSessionVoice(sessionId, payload) {
     return this.request(`/api/chats/${encodeURIComponent(sessionId)}/voice`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+      silent: true,
+    });
+  }
+
+  updateStoryConfig(sessionId, payload) {
+    return this.request(`/api/chats/${encodeURIComponent(sessionId)}/story-config`, {
       method: 'PUT',
       body: JSON.stringify(payload),
       silent: true,

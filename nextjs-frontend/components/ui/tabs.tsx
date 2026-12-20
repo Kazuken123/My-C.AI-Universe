@@ -48,9 +48,11 @@ export function Tabs<T extends string = string>({
   return <TabsContext.Provider value={ctx}>{children}</TabsContext.Provider>;
 }
 
-export type TabListProps = React.HTMLAttributes<HTMLDivElement>;
+export interface TabListProps extends React.HTMLAttributes<HTMLDivElement> {
+  orientation?: 'horizontal' | 'vertical';
+}
 
-export function TabList({ onKeyDown, children, ...rest }: TabListProps) {
+export function TabList({ onKeyDown, orientation = 'horizontal', children, ...rest }: TabListProps) {
   const ctx = useTabsContext('TabList');
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -69,7 +71,7 @@ export function TabList({ onKeyDown, children, ...rest }: TabListProps) {
     const activeEl = document.activeElement as HTMLElement | null;
     const targetTab = (event.target as HTMLElement | null)?.closest?.('[role="tab"]') as HTMLElement | null;
     const currentIndex = enabledTabs.indexOf(activeEl ?? targetTab ?? enabledTabs[0]);
-    const nextIndex = getNextTabIndex(currentIndex, enabledTabs.length, event.key);
+    const nextIndex = getNextTabIndex(currentIndex, enabledTabs.length, event.key, orientation);
 
     if (nextIndex === null) return;
 
@@ -86,7 +88,7 @@ export function TabList({ onKeyDown, children, ...rest }: TabListProps) {
     <div
       ref={listRef}
       role="tablist"
-      aria-orientation="horizontal"
+      aria-orientation={orientation}
       onKeyDown={handleKeyDown}
       {...rest}
     >

@@ -7,6 +7,15 @@ import { withSpan, OpenInferenceSpanKind, SemanticConventions } from '../../core
 import { responsePreferencesService } from '../response-preferences.service.js';
 import { ChatSession, ChatMessage, snapshot } from '../../models/ChatSession.js';
 import { resolveDirectorEffort } from '../story-director.service.js';
+import { resolveStorySamplingOverrides } from '../../ai/sampling-profiles.js';
+import { extractAndStripStateTag } from '../../core/llm-state-tags.js';
+import {
+  normalizeStoryWritingStyle,
+  normalizeStoryOutputLength,
+  normalizeStoryThinkingDepth,
+  sanitizeRegenerationInstruction,
+  sanitizeSuggestedActions
+} from '../../../shared/domain/story-style.js';
 import { resolveActivePersona } from './turn-context.js';
 import {
   applyAutoAgreeRating,
@@ -35,6 +44,7 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
     directorEffortExplicit = false,
     message = '',
     regenerate = false,
+    regenerationInstruction: rawRegenerationInstruction = '',
     previousResponse,
     continue: isContinue = false,
     autoPlay = false,
@@ -208,6 +218,21 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
   const resolvedProvider = storyRoute.provider;
   session.provider = resolvedProvider;
 
+  const writingStyle = normalizeStoryWritingStyle(session.storyConfig?.writingStyle);
+  const outputLength = normalizeStoryOutputLength(session.storyConfig?.outputLength);
+  const thinkingDepth = normalizeStoryThinkingDepth(session.storyConfig?.thinkingDepth);
+  const storySampling = resolveStorySamplingOverrides({ outputLength, thinkingDepth });
+  const effectiveReasoningLevel =
+    resolvedProvider === 'colab_glm' && rawReasoningLevel !== undefined && rawReasoningLevel !== null && rawReasoningLevel !== ''
+      ? reasoningLevel
+      : storySampling.reasoningLevel;
+  const effectiveStoryConfig = {
+    ...(session.storyConfig || {}),
+    writingStyle,
+    outputLength,
+    thinkingDepth: storySampling.thinkingDepth
+  };
+
   turnSpan.setAttributes({
     [SemanticConventions.SESSION_ID]: session.id,
     'story.id': story.id,
@@ -322,6 +347,8 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
     });
 
     const currentStoryState = session.narrativeState?.story || pipeline.storyDirector.initStoryState(story, session.storyConfig);
+    const preservedDirectorBeat = targetModelMsg.metadata?.directorBeat || null;
+    const regenerationInstruction = sanitizeRegenerationInstruction(rawRegenerationInstruction);
     const resolvedRegenPrefs = (isAutoOrigin && trimmedMessage) || (!isAutoOrigin && promptInput !== trimmedMessage)
       ? (hasPreloadedStoryPrefs ? await loadStoryPreferences(promptInput) : writingPreferences)
       : writingPreferences;
@@ -331,7 +358,11 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
       story,
       session,
       storyState: currentStoryState,
-      storyConfig: session.storyConfig,
+      storyConfig: effectiveStoryConfig,
+      writingStyle,
+      outputLength,
+      thinkingDepth: storySampling.thinkingDepth,
+      directorBeat: preservedDirectorBeat,
       persona: personaContext,
       pinnedMessages,
       storySummary,
@@ -340,15 +371,21 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
       writingPreferences: resolvedRegenPrefs,
       provider: resolvedProvider,
       ...(storyRoute.modelOverride ? { modelOverride: storyRoute.modelOverride } : {}),
-      reasoningLevel,
+      reasoningLevel: effectiveReasoningLevel,
+      maxOutputTokens: storySampling.maxOutputTokens,
+      thinkingLevel: storySampling.thinkingLevel,
+      thinkingBudget: storySampling.thinkingBudget,
       fallbackContinuationPrompt: isAutoOrigin,
       isRegenerate: true,
+      ...(regenerationInstruction ? { regenerationInstruction } : {}),
       excludeVariants: existingVariants,
       failOnProviderError: true,
       ...(signal ? { signal } : {})
     };
 
     const rawReply = await pipeline.ai.chat(storySubject, promptInput, historyBeforeTarget, regenAiOptions);
+    const { storyState: regenParsedState } = extractAndStripStateTag(rawReply);
+    const regenSuggestedActions = sanitizeSuggestedActions(regenParsedState?.suggestedActions);
     const { cleanText } = await persistRegeneratedVariant({
       sessionsRepo: pipeline.sessionsRepo,
       session,
@@ -356,6 +393,19 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
       rawReply,
       emptyErrorMessage: 'Empty story response'
     });
+    if (regenSuggestedActions.length > 0) {
+      const nextMeta = {
+        ...(targetModelMsg.metadata && typeof targetModelMsg.metadata === 'object' ? targetModelMsg.metadata : {}),
+        suggestedActions: regenSuggestedActions
+      };
+      targetModelMsg.metadata = nextMeta;
+      if (typeof pipeline.sessionsRepo?.updateMessageMetadata === 'function') {
+        await pipeline.sessionsRepo.updateMessageMetadata(session.id, targetModelMsg.id, nextMeta, session);
+      }
+      if (session.narrativeState?.story) {
+        session.narrativeState.story.lastSuggestedActions = regenSuggestedActions;
+      }
+    }
 
     turnSpan.setAttributes({
       'turn.latency_ms': Date.now() - turnStartedAt,
@@ -433,7 +483,10 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
     story,
     session,
     storyState: postBeatState,
-    storyConfig: session.storyConfig,
+    storyConfig: effectiveStoryConfig,
+    writingStyle,
+    outputLength,
+    thinkingDepth: storySampling.thinkingDepth,
     directorBeat,
     slashCommand: slashWithDirective,
     autoPlay: isAutoAdvance,
@@ -448,7 +501,10 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
     userMsg: isAutoAdvance ? '' : trimmedMessage,
     provider: resolvedProvider,
     ...(storyRoute.modelOverride ? { modelOverride: storyRoute.modelOverride } : {}),
-    reasoningLevel,
+    reasoningLevel: effectiveReasoningLevel,
+    maxOutputTokens: storySampling.maxOutputTokens,
+    thinkingLevel: storySampling.thinkingLevel,
+    thinkingBudget: storySampling.thinkingBudget,
     failOnProviderError: true,
     ...(signal ? { signal } : {}),
     onLorebookResolved: (res) => {
