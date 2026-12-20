@@ -1,5 +1,41 @@
 # 📈 Project Progress & Architecture Log — My C.AI Universe
 
+## 2026-12-20 - Story Mode Prose Craft, Session Style/Depth Controls & Playable-Novel Reader Overhaul (`ooc.ai` REA)
+
+- **Evidence-Backed `ooc.ai` REA & Live Playtest (`docs/research/ooc-ai-story-architecture.md`)**:
+  - Recorded fresh `2026-12-20` REA captures (`ev_5b04bf42...`, `ev_83ccf5f8...`, `ev_74a0103a...`), live `GET https://api.ooc.ai/ooc-gen/v3/prose-style-presets`, 11 top stories, and a signed-in live playtest (`Psychic Academy NOVA`, `Sharing an apartment with the popular girl`), cleanly separating directly observed artifacts from third-party `r/OOC_official` claims.
+  - Caught and avoided `ooc.ai`'s live regenerate state-rollback bug by preserving `directorBeat` and exact turn history across takes.
+- **Shared Domain Contract & Sampling Scaling (`shared/domain/story-style.{js,d.ts}`, `shared/domain/index.{js,d.ts}`, `backend/ai/sampling-profiles.js`)**:
+  - Defined 5 canonical Story writing styles (`default`, `romance`, `hard_boiled`, `comic`, `literary`) with original side-by-side preview prose, 4 output lengths (`default`, `1.5x`, `2x`, `3x`), 4 thinking depths (`off`, `basic`, `deep`, `deeper`), length-coupled thinking guardrail (`resolveEffectiveStoryThinkingDepth`), and delimiter-stripping sanitizers for `userNote` (`<= 2000`), `regenerationInstruction` (`<= 300`), and `suggestedActions` (`<= 3`).
+  - Added `resolveStorySamplingOverrides()` reserving additive thinking headroom (`baseMaxTokens + thinkingBudget`) without mutating base `STAGE_SAMPLING_PROFILES.story_prose` (`MINIMAL` / `0`).
+- **Ensemble Scene Craft, Exemplars & Recency Directives (`backend/ai/prompt/storyExemplars.js`, `backend/ai/prompt/ensemble-prompt.js`, `backend/ai/ai-gateway.js`)**:
+  - Added 2 compact multi-character light-novel exemplars demonstrating room-first openings, sensory weave, unbolded `Name: "Dialogue"` tags, physical subtext contradicting spoken lines, NPC-to-NPC interruption, and active closing hooks (skipped when `skipExemplars` is true for `modal_gemma`).
+  - Added `[PLAYABLE ANIME / LIGHT-NOVEL SCENE CRAFT]`, conditional `# PROSE STYLE POLICY` (narration lens only, never flattens cast voices), conditional `# INTERNAL REASONING POLICY`, and `"suggestedActions"` in `[[STORY_STATE:...]]`.
+  - Kept `buildStoryDepth0Anchor()` strictly `<= 720` chars and introduced sibling `buildStoryRecencyDirectives()` for `<system_note>`, `<prose_style>`, `[Scene Pacing]`, and one-shot `[Regeneration instruction]`.
+- **Director Friction, O(1) Persistence & Config API (`backend/services/story-director.service.js`, `backend/services/chat-turn/story-turn-executor.js`, `backend/repositories/ChatSessionRepository.js`, `backend/controllers/chat.controller.js`, `backend/routes/chat.route.js`, `backend/controllers/story.controller.js`)**:
+  - Grounded `#buildDirectorPrompt()` and `#buildDeterministicFallbackBeat()` in active cast motivations and friction triggers; extracted/stripped `suggestedActions` and preserved `directorDirective`/`characterAgendas` in `messageMetadata.directorBeat`.
+  - Updated `executeStoryTurn` to scale sampling/thinking tokens, preserve `directorBeat` on regenerate, pass one-shot `regenerationInstruction` without persisting it to history, and persist regenerated `suggestedActions` via O(1) `updateMessageMetadata()`.
+  - Added O(1) single-row `ChatSessionRepository.updateStoryConfig()` and `PUT /api/chats/:sessionId/story-config` (behind `requireAuth`, ownership-checked, auto-promoting `default -> 1.5x` when thinking is enabled), plus initial `writingStyle`/`outputLength`/`thinkingDepth`/`userNote` support on `POST /api/stories/:id/sessions`.
+  - Fixed a live Express bind bug caught during local SQLite smoke testing: added `this.updateSessionStoryConfig = this.updateSessionStoryConfig.bind(this)` in `ChatController.constructor` with detached-call regression coverage in `tests/story-prose-style-and-controls.test.mjs`.
+- **Next.js Playable-Novel UI & Session Controls (`shared/client/universe-client.{js,d.ts}`, `shared/client/chat-session-model.{js,d.ts}`, `nextjs-frontend/lib/api.ts`, `nextjs-frontend/types/chat.ts`, `nextjs-frontend/components/story/*`, `nextjs-frontend/styles/atlas-chat.css`)**:
+  - Streamlined `MultiSpeakerContent` to continuous playable-novel typography with Space Atlas editorial speaker hues (zero boxed dialogue cards, zero purple neon) and pipe-dialogue parse tolerance.
+  - Added **Style & Note** tab in `StoryDrawer` (single-row 4-tab bar, 5 Writing Style cards with formatted `<InlineRoleplayText>` live preview, Output Length, Thinking Depth, Director Effort, User Note `0 / 2000`, persistent save), quick **Style & Note** header trigger, **Regenerate Take** modal (`0 / 300` one-shot instruction + preset chips), clickable **Suggested Action Chips** with edit-into-composer buttons above `StorySlashBar`, and `StoryLobby` Style/Length launch selectors.
+- **Verification**:
+  - Targeted backend Story Mode suite (`NODE_ENV=test`): `90/90` passed (`0` failed), including new `tests/story-prose-style-and-controls.test.mjs`.
+  - Root `npm run check` (`324` JS files, `0` failed; architecture `336` modules / `964` local edges) and `npm run lint` (`0` errors) passed.
+  - Root `npm test` (`scripts/run-tests.js`): `117/118` passed (`tests/turn-helpers-and-direct-stream.test.mjs` passed `14/14` assertions and exited `0` when re-run standalone).
+  - Next.js `typecheck`, `lint`, `test` (`82/82` passed), and `build:app` (`22/22` static routes) all exited `0`.
+  - Live isolated SQLite verification (`PORT=3055`, `SQLITE_PATH` in scratch): `PUT /api/chats/:sessionId/story-config` verified `404` (missing/foreign), `400` (invalid enum), `200` (auto-promotion + reload persistence); headless Edge CDP visual audit verified desktop (`1440×900`) and mobile (`390×844`) layouts, single-row drawer tabs, formatted italic preview, `Regenerate Take` modal, reload persistence, `0` horizontal overflow, and `0` console errors.
+  - **Disclosed Limitation**: Local `.env` does not contain `GEMINI_API_KEY`, so live Gemini API prose outputs (`npm run eval:story`) were not benchmarked in this environment.
+
+## 2026-12-20 - Full-Width Discover Feature Strip
+
+- **Edge-to-Edge Discover Strip & Content (`nextjs-frontend/styles/orbit.css`)**:
+  - Added `--discover-gutter: clamp(28px, 4vw, 72px)` on `.orbit-discover` (with responsive `22px` at `<= 768px` and `16px` at `<= 380px`) and shared it across `.orbit-discover`, the desktop sidebar overlap offset, and `.orbit-art.universe-art`.
+  - Stretched `.universe-strip` ("Memories that stay / Stories that unfold / A universe to make your own"), `.orbit-roster`, `.orbit-continue`, and `.orbit-footer` full-width from the sidebar's right border to the right edge of the viewport via `margin-inline: calc(var(--discover-gutter) * -1)` with `padding-inline: clamp(16px, 2vw, 28px)` (`16px` at `<= 768px`, `12px` at `<= 380px`).
+  - Restored the original right-fading glass sidebar style (`27da1cb`) and bumped its opacity slightly (`0.62/0.34/0.12` -> `0.74/0.48/0.20`, white sheen `0.06/0.03/0.008` -> `0.08/0.045/0.015`, blur `20px` -> `24px`, mask hold `54%` -> `62%`) while keeping `border-right: 0` and fading cleanly to transparent.
+  - Verified with `node --test tests/dashboard-story-and-taskbar-ui.test.mjs` (`7/7` passed) and `npm --prefix nextjs-frontend run build:app` (`22/22` static routes prerendered).
+
 ## 2026-12-18 - Oshi no Ko Live Recovery, Chat Resilience & Space Atlas Motion Redesign
 
 - **Oshi no Ko Production Recovery Migration (`backend/db/migrations/20261204-oshi-no-ko-story.js`, `backend/db/migrations/20261218-restore-oshi-no-ko-story.js`, `backend/db/migration-runner.js`, `tests/story-migration.test.mjs`)**:

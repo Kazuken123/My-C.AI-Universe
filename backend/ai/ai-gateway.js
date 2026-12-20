@@ -21,7 +21,11 @@ import {
   buildRecencyStageNote,
   buildVariationNote
 } from './prompt/characterPrompt.js';
-import { compileStorySystemPrompt, buildStoryDepth0Anchor } from './prompt/ensemble-prompt.js';
+import {
+  compileStorySystemPrompt,
+  buildStoryDepth0Anchor,
+  buildStoryRecencyDirectives
+} from './prompt/ensemble-prompt.js';
 import { findBalancedJsonEnd, stripStateTags } from '../core/llm-state-tags.js';
 import { buildResponseAlternativesNote } from './prompt/responseAlternatives.js';
 import {
@@ -337,8 +341,14 @@ export function buildNormalizedTurns({ character = {}, userMsg = '', memory = nu
         sessionObj
       );
       const storyVariation = buildVariationNote(memory, extractStoryCastNames(storyObj, storyStateObj), { maxChars: 350 });
+      const storyRecency = buildStoryRecencyDirectives({
+        storyConfig: sessionObj?.storyConfig || safeOptions.storyConfig || {},
+        regenerationInstruction: safeOptions.regenerationInstruction || '',
+        isRegenerate: Boolean(safeOptions.isRegenerate)
+      });
       stageNote = [
         storyAnchor,
+        storyRecency,
         storyVariation,
         safeOptions.labAlternatives ? buildResponseAlternativesNote(safeOptions) : ''
       ]
@@ -400,7 +410,8 @@ export function buildSystemInstruction(character, options = {}) {
     };
     compiled = compileStorySystemPrompt(storyObj, sessionObj, {
       ...safeOptions,
-      omitThoughtTag: safeOptions.omitThoughtTag ?? isGemini35Model(model)
+      omitThoughtTag: safeOptions.omitThoughtTag ?? isGemini35Model(model),
+      skipExemplars: safeOptions.skipExemplars ?? (provider === 'modal_gemma')
     });
   } else {
     compiled = generateCharacterPrompt(character, {
@@ -441,6 +452,11 @@ export function buildFullPrompt(character, userMsg, memory = null, options = {})
       sessionObj
     );
     const storyVariation = buildVariationNote(memory, extractStoryCastNames(storyObj, storyStateObj), { maxChars: 350 });
+    const storyRecency = buildStoryRecencyDirectives({
+      storyConfig: sessionObj?.storyConfig || safeOptions.storyConfig || {},
+      regenerationInstruction: safeOptions.regenerationInstruction || '',
+      isRegenerate: Boolean(safeOptions.isRegenerate)
+    });
     const trimmedUserMsg = userMsg ? String(userMsg).trim() : '';
 
     return [
@@ -448,6 +464,7 @@ export function buildFullPrompt(character, userMsg, memory = null, options = {})
       storyHistory,
       trimmedUserMsg ? `${userName}: ${trimmedUserMsg}` : '',
       storyAnchor,
+      storyRecency,
       storyVariation,
       'Narrator / Cast:'
     ].filter(Boolean).join('\n\n');
