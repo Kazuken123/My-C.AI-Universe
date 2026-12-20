@@ -846,8 +846,6 @@ body:has(.orbit-discover) .ambient-grain { opacity: .035; }
   }
   .app-shell:has(> .main-workspace .orbit-discover) .orbit-discover .universe-strip,
   .app-shell:has(> .main-workspace .orbit-discover) .orbit-discover .orbit-footer {
-    margin-left: calc((var(--discover-sidebar-overlap) + var(--discover-gutter)) * -1);
-    padding-left: calc(var(--discover-sidebar-overlap) + clamp(16px, 2vw, 28px));
     padding-right: clamp(76px, 5vw, 90px);
   }
   .app-shell:has(> .main-workspace .orbit-discover) .universe-art::after {
