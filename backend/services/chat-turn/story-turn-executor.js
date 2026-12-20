@@ -9,6 +9,14 @@ import { withSpan, OpenInferenceSpanKind, SemanticConventions } from '../../core
 import { responsePreferencesService } from '../response-preferences.service.js';
 import { ChatSession, ChatMessage, snapshot } from '../../models/ChatSession.js';
 import { resolveDirectorEffort } from '../story-director.service.js';
+import { resolveStorySamplingOverrides } from '../../ai/sampling-profiles.js';
+import {
+  normalizeStoryWritingStyle,
+  normalizeStoryOutputLength,
+  normalizeStoryThinkingDepth,
+  sanitizeRegenerationInstruction,
+  sanitizeSuggestedActions
+} from '../../../shared/domain/story-style.js';
 import { resolveActivePersona } from './turn-context.js';
 import {
   applyAutoAgreeRating,
@@ -78,6 +86,7 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
     directorEffortExplicit = false,
     message = '',
     regenerate = false,
+    regenerationInstruction: rawRegenerationInstruction = '',
     previousResponse,
     continue: isContinue = false,
     autoPlay = false,
@@ -258,6 +267,21 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
   const resolvedProvider = storyRoute.provider;
   session.provider = resolvedProvider;
 
+  const writingStyle = normalizeStoryWritingStyle(session.storyConfig?.writingStyle);
+  const outputLength = normalizeStoryOutputLength(session.storyConfig?.outputLength);
+  const thinkingDepth = normalizeStoryThinkingDepth(session.storyConfig?.thinkingDepth);
+  const storySampling = resolveStorySamplingOverrides({ outputLength, thinkingDepth });
+  const effectiveReasoningLevel =
+    resolvedProvider === 'colab_glm' && rawReasoningLevel !== undefined && rawReasoningLevel !== null && rawReasoningLevel !== ''
+      ? reasoningLevel
+      : storySampling.reasoningLevel;
+  const effectiveStoryConfig = {
+    ...(session.storyConfig || {}),
+    writingStyle,
+    outputLength,
+    thinkingDepth: storySampling.thinkingDepth
+  };
+
   turnSpan.setAttributes({
     [SemanticConventions.SESSION_ID]: session.id,
     'story.id': story.id,
@@ -390,6 +414,9 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
       : null;
     const isEmptyRecap = Boolean(slashCommand?.command === 'recap' && !slashCommand.args);
 
+    const preservedDirectorBeat = targetModelMsg.metadata?.directorBeat || null;
+    const regenerationInstruction = sanitizeRegenerationInstruction(rawRegenerationInstruction);
+
     let postBeatState = preTurnStory;
     let directorBeat = null;
     let deterministicRecap = null;
@@ -410,6 +437,9 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
       directorBeat = beatRes.directorBeat;
       deterministicRecap = beatRes.deterministicRecap;
     }
+    if ((!directorBeat || directorBeat.beatType === 'none') && preservedDirectorBeat) {
+      directorBeat = preservedDirectorBeat;
+    }
 
     const slashWithDirective = slashCommand
       ? { ...slashCommand, directive: directorBeat?.directorDirective || slashCommand.args || slashCommand.command }
@@ -427,7 +457,10 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
       session,
       storyState: postBeatState,
       loreCooldowns: preTurnStory.loreCooldowns,
-      storyConfig: session.storyConfig,
+      storyConfig: effectiveStoryConfig,
+      writingStyle,
+      outputLength,
+      thinkingDepth: storySampling.thinkingDepth,
       directorBeat,
       slashCommand: slashWithDirective,
       persona: personaContext,
@@ -439,9 +472,13 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
       userMsg: isAutoOrigin ? '' : promptInput,
       provider: resolvedProvider,
       ...(storyRoute.modelOverride ? { modelOverride: storyRoute.modelOverride } : {}),
-      reasoningLevel,
+      reasoningLevel: effectiveReasoningLevel,
+      maxOutputTokens: storySampling.maxOutputTokens,
+      thinkingLevel: storySampling.thinkingLevel,
+      thinkingBudget: storySampling.thinkingBudget,
       fallbackContinuationPrompt: isAutoOrigin,
       isRegenerate: true,
+      ...(regenerationInstruction ? { regenerationInstruction } : {}),
       excludeVariants: existingVariants,
       failOnProviderError: true,
       ...(signal ? { signal } : {}),
@@ -485,12 +522,19 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
       }
     } else {
       const extractFn = pipeline.relationshipService?.extractAndStripStateTag ?? extractAndStripStateTag;
-      const { cleanText } = extractFn(rawReply);
+      const { cleanText, storyState: regenParsedState } = extractFn(rawReply);
       if (!cleanText.trim()) throw new Error('Empty story response');
+      const regenSuggestedActions = sanitizeSuggestedActions(regenParsedState?.suggestedActions);
+      const nextFallbackState = regenSuggestedActions.length > 0
+        ? { ...postBeatState, lastSuggestedActions: regenSuggestedActions }
+        : postBeatState;
       reduced = {
-        nextState: postBeatState,
+        nextState: nextFallbackState,
         cleanText,
-        messageMetadata: {},
+        messageMetadata: {
+          ...(targetModelMsg.metadata && typeof targetModelMsg.metadata === 'object' ? targetModelMsg.metadata : {}),
+          ...(regenSuggestedActions.length > 0 ? { suggestedActions: regenSuggestedActions } : {})
+        },
         memoriesToRecord: []
       };
     }
@@ -541,6 +585,13 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
     };
 
     await pipeline.sessionsRepo.appendVariant(session, targetModelMsg, newVar, regenStateOptions);
+    if (
+      Array.isArray(reduced.messageMetadata?.suggestedActions) &&
+      reduced.messageMetadata.suggestedActions.length > 0 &&
+      typeof pipeline.sessionsRepo?.updateMessageMetadata === 'function'
+    ) {
+      await pipeline.sessionsRepo.updateMessageMetadata(session.id, targetModelMsg.id, targetModelMsg.metadata, session);
+    }
 
     turnSpan.setAttributes({
       'turn.latency_ms': Date.now() - turnStartedAt,
@@ -621,7 +672,10 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
     session,
     storyState: postBeatState,
     loreCooldowns: preTurnStory.loreCooldowns,
-    storyConfig: session.storyConfig,
+    storyConfig: effectiveStoryConfig,
+    writingStyle,
+    outputLength,
+    thinkingDepth: storySampling.thinkingDepth,
     directorBeat,
     slashCommand: slashWithDirective,
     autoPlay: isAutoAdvance,
@@ -636,7 +690,10 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
     userMsg: isAutoAdvance ? '' : trimmedMessage,
     provider: resolvedProvider,
     ...(storyRoute.modelOverride ? { modelOverride: storyRoute.modelOverride } : {}),
-    reasoningLevel,
+    reasoningLevel: effectiveReasoningLevel,
+    maxOutputTokens: storySampling.maxOutputTokens,
+    thinkingLevel: storySampling.thinkingLevel,
+    thinkingBudget: storySampling.thinkingBudget,
     failOnProviderError: true,
     ...(signal ? { signal } : {}),
     onLorebookResolved: (res) => {

@@ -6,6 +6,17 @@ import {
   buildSpeakerTagBlock
 } from './proseCraftFoundation.js';
 import { buildWritingPreferencesNote } from './responseLabPromptCodec.js';
+import { buildStoryEnsembleExemplars } from './storyExemplars.js';
+import {
+  STORY_WRITING_STYLE_BY_ID,
+  STORY_OUTPUT_LENGTH_BY_ID,
+  normalizeStoryWritingStyle,
+  normalizeStoryOutputLength,
+  normalizeStoryThinkingDepth,
+  resolveEffectiveStoryThinkingDepth,
+  sanitizeStoryUserNote,
+  sanitizeRegenerationInstruction
+} from '../../../shared/domain/story-style.js';
 import { withSyncSpan, OpenInferenceSpanKind } from '../../core/tracing.js';
 
 const MAX_DEPTH0_CHARS = 720;
@@ -286,6 +297,44 @@ export function compileStorySystemPrompt(story = {}, session = {}, context = {})
 8. No Narrator Hand-Offs or Option Menus: End every turn on an active dramatic beat. NEVER end with GM/assistant tie-breaker prompts ("What do you do next?", "What do you want to do?", "How do you respond?"), compulsory check-in questions, or numbered/bulleted option menus.`
   );
 
+  // 5b. PLAYABLE ANIME / LIGHT-NOVEL SCENE CRAFT
+  const writingStyle = normalizeStoryWritingStyle(storyConfig?.writingStyle ?? context?.writingStyle);
+  const outputLength = normalizeStoryOutputLength(storyConfig?.outputLength ?? context?.outputLength);
+  const thinkingDepth = normalizeStoryThinkingDepth(storyConfig?.thinkingDepth ?? context?.thinkingDepth);
+  const effectiveThinkingDepth = resolveEffectiveStoryThinkingDepth(outputLength, thinkingDepth);
+  const stylePreset = STORY_WRITING_STYLE_BY_ID[writingStyle] || STORY_WRITING_STYLE_BY_ID.default;
+
+  sections.push(
+    `[PLAYABLE ANIME / LIGHT-NOVEL SCENE CRAFT]
+- Room-First Opening: Open each beat with the room's immediate physical, atmospheric, or social reaction to the player's move (shifted posture, background sound, crowd stillness, light) before cutting into dialogue.
+- Dialogue-Narration Weave: Anchor spoken lines inside 2–3 sentence sensory and spatial narration paragraphs—lived-in setting details, eye lines, posture, and concrete prop interactions—instead of bare script chatter.
+- Subtext Through Action: Let involuntary physical tells (tightened grip, dropped gaze, stalled motion, changed tempo) complicate or contradict what an NPC says aloud.
+- Live Cast Friction: When 2 or more NPCs share a scene, let them glance at, challenge, or interrupt each other mid-sentence ("—") according to their motivations and friction triggers rather than taking polite turns.
+- Natural Momentum: Match the session's target pacing organically; never count words, announce pacing targets, or pad with summary filler.
+- Active Closing Hook: Finish on a live gesture, cut-off sentence, incoming sound, or sharp stare that pulls the next move naturally.`
+  );
+
+  if (writingStyle !== 'default' && stylePreset.promptRules) {
+    sections.push(
+      `# PROSE STYLE POLICY\n` +
+      `Active Writing Style: ${stylePreset.name}\n` +
+      `${stylePreset.promptRules}\n` +
+      `Strict separation: this style applies to narration craft, imagery, and sentence cadence only—never flatten or overwrite any NPC's personality, motivation, or speech habits.`
+    );
+  }
+
+  if (effectiveThinkingDepth !== 'off') {
+    sections.push(
+      `# INTERNAL REASONING POLICY\n` +
+      `Keep any internal planning concise, concrete, and invisible to the reader: track active scene beat, each present NPC's immediate agenda and subtext, anti-telepathy limits, and continuity with prior turns. ` +
+      `Never count words, re-draft full passages repeatedly, or leak planning notes into visible prose.`
+    );
+  }
+
+  if (!context.skipExemplars) {
+    sections.push(buildStoryEnsembleExemplars({ writingStyle }));
+  }
+
   // 6. DYNAMIC LOREBOOK & MEMORY CONTEXT
   let lorebookBlock = context.lorebookBlock;
   if (lorebookBlock === undefined) {
@@ -369,8 +418,8 @@ export function compileStorySystemPrompt(story = {}, session = {}, context = {})
   sections.push(
     `[HIDDEN STORY STATE TAG (MANDATORY)]\n` +
     `On the very last line of your response after all prose, output EXACTLY one single-line tag tracking scene state changes:\n` +
-    `[[STORY_STATE:{"location":"<current location>","time":"<time label>","presentCast":["<Exact NPC Name>"],"npcDeltas":{"<Exact NPC Name>":{"trust":0,"affinity":0,"disposition":"<stance>","note":"<optional 1-line shift>"}},"offscreenDeltas":{"<Exact Off-Screen NPC or Faction Name>":{"entityType":"npc","location":"<where>","status":"<state>","agenda":"<goal>","knownFacts":["<concise fact>"]}},"eventUpdate":"<new/resolved event or empty string>","divergenceDelta":0,"tensionDelta":0}]]\n` +
-    `Rules: Use exact NPC names. Keep trust/affinity integer deltas within -5..5. Omit offscreenDeltas or set {} if no off-screen entity changed. Never invent stats for the player's own character.`
+    `[[STORY_STATE:{"location":"<current location>","time":"<time label>","presentCast":["<Exact NPC Name>"],"npcDeltas":{"<Exact NPC Name>":{"trust":0,"affinity":0,"disposition":"<stance>","note":"<optional 1-line shift>"}},"offscreenDeltas":{"<Exact Off-Screen NPC or Faction Name>":{"entityType":"npc","location":"<where>","status":"<state>","agenda":"<goal>","knownFacts":["<concise fact>"]}},"eventUpdate":"<new/resolved event or empty string>","divergenceDelta":0,"tensionDelta":0,"suggestedActions":["<concise in-character move 1>","<move 2>","<move 3>"]}]]\n` +
+    `Rules: Use exact NPC names. Keep trust/affinity integer deltas within -5..5. Omit offscreenDeltas or set {} if no off-screen entity changed. Never invent stats for the player's own character. Include up to 3 short, distinct, in-character player moves inside suggestedActions (never print suggestions or option menus in the visible prose).`
   );
 
   return sections.join('\n\n');
@@ -466,4 +515,40 @@ export function buildStoryDepth0Anchor(
     out = out.slice(0, MAX_DEPTH0_CHARS);
   }
   return out;
+}
+
+/**
+ * Sibling Depth-0 recency directives appended beside buildStoryDepth0Anchor so the
+ * core anchor stays strictly <= 720 chars while User Note, prose style lens,
+ * pacing target, and one-shot regeneration instruction sit at maximum recency.
+ */
+export function buildStoryRecencyDirectives({
+  storyConfig = {},
+  regenerationInstruction = '',
+  isRegenerate = false
+} = {}) {
+  const safeConfig = storyConfig && typeof storyConfig === 'object' ? storyConfig : {};
+  const userNote = sanitizeStoryUserNote(safeConfig.userNote);
+  const writingStyle = normalizeStoryWritingStyle(safeConfig.writingStyle);
+  const outputLength = normalizeStoryOutputLength(safeConfig.outputLength);
+  const stylePreset = STORY_WRITING_STYLE_BY_ID[writingStyle] || STORY_WRITING_STYLE_BY_ID.default;
+  const lengthSpec = STORY_OUTPUT_LENGTH_BY_ID[outputLength] || STORY_OUTPUT_LENGTH_BY_ID.default;
+  const cleanRegen = isRegenerate ? sanitizeRegenerationInstruction(regenerationInstruction) : '';
+
+  const blocks = [];
+  if (userNote) {
+    blocks.push(`<system_note>\n${userNote}\n</system_note>`);
+  }
+  if (writingStyle !== 'default' && stylePreset.promptRules) {
+    blocks.push(`<prose_style name="${stylePreset.name}">${stylePreset.promptRules}</prose_style>`);
+  }
+  blocks.push(`[Scene Pacing]: ${lengthSpec.pacingHint}`);
+  if (cleanRegen) {
+    blocks.push(
+      `[Regeneration instruction]\n` +
+      `Answer the last user message again, taking a noticeably fresh angle while strictly following this instruction: ${cleanRegen}\n` +
+      `Do not mention this instruction, your revision process, or previous takes in the response.`
+    );
+  }
+  return blocks.join('\n');
 }

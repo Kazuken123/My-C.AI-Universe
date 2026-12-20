@@ -14,11 +14,13 @@ import {
   Sliders,
   Compass,
   Plus,
+  Sparkles,
 } from 'lucide-react';
 import type { ChatMessage, ChatSession } from '@/types/chat';
-import type { StoryNarrativeState, StoryTurnDirectorEvent, StoryWithLike } from '@/types/story';
+import type { StoryNarrativeState, StorySessionConfig, StoryTurnDirectorEvent, StoryWithLike } from '@/types/story';
 import type { UserPersona } from '@/types/persona';
 import { api } from '@/lib/api';
+import { InlineRoleplayText } from '@/components/chat/inline-roleplay-text';
 import { runAsyncAction } from '@/lib/client-resilience';
 import {
   clearActiveSessionForStory,
@@ -40,8 +42,21 @@ import { useLiveAnnouncer } from '@/context/live-announcer-context';
 import { StoryHud } from './story-hud';
 import { MultiSpeakerContent } from './multi-speaker-content';
 import { StorySlashBar } from './story-slash-bar';
-import { StoryDrawer } from './story-drawer';
+import { StoryDrawer, type StoryDrawerTab } from './story-drawer';
 import { safeStoryImgSrc } from './story-studio-editors';
+import { ModalDialog } from '@/components/ui/modal-dialog';
+import {
+  MAX_STORY_REGEN_INSTRUCTION_CHARS,
+  STORY_WRITING_STYLE_BY_ID,
+  normalizeStoryWritingStyle,
+} from '../../../shared/domain/story-style.js';
+
+const REGEN_QUICK_PRESETS = [
+  'More tension',
+  'Focus on character reactions',
+  'Slower & more descriptive',
+  'Sharper dialogue',
+];
 
 export interface StoryChatViewProps {
   storyId: string;
@@ -100,7 +115,7 @@ export const StoryMessageRow = React.memo(function StoryMessageRow({
   if (isUser) {
     return (
       <div data-turn-id={msg.id} tabIndex={-1} className="atlas-turn-row flex justify-end gap-3 group">
-        <div className="flex flex-col items-end max-w-xl space-y-1">
+        <div className="flex min-w-0 flex-col items-end max-w-xl space-y-1">
           <span className="font-mono text-[11px] text-text-muted px-1">{userPersonaName}</span>
           {isEditing ? (
             <div className="w-full space-y-2 rounded-2xl border border-accent/40 bg-bubble-user p-3">
@@ -125,8 +140,10 @@ export const StoryMessageRow = React.memo(function StoryMessageRow({
               </div>
             </div>
           ) : (
-            <div className="relative rounded-2xl border border-bubble-user-border bg-bubble-user px-4 py-3 text-text-primary shadow-sm">
-              <p style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{displayText}</p>
+            <div className="relative max-w-full rounded-2xl border border-bubble-user-border bg-bubble-user px-4 py-3 text-text-primary shadow-sm">
+              <p className="whitespace-pre-wrap break-words" style={{ margin: 0 }}>
+                <InlineRoleplayText text={displayText} />
+              </p>
             </div>
           )}
 
@@ -163,7 +180,7 @@ export const StoryMessageRow = React.memo(function StoryMessageRow({
         <img src={safeStoryImgSrc(story.coverImage)} alt={story.title} className="h-full w-full object-cover" />
       </div>
 
-      <div className="flex flex-col items-start max-w-3xl space-y-1">
+      <div className="flex min-w-0 flex-col items-start max-w-3xl space-y-1">
         <div className="flex items-center gap-2 px-1">
           <span className="font-mono text-[11px] font-semibold text-accent">{story.title}</span>
           {msg.isPinned && <Pin className="h-3 w-3 text-warning" />}
@@ -192,7 +209,7 @@ export const StoryMessageRow = React.memo(function StoryMessageRow({
             </div>
           </div>
         ) : (
-          <div className="relative rounded-2xl border border-bubble-ai-border bg-bubble-ai px-4 py-3 text-text-primary shadow-sm w-full">
+          <div className="relative rounded-2xl border border-bubble-ai-border bg-bubble-ai px-5 py-4 text-text-primary shadow-sm w-full">
             <MultiSpeakerContent
               text={displayText}
               story={story}
@@ -203,7 +220,7 @@ export const StoryMessageRow = React.memo(function StoryMessageRow({
         )}
 
         {!isEditing && (
-          <div className="atlas-turn-actions opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-within:opacity-100 transition-opacity flex items-center gap-2 pt-0.5 text-text-muted text-[11px]">
+          <div className="atlas-turn-actions max-w-full flex-wrap opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-within:opacity-100 transition-opacity flex items-center gap-2 pt-0.5 text-text-muted text-[11px]">
             {variants.length > 1 && (
               <div className="flex items-center gap-1 rounded-md border border-border-hairline bg-input px-1.5 py-0.5 text-[10px]">
                 <button
@@ -303,7 +320,7 @@ export const StoryStreamingBubble = React.memo(function StoryStreamingBubble({
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={safeStoryImgSrc(story.coverImage)} alt={story.title} className="h-full w-full object-cover" />
       </div>
-      <div className="flex flex-col items-start max-w-3xl space-y-1">
+      <div className="flex min-w-0 flex-col items-start max-w-3xl space-y-1">
         <div className="atlas-stream-bubble relative rounded-2xl border border-accent/35 bg-bubble-ai px-4 py-3 text-text-primary shadow-sm w-full">
           {streamingBuffer ? (
             <>
@@ -371,7 +388,11 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
   const [composerValue, setComposerValue] = useState('');
 
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
-  const [drawerTab, setDrawerTab] = useState<'cast' | 'events' | 'memories'>('cast');
+  const [drawerTab, setDrawerTab] = useState<StoryDrawerTab>('cast');
+  const [regenTargetId, setRegenTargetId] = useState<string | null>(null);
+  const [regenInstruction, setRegenInstruction] = useState('');
+  const [regenSubmitting, setRegenSubmitting] = useState(false);
+  const regenTitleId = React.useId();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editText, setEditText] = useState('');
   const editTextRef = useRef(editText);
@@ -557,10 +578,18 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
     setActionError('');
     setComposerValue('');
     try {
-      await model.sendMessage(text, {
-        onError: (err) => setActionError(err.message || 'Story turn failed.'),
-      });
+      await model.sendMessage(text);
     } catch (err: unknown) {
+      // A dropped stream can still have saved the turn. Check the recovered
+      // session before offering a draft to send again.
+      const recovered = model.getState().session;
+      if (recovered?.id !== session.id) return;
+      const previousIds = new Set(session.messages.map((message) => message.id));
+      const saved = recovered.messages.some((message) =>
+        message.role === 'user' && message.content === text && !previousIds.has(message.id)
+      );
+      if (saved) return;
+      setComposerValue((current) => current || text);
       setActionError(err instanceof Error ? err.message : 'Story turn failed.');
     }
   };
@@ -570,9 +599,7 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
     if (!model || !session || isStreaming) return;
     setActionError('');
     try {
-      await model.continueScene({
-        onError: (err: Error) => setActionError(err.message || 'Continue failed.'),
-      });
+      await model.continueScene();
     } catch (err: unknown) {
       setActionError(err instanceof Error ? err.message : 'Continue failed.');
     }
@@ -583,9 +610,7 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
     if (!model || !session || isStreaming) return;
     setActionError('');
     try {
-      await model.autoPlayTurn({
-        onError: (err) => setActionError(err.message || 'Auto-Play failed.'),
-      });
+      await model.autoPlayTurn();
     } catch (err: unknown) {
       setActionError(err instanceof Error ? err.message : 'Auto-Play failed.');
     }
@@ -645,11 +670,39 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
   }, [announce]);
 
   const handleRegenerateVariant = useCallback((msgId: string) => {
-    void runModelAction(
-      () => modelRef.current?.regenerateVariant(msgId) ?? Promise.resolve(),
-      'Failed to generate alternative take.'
+    setRegenTargetId(msgId);
+    setRegenInstruction('');
+  }, []);
+
+  const handleConfirmRegenerate = useCallback(async () => {
+    const targetId = regenTargetId;
+    if (!targetId || regenSubmitting) return;
+    const instruction = regenInstruction.trim().slice(0, MAX_STORY_REGEN_INSTRUCTION_CHARS);
+    setRegenSubmitting(true);
+    setRegenTargetId(null);
+    try {
+      await runModelAction(
+        () =>
+          modelRef.current?.regenerateVariant(
+            targetId,
+            instruction ? { regenerationInstruction: instruction } : {}
+          ) ?? Promise.resolve(),
+        'Failed to generate alternative take.'
+      );
+    } finally {
+      setRegenSubmitting(false);
+      setRegenInstruction('');
+    }
+  }, [regenTargetId, regenInstruction, regenSubmitting, runModelAction]);
+
+  const handleStoryConfigUpdated = useCallback((nextConfig: StorySessionConfig, updatedAt?: string) => {
+    modelRef.current?.applyStoryConfig(nextConfig, updatedAt);
+    setSession((prev) =>
+      prev
+        ? { ...prev, storyConfig: { ...(prev.storyConfig || {}), ...nextConfig }, ...(updatedAt ? { updatedAt } : {}) }
+        : prev
     );
-  }, [runModelAction]);
+  }, []);
 
   const handleTogglePin = useCallback((msgId: string) => {
     void runModelAction(
@@ -710,13 +763,24 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
   const userInitials = getInitials(userPersonaName);
   const messages = Array.isArray(session.messages) ? session.messages : [];
   const presentCastNames = storyState?.presentCastNames || session.narrativeState?.story?.presentCastNames || [];
+  const activeWritingStyleId = normalizeStoryWritingStyle(session.storyConfig?.writingStyle);
+  const activeWritingStylePreset = STORY_WRITING_STYLE_BY_ID[activeWritingStyleId];
+  const latestMsg = messages.length > 0 ? messages[messages.length - 1] : null;
+  const latestSuggestions =
+    !isStreaming && latestMsg?.role === 'model'
+      ? Array.isArray(latestMsg.metadata?.suggestedActions) && latestMsg.metadata.suggestedActions.length > 0
+        ? latestMsg.metadata.suggestedActions
+        : Array.isArray(storyState?.lastSuggestedActions)
+          ? storyState.lastSuggestedActions
+          : []
+      : [];
 
   return (
     <div className="atlas-chat-reader chat-main-column flex h-full min-h-0 w-full flex-col overflow-hidden bg-transparent text-text-primary">
       {/* Header */}
-      <header className="atlas-chat-header shrink-0 flex items-center justify-between gap-3 border-b border-border-hairline px-4 py-2.5 backdrop-blur-md">
+      <header className="atlas-chat-header shrink-0 flex flex-col md:flex-row md:items-center justify-between gap-2 md:gap-3 border-b border-border-hairline px-4 py-2.5 backdrop-blur-md">
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
-          <Link href="/stories" className="icon-btn" title="Back to Stories" aria-label="Back to Stories">
+          <Link href="/stories" className="icon-btn shrink-0" title="Back to Stories" aria-label="Back to Stories">
             <i className="ph-light ph-arrow-left" aria-hidden="true" />
           </Link>
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -740,7 +804,7 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
           </div>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           <select
             aria-label="AI Engine"
             value={aiProvider}
@@ -749,7 +813,7 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
               setAiProvider(nextProv);
               modelRef.current?.setProvider(nextProv);
             }}
-            className="select-control"
+            className="select-control min-w-0 max-w-full flex-[1_1_10rem] truncate"
             style={{ minHeight: '34px', fontSize: '.76rem', width: 'auto' }}
           >
             {getAvailableProviders(isAdmin).map((p) => (
@@ -781,7 +845,7 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
                 setReasoningLevel(nextLvl);
                 modelRef.current?.setReasoningLevel(nextLvl);
               }}
-              className="select-control"
+              className="select-control min-w-0 max-w-full truncate"
               style={{ minHeight: '34px', fontSize: '.76rem', width: 'auto' }}
             >
               {GLM_REASONING_LEVELS.map((lvl) => (
@@ -798,8 +862,23 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
             title="New playthrough setup in Lobby"
           >
             <Plus size={14} aria-hidden="true" />
-            <span>Lobby</span>
+            <span className="max-sm:sr-only">Lobby</span>
           </Link>
+
+          <button
+            type="button"
+            className="btn-secondary btn-sm"
+            onClick={() => {
+              setDrawerTab('style');
+              setIsDrawerOpen(true);
+            }}
+            title="Writing Style, Length, Thinking Depth & User Note"
+          >
+            <Sparkles size={14} aria-hidden="true" />
+            <span className="max-sm:sr-only">
+              {activeWritingStyleId !== 'default' ? `Style: ${activeWritingStylePreset.name}` : 'Style & Note'}
+            </span>
+          </button>
 
           <button
             type="button"
@@ -810,7 +889,7 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
             }}
           >
             <Sliders size={14} aria-hidden="true" />
-            <span>World &amp; Cast</span>
+            <span className="max-sm:sr-only">World &amp; Cast</span>
           </button>
         </div>
       </header>
@@ -892,6 +971,32 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
         )}
       </div>
 
+      {/* Contextual Suggested Player Actions */}
+      {latestSuggestions.length > 0 && (
+        <div className="story-suggested-actions" aria-label="Suggested next moves">
+          {latestSuggestions.slice(0, 3).map((suggestion: string, idx: number) => (
+            <div className="story-suggested-chip" key={`${idx}-${suggestion.slice(0, 16)}`}>
+              <button
+                type="button"
+                className="story-suggested-chip-send"
+                onClick={() => handleSendText(suggestion)}
+              >
+                {suggestion}
+              </button>
+              <button
+                type="button"
+                className="story-suggested-chip-edit"
+                aria-label={`Edit suggestion: ${suggestion}`}
+                title="Load into composer"
+                onClick={() => setComposerValue(suggestion)}
+              >
+                <Edit3 className="h-3 w-3" aria-hidden="true" />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
       {/* Slash Command Bar + Auto-Play Composer */}
       <StorySlashBar
         story={story}
@@ -913,7 +1018,70 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
         storyState={storyState}
         onClose={() => setIsDrawerOpen(false)}
         onPrefillSummon={(name) => setComposerValue(`/summon ${name} `)}
+        onStoryConfigUpdated={handleStoryConfigUpdated}
       />
+
+      {/* Regenerate With Optional One-Shot Instruction */}
+      <ModalDialog
+        isOpen={Boolean(regenTargetId)}
+        onClose={() => setRegenTargetId(null)}
+        labelledBy={regenTitleId}
+        style={{ maxWidth: '30rem', width: 'calc(100% - 2rem)', padding: '1.15rem' }}
+      >
+        <div style={{ display: 'grid', gap: '.85rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '.5rem' }}>
+            <h2 id={regenTitleId} style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+              Regenerate Take
+            </h2>
+            <button type="button" className="icon-btn" onClick={() => setRegenTargetId(null)} aria-label="Close regenerate dialog">
+              <i className="ph-light ph-x" aria-hidden="true" />
+            </button>
+          </div>
+          <label htmlFor="storyRegenInstruction" style={{ fontSize: '.8rem', color: 'var(--text-secondary)' }}>
+            How should the response change? (Optional)
+          </label>
+          <textarea
+            id="storyRegenInstruction"
+            className="story-note-textarea"
+            style={{ minHeight: '5rem' }}
+            maxLength={MAX_STORY_REGEN_INSTRUCTION_CHARS}
+            value={regenInstruction}
+            onChange={(e) => setRegenInstruction(e.target.value)}
+            placeholder="e.g. Make the room tenser and linger on Kana's reaction..."
+          />
+          <div className="story-regen-chips">
+            {REGEN_QUICK_PRESETS.map((preset) => (
+              <button
+                key={preset}
+                type="button"
+                className="story-regen-chip"
+                onClick={() => setRegenInstruction(preset)}
+              >
+                {preset}
+              </button>
+            ))}
+          </div>
+          <div className="story-note-footer">
+            <span>One-shot only — your instruction won&apos;t be saved.</span>
+            <span className="font-mono">
+              {regenInstruction.length} / {MAX_STORY_REGEN_INSTRUCTION_CHARS}
+            </span>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '.5rem' }}>
+            <button type="button" className="btn-ghost btn-sm" onClick={() => setRegenTargetId(null)}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn-island btn-sm"
+              disabled={regenSubmitting}
+              onClick={handleConfirmRegenerate}
+            >
+              {regenSubmitting ? 'Regenerating...' : 'Regenerate'}
+            </button>
+          </div>
+        </div>
+      </ModalDialog>
     </div>
   );
 }

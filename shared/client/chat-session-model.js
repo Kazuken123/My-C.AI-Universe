@@ -460,7 +460,9 @@ export class ChatSessionModel {
       return finalized;
     } catch (err) {
       try {
-        const recovered = await this.client.getChatSession(session.id);
+        // Check whether the turn was committed, but never leave the composer
+        // waiting indefinitely for a second request after a failed stream.
+        const recovered = await this.client.getChatSession(session.id, { signal: AbortSignal.timeout(8000) });
         this.setSession(recovered);
       } catch {
         const curr = this.state.session;
@@ -704,6 +706,30 @@ export class ChatSessionModel {
           ...(res.updatedAt !== undefined ? { updatedAt: res.updatedAt } : {}),
         });
       }
+    }
+    return res;
+  }
+
+  applyStoryConfig(nextStoryConfig, updatedAt) {
+    const curr = this.state.session;
+    if (!curr || !nextStoryConfig) return;
+    this.state = {
+      ...this.state,
+      session: {
+        ...curr,
+        storyConfig: { ...(curr.storyConfig || {}), ...nextStoryConfig },
+        ...(updatedAt ? { updatedAt } : {}),
+      },
+    };
+    this._emit();
+  }
+
+  async updateStoryConfig(payload) {
+    const session = this.state.session;
+    if (!session || typeof this.client.updateStoryConfig !== 'function') return null;
+    const res = await this.client.updateStoryConfig(session.id, payload);
+    if (res?.storyConfig) {
+      this.applyStoryConfig(res.storyConfig, res.updatedAt);
     }
     return res;
   }
