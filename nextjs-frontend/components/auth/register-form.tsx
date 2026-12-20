@@ -8,7 +8,8 @@ import { StatusBanner } from '@/components/ui/status-banner';
 import { getFieldA11yProps, getFormErrorId } from '@/lib/form-a11y';
 import { ApiError } from '@/types/api';
 import { ArrowRight, AlertCircle, Loader2 } from 'lucide-react';
-import { USERNAME_MAX_LENGTH, validateUsername } from '../../../shared/domain/username.js';
+import { type RegisterErrorField, validateRegisterFields } from '@/lib/auth-validation';
+import { USERNAME_MAX_LENGTH } from '../../../shared/domain/username.js';
 
 export interface RegisterFormProps {
   returnUrl?: string;
@@ -23,8 +24,6 @@ const STARTER_AVATARS = [
   { id: 'gojo', label: 'Gojo', url: '/assets/avatars/satoru-gojo.png' },
   { id: 'kana', label: 'Kana', url: '/assets/avatars/kana-arima.png' },
 ];
-
-type RegisterErrorField = 'displayName' | 'email' | 'username' | 'password' | 'confirmPassword';
 
 const REGISTER_ERROR_ID = getFormErrorId('register-form');
 
@@ -48,46 +47,14 @@ export function RegisterForm({
   const [error, setError] = useState<string | null>(null);
   const [errorField, setErrorField] = useState<RegisterErrorField | null>(null);
 
-  const validate = (): { message: string; field: RegisterErrorField } | null => {
-    const trimmedUser = username.trim();
-
-    if (!trimmedUser) {
-      return { message: 'Please choose a username.', field: 'username' };
-    }
-
-    const usernameCheck = validateUsername(trimmedUser);
-    if (!usernameCheck.valid) {
-      return { message: `${usernameCheck.message}.`, field: 'username' };
-    }
-
-    const lowerUser = usernameCheck.username;
-    const RESERVED_NAMES = new Set(['admin', 'community', 'system', 'administrator', 'moderator', 'root', 'support', 'kazuken', 'guest', 'you', 'universe']);
-    if (RESERVED_NAMES.has(lowerUser)) {
-      return { message: 'This username is reserved. Please choose another.', field: 'username' };
-    }
-
-    if (displayName && displayName.trim().length > 50) {
-      return { message: 'Display name must not exceed 50 characters.', field: 'displayName' };
-    }
-
-    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
-      return { message: 'Please enter a valid email address.', field: 'email' };
-    }
-
-    if (!password) {
-      return { message: 'Please enter a password.', field: 'password' };
-    }
-
-    if (password.length < 6) {
-      return { message: 'Password must contain at least 6 characters.', field: 'password' };
-    }
-
-    if (password !== confirmPassword) {
-      return { message: 'Passwords do not match.', field: 'confirmPassword' };
-    }
-
-    return null;
-  };
+  const validate = () =>
+    validateRegisterFields({
+      username,
+      password,
+      confirmPassword,
+      displayName,
+      email,
+    });
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
