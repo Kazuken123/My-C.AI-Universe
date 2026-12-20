@@ -2,6 +2,7 @@
 
 import React, { useState, useRef, useEffect } from 'react';
 import { Send, Sparkles, Loader2 } from 'lucide-react';
+import { useUserPreferences } from '@/context/user-preferences-context';
 
 export interface ChatInputProps {
   onSendMessage: (message: string) => Promise<void>;
@@ -19,6 +20,8 @@ export const ChatInput = React.memo(function ChatInput({
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const { accountPreferences } = useUserPreferences();
+  const enterToSend = accountPreferences.chat.enterToSend;
 
   useEffect(() => {
     const url = new URL(window.location.href);
@@ -71,7 +74,7 @@ export const ChatInput = React.memo(function ChatInput({
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.nativeEvent.isComposing) return;
-    if (e.key === 'Enter' && !e.shiftKey) {
+    if (enterToSend ? e.key === 'Enter' && !e.shiftKey : e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
       e.preventDefault();
       handleSend();
     }
@@ -80,10 +83,10 @@ export const ChatInput = React.memo(function ChatInput({
   const isContinueMode = !text.trim();
 
   return (
-    <div className="atlas-chat-composer border-t border-border-hairline bg-rail/80 p-3 md:p-4">
-      <div className="max-w-4xl mx-auto space-y-2">
+    <div className="atlas-chat-composer shrink-0 border-t border-border-hairline bg-rail/85 backdrop-blur-xl px-3 pt-3 pb-3.5 md:px-4 md:pt-3.5 md:pb-4">
+      <div className="atlas-chat-composer-inner mx-auto space-y-2">
         {/* Input Bar */}
-        <div className="relative flex items-end gap-2 rounded-2xl border border-border-subtle bg-input p-2 transition-colors focus-within:border-accent focus-within:bg-input-focus shadow-sm">
+        <div className="atlas-composer-pill relative flex items-end gap-2 rounded-2xl border border-border-subtle p-2">
           <textarea
             ref={textareaRef}
             aria-label="Message"
@@ -95,7 +98,9 @@ export const ChatInput = React.memo(function ChatInput({
             placeholder={
               isStreaming
                 ? 'AI is generating narrative...'
-                : 'Send a message or press Enter without text to continue scene...'
+                : enterToSend
+                  ? 'Send a message or press Enter without text to continue scene...'
+                  : 'Write your reply (Ctrl/Cmd + Enter to send)...'
             }
             className="w-full resize-none bg-transparent px-3 py-1.5 text-sm text-text-primary placeholder:text-text-muted focus:outline-none max-h-40 overflow-y-auto"
           />
@@ -121,7 +126,9 @@ export const ChatInput = React.memo(function ChatInput({
 
         {/* Tips Footer */}
         <div className="flex items-center justify-between px-2 text-[10px] font-mono text-text-muted">
-          <span>Shift + Enter for new line</span>
+          <span>
+            {enterToSend ? 'Shift + Enter for new line' : 'Ctrl/Cmd + Enter to send · Enter for new line'}
+          </span>
           <span className="hidden sm:inline">Supports /update [field]: [value] command</span>
         </div>
       </div>

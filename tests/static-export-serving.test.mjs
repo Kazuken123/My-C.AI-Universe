@@ -703,6 +703,7 @@ test('Next.js routes configure metadataBase and canonical tags in source and sta
   assert.match(rootLayout, /RENDER_EXTERNAL_URL/);
   assert.match(rootLayout, /PUBLIC_BASE_URL/);
   const origin = resolveSiteOrigin(
+    process.env.TEST_STATIC_SITE_ORIGIN,
     process.env.PUBLIC_BASE_URL,
     process.env.NEXT_PUBLIC_SITE_URL,
     process.env.RENDER_EXTERNAL_URL
@@ -738,7 +739,7 @@ test('Next.js routes configure metadataBase and canonical tags in source and sta
   const canonicalByRel = new Map();
   const noindexFiles = new Set([
     'stories.html', 'auth.html', 'chats.html', 'personas.html', 'profile.html',
-    'profile-setup.html', 'reset-password.html'
+    'profile-setup.html', 'reset-password.html', 'settings.html'
   ]);
   for (const htmlFile of htmlFiles) {
     const rel = path.relative(outDir, htmlFile).replaceAll(path.sep, '/');
@@ -771,6 +772,7 @@ test('Next.js routes configure metadataBase and canonical tags in source and sta
     'auth.html': `${origin}/auth`,
     'personas.html': `${origin}/personas`,
     'profile.html': `${origin}/profile`,
+    'settings.html': `${origin}/settings`,
     'profile-setup.html': `${origin}/profile-setup`,
     'reset-password.html': `${origin}/reset-password`,
     'chat.html': `${origin}/chat`,

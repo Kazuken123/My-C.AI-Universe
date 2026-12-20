@@ -6,6 +6,7 @@ import { AuthenticationError, ConflictError, ValidationError } from '../core/err
 import { RESERVED_USERNAMES } from '../config/index.js';
 import { isSafeImageRef } from '../../shared/domain/image-ref.js';
 import { validateUsername } from '../../shared/domain/username.js';
+import { mergeAccountPreferences } from '../../shared/domain/user-preferences.js';
 import {
   generateToken as generateSessionToken,
   verifyToken as verifySessionToken,
@@ -164,7 +165,7 @@ export class AuthService {
    * @param {Object} param0
    * @returns {Promise<Object>}
    */
-  async updateProfile({ userId, displayName, username, avatar }) {
+  async updateProfile({ userId, displayName, username, avatar, preferences }) {
     if (!userId) {
       throw new AuthenticationError('Authentication required');
     }
@@ -201,7 +202,40 @@ export class AuthService {
       }
       user.avatar = cleanAvatar.slice(0, 100000);
     }
+    if (preferences !== undefined) {
+      if (!preferences || typeof preferences !== 'object' || Array.isArray(preferences)) {
+        throw new ValidationError('Preferences must be a JSON object', 'preferences');
+      }
+      user.preferences = mergeAccountPreferences(user.preferences, preferences, {
+        isAdmin: user.isAdmin(),
+      });
+    }
     await this.userRepo.update(user);
+    return user.toJSON();
+  }
+
+  /**
+   * Update account-synced chat, story, and audio preferences
+   * @param {Object} param0
+   * @returns {Promise<Object>}
+   */
+  async updatePreferences({ userId, preferences }) {
+    if (!userId) {
+      throw new AuthenticationError('Authentication required');
+    }
+    if (!preferences || typeof preferences !== 'object' || Array.isArray(preferences)) {
+      throw new ValidationError('Preferences must be a JSON object', 'preferences');
+    }
+    const user = await this.userRepo.findById(userId);
+    if (!user) {
+      throw new AuthenticationError('User not found');
+    }
+    const merged = mergeAccountPreferences(user.preferences, preferences, {
+      isAdmin: user.isAdmin(),
+    });
+    const updatedAt = await this.userRepo.updatePreferences(user.id, merged);
+    user.preferences = merged;
+    if (updatedAt) user.updatedAt = updatedAt;
     return user.toJSON();
   }
 

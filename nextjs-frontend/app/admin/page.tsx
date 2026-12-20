@@ -1,536 +1,209 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import '@/styles/admin.css';
 import { api } from '@/lib/api';
 import { useAuth } from '@/context/auth-context';
-import { Tabs, TabList, Tab, TabPanel } from '@/components/ui/tabs';
-import { FormField } from '@/components/ui/form-field';
-import type { AdminOverviewResponse, GlmEndpointStatus } from '@/types/api';
-import type { User } from '@/types/auth';
-import type { Character } from '@/types/character';
+import type { AdminOperations, AdminProbes } from '@/types/api';
+import { CommandCenter } from '@/components/admin/CommandCenter';
+import { Compute } from '@/components/admin/Compute';
+import { Users } from '@/components/admin/Users';
+import { Moderation } from '@/components/admin/Moderation';
+import { Security } from '@/components/admin/Security';
+import { Maintenance } from '@/components/admin/Maintenance';
+import { Status, message, num, timestamp, useResource, type Actions } from '@/components/admin/ui';
 
-export default function AdminPage() {
-  const { user, loading: authLoading } = useAuth();
-  const isAdmin = user?.role === 'admin';
+const workspaces = ['Command Center', 'AI & Compute', 'Users & RBAC', 'Content & Moderation', 'Security & Live Logs', 'Database & Maintenance'] as const;
+type Workspace = typeof workspaces[number];
 
-  const [activeTab, setActiveTab] = useState<'security' | 'users' | 'characters' | 'system'>('security');
-  const [overview, setOverview] = useState<AdminOverviewResponse | null>(null);
-  const [glmStatus, setGlmStatus] = useState<GlmEndpointStatus | null>(null);
-  const [users, setUsers] = useState<User[]>([]);
-  const [characters, setCharacters] = useState<Character[]>([]);
-  const [userSearch, setUserSearch] = useState('');
-  const [charSearch, setCharSearch] = useState('');
-  const [endpointInput, setEndpointInput] = useState('');
-  const [quantInput, setQuantInput] = useState('3.05');
-  const [contextInput, setContextInput] = useState('131072');
-  const [statusMessage, setStatusMessage] = useState<string | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
+function UserDirectory({ revision, currentUserId, ...actions }: Actions & { revision: number; currentUserId: string }) {
+  const { data, feedback } = useResource(loadUsers, revision);
+  return <>{feedback}{data && <Users users={data} currentUserId={currentUserId} {...actions} />}</>;
+}
 
-  const loadGlm = useCallback(async (force = false) => {
-    try {
-      const status = await api.getColabGlmStatus({ force, silent: !force });
-      setGlmStatus(status);
-      if (status.endpointUrl) setEndpointInput(status.endpointUrl);
-      if (status.quantTier) setQuantInput(status.quantTier);
-      if (status.maxContext) setContextInput(String(status.maxContext));
-    } catch (err: unknown) {
-      if (force) {
-        setStatusMessage(err instanceof Error ? err.message : 'Failed to probe Colab GLM endpoint');
-      }
-    }
-  }, []);
+const loadUsers = () => api.getAdminUsers();
+const loadContent = () => Promise.all([api.getAdminCharacters(), api.getAdminStories(), api.getQuarantinedMemories()]);
+const loadOperations = () => api.getAdminOperations();
 
-  const loadAll = useCallback(async () => {
-    if (!isAdmin) return;
-    setRefreshing(true);
-    try {
-      const [ov, usersRes, charsRes] = await Promise.all([
-        api.getAdminOverview(),
-        api.getAdminUsers(),
-        api.getAdminCharacters(),
-      ]);
-      setOverview(ov);
-      setUsers(Array.isArray(usersRes) ? usersRes : []);
-      setCharacters(Array.isArray(charsRes) ? charsRes : []);
-      await loadGlm(false);
-    } catch (err: unknown) {
-      setStatusMessage(err instanceof Error ? err.message : 'Failed to load admin telemetry');
-    } finally {
-      setRefreshing(false);
-    }
-  }, [isAdmin, loadGlm]);
+function Content({ revision, quarantinedCount, ...actions }: Actions & { revision: number; quarantinedCount: number }) {
+  const { data, feedback } = useResource(loadContent, revision);
+  return <>{feedback}{data && <Moderation characters={data[0]} stories={data[1]} memories={data[2]}
+    quarantinedCount={quarantinedCount} {...actions} />}</>;
+}
+
+function Health({ ops, probes, stale }: { ops?: AdminOperations; probes?: AdminProbes; stale: boolean }) {
+  if (stale) return <Status tone="bad">Refresh failed</Status>;
+  if (!ops) return <Status tone="neutral">Checking</Status>;
+  if (!ops.database.ok || ops.readiness.some(c => c.status === 'fail' && c.severity === 'critical')) {
+    return <Status tone="bad">Critical</Status>;
+  }
+  if (ops.readiness.some(c => c.status === 'fail') || probes && [probes.memory, probes.ollama, probes.colab_glm, probes.database].some(p => p.ok === false)) {
+    return <Status tone="warn">Needs attention</Status>;
+  }
+  return <Status tone="ok">{probes ? 'Checks passed' : 'Ready · unprobed'}</Status>;
+}
+
+function uptime(seconds: number) {
+  return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+    .map(n => String(n).padStart(2, '0')).join(':');
+}
+
+function Uptime({ seconds }: { seconds: number }) {
+  const [elapsed, setElapsed] = useState(seconds);
+  useEffect(() => {
+    const start = performance.now();
+    setElapsed(seconds);
+    const timer = window.setInterval(() => {
+      setElapsed(seconds + Math.floor((performance.now() - start) / 1000));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [seconds]);
+  return <span>Up <b>{uptime(elapsed)}</b></span>;
+}
+
+function OperationsConsole({ currentUserId }: { currentUserId: string }) {
+  const [workspace, setWorkspace] = useState<Workspace>('Command Center');
+  const [revision, refresh] = useState(0);
+  const [interval, setIntervalSeconds] = useState(0);
+  const [probes, setProbes] = useState<AdminProbes>();
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<{ error: boolean; text: string }>();
+  const [question, setQuestion] = useState('');
+  const dialog = useRef<HTMLDialogElement>(null);
+  const resolve = useRef<(confirmed: boolean) => void>(() => {});
+  const { data: ops, feedback, pending, error } = useResource(loadOperations, revision);
+  const reload = () => refresh(n => n + 1);
 
   useEffect(() => {
-    if (!authLoading && isAdmin) {
-      loadAll();
-    }
-  }, [authLoading, isAdmin, loadAll]);
+    if (!interval || busy || pending) return;
+    const timer = window.setInterval(() => { if (!document.hidden) refresh(n => n + 1); }, interval * 1000);
+    return () => window.clearInterval(timer);
+  }, [interval, busy, pending]);
 
-  const handleSaveGlm = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setStatusMessage(null);
+  useEffect(() => {
+    if (question) dialog.current?.showModal();
+  }, [question]);
+
+  useEffect(() => {
+    if (!notice || notice.error) return;
+    const timer = window.setTimeout(() => setNotice(undefined), 8000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+
+  const run: Actions['run'] = async (action, success, confirmation) => {
+    if (busy) return false;
+    setBusy(true);
+    setNotice(undefined);
     try {
-      const res = await api.updateColabGlmEndpoint({
-        endpointUrl: endpointInput.trim(),
-        quantTier: quantInput.trim() || '3.05',
-        maxContext: Number(contextInput) || 131072,
-      });
-      setGlmStatus(res);
-      setStatusMessage('Colab GLM endpoint saved and verified.');
-    } catch (err: unknown) {
-      setStatusMessage(err instanceof Error ? err.message : 'Failed to save Colab GLM endpoint');
+      if (confirmation) {
+        const confirmed = await new Promise<boolean>(done => {
+          resolve.current = done;
+          setQuestion(confirmation);
+        });
+        if (!confirmed) return false;
+      }
+      const result = await action();
+      const text = typeof success === 'function' ? success(result) : success;
+      setNotice({ text, error: false });
+      reload();
+      return true;
+    } catch (err) {
+      setNotice({ text: message(err), error: true });
+      return false;
+    } finally {
+      setBusy(false);
     }
   };
 
-  const handleClearGlm = async () => {
-    setStatusMessage(null);
-    try {
-      const res = await api.clearColabGlmEndpoint();
-      setGlmStatus(res);
-      setEndpointInput('');
-      setStatusMessage('Colab GLM endpoint disconnected.');
-    } catch (err: unknown) {
-      setStatusMessage(err instanceof Error ? err.message : 'Failed to clear Colab GLM endpoint');
-    }
-  };
-
-  const handleToggleRole = async (targetUser: User) => {
-    const nextRole = targetUser.role === 'admin' ? 'user' : 'admin';
-    try {
-      await api.updateUserRole(targetUser.id, nextRole);
-      setStatusMessage(`Updated @${targetUser.username} role to ${nextRole}.`);
-      await loadAll();
-    } catch (err: unknown) {
-      setStatusMessage(err instanceof Error ? err.message : 'Role update failed');
-    }
-  };
-
-  const handleDeleteUser = async (targetUser: User) => {
-    if (!window.confirm(`Delete user @${targetUser.username}?`)) return;
-    try {
-      await api.deleteAdminUser(targetUser.id);
-      setStatusMessage(`Deleted @${targetUser.username}.`);
-      await loadAll();
-    } catch (err: unknown) {
-      setStatusMessage(err instanceof Error ? err.message : 'User deletion failed');
-    }
-  };
-
-  const handleDeleteCharacter = async (char: Character) => {
-    if (!window.confirm(`Moderate and delete character "${char.name}"?`)) return;
-    try {
-      await api.deleteAdminCharacter(char.id);
-      setStatusMessage(`Deleted character "${char.name}".`);
-      await loadAll();
-    } catch (err: unknown) {
-      setStatusMessage(err instanceof Error ? err.message : 'Character deletion failed');
-    }
-  };
-
-  const handleUnblock = async (key: string, limiter: string) => {
-    try {
-      await api.unblockClient(key, limiter);
-      setStatusMessage(`Unblocked ${key}.`);
-      await loadAll();
-    } catch (err: unknown) {
-      setStatusMessage(err instanceof Error ? err.message : 'Unblock failed');
-    }
-  };
-
-  if (authLoading) {
-    return (
-      <div className="admin-layout">
-        <div className="admin-container">
-          <p className="hint" role="status">Verifying administrator session...</p>
-        </div>
-      </div>
-    );
-  }
-
-  if (!isAdmin) {
-    return (
-      <div className="admin-layout">
-        <div className="admin-container">
-          <div className="admin-denied-card">
-            <i className="ph-light ph-shield-warning admin-denied-icon" aria-hidden="true" />
-            <h1 className="admin-denied-title">Restricted Admin Area</h1>
-            <p className="admin-denied-text">
-              Access to the Security Operations Center &amp; Colab G4 Engine Controls requires an authenticated administrator account.
-            </p>
-            <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'center', flexWrap: 'wrap' }}>
-              <Link href="/auth?return=/admin" className="btn-island">
-                <span>Sign In as Administrator</span>
-              </Link>
-              <Link href="/" className="btn-secondary">
-                Return Home
-              </Link>
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  const rGlobal = overview?.rateLimiters?.global;
-  const rAuth = overview?.rateLimiters?.auth;
-  const rAi = overview?.rateLimiters?.sensitiveAi;
-  const allThrottled = [
-    ...(rAuth?.throttled || []).map((t) => ({ ...t, limiter: 'auth' })),
-    ...(rAi?.throttled || []).map((t) => ({ ...t, limiter: 'sensitiveAi' })),
-    ...(rGlobal?.throttled || []).map((t) => ({ ...t, limiter: 'global' })),
-  ];
-
-  const filteredUsers = users.filter((u) => {
-    const q = userSearch.trim().toLowerCase();
-    return !q || u.username.toLowerCase().includes(q) || (u.email || '').toLowerCase().includes(q) || (u.displayName || '').toLowerCase().includes(q);
+  const probe = () => run(async () => {
+    const result = await api.probeAdminServices();
+    setProbes(result);
+    return result;
+  }, result => {
+    const checks = { Database: result.database, GLM: result.colab_glm, Memory: result.memory, Ollama: result.ollama };
+    return Object.entries(checks).map(([name, status]) =>
+      name + ' ' + (status.ok == null ? 'not set' : status.ok ? status.latencyMs + ' ms' : 'failed')
+    ).join(' · ');
   });
+  const download = () => run(async () => {
+    const [snapshot, rateLimiters, { logs }] = await Promise.all([
+      api.getAdminOperations(), api.getAdminRateLimits(), api.getAdminLogs({ limit: 250 })
+    ]);
+    const contents = JSON.stringify({ ...snapshot, probes, rateLimiters, logs }, null, 2);
+    const url = URL.createObjectURL(new Blob([contents], { type: 'application/json' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `universe-diagnostics-${snapshot.capturedAt.replace(/[:.]/g, '-')}.json`;
+    a.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }, 'Diagnostics download started.');
 
-  const filteredChars = characters.filter((c) => {
-    const q = charSearch.trim().toLowerCase();
-    return !q || c.name.toLowerCase().includes(q) || (c.tagline || '').toLowerCase().includes(q) || (c.creator || '').toLowerCase().includes(q);
-  });
-
-  return (
-    <div className="admin-layout">
-      <div className="admin-container">
-        <header className="admin-header">
-          <div className="admin-header-left">
-            <div className="admin-shield-icon">
-              <i className="ph-light ph-shield-check" aria-hidden="true" />
-            </div>
-            <div className="admin-title-wrap">
-              <h1>Workspace operations</h1>
-              <p className="admin-subtitle">Monitor traffic, accounts, Colab G4 GLM-5.3-Flash, and content reports.</p>
-            </div>
-          </div>
-          <div className="admin-header-actions">
-            <button type="button" className="btn-admin-action" onClick={loadAll} disabled={refreshing}>
-              <i className={`ph-light ph-arrows-clockwise ${refreshing ? 'ph-spin' : ''}`} aria-hidden="true" /> Refresh
+  const actions = { busy, run };
+  return <div className="ops-console">
+    <div className="ops-wrap">
+      <header className="ops-heading">
+        <div><span className="ops-eyebrow">My C.AI Universe / Admin</span><h1>Operations Console</h1></div>
+        {ops && <div className="ops-capture">{pending ? 'Refreshing…' : 'Last snapshot'} <time>{timestamp(ops.capturedAt)}</time></div>}
+      </header>
+      <div className="ops-bar">
+        <div className="ops-pulse">
+          <Health ops={ops} probes={probes} stale={Boolean(error)} />
+          {ops && <>
+            <Uptime seconds={ops.runtime.uptimeSeconds} />
+            <button type="button" onClick={() => setWorkspace('Security & Live Logs')} data-tone={ops.logStats.errorCount ? 'bad' : undefined}>
+              <b>{num(ops.logStats.errorCount)}</b> errors
             </button>
-            <Link href="/" className="btn-admin-action">
-              <i className="ph-light ph-house" aria-hidden="true" /> Universe Home
-            </Link>
-          </div>
-        </header>
-
-        {statusMessage && (
-          <div className="admin-section" style={{ marginBottom: '1rem', padding: '0.75rem 1rem' }} role="status">
-            {statusMessage}
-          </div>
-        )}
-
-        <Tabs value={activeTab} onValueChange={setActiveTab} idPrefix="admin-soc">
-          <TabList className="admin-tabs" aria-label="Admin sections">
-            <Tab value="security" className={`admin-tab-btn ${activeTab === 'security' ? 'active' : ''}`}>
-              <i className="ph-light ph-shield-check" aria-hidden="true" /> Security &amp; Colab G4
-            </Tab>
-            <Tab value="users" className={`admin-tab-btn ${activeTab === 'users' ? 'active' : ''}`}>
-              <i className="ph-light ph-users" aria-hidden="true" /> Users &amp; Roles
-            </Tab>
-            <Tab value="characters" className={`admin-tab-btn ${activeTab === 'characters' ? 'active' : ''}`}>
-              <i className="ph-light ph-mask-happy" aria-hidden="true" /> Character Moderation
-            </Tab>
-            <Tab value="system" className={`admin-tab-btn ${activeTab === 'system' ? 'active' : ''}`}>
-              <i className="ph-light ph-cpu" aria-hidden="true" /> System Telemetry
-            </Tab>
-          </TabList>
-
-          <TabPanel as="section" value="security" className="admin-tab-content">
-            <div className="admin-kpi-grid">
-              <div className="kpi-card">
-                <span className="kpi-label">Total Users</span>
-                <span className="kpi-value">{overview?.counts.totalUsers ?? '--'}</span>
-                <span className="kpi-sub">{overview ? `${overview.counts.admins} Admins, ${overview.counts.standardUsers} Users` : '--'}</span>
-              </div>
-              <div className="kpi-card">
-                <span className="kpi-label">Active Characters</span>
-                <span className="kpi-value">{overview?.counts.characters ?? '--'}</span>
-                <span className="kpi-sub">Roleplay entities</span>
-              </div>
-              <div className="kpi-card">
-                <span className="kpi-label">Storyline Sessions</span>
-                <span className="kpi-value">{overview?.counts.chatSessions ?? '--'}</span>
-                <span className="kpi-sub">{overview ? `${overview.counts.chatMessages} total messages` : '--'}</span>
-              </div>
-              <div className="kpi-card">
-                <span className="kpi-label">Database Engine</span>
-                <span className="kpi-value" style={{ fontSize: '1.05rem', lineHeight: 1.5 }}>{overview?.telemetry.databaseEngine || '--'}</span>
-                <span className="kpi-sub">Relational persistence</span>
-              </div>
-            </div>
-
-            {/* Colab G4 GLM-5.3-Flash Control Card */}
-            <div className="admin-section" style={{ marginBottom: '1.5rem' }}>
-              <div className="admin-section-header" style={{ flexWrap: 'wrap', gap: '0.75rem' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-                  <h3 className="admin-section-title" style={{ margin: 0 }}>
-                    <i className="ph-light ph-lightning" aria-hidden="true" /> Colab G4 · GLM-5.3-Flash Cloud Engine
-                  </h3>
-                  <span className={`badge-pill ${glmStatus?.online ? 'badge-pass' : 'badge-warn'}`}>
-                    {glmStatus?.online
-                      ? `● Online (${glmStatus.quantTier || '3.05'} bpw)`
-                      : glmStatus?.configured
-                        ? '○ Offline'
-                        : '○ Unconfigured'}
-                  </span>
-                </div>
-                <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-                  <button type="button" className="btn-admin-action" onClick={() => loadGlm(true)}>
-                    <i className="ph-light ph-arrows-clockwise" aria-hidden="true" /> Test Connection
-                  </button>
-                  <button type="button" className="btn-admin-action btn-admin-danger" onClick={handleClearGlm}>
-                    <i className="ph-light ph-plugs" aria-hidden="true" /> Disconnect / Clear
-                  </button>
-                </div>
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.75rem', marginBottom: '0.9rem' }}>
-                <div className="kpi-card" style={{ padding: '0.85rem' }}>
-                  <span className="kpi-label">Active Endpoint</span>
-                  <span style={{ fontSize: '0.82rem', fontFamily: 'monospace', wordBreak: 'break-all', color: '#fff' }}>
-                    {glmStatus?.endpointUrl || 'Unconfigured'}
-                  </span>
-                  <span className="kpi-sub">Source: {glmStatus?.source || '--'}</span>
-                </div>
-                <div className="kpi-card" style={{ padding: '0.85rem' }}>
-                  <span className="kpi-label">Model &amp; Quant</span>
-                  <span style={{ fontSize: '0.88rem', fontWeight: 600, color: '#fff' }}>{glmStatus?.modelName || '--'}</span>
-                  <span className="kpi-sub">
-                    {glmStatus?.maxContext ? `Context: ${glmStatus.maxContext.toLocaleString()} tokens` : 'Context: --'}
-                  </span>
-                </div>
-                <div className="kpi-card" style={{ padding: '0.85rem' }}>
-                  <span className="kpi-label">Probe Telemetry</span>
-                  <span style={{ fontSize: '0.88rem', fontWeight: 600, color: '#fff' }}>
-                    {glmStatus?.latencyMs !== null && glmStatus?.latencyMs !== undefined ? `${glmStatus.latencyMs} ms` : '--'}
-                  </span>
-                  <span className="kpi-sub">{glmStatus?.error || (glmStatus?.online ? 'Healthy (/v1/models OK)' : 'Waiting for Colab registration')}</span>
-                </div>
-              </div>
-
-              <form onSubmit={handleSaveGlm} style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem', alignItems: 'flex-end' }}>
-                <FormField label="Endpoint URL" style={{ flex: '2 1 260px' }}>
-                  {({ id }) => (
-                    <input
-                      id={id}
-                      type="url"
-                      className="admin-search-input"
-                      style={{ width: '100%' }}
-                      placeholder="https://xxxx.trycloudflare.com"
-                      value={endpointInput}
-                      onChange={(e) => setEndpointInput(e.target.value)}
-                    />
-                  )}
-                </FormField>
-                <FormField label="Quantization" style={{ flex: '0 1 110px' }}>
-                  {({ id }) => (
-                    <input
-                      id={id}
-                      type="text"
-                      className="admin-search-input"
-                      style={{ width: '100%' }}
-                      placeholder="3.05"
-                      value={quantInput}
-                      onChange={(e) => setQuantInput(e.target.value)}
-                    />
-                  )}
-                </FormField>
-                <FormField label="Context Length" style={{ flex: '0 1 130px' }}>
-                  {({ id }) => (
-                    <input
-                      id={id}
-                      type="number"
-                      className="admin-search-input"
-                      style={{ width: '100%' }}
-                      placeholder="131072"
-                      value={contextInput}
-                      onChange={(e) => setContextInput(e.target.value)}
-                    />
-                  )}
-                </FormField>
-                <button type="submit" className="btn-admin-action btn-admin-success">
-                  <i className="ph-light ph-floppy-disk" aria-hidden="true" /> Save Endpoint
-                </button>
-              </form>
-            </div>
-
-            <div className="security-grid">
-              {(overview?.securityChecklist || []).map((rule) => (
-                <div key={rule.id} className={`sec-rule-card rule-${rule.severity || 'info'}`}>
-                  <div className="sec-card-header">
-                    <span className="sec-rule-num">RULE #{rule.id}</span>
-                    <span className={`badge-pill ${rule.status === 'pass' ? 'badge-pass' : rule.status === 'info' ? 'badge-info' : 'badge-warn'}`}>
-                      {rule.status === 'pass' ? 'Active Guard' : rule.status === 'info' ? 'Verified Safe' : 'Attention'}
-                    </span>
-                  </div>
-                  <h3 className="sec-rule-title">{rule.rule}</h3>
-                  <p className="sec-rule-desc">{rule.detail}</p>
-                </div>
-              ))}
-            </div>
-
-            <div className="admin-section">
-              <div className="admin-section-header">
-                <h3 className="admin-section-title">
-                  <i className="ph-light ph-gauge" aria-hidden="true" /> Live Rate Limiter Sentinels &amp; Throttled Clients
-                </h3>
-              </div>
-              <div className="admin-table-container">
-                <table className="admin-table">
-                  <thead>
-                    <tr>
-                      <th>Target Key</th>
-                      <th>Sentinel</th>
-                      <th>Hits</th>
-                      <th>Max</th>
-                      <th>Cooldown</th>
-                      <th>Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {allThrottled.length === 0 ? (
-                      <tr>
-                        <td colSpan={6} className="admin-empty-state">No clients currently throttled.</td>
-                      </tr>
-                    ) : (
-                      allThrottled.map((item) => (
-                        <tr key={`${item.limiter}:${item.key}`}>
-                          <td><code>{item.key}</code></td>
-                          <td><span className="badge-pill badge-info">{item.limiter}</span></td>
-                          <td>{item.count}</td>
-                          <td>{item.maxRequests}</td>
-                          <td>{item.retryAfterSeconds}s</td>
-                          <td>
-                            <button type="button" className="btn-admin-action btn-admin-success" onClick={() => handleUnblock(item.key, item.limiter)}>
-                              Unblock
-                            </button>
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </TabPanel>
-
-          <TabPanel as="section" value="users" className="admin-tab-content">
-            <div className="admin-section">
-              <div className="admin-section-header">
-                <h3 className="admin-section-title">Registered Users Directory</h3>
-                <input
-                  type="text"
-                  aria-label="Search users by username or email"
-                  className="admin-search-input"
-                  placeholder="Search by username or email..."
-                  value={userSearch}
-                  onChange={(e) => setUserSearch(e.target.value)}
-                />
-              </div>
-              <div className="admin-table-container">
-                <table className="admin-table">
-                  <thead>
-                    <tr>
-                      <th>User</th>
-                      <th>Email</th>
-                      <th>Role</th>
-                      <th>Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredUsers.map((u) => {
-                      const isSelf = u.id === user?.id;
-                      return (
-                        <tr key={u.id}>
-                          <td>
-                            <strong>{u.displayName || u.username}</strong>{' '}
-                            <span style={{ opacity: 0.6 }}>@{u.username}</span>
-                          </td>
-                          <td>{u.email || 'N/A'}</td>
-                          <td>
-                            <span className={`badge-pill ${u.role === 'admin' ? 'badge-admin' : 'badge-user'}`}>
-                              {u.role?.toUpperCase() || 'USER'}
-                            </span>
-                          </td>
-                          <td>
-                            {isSelf ? (
-                              <span style={{ opacity: 0.5, fontSize: '0.78rem' }}>(Current User)</span>
-                            ) : (
-                              <div style={{ display: 'flex', gap: '0.4rem' }}>
-                                <button type="button" className="btn-admin-action" onClick={() => handleToggleRole(u)}>
-                                  {u.role === 'admin' ? 'Demote to User' : 'Make Admin'}
-                                </button>
-                                <button type="button" className="btn-admin-action btn-admin-danger" onClick={() => handleDeleteUser(u)}>
-                                  Delete
-                                </button>
-                              </div>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </TabPanel>
-
-          <TabPanel as="section" value="characters" className="admin-tab-content">
-            <div className="admin-section">
-              <div className="admin-section-header">
-                <h3 className="admin-section-title">Character Moderation</h3>
-                <input
-                  type="text"
-                  aria-label="Search characters"
-                  className="admin-search-input"
-                  placeholder="Search characters..."
-                  value={charSearch}
-                  onChange={(e) => setCharSearch(e.target.value)}
-                />
-              </div>
-              <div className="admin-table-container">
-                <table className="admin-table">
-                  <thead>
-                    <tr>
-                      <th>Character</th>
-                      <th>Creator</th>
-                      <th>Interactions</th>
-                      <th>Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filteredChars.map((c) => (
-                      <tr key={c.id}>
-                        <td><strong>{c.name}</strong></td>
-                        <td><code>{c.creator || '@community'}</code></td>
-                        <td>{c.interactions || 0}</td>
-                        <td>
-                          <button type="button" className="btn-admin-action btn-admin-danger" onClick={() => handleDeleteCharacter(c)}>
-                            Moderate
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </TabPanel>
-
-          <TabPanel as="section" value="system" className="admin-tab-content">
-            <div className="admin-section">
-              <h3 className="admin-section-title" style={{ marginBottom: '1rem' }}>
-                Server Environment &amp; Runtime Metrics
-              </h3>
-              <pre style={{ background: 'rgba(0,0,0,0.4)', border: '1px solid rgba(255,255,255,0.08)', borderRadius: '8px', padding: '1rem', fontSize: '0.78rem', fontFamily: 'monospace', color: '#34d399', overflowX: 'auto' }}>
-                {JSON.stringify({ overview, glmStatus }, null, 2)}
-              </pre>
-            </div>
-          </TabPanel>
-        </Tabs>
+          </>}
+        </div>
+        <div className="ops-actions">
+          <label>Auto <select aria-label="Auto-refresh" value={interval} onChange={e => setIntervalSeconds(Number(e.target.value))}>
+            {[0, 15, 30, 60].map(n => <option key={n} value={n}>{n ? n + 's' : 'Off'}</option>)}
+          </select></label>
+          <button disabled={busy} className="ops-primary" onClick={probe}>Probe Services</button>
+          <button disabled={busy || pending} onClick={reload}>Refresh All</button>
+          <button disabled={busy} onClick={download}>Export Diagnostics JSON</button>
+          <Link href="/">Universe Home ↗</Link>
+        </div>
+      </div>
+      {notice && <div className="ops-notice" role={notice.error ? 'alert' : 'status'}>
+        {notice.text}<button aria-label="Dismiss notification" onClick={() => setNotice(undefined)}>Dismiss</button>
+      </div>}
+      <nav className="ops-nav" aria-label="Operations workspaces">
+        {workspaces.map(name => <button key={name} aria-pressed={workspace === name}
+          onClick={() => { setWorkspace(name); setNotice(undefined); }}>{name}</button>)}
+      </nav>
+      <div className="ops-stack">
+        {feedback}
+        {ops && workspace === 'Command Center' && <CommandCenter ops={ops} probes={probes} probe={probe} busy={busy} />}
+        {ops && workspace === 'AI & Compute' && <Compute ops={ops} revision={revision} clearProbes={() => setProbes(undefined)} {...actions} />}
+        {workspace === 'Users & RBAC' && <UserDirectory currentUserId={currentUserId} revision={revision} {...actions} />}
+        {workspace === 'Content & Moderation' && <Content revision={revision}
+          quarantinedCount={ops?.activity.characterMemoriesByVisibility.quarantined ?? 0} {...actions} />}
+        {workspace === 'Security & Live Logs' && <Security revision={revision} {...actions} />}
+        {ops && workspace === 'Database & Maintenance' && <Maintenance ops={ops} download={download} clearProbes={() => setProbes(undefined)} {...actions} />}
       </div>
     </div>
-  );
+    <dialog className="ops-dialog" ref={dialog} aria-labelledby="ops-confirm-title" aria-describedby="ops-confirm-question"
+      onClose={event => { setQuestion(''); resolve.current(event.currentTarget.returnValue === 'confirm'); event.currentTarget.returnValue = ''; }}>
+      <h2 id="ops-confirm-title">Confirm action</h2>
+      <p id="ops-confirm-question">{question}</p>
+      <form method="dialog" className="ops-actions">
+        <button value="cancel">Cancel</button><button className="ops-primary" value="confirm">Confirm</button>
+      </form>
+    </dialog>
+  </div>;
+}
+
+export default function AdminPage() {
+  const { user, loading } = useAuth();
+  if (loading) return <div className="ops-console ops-gate" role="status">Verifying administrator session…</div>;
+  if (user?.role !== 'admin') return <div className="ops-console ops-gate">
+    <section className="admin-denied-card">
+      <h1>Restricted Admin Area</h1>
+      <p>Sign in with an administrator account to access the Operations Console.</p>
+      <div className="ops-actions"><Link href="/auth?return=/admin">Sign In as Administrator</Link><Link href="/">Return Home</Link></div>
+    </section>
+  </div>;
+  return <OperationsConsole key={user.id} currentUserId={user.id} />;
 }

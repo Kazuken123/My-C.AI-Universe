@@ -1,10 +1,12 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import type { Character } from '@/types/character';
 import { formatCount, resolveAvatarUrl } from '@/lib/character-utils';
 import { api } from '@/lib/api';
+import { ApiError } from '@/types/api';
 import { characterChatHref } from '@/lib/routes';
 import { useAuth } from '@/context/auth-context';
 import { LikeButton } from '@/components/ui/like-button';
@@ -19,13 +21,24 @@ export function CharacterCard({
   character,
   spanClass = 'bento-cell',
 }: CharacterCardProps) {
-  const { user } = useAuth();
+  const router = useRouter();
+  const { user, loading: authLoading } = useAuth();
   const [likes, setLikes] = useState(character.likes || 0);
   const [isLiked, setIsLiked] = useState(Boolean(character.isLiked ?? character.is_liked));
   const [isLiking, setIsLiking] = useState(false);
   const [avatarSrc, setAvatarSrc] = useState(() =>
     resolveAvatarUrl(character.avatar, character.name)
   );
+
+  useEffect(() => {
+    setAvatarSrc(resolveAvatarUrl(character.avatar, character.name));
+  }, [character.id, character.avatar, character.name]);
+
+  useEffect(() => {
+    if (isLiking) return;
+    setLikes(character.likes || 0);
+    setIsLiked(Boolean(character.isLiked ?? character.is_liked));
+  }, [character.id, character.likes, character.isLiked, character.is_liked, isLiking]);
 
   const tags = Array.isArray(character.categories)
     ? character.categories
@@ -47,7 +60,16 @@ export function CharacterCard({
   const handleLike = async (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    if (isLiking) return;
+    if (isLiking || authLoading) return;
+
+    if (!user) {
+      const returnPath =
+        typeof window !== 'undefined'
+          ? `${window.location.pathname}${window.location.search}`
+          : '/';
+      router.push(`/auth?mode=signin&return=${encodeURIComponent(returnPath)}`);
+      return;
+    }
 
     setIsLiking(true);
     const prevLiked = isLiked;
@@ -60,9 +82,16 @@ export function CharacterCard({
       const res = await api.toggleLike(character.id);
       setIsLiked(res.isLiked);
       setLikes(res.likes);
-    } catch {
+    } catch (err: unknown) {
       setIsLiked(prevLiked);
       setLikes(prevCount);
+      if (err instanceof ApiError && err.status === 401) {
+        const returnPath =
+          typeof window !== 'undefined'
+            ? `${window.location.pathname}${window.location.search}`
+            : '/';
+        router.push(`/auth?mode=signin&return=${encodeURIComponent(returnPath)}`);
+      }
     } finally {
       setIsLiking(false);
     }

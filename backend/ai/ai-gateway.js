@@ -1,5 +1,7 @@
 import { config } from '../config/index.js';
 import { AIError, ServiceUnavailableError } from '../core/errors.js';
+import { logger } from '../core/logger.js';
+import { recordProviderFallback, startProviderCall, trackProviderCall } from '../core/ops-telemetry.js';
 import {
   ALLOWED_PROVIDERS,
   STAGE_NAMES,
@@ -19,7 +21,11 @@ import {
   buildRecencyStageNote,
   buildVariationNote
 } from './prompt/characterPrompt.js';
-import { compileStorySystemPrompt, buildStoryDepth0Anchor } from './prompt/ensemble-prompt.js';
+import {
+  compileStorySystemPrompt,
+  buildStoryDepth0Anchor,
+  buildStoryRecencyDirectives
+} from './prompt/ensemble-prompt.js';
 import { findBalancedJsonEnd, stripStateTags } from '../core/llm-state-tags.js';
 import { buildResponseAlternativesNote } from './prompt/responseAlternatives.js';
 import {
@@ -335,8 +341,14 @@ export function buildNormalizedTurns({ character = {}, userMsg = '', memory = nu
         sessionObj
       );
       const storyVariation = buildVariationNote(memory, extractStoryCastNames(storyObj, storyStateObj), { maxChars: 350 });
+      const storyRecency = buildStoryRecencyDirectives({
+        storyConfig: sessionObj?.storyConfig || safeOptions.storyConfig || {},
+        regenerationInstruction: safeOptions.regenerationInstruction || '',
+        isRegenerate: Boolean(safeOptions.isRegenerate)
+      });
       stageNote = [
         storyAnchor,
+        storyRecency,
         storyVariation,
         safeOptions.labAlternatives ? buildResponseAlternativesNote(safeOptions) : ''
       ]
@@ -398,7 +410,8 @@ export function buildSystemInstruction(character, options = {}) {
     };
     compiled = compileStorySystemPrompt(storyObj, sessionObj, {
       ...safeOptions,
-      omitThoughtTag: safeOptions.omitThoughtTag ?? isGemini35Model(model)
+      omitThoughtTag: safeOptions.omitThoughtTag ?? isGemini35Model(model),
+      skipExemplars: safeOptions.skipExemplars ?? (provider === 'modal_gemma')
     });
   } else {
     compiled = generateCharacterPrompt(character, {
@@ -439,6 +452,11 @@ export function buildFullPrompt(character, userMsg, memory = null, options = {})
       sessionObj
     );
     const storyVariation = buildVariationNote(memory, extractStoryCastNames(storyObj, storyStateObj), { maxChars: 350 });
+    const storyRecency = buildStoryRecencyDirectives({
+      storyConfig: sessionObj?.storyConfig || safeOptions.storyConfig || {},
+      regenerationInstruction: safeOptions.regenerationInstruction || '',
+      isRegenerate: Boolean(safeOptions.isRegenerate)
+    });
     const trimmedUserMsg = userMsg ? String(userMsg).trim() : '';
 
     return [
@@ -446,6 +464,7 @@ export function buildFullPrompt(character, userMsg, memory = null, options = {})
       storyHistory,
       trimmedUserMsg ? `${userName}: ${trimmedUserMsg}` : '',
       storyAnchor,
+      storyRecency,
       storyVariation,
       'Narrator / Cast:'
     ].filter(Boolean).join('\n\n');
@@ -1009,6 +1028,7 @@ export class AIGateway {
 
         let releaseSlot = null;
         let activeIterator = null;
+        let attempt = null;
 
         const streamOptions = combinedSignal
           ? { ...safeOptions, signal: combinedSignal }
@@ -1020,9 +1040,11 @@ export class AIGateway {
             callerSignal
           });
 
+          attempt = startProviderCall(preferredName, combinedSignal);
           const primaryStream = invokeChatStream(primaryProvider, character, userMsg, memory, streamOptions);
           if (!primaryStream) {
             const fullReply = await raceWithGuards(invokeChat(primaryProvider, character, userMsg, memory, streamOptions));
+            attempt.success();
             yield fullReply;
             return;
           }
@@ -1037,8 +1059,10 @@ export class AIGateway {
               yield step.value;
             }
             activeIterator = null;
+            attempt.success();
             return;
           } catch (streamErr) {
+            attempt.fail(streamErr);
             if (activeIterator) {
               Promise.resolve(activeIterator.return?.()).catch(() => {});
               activeIterator = null;
@@ -1054,8 +1078,8 @@ export class AIGateway {
             if (shouldSkipFailover(streamErr, { callerSignal, signal: combinedSignal, deadlineExceeded })) {
               throw streamErr;
             }
-            console.warn(`[AI GATEWAY] Primary streaming provider ${preferredName} failed before first token, falling back to ${fallbackName}:`, streamErr?.message);
             if (!fallbackProvider) throw streamErr;
+            logger.warn('ai.stream.fallback', { provider: preferredName, fallback: fallbackName, error: streamErr?.message });
             const fallbackOptions = self.#buildFallbackOptions(streamOptions, fallbackName);
             llmSpan.setAttributes({
               'llm.fallback_used': true,
@@ -1067,6 +1091,8 @@ export class AIGateway {
               })
             });
             try {
+              recordProviderFallback(preferredName);
+              attempt = startProviderCall(fallbackName, combinedSignal);
               const fallbackStream = invokeChatStream(fallbackProvider, character, userMsg, memory, fallbackOptions);
               if (fallbackStream) {
                 activeIterator = fallbackStream[Symbol.asyncIterator]();
@@ -1076,10 +1102,14 @@ export class AIGateway {
                   yield step.value;
                 }
                 activeIterator = null;
+                attempt.success();
               } else {
-                yield await raceWithGuards(invokeChat(fallbackProvider, character, userMsg, memory, fallbackOptions));
+                const fullReply = await raceWithGuards(invokeChat(fallbackProvider, character, userMsg, memory, fallbackOptions));
+                attempt.success();
+                yield fullReply;
               }
             } catch (fallbackErr) {
+              attempt.fail(fallbackErr);
               if (activeIterator) {
                 Promise.resolve(activeIterator.return?.()).catch(() => {});
                 activeIterator = null;
@@ -1090,7 +1120,12 @@ export class AIGateway {
               throw (streamErr instanceof AIError ? streamErr : fallbackErr);
             }
           }
+        } catch (err) {
+          attempt?.fail(err);
+          throw err;
         } finally {
+          // A consumer may close an iterator without exhausting or rejecting it.
+          attempt?.fail('Stream closed before completion');
           if (deadlineTimer) {
             clearTimeout(deadlineTimer);
           }
@@ -1203,9 +1238,12 @@ export class AIGateway {
           ...(requireComplete !== undefined ? { requireComplete } : {}),
           safetySettings: PERMISSIVE_SAFETY_SETTINGS
         };
-        try {
-          const raw = await port.generateRaw(rawPayload);
+        const invokeRaw = (name, providerPort, payload) => trackProviderCall(name, signal, async () => {
+          const raw = await providerPort.generateRaw(payload);
           return parseResponse(raw, llmSpan);
+        });
+        try {
+          return await invokeRaw(targetProvider, port, rawPayload);
         } catch (primaryErr) {
           if (!structured || shouldSkipFailover(primaryErr, { signal })) {
             throw primaryErr;
@@ -1215,10 +1253,7 @@ export class AIGateway {
           if (!fallbackPort || typeof fallbackPort.generateRaw !== 'function' || fallbackName === targetProvider) {
             throw primaryErr;
           }
-          console.warn(
-            `[AI GATEWAY] Structured provider ${targetProvider} failed, falling back to ${fallbackName}:`,
-            primaryErr?.message
-          );
+          logger.warn('ai.structured.fallback', { provider: targetProvider, fallback: fallbackName, error: primaryErr?.message });
           const fallbackModel = resolveModel({ provider: fallbackName, task });
           const fallbackTimeout = fallbackName === 'gemini'
             ? Math.max(2500, Math.min(timeoutMs || 6000, 6000))
@@ -1228,12 +1263,12 @@ export class AIGateway {
             [SemanticConventions.LLM_PROVIDER]: fallbackName,
             [SemanticConventions.LLM_MODEL_NAME]: fallbackModel
           });
-          const fallbackRaw = await fallbackPort.generateRaw({
+          recordProviderFallback(targetProvider);
+          return invokeRaw(fallbackName, fallbackPort, {
             ...rawPayload,
             model: fallbackModel,
             timeout: fallbackTimeout
           });
-          return parseResponse(fallbackRaw, llmSpan);
         }
       }
     );
@@ -1403,7 +1438,8 @@ export class AIGateway {
       const fallbackProvider = this.providers.get(fallbackName);
       let response;
       try {
-        response = await invokeChat(primaryProvider, character, userMsg, memory, options);
+        response = await trackProviderCall(preferredName, options?.signal,
+          () => invokeChat(primaryProvider, character, userMsg, memory, options));
       } catch (primaryErr) {
         if (job.settled) return;
         if (shouldSkipFailover(primaryErr, {
@@ -1413,7 +1449,7 @@ export class AIGateway {
         })) {
           throw primaryErr;
         }
-        console.warn(`[AI GATEWAY] Primary provider ${preferredName} failed, trying fallback (${fallbackName}):`, primaryErr?.message);
+        logger.warn('ai.chat.fallback', { provider: preferredName, fallback: fallbackName, error: primaryErr?.message });
         const fallbackOptions = this.#buildFallbackOptions(options, fallbackName);
         llmSpan?.setAttributes({
           'llm.fallback_used': true,
@@ -1426,7 +1462,9 @@ export class AIGateway {
         });
         try {
           if (!fallbackProvider) throw primaryErr;
-          response = await invokeChat(fallbackProvider, character, userMsg, memory, fallbackOptions);
+          recordProviderFallback(preferredName);
+          response = await trackProviderCall(fallbackName, fallbackOptions.signal,
+            () => invokeChat(fallbackProvider, character, userMsg, memory, fallbackOptions));
         } catch (fallbackError) {
           if (job.settled) return;
           if (options.requireComplete || options.failOnProviderError) {

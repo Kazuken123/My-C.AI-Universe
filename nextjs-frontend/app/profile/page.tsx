@@ -12,8 +12,8 @@ import {
   MessagesSquare,
   LogOut,
   KeyRound,
-  ExternalLink,
   ChevronRight,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { useAuth } from '@/context/auth-context';
 import { DoubleBezel } from '@/components/ui/double-bezel';
@@ -35,6 +35,12 @@ export default function ProfilePage() {
   if (loading || !user) return <EditorSkeleton label="Loading profile" />;
 
   const isImageUrl = (val: string) => /^(https?:\/\/|\/(?!\/)|data:image\/(png|jpeg|jpg|webp|gif);base64,)/i.test(val?.trim() || '');
+  const authProviderLabel =
+    user.authProvider === 'google'
+      ? 'Google OAuth'
+      : user.authProvider === 'facebook'
+        ? 'Facebook OAuth'
+        : 'Email & Password';
   const memberSince = user.createdAt ? new Date(user.createdAt).toLocaleDateString('en-US', {
     month: 'short',
     day: 'numeric',
@@ -61,8 +67,15 @@ export default function ProfilePage() {
 
         <div className="flex items-center gap-2">
           <Link
+            href="/settings"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-border-hairline bg-core px-3.5 py-2 text-xs font-semibold text-text-primary hover:border-accent/60 hover:bg-white/5 active:scale-[0.98] transition-all"
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5 text-accent" />
+            <span>Workspace Settings</span>
+          </Link>
+          <Link
             href="/personas"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-border-hairline bg-core px-3.5 py-2 text-xs font-semibold text-text-primary hover:border-accent/60 hover:bg-white/5 active:scale-98 transition-all"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-border-hairline bg-core px-3.5 py-2 text-xs font-semibold text-text-primary hover:border-accent/60 hover:bg-white/5 active:scale-[0.98] transition-all"
           >
             <Contact2 className="h-3.5 w-3.5 text-accent" />
             <span>Manage Personas</span>
@@ -112,7 +125,7 @@ export default function ProfilePage() {
 
               <div className="inline-flex items-center gap-1.5 rounded-full border border-accent/30 bg-accent/10 px-3 py-1 font-mono text-xs font-semibold text-accent">
                 <Shield className="h-3 w-3" />
-                <span className="capitalize">{user.role === 'admin' ? 'Administrator' : 'Verified Explorer'}</span>
+                <span>{user.role === 'admin' ? 'Administrator' : 'Member'}</span>
               </div>
             </div>
 
@@ -131,8 +144,8 @@ export default function ProfilePage() {
                   <KeyRound className="h-3.5 w-3.5" />
                   <span>Authentication</span>
                 </span>
-                <span className="font-mono capitalize text-text-secondary">
-                  Direct Credentials
+                <span className="font-mono text-text-secondary">
+                  {authProviderLabel}
                 </span>
               </div>
 
@@ -162,7 +175,7 @@ export default function ProfilePage() {
                     <Contact2 className="h-3.5 w-3.5 text-accent" />
                     <span>Roleplay Personas</span>
                   </span>
-                  <ExternalLink className="h-3 w-3 opacity-60" />
+                  <ChevronRight className="h-3.5 w-3.5 opacity-60" aria-hidden="true" />
                 </Link>
 
                 <Link
@@ -173,7 +186,7 @@ export default function ProfilePage() {
                     <Sparkles className="h-3.5 w-3.5 text-accent" />
                     <span>Character Studio</span>
                   </span>
-                  <ExternalLink className="h-3 w-3 opacity-60" />
+                  <ChevronRight className="h-3.5 w-3.5 opacity-60" aria-hidden="true" />
                 </Link>
 
                 <Link
@@ -184,7 +197,7 @@ export default function ProfilePage() {
                     <MessagesSquare className="h-3.5 w-3.5 text-accent" />
                     <span>Active Storylines</span>
                   </span>
-                  <ExternalLink className="h-3 w-3 opacity-60" />
+                  <ChevronRight className="h-3.5 w-3.5 opacity-60" aria-hidden="true" />
                 </Link>
               </div>
             </div>

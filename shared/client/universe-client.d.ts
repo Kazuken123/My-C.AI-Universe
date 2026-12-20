@@ -1,3 +1,6 @@
+import type { AdminOperationsClient } from './admin-types.js';
+export * from './admin-types.js';
+
 export class ApiError extends Error {
   status: number;
   code?: number;
@@ -131,6 +134,11 @@ export interface StorySessionConfig {
   canonStrictness?: 'faithful' | 'butterfly' | 'au';
   openingHookIndex?: number;
   sessionOverrides?: CanonOverride[];
+  directorEffort?: 'off' | 'low' | 'medium' | 'high';
+  writingStyle?: 'default' | 'romance' | 'hard_boiled' | 'comic' | 'literary';
+  outputLength?: 'default' | '1.5x' | '2x' | '3x';
+  thinkingDepth?: 'off' | 'basic' | 'deep' | 'deeper';
+  userNote?: string;
 }
 
 export interface StoryNpcRelationState {
@@ -163,7 +171,8 @@ export interface StoryNarrativeState {
   canonDivergence: number;
   tensionLevel: number;
   triggeredMilestones: string[];
-  lastBeat?: { beatType: string; label?: string; eventHook?: any } | null;
+  lastSuggestedActions?: string[];
+  lastBeat?: { beatType: string; label?: string; eventHook?: any; directorDirective?: string; characterAgendas?: any[] } | null;
 }
 
 export interface WikiDiscoverCandidate {
@@ -245,6 +254,7 @@ export interface StoryTurnStreamPayload {
   autoPlay?: boolean;
   continue?: boolean;
   regenerate?: boolean;
+  regenerationInstruction?: string;
   messageId?: string;
   provider?: string;
   reasoningLevel?: ReasoningLevel;
@@ -302,6 +312,7 @@ export class UniverseClient {
   resetPassword(payload: unknown): Promise<any>;
   getMe(token?: string): Promise<any>;
   updateProfile(payload: unknown): Promise<any>;
+  updatePreferences(preferences: unknown): Promise<any>;
   uploadAvatar(imageData: string): Promise<any>;
   getCurrentUser(): Promise<any>;
   logout(): Promise<any>;
@@ -432,10 +443,14 @@ export class UniverseClient {
 
   getChatSessions(characterId?: string | null): Promise<any>;
   createChatSession(payload: unknown): Promise<any>;
-  getChatSession(sessionId: string): Promise<any>;
+  getChatSession(sessionId: string, options?: { signal?: AbortSignal }): Promise<any>;
   deleteChatSession(sessionId: string): Promise<any>;
   updateSessionRelationship(sessionId: string, payload: unknown): Promise<any>;
   updateSessionVoice(sessionId: string, payload: unknown): Promise<any>;
+  updateStoryConfig(
+    sessionId: string,
+    payload: Partial<Pick<StorySessionConfig, 'writingStyle' | 'outputLength' | 'thinkingDepth' | 'directorEffort' | 'userNote'>>
+  ): Promise<{ success: boolean; sessionId: string; storyConfig: StorySessionConfig; updatedAt: string }>;
 
   searchVoiceModels(params?: Record<string, any>): Promise<any>;
   createCustomVoice(payload: unknown): Promise<any>;
@@ -475,14 +490,13 @@ export class UniverseClient {
   deleteMemory(id: string): Promise<any>;
 
   getAdminOverview(options?: UniverseRequestOptions): Promise<any>;
-  getAdminUsers(): Promise<any>;
   updateUserRole(userId: string, role: string): Promise<any>;
   deleteAdminUser(userId: string): Promise<any>;
-  getAdminCharacters(): Promise<any>;
   deleteAdminCharacter(characterId: string): Promise<any>;
   getAdminRateLimits(options?: UniverseRequestOptions): Promise<any>;
-  unblockClient(key: string, limiter?: string): Promise<any>;
   getColabGlmStatus(options?: UniverseRequestOptions & { force?: boolean }): Promise<GlmEndpointStatus>;
   updateColabGlmEndpoint(payload: UpdateGlmEndpointPayload): Promise<GlmEndpointStatus & { success?: boolean }>;
   clearColabGlmEndpoint(): Promise<GlmEndpointStatus & { success?: boolean }>;
 }
+
+export interface UniverseClient extends AdminOperationsClient {}

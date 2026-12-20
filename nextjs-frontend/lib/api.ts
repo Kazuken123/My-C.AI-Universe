@@ -4,9 +4,11 @@ import type {
   HealthResponse,
   SystemPingResponse,
   AdminOverviewResponse,
+  AdminOperationsClient,
   GlmEndpointStatus,
   UpdateGlmEndpointPayload,
 } from '@/types/api';
+import type { AccountPreferences, AccountPreferencesPatch } from '../../shared/domain/user-preferences.js';
 import type {
   AuthConfigResponse,
   AuthResponse,
@@ -65,6 +67,7 @@ import type {
   StoryAssistPayload,
   StoryListParams,
   StoryMemoryItem,
+  StorySessionConfig,
   StorySummaryWithLike,
   StoryTurnDoneEvent,
   StoryTurnStreamCallbacks,
@@ -77,7 +80,7 @@ import type {
 
 export type { UniverseRequestOptions as RequestOptions } from '../../shared/client/universe-client.js';
 
-export interface FrontendApiClient {
+export interface FrontendApiClient extends AdminOperationsClient {
   request<T>(endpoint: string, options?: UniverseRequestOptions): Promise<T>;
 
   // Authentication & Profile
@@ -87,6 +90,7 @@ export interface FrontendApiClient {
   getAuthConfig(): Promise<AuthConfigResponse>;
   getMe(token?: string): Promise<AuthMeResponse>;
   updateProfile(payload: UpdateProfilePayload): Promise<{ user: User; message: string }>;
+  updatePreferences(preferences: AccountPreferencesPatch): Promise<{ user: User; preferences: AccountPreferences; message: string }>;
   uploadAvatar(base64Image: string): Promise<UploadAvatarResponse>;
   forgotPassword(payload: ForgotPasswordPayload): Promise<ForgotPasswordResponse>;
   verifyResetCode(payload: VerifyResetCodePayload): Promise<VerifyResetCodeResponse>;
@@ -115,7 +119,7 @@ export interface FrontendApiClient {
   // Chat Sessions & Streaming
   getChatSessions(characterId?: string): Promise<ChatSessionSummary[]>;
   createChatSession(payload: CreateChatSessionPayload): Promise<ChatSession>;
-  getChatSession(sessionId: string): Promise<ChatSession>;
+  getChatSession(sessionId: string, options?: { signal?: AbortSignal }): Promise<ChatSession>;
   deleteChatSession(sessionId: string): Promise<{ success: boolean; deletedId: string }>;
   updateSessionRelationship(
     sessionId: string,
@@ -128,6 +132,15 @@ export interface FrontendApiClient {
     revision?: number;
     updatedAt?: string;
     session?: ChatSession;
+  }>;
+  updateStoryConfig(
+    sessionId: string,
+    payload: Partial<Pick<StorySessionConfig, 'writingStyle' | 'outputLength' | 'thinkingDepth' | 'directorEffort' | 'userNote'>>
+  ): Promise<{
+    success: boolean;
+    sessionId: string;
+    storyConfig: StorySessionConfig;
+    updatedAt: string;
   }>;
   sendChatMessage(payload: SendChatMessagePayload): Promise<SendChatMessageResponse>;
   sendChatMessageStream(
@@ -195,13 +208,10 @@ export interface FrontendApiClient {
 
   // Admin
   getAdminOverview(): Promise<AdminOverviewResponse>;
-  getAdminUsers(): Promise<User[]>;
   updateUserRole(userId: string, role: 'admin' | 'user'): Promise<{ success: boolean; user: User; message: string }>;
   deleteAdminUser(userId: string): Promise<{ success: boolean; deletedId: string; message: string }>;
-  getAdminCharacters(): Promise<Character[]>;
   deleteAdminCharacter(characterId: string): Promise<{ success: boolean; deletedId: string; message: string }>;
   getAdminRateLimits(): Promise<AdminOverviewResponse['rateLimiters']>;
-  unblockClient(key: string, limiter?: string): Promise<{ success: boolean; key: string; message: string }>;
   getColabGlmStatus(options?: { force?: boolean; silent?: boolean }): Promise<GlmEndpointStatus>;
   updateColabGlmEndpoint(payload: UpdateGlmEndpointPayload): Promise<GlmEndpointStatus & { success?: boolean }>;
   clearColabGlmEndpoint(): Promise<GlmEndpointStatus & { success?: boolean }>;

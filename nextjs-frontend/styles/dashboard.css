@@ -18,7 +18,7 @@
 }
 
 .content-container {
-  max-width: 1380px;
+  max-width: var(--atlas-container-max, 1440px);
   margin: 0 auto;
   padding: 18px 28px 48px;
 }
