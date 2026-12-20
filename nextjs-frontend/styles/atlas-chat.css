@@ -352,7 +352,7 @@
 }
 
 .atlas-composer-pill:focus-within {
-  border-color: rgba(244, 239, 228, 0.42);
+  border-color: var(--border-control-focus, rgba(244, 239, 228, 0.42));
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.16),
     0 0 0 3px rgba(244, 239, 228, 0.09),

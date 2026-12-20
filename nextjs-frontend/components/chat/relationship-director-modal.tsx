@@ -166,7 +166,7 @@ export function RelationshipDirectorModal({
                   id={id}
                   value={stage}
                   onChange={(e) => handleStagePresetSelect(e.target.value)}
-                  className="w-full rounded-lg border border-border-hairline bg-input px-3 py-2 text-xs text-text-primary focus:border-accent cursor-pointer"
+                  className="w-full rounded-lg border border-border-control hover:border-border-control-hover bg-input px-3 py-2 text-xs text-text-primary focus:border-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent cursor-pointer"
                 >
                   <option value="">Infer from current scores</option>
                   {RELATIONSHIP_STAGE_PRESETS.map((preset) => (
@@ -208,7 +208,7 @@ export function RelationshipDirectorModal({
                     id={id}
                     value={mood}
                     onChange={(e) => setMood(e.target.value)}
-                    className="w-full rounded-lg border border-border-hairline bg-input px-3 py-2 text-xs text-text-primary focus:border-accent cursor-pointer"
+                    className="w-full rounded-lg border border-border-control hover:border-border-control-hover bg-input px-3 py-2 text-xs text-text-primary focus:border-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent cursor-pointer"
                   >
                     {RELATIONSHIP_MOODS.map((m) => (
                       <option key={m} value={m}>

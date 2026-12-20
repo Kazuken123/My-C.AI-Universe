@@ -110,7 +110,7 @@ export const StoryMessageRow = React.memo(function StoryMessageRow({
                 value={editText}
                 onChange={(e) => onEditTextChange(e.target.value)}
                 rows={3}
-                className="w-full rounded-lg border border-border-hairline bg-input p-2 text-xs text-text-primary"
+                className="w-full rounded-lg border border-border-control hover:border-border-control-hover bg-input p-2 text-xs text-text-primary focus:border-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
               />
               <div className="flex justify-end gap-2">
                 <button type="button" className="btn-ghost btn-sm" onClick={onCancelEdit}>
@@ -179,7 +179,7 @@ export const StoryMessageRow = React.memo(function StoryMessageRow({
               value={editText}
               onChange={(e) => onEditTextChange(e.target.value)}
               rows={4}
-              className="w-full rounded-lg border border-border-hairline bg-input p-2 text-xs text-text-primary"
+              className="w-full rounded-lg border border-border-control hover:border-border-control-hover bg-input p-2 text-xs text-text-primary focus:border-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
             />
             <div className="flex justify-end gap-2">
               <button type="button" className="btn-ghost btn-sm" onClick={onCancelEdit}>

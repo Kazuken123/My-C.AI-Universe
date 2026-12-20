@@ -48,6 +48,9 @@ const config: Config = {
           hairline: withOpacity('--border-hairline'),
           subtle: withOpacity('--border-subtle'),
           strong: withOpacity('--border-strong'),
+          control: withOpacity('--border-control'),
+          'control-hover': withOpacity('--border-control-hover'),
+          'control-focus': withOpacity('--border-control-focus'),
         },
         bubble: {
           user: 'var(--user-bubble)',

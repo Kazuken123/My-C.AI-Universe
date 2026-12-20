@@ -198,7 +198,7 @@
   min-width: 0;
   width: 100%;
   min-height: 45px;
-  border: 1px solid #ffffff24;
+  border: 1px solid var(--border-control);
   background: #03051080;
   box-shadow: inset 0 1px 4px #0003;
   border-radius: 12px;
@@ -209,11 +209,11 @@
   transition: var(--auth-feedback);
 }
 .auth-field input::placeholder, .auth-setup .form-input::placeholder { color: #8994ae; }
-.auth-field input:hover, .auth-setup .form-input:hover { border-color: #ffffff47; }
+.auth-field input:hover, .auth-setup .form-input:hover { border-color: var(--border-control-hover); }
 .auth-field input:focus, .auth-setup .form-input:focus {
   outline: 2px solid var(--focus-ring-outer);
   outline-offset: 2px;
-  border-color: #ffdfbd8c;
+  border-color: var(--border-control-focus);
   background-color: #090e1c;
 }
 .auth-field input[aria-invalid="true"] { border-color: #fda4af; }
