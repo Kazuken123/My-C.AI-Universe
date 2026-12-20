@@ -16,6 +16,9 @@ export const metadata: Metadata = {
     description: DEFAULT_DESCRIPTION,
     path: '/',
   }),
+  title: {
+    absolute: DEFAULT_TITLE,
+  },
   alternates: {
     canonical: '/',
   },

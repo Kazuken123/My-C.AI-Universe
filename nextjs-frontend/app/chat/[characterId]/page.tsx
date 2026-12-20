@@ -21,12 +21,13 @@ export function generateMetadata({ params }: ChatPageProps): Metadata {
 
   return {
     ...buildPageMetadata({
-      title: 'AI Character Chat',
+      title: 'Roleplay Scene',
       description:
         'Enjoy real-time interactive roleplay chat with expressive AI characters in My C.AI Universe.',
       path: canonical,
       noIndex: true,
     }),
+    title: 'Roleplay Scene',
     alternates: {
       canonical,
     },

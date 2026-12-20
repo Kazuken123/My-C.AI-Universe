@@ -11,6 +11,7 @@ export const metadata: Metadata = {
     path: '/response-lab',
     noIndex: true,
   }),
+  title: 'Response Lab',
   alternates: {
     canonical: '/response-lab',
   },

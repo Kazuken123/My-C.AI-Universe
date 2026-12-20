@@ -8,6 +8,7 @@ export const metadata: Metadata = {
     path: '/reset-password',
     noIndex: true,
   }),
+  title: 'Reset Password',
   alternates: { canonical: '/reset-password' },
 };
 
