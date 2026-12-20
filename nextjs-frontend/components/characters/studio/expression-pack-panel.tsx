@@ -15,7 +15,7 @@ export interface ExpressionPackPanelProps {
   onSelectPreviewKey: (key: CharacterExpressionKey | '') => void;
   isGeneratingPackAI: boolean;
   generatingExprKey: string | null;
-  exprUploadRef: React.RefObject<HTMLInputElement>;
+  exprUploadRef: React.RefObject<HTMLInputElement | null>;
   onExpressionFileChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
   onGeneratePack: () => void;
   onGenerateSlot: (key: CharacterExpressionKey) => void;
