@@ -3,6 +3,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import type { StoryWithLike } from '@/types/story';
 import { getNextOptionIndex } from '@/lib/tabs-navigation';
+import { useUserPreferences } from '@/context/user-preferences-context';
 import { safeStoryImgSrc } from './story-studio-editors';
 
 const STORY_SLASH_COMMANDS = [
@@ -38,6 +39,8 @@ export const StorySlashBar = React.memo(function StorySlashBar({
   const [dismissed, setDismissed] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const { accountPreferences } = useUserPreferences();
+  const enterToSend = accountPreferences.chat.enterToSend;
 
   const trimmedStart = value.trimStart();
   const isSlashTyping = (trimmedStart.startsWith('/') && !dismissed) || forceOpen;
@@ -115,7 +118,7 @@ export const StorySlashBar = React.memo(function StorySlashBar({
 
   return (
     <div className="atlas-chat-composer shrink-0 px-4 pt-3 pb-4 md:px-5 md:pt-3.5 md:pb-5 border-t border-border-hairline bg-gradient-to-t from-canvas via-canvas/90 to-transparent backdrop-blur-md">
-      <div className="chat-composer-inner" style={{ position: 'relative', maxWidth: '880px', margin: '0 auto' }}>
+      <div className="chat-composer-inner" style={{ position: 'relative', maxWidth: 'var(--atlas-reading-width, 55rem)', margin: '0 auto' }}>
         {showPalette && (
           <div className="story-slash-palette">
             <div className="story-slash-palette-head" id="storySlashPaletteHead">
@@ -218,7 +221,11 @@ export const StorySlashBar = React.memo(function StorySlashBar({
             aria-expanded={showPalette}
             aria-controls={showPalette ? 'storySlashPalette' : undefined}
             aria-activedescendant={activeOptionId}
-            placeholder="Act or type / for commands…"
+            placeholder={
+              enterToSend
+                ? 'Act or type / for commands…'
+                : 'Act or type / (Ctrl/Cmd + Enter to send)…'
+            }
             onChange={(e) => {
               onChange(e.target.value);
               setDismissed(false);
@@ -245,7 +252,7 @@ export const StorySlashBar = React.memo(function StorySlashBar({
                   return;
                 }
               }
-              if (e.key === 'Enter' && !e.shiftKey) {
+              if (enterToSend ? e.key === 'Enter' && !e.shiftKey : e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
                 e.preventDefault();
                 handleSubmit();
               }

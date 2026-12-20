@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useRef, useLayoutEffect, useState } from
 import type { ChatMessage } from '@/types/chat';
 import { getInitials, stripStreamingRelState } from '@/lib/chat-utils';
 import { useLiveAnnouncer } from '@/context/live-announcer-context';
+import { useUserPreferences } from '@/context/user-preferences-context';
 import { ChatMessageItem } from './chat-message-item';
 
 function getLatestAssistantReply(messages: ChatMessage[]) {
@@ -53,6 +54,7 @@ export interface ChatTranscriptProps {
   regenerateLabel?: string;
   variantStyle?: 'bar' | 'inline';
   scrollTrigger?: unknown;
+  onReplyComplete?: () => void;
 }
 
 export function ChatTranscript({
@@ -83,6 +85,7 @@ export function ChatTranscript({
   regenerateLabel,
   variantStyle,
   scrollTrigger,
+  onReplyComplete,
 }: ChatTranscriptProps) {
   const pageSize = 28;
   const [visibleCount, setVisibleCount] = useState(pageSize);
@@ -99,6 +102,12 @@ export function ChatTranscript({
   const messagesRef = useRef(messages);
   messagesRef.current = messages;
   const { announce } = useLiveAnnouncer();
+  const { accountPreferences } = useUserPreferences();
+  const autoScroll = accountPreferences.chat.autoScroll;
+  const autoScrollRef = useRef(autoScroll);
+  autoScrollRef.current = autoScroll;
+  const onReplyCompleteRef = useRef(onReplyComplete);
+  onReplyCompleteRef.current = onReplyComplete;
   const wasStreamingRef = useRef(isStreaming);
   const streamStartSignatureRef = useRef<string | null>(null);
 
@@ -110,6 +119,7 @@ export function ChatTranscript({
       const latestReply = getLatestAssistantReply(messages);
       if (latestReply && latestReply.signature !== streamStartSignatureRef.current && latestReply.text) {
         announce(`${modelName}: ${latestReply.text}`, 'polite');
+        onReplyCompleteRef.current?.();
       }
       streamStartSignatureRef.current = null;
     }
@@ -125,14 +135,14 @@ export function ChatTranscript({
         .find((element) => element.dataset.turnId === anchor.id);
       if (row) container.scrollTop += row.getBoundingClientRect().top - anchor.top;
       historyAnchor.current = null;
-    } else if (keepAtBottom.current) {
+    } else if (autoScroll && keepAtBottom.current) {
       container.scrollTop = container.scrollHeight;
     }
-  }, [messages, visibleCount, streamingBuffer, isStreaming, scrollTrigger]);
+  }, [messages, visibleCount, streamingBuffer, isStreaming, scrollTrigger, autoScroll]);
 
   const scrollToBottomIfPinned = useCallback(() => {
     const container = containerRef.current;
-    if (container && keepAtBottom.current) {
+    if (container && autoScrollRef.current && keepAtBottom.current) {
       container.scrollTop = container.scrollHeight;
     }
   }, []);

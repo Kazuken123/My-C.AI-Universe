@@ -9,3 +9,4 @@ export * from './image-ref.js';
 export * from './username.js';
 export * from './provider-policy.js';
 export * from './oauth-config.js';
+export * from './user-preferences.js';

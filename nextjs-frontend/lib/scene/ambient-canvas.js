@@ -5,6 +5,7 @@
  */
 
 import { getMotionController } from './motion-preference.js';
+import { getRenderQualitySpec } from '../../../shared/domain/user-preferences.js';
 
 export class AmbientMotionCanvas {
   constructor() {
@@ -96,9 +97,15 @@ export class AmbientMotionCanvas {
     this.ctx = el.getContext('2d', { alpha: true });
   }
 
+  #getQualitySpec() {
+    const tier = typeof document !== 'undefined' ? document.documentElement?.dataset?.renderQuality : '';
+    return getRenderQualitySpec(tier || 'balanced');
+  }
+
   #resize() {
     if (!this.canvas) return;
-    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const spec = this.#getQualitySpec();
+    this.dpr = Math.min(window.devicePixelRatio || 1, spec.ambientMaxDpr);
     this.width = window.innerWidth || 1200;
     this.height = window.innerHeight || 800;
 
@@ -113,9 +120,10 @@ export class AmbientMotionCanvas {
   #initParticles() {
     const w = this.width || 1200;
     const h = this.height || 800;
+    const spec = this.#getQualitySpec();
 
     this.stars = [];
-    const starCount = w < 768 ? 96 : 156;
+    const starCount = Math.min(340, Math.max(64, Math.round(((w * h) / 11000) * spec.ambientStarFactor)));
     for (let i = 0; i < starCount; i++) {
       const depthRoll = Math.random();
       const depth = depthRoll < 0.55 ? 0.35 : depthRoll < 0.85 ? 0.72 : 1.15;
@@ -392,7 +400,17 @@ export class AmbientMotionCanvas {
       }
     };
 
+    this._onQualityChange = () => {
+      if (this.destroyed) return;
+      this.#resize();
+      this.#initParticles();
+      if (this.reducedMotion) {
+        this.renderStaticFrame();
+      }
+    };
+
     window.addEventListener('resize', this._onResize, signal ? { passive: true, signal } : { passive: true });
+    window.addEventListener('cai:display-quality-change', this._onQualityChange, signal ? { signal } : undefined);
     window.addEventListener('pointermove', this._onPointerMove, signal ? { passive: true, signal } : { passive: true });
     document.addEventListener('pointerleave', this._onPointerLeave, signal ? { passive: true, signal } : { passive: true });
     document.addEventListener('visibilitychange', this._onVisibilityChange, signal ? { signal } : undefined);
@@ -412,11 +430,13 @@ export class AmbientMotionCanvas {
       this.controller = null;
     } else if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       if (this._onResize) window.removeEventListener('resize', this._onResize);
+      if (this._onQualityChange) window.removeEventListener('cai:display-quality-change', this._onQualityChange);
       if (this._onPointerMove) window.removeEventListener('pointermove', this._onPointerMove);
       if (this._onPointerLeave) document.removeEventListener('pointerleave', this._onPointerLeave);
       if (this._onVisibilityChange) document.removeEventListener('visibilitychange', this._onVisibilityChange);
     }
     this._onResize = null;
+    this._onQualityChange = null;
     this._onPointerMove = null;
     this._onPointerLeave = null;
     this._onVisibilityChange = null;

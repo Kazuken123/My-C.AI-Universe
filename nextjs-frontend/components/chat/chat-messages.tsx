@@ -84,7 +84,7 @@ const ChatStreamingBubble = React.memo(function ChatStreamingBubble({
         <img src={avatarUrl} alt={characterName} className="h-full w-full object-cover" />
       </div>
 
-      <div className="flex flex-col items-start max-w-xl space-y-1">
+      <div className="atlas-turn-bubble-wrap flex flex-col items-start space-y-1">
         <div className="flex items-center gap-2 px-1">
           <span className="font-display font-bold text-xs text-text-primary">
             {characterName}

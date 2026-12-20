@@ -77,7 +77,7 @@ export const ChatMessageItem = React.memo(function ChatMessageItem({
   allowModelEdit = false,
   allowRewindOnLatest = false,
   showUserCopy = true,
-  modelBubbleMaxWidthClass = 'max-w-xl',
+  modelBubbleMaxWidthClass = 'atlas-turn-bubble-wrap',
   modelHeaderClassName = 'font-display font-bold text-xs text-text-primary',
   userAvatarClassName = 'h-8 w-8 shrink-0 rounded-full border border-accent/30 bg-accent/20 flex items-center justify-center font-mono text-xs font-bold text-accent shadow-sm',
   regenerateLabel = 'Swipe',
@@ -94,7 +94,7 @@ export const ChatMessageItem = React.memo(function ChatMessageItem({
   if (isUser) {
     return (
       <div data-turn-id={msg.id} tabIndex={-1} className="atlas-turn-row flex justify-end gap-3 group">
-        <div className="flex min-w-0 flex-col items-end max-w-xl space-y-1">
+        <div className="atlas-turn-bubble-wrap flex min-w-0 flex-col items-end space-y-1">
           <span className="font-mono text-[11px] text-text-muted px-1">
             {userPersonaName}
           </span>

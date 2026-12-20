@@ -26,6 +26,8 @@ import { storyChatHref, storyLobbyHref } from '@/lib/routes';
 import { useAuth } from '@/context/auth-context';
 import { useChatSessionModel } from '@/hooks/use-chat-session-model';
 import { useGlmStatus } from '@/hooks/use-glm-status';
+import { useUserPreferences } from '@/context/user-preferences-context';
+import { playUiCue } from '@/lib/sound-effects';
 import {
   AiProviderSelect,
   GlmStatusBadge,
@@ -117,6 +119,9 @@ export const StoryStreamingBubble = React.memo(function StoryStreamingBubble({
 
 export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps) {
   const { user, loading: authLoading } = useAuth();
+  const { accountPreferences } = useUserPreferences();
+  const accountPreferencesRef = useRef(accountPreferences);
+  accountPreferencesRef.current = accountPreferences;
   const isAdmin = user?.role === 'admin';
 
   const { model, state: modelState } = useChatSessionModel<ChatSession, unknown, StoryWithLike>({
@@ -183,9 +188,15 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
       if (targetSessionId) {
         nextSession = await api.getChatSession(targetSessionId);
       } else {
+        const defaults = accountPreferencesRef.current.storyDefaults;
         const created = await api.createStorySession(storyId, {
           personaId: defaultPersonaId,
-          provider: 'gemini',
+          provider: resolveSupportedProvider(defaults.defaultProvider, isAdmin),
+          writingStyle: defaults.writingStyle,
+          outputLength: defaults.outputLength,
+          thinkingDepth: defaults.thinkingDepth,
+          directorEffort: defaults.directorEffort,
+          ...(defaults.globalUserNote ? { userNote: defaults.globalUserNote } : {}),
         });
         nextSession = created.session;
       }
@@ -214,6 +225,9 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
     if (!session || isStreaming) return;
     setActionError('');
     setComposerValue('');
+    if (accountPreferencesRef.current.audio.soundEffects) {
+      playUiCue('send', accountPreferencesRef.current.audio.voiceVolume);
+    }
     try {
       await model.sendMessage(text);
     } catch (err: unknown) {
@@ -344,6 +358,12 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
     },
     [story, storyState]
   );
+
+  const handleReplyComplete = useCallback(() => {
+    if (accountPreferencesRef.current.audio.soundEffects) {
+      playUiCue('receive', accountPreferencesRef.current.audio.voiceVolume);
+    }
+  }, []);
 
   const renderStreamingContent = useCallback(
     (_buffer: string, onBufferUpdate: () => void) => {
@@ -558,10 +578,11 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
         variantStyle="inline"
         renderModelContent={renderModelContent}
         renderStreamingContent={renderStreamingContent}
+        onReplyComplete={handleReplyComplete}
       />
 
       {/* Contextual Suggested Player Actions */}
-      {latestSuggestions.length > 0 && (
+      {accountPreferences.chat.showSuggestedActions && latestSuggestions.length > 0 && (
         <div className="story-suggested-actions" aria-label="Suggested next moves">
           {latestSuggestions.slice(0, 3).map((suggestion: string, idx: number) => (
             <div className="story-suggested-chip" key={`${idx}-${suggestion.slice(0, 16)}`}>
