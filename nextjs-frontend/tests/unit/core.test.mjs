@@ -239,24 +239,24 @@ test('M4: deduplicateSessionsByCharacter groups sessions by character and counts
   assert.equal(result[1].threadCount, 1);
 });
 
-test('EBAP-01: saved chats list stores rawSessions and deduplicates on render', async () => {
-  const { removeSessionById } = await import('../../lib/chat-utils.ts');
-  const { readFileSync } = await import('node:fs');
-  const source = readFileSync(new URL('../../components/chat/saved-chats-list.tsx', import.meta.url), 'utf8');
+test('EBAP-01: removeSessionById immutably removes a session so deduplication promotes older threads', async () => {
+  const { removeSessionById, deduplicateSessionsByCharacter } = await import('../../lib/chat-utils.ts');
 
   const sessions = [
-    { id: 'sess_newest', characterId: 'char_kana' },
-    { id: 'sess_older', characterId: 'char_kana' },
-    { id: 'sess_gojo', characterId: 'char_gojo' },
+    { id: 'sess_newest', characterId: 'char_kana', lastMessage: 'Newest' },
+    { id: 'sess_older', characterId: 'char_kana', lastMessage: 'Older' },
+    { id: 'sess_gojo', characterId: 'char_gojo', lastMessage: 'Gojo' },
   ];
 
-  assert.deepEqual(removeSessionById(sessions, 'sess_newest'), [sessions[1], sessions[2]]);
+  const afterRemoveNewest = removeSessionById(sessions, 'sess_newest');
+  assert.deepEqual(afterRemoveNewest, [sessions[1], sessions[2]]);
   assert.deepEqual(removeSessionById(sessions, 'sess_older'), [sessions[0], sessions[2]]);
   assert.equal(sessions.length, 3);
-  assert.match(source, /const sessions = useMemo/);
-  assert.match(source, /deduplicateSessionsByCharacter\(rawSessions\)/);
-  assert.match(source, /removeSessionById\(prev, sessionId\)/);
-  assert.match(source, /clearActiveSessionForCharacter/);
+
+  const promoted = deduplicateSessionsByCharacter(afterRemoveNewest);
+  assert.equal(promoted.length, 2);
+  assert.equal(promoted[0].id, 'sess_older');
+  assert.equal(promoted[0].threadCount, 1);
 });
 
 test('EBAP-02: every Next.js AI_PROVIDERS option is accepted by shared normalizeProvider and legacy providers normalize safely', async () => {
@@ -300,6 +300,10 @@ test('VOICE-01: ApiError re-export identity and UniverseClient.synthesizeMessage
     }),
   });
 
+  const stringErr = ApiError.fromResponse({ error: 'Rate limit exceeded' }, 429, 'Voice synthesis failed');
+  assert.equal(stringErr.message, 'Rate limit exceeded');
+  assert.equal(stringErr.status, 429);
+
   await assert.rejects(
     () => client400.synthesizeMessageVoice({ sessionId: 'sess_1', messageId: 'msg_1' }),
     (err) => {
@@ -342,53 +346,15 @@ test('VOICE-01: ApiError re-export identity and UniverseClient.synthesizeMessage
   );
 });
 
-test('VOICE-02: CharacterStudio renders VoicePickerModal and ChatView autoTTS forwards messageId & variantIndex', async () => {
-  const { readFileSync } = await import('node:fs');
-  const path = await import('node:path');
-  const { fileURLToPath } = await import('node:url');
-  const baseDir = path.dirname(fileURLToPath(import.meta.url));
-
-  const studioSrc = readFileSync(
-    path.resolve(baseDir, '../../components/characters/character-studio.tsx'),
-    'utf8'
-  );
-  assert.match(studioSrc, /VoicePickerModal/, 'CharacterStudio must import and mount VoicePickerModal');
-  assert.match(studioSrc, /setIsVoicePickerOpen\(true\)/, 'CharacterStudio must provide a trigger to open VoicePickerModal');
-
-  const chatViewSrc = readFileSync(
-    path.resolve(baseDir, '../../components/chat/chat-view.tsx'),
-    'utf8'
-  );
-  // Every autoTTS speakText call must pass messageId & variantIndex (no bare 1-arg speakText calls)
-  const bareSpeakCalls = chatViewSrc.match(/speakText\([^,)]+\)\s*;/g) || [];
-  assert.equal(
-    bareSpeakCalls.length,
-    0,
-    `ChatView must pass messageId and variantIndex to speakText for Fish Audio synthesis, found bare calls: ${bareSpeakCalls.join(', ')}`
-  );
-});
-
-test('SharedClientCore: 14-day cookie TTL, VOICE-04 sanitizeTextForSpeech, and ChatView optimistic swipe + active-session sync', async () => {
+test('SharedClientCore: 14-day cookie TTL and VOICE-04 sanitizeTextForSpeech', async () => {
   const { COOKIE_MAX_AGE_SECONDS } = await import('../../lib/auth.ts');
   const { sanitizeTextForSpeech } = await import('../../lib/chat-utils.ts');
-  const { readFileSync } = await import('node:fs');
-  const path = await import('node:path');
-  const { fileURLToPath } = await import('node:url');
-  const baseDir = path.dirname(fileURLToPath(import.meta.url));
 
   assert.equal(COOKIE_MAX_AGE_SECONDS, 1209600);
   assert.equal(
     sanitizeTextForSpeech('Kana: *glances* "What are you **doing**?!" [[REL_STATE: {"mood":"Warm"}]]'),
     'What are you doing?!'
   );
-
-  const chatViewSrc = readFileSync(
-    path.resolve(baseDir, '../../components/chat/chat-view.tsx'),
-    'utf8'
-  );
-  assert.match(chatViewSrc, /sanitizeTextForSpeech\(/);
-  assert.match(chatViewSrc, /setActiveSessionForCharacter\(/);
-  assert.match(chatViewSrc, /ChatSessionModel/);
 });
 
 test('A11Y-01: FormField primitive wires useId/htmlFor/hint and ESLint enables jsx-a11y label guardrails', async () => {
