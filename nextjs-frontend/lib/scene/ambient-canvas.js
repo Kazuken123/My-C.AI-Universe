@@ -1,11 +1,43 @@
 /**
  * AmbientMotionCanvas Singleton
- * High-Performance 60fps HTML5 Canvas Kinetic Motion Engine
+ * Throttled 30fps HTML5 Canvas Kinetic Motion Engine
  * - Higgsfield: Dynamic traveling starfield, undulating chromatic aurora waves & shooting stars
  */
 
 import { getMotionController } from './motion-preference.js';
 import { getRenderQualitySpec } from '../../../shared/domain/user-preferences.js';
+
+const FRAME_INTERVAL_MS = 1000 / 30;
+const MAX_BACKING_PIXELS = 1600000;
+const STAR_COLOR_CHAMPAGNE = 'rgb(233, 200, 162)';
+const STAR_COLOR_ICE_BLUE = 'rgb(143, 196, 240)';
+const STAR_COLOR_IVORY = 'rgb(244, 239, 228)';
+const SHOOTING_STAR_HEAD_COLOR = 'rgb(255, 252, 244)';
+const CLOUD_SPECS = [
+  {
+    radiusFactor: 0.46,
+    inner: 'rgba(233, 200, 162, 0.11)',
+    mid: 'rgba(182, 144, 114, 0.045)'
+  },
+  {
+    radiusFactor: 0.5,
+    inner: 'rgba(116, 178, 232, 0.11)',
+    mid: 'rgba(54, 102, 164, 0.045)'
+  },
+  {
+    radiusFactor: 0.38,
+    inner: 'rgba(244, 239, 228, 0.055)',
+    mid: 'rgba(143, 196, 240, 0.025)'
+  }
+];
+const OCCLUDED_ROUTE_PREFIXES = ['/chat', '/response-lab', '/admin'];
+
+export function isAmbientCanvasOccludedRoute(pathname) {
+  if (typeof pathname !== 'string' || !pathname) return false;
+  return OCCLUDED_ROUTE_PREFIXES.some(
+    (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
+  );
+}
 
 export class AmbientMotionCanvas {
   constructor() {
@@ -16,9 +48,12 @@ export class AmbientMotionCanvas {
     this.dpr = 1;
     this.animId = null;
     this.lastTime = 0;
+    this.lastDraw = -Infinity;
+    this.frameIntervalMs = FRAME_INTERVAL_MS;
     this.currentTheme = 'higgsfield';
     this.isRunning = false;
     this.reducedMotion = false;
+    this.routePaused = false;
     this.controller = null;
     this.destroyed = false;
     this._unsubscribeMotion = null;
@@ -28,7 +63,19 @@ export class AmbientMotionCanvas {
     this.shootingStars = [];
     this.shootingStarCooldown = 2.8;
     this.auroraPhase = 0;
+    this.auroraGradients = [];
+    this.fallbackCloudGradient = null;
     this.pointer = { x: 0, y: 0, tx: 0, ty: 0 };
+  }
+
+  #canAnimate() {
+    return (
+      !this.destroyed &&
+      !this.reducedMotion &&
+      !this.routePaused &&
+      !document.hidden &&
+      Boolean(this.ctx)
+    );
   }
 
   #bindMotionSubscription() {
@@ -45,7 +92,25 @@ export class AmbientMotionCanvas {
     this.reducedMotion = Boolean(paused);
     if (this.reducedMotion) {
       this.pause();
-      this.renderStaticFrame();
+      if (!this.routePaused && !document.hidden) {
+        this.renderStaticFrame();
+      }
+    } else {
+      this.resume();
+    }
+  }
+
+  setRoutePaused(paused) {
+    if (this.destroyed) return;
+    const next = Boolean(paused);
+    if (this.routePaused === next) return;
+    this.routePaused = next;
+    if (this.routePaused) {
+      this.pause();
+    } else if (this.reducedMotion) {
+      if (!document.hidden) {
+        this.renderStaticFrame();
+      }
     } else {
       this.resume();
     }
@@ -102,18 +167,65 @@ export class AmbientMotionCanvas {
     return getRenderQualitySpec(tier || 'balanced');
   }
 
+  #buildAuroraGradients() {
+    if (!this.ctx) {
+      this.auroraGradients = [];
+      this.fallbackCloudGradient = null;
+      return;
+    }
+    const ctx = this.ctx;
+    const w = this.width || 1200;
+    const h = this.height || 800;
+
+    if (typeof ctx.createRadialGradient === 'function' && typeof ctx.translate === 'function') {
+      const maxDim = Math.max(w, h);
+      this.auroraGradients = CLOUD_SPECS.map((spec) => {
+        const radius = maxDim * spec.radiusFactor;
+        const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, radius);
+        grad.addColorStop(0, spec.inner);
+        grad.addColorStop(0.52, spec.mid);
+        grad.addColorStop(1, 'transparent');
+        return grad;
+      });
+      this.fallbackCloudGradient = null;
+    } else {
+      const grad = ctx.createLinearGradient(0, 0, w, h);
+      grad.addColorStop(0, 'rgba(116, 178, 232, 0.08)');
+      grad.addColorStop(0.55, 'rgba(233, 200, 162, 0.06)');
+      grad.addColorStop(1, 'transparent');
+      this.auroraGradients = [];
+      this.fallbackCloudGradient = grad;
+    }
+  }
+
   #resize() {
     if (!this.canvas) return;
     const spec = this.#getQualitySpec();
-    this.dpr = Math.min(window.devicePixelRatio || 1, spec.ambientMaxDpr);
-    this.width = window.innerWidth || 1200;
-    this.height = window.innerHeight || 800;
+    this.width = Math.max(1, window.innerWidth || 1200);
+    this.height = Math.max(1, window.innerHeight || 800);
+    const compact = this.width < 769;
+    const maxDpr = compact ? spec.maxDprCompact : spec.ambientMaxDpr;
+    const pixelBudget = spec.pixelBudget || MAX_BACKING_PIXELS;
+    this.frameIntervalMs = 1000 / (spec.targetFps || 30);
+    this.dpr = Math.min(
+      window.devicePixelRatio || 1,
+      maxDpr,
+      Math.sqrt(pixelBudget / (this.width * this.height))
+    );
 
-    this.canvas.width = Math.round(this.width * this.dpr);
-    this.canvas.height = Math.round(this.height * this.dpr);
+    this.canvas.width = Math.max(1, Math.floor(this.width * this.dpr));
+    this.canvas.height = Math.max(1, Math.floor(this.height * this.dpr));
 
     if (this.ctx) {
-      this.ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      this.ctx.setTransform(
+        this.canvas.width / this.width,
+        0,
+        0,
+        this.canvas.height / this.height,
+        0,
+        0
+      );
+      this.#buildAuroraGradients();
     }
   }
 
@@ -145,15 +257,27 @@ export class AmbientMotionCanvas {
   }
 
   resume() {
-    if (this.destroyed || this.isRunning || this.reducedMotion || document.hidden || !this.ctx) return;
+    if (this.isRunning || !this.#canAnimate()) return;
     this.isRunning = true;
     this.lastTime = performance.now();
+    this.lastDraw = -Infinity;
     const loop = (now) => {
       if (!this.isRunning) return;
-      const dt = Math.min((now - this.lastTime) / 1000, 0.1);
-      this.lastTime = now;
-      this.#render(now, dt);
-      this.animId = requestAnimationFrame(loop);
+      if (!this.#canAnimate()) {
+        this.pause();
+        return;
+      }
+      if (now - this.lastDraw >= this.frameIntervalMs) {
+        const dt = Number.isFinite(this.lastDraw)
+          ? Math.min(Math.max(0, (now - this.lastDraw) / 1000), 0.1)
+          : Math.min(Math.max(0, (now - this.lastTime) / 1000), 0.1);
+        this.lastTime = now;
+        this.lastDraw = now;
+        this.#render(now, dt);
+      }
+      if (this.isRunning) {
+        this.animId = requestAnimationFrame(loop);
+      }
     };
     this.animId = requestAnimationFrame(loop);
   }
@@ -188,47 +312,44 @@ export class AmbientMotionCanvas {
     const py = this.pointer.y;
 
     // A. Volumetric Deep-Space Celestial Plumes (Warm Champagne Accretion + Ice Sapphire)
-    const clouds = [
-      {
-        x: w * (0.78 + Math.sin(this.auroraPhase * 0.55) * 0.04) + px * 18,
-        y: h * (0.22 + Math.cos(this.auroraPhase * 0.42) * 0.04) + py * 14,
-        r: Math.max(w, h) * 0.46,
-        inner: 'rgba(233, 200, 162, 0.11)',
-        mid: 'rgba(182, 144, 114, 0.045)'
-      },
-      {
-        x: w * (0.2 + Math.cos(this.auroraPhase * 0.48) * 0.05) - px * 14,
-        y: h * (0.74 + Math.sin(this.auroraPhase * 0.36) * 0.04) - py * 12,
-        r: Math.max(w, h) * 0.5,
-        inner: 'rgba(116, 178, 232, 0.11)',
-        mid: 'rgba(54, 102, 164, 0.045)'
-      },
-      {
-        x: w * (0.5 + Math.sin(this.auroraPhase * 0.31) * 0.06) + px * 9,
-        y: h * (0.48 + Math.cos(this.auroraPhase * 0.39) * 0.05) + py * 9,
-        r: Math.max(w, h) * 0.38,
-        inner: 'rgba(244, 239, 228, 0.055)',
-        mid: 'rgba(143, 196, 240, 0.025)'
+    if (typeof ctx.createRadialGradient === 'function' && typeof ctx.translate === 'function') {
+      if (this.auroraGradients.length !== CLOUD_SPECS.length) {
+        this.#buildAuroraGradients();
       }
-    ];
+      const maxDim = Math.max(w, h);
+      const clouds = [
+        {
+          x: w * (0.78 + Math.sin(this.auroraPhase * 0.55) * 0.04) + px * 18,
+          y: h * (0.22 + Math.cos(this.auroraPhase * 0.42) * 0.04) + py * 14,
+          r: maxDim * CLOUD_SPECS[0].radiusFactor
+        },
+        {
+          x: w * (0.2 + Math.cos(this.auroraPhase * 0.48) * 0.05) - px * 14,
+          y: h * (0.74 + Math.sin(this.auroraPhase * 0.36) * 0.04) - py * 12,
+          r: maxDim * CLOUD_SPECS[1].radiusFactor
+        },
+        {
+          x: w * (0.5 + Math.sin(this.auroraPhase * 0.31) * 0.06) + px * 9,
+          y: h * (0.48 + Math.cos(this.auroraPhase * 0.39) * 0.05) + py * 9,
+          r: maxDim * CLOUD_SPECS[2].radiusFactor
+        }
+      ];
 
-    if (typeof ctx.createRadialGradient === 'function') {
-      for (const cloud of clouds) {
-        const grad = ctx.createRadialGradient(cloud.x, cloud.y, 0, cloud.x, cloud.y, cloud.r);
-        grad.addColorStop(0, cloud.inner);
-        grad.addColorStop(0.52, cloud.mid);
-        grad.addColorStop(1, 'transparent');
-        ctx.fillStyle = grad;
+      for (let i = 0; i < clouds.length; i++) {
+        const cloud = clouds[i];
+        ctx.save();
+        ctx.translate(cloud.x, cloud.y);
+        ctx.fillStyle = this.auroraGradients[i];
         ctx.beginPath();
-        ctx.arc(cloud.x, cloud.y, cloud.r, 0, Math.PI * 2);
+        ctx.arc(0, 0, cloud.r, 0, Math.PI * 2);
         ctx.fill();
+        ctx.restore();
       }
     } else {
-      const grad = ctx.createLinearGradient(0, 0, w, h);
-      grad.addColorStop(0, 'rgba(116, 178, 232, 0.08)');
-      grad.addColorStop(0.55, 'rgba(233, 200, 162, 0.06)');
-      grad.addColorStop(1, 'transparent');
-      ctx.fillStyle = grad;
+      if (!this.fallbackCloudGradient) {
+        this.#buildAuroraGradients();
+      }
+      ctx.fillStyle = this.fallbackCloudGradient;
       ctx.beginPath();
       ctx.moveTo(0, 0);
       ctx.lineTo(w, 0);
@@ -258,24 +379,23 @@ export class AmbientMotionCanvas {
       const twinkle = 0.62 + 0.38 * Math.sin(now * star.twinkleSpeed + star.twinkleOffset);
       const alpha = Math.min(1, star.baseAlpha * twinkle);
 
-      let color;
       if (star.colorType < 0.24) {
-        color = `rgba(233, 200, 162, ${alpha})`; // Warm Champagne Star
+        ctx.fillStyle = STAR_COLOR_CHAMPAGNE; // Warm Champagne Star
       } else if (star.colorType < 0.54) {
-        color = `rgba(143, 196, 240, ${alpha})`; // Celestial Ice Blue
+        ctx.fillStyle = STAR_COLOR_ICE_BLUE; // Celestial Ice Blue
       } else {
-        color = `rgba(244, 239, 228, ${alpha})`; // Warm Ivory Starlight
+        ctx.fillStyle = STAR_COLOR_IVORY; // Warm Ivory Starlight
       }
 
-      ctx.fillStyle = color;
+      ctx.globalAlpha = alpha;
       ctx.beginPath();
       ctx.arc(drawX, drawY, star.size, 0, Math.PI * 2);
       ctx.fill();
 
       if (star.size > 1.55) {
-        ctx.fillStyle = star.colorType < 0.35
-          ? `rgba(233, 200, 162, ${alpha * 0.22})`
-          : `rgba(143, 196, 240, ${alpha * 0.2})`;
+        const warmHalo = star.colorType < 0.35;
+        ctx.fillStyle = warmHalo ? STAR_COLOR_CHAMPAGNE : STAR_COLOR_ICE_BLUE;
+        ctx.globalAlpha = alpha * (warmHalo ? 0.22 : 0.2);
         ctx.beginPath();
         ctx.arc(drawX, drawY, star.size * 2.8, 0, Math.PI * 2);
         ctx.fill();
@@ -283,14 +403,14 @@ export class AmbientMotionCanvas {
     }
 
     ctx.lineWidth = 0.65;
+    ctx.strokeStyle = STAR_COLOR_IVORY;
     for (let i = 0; i < nearStars.length; i++) {
       for (let j = i + 1; j < Math.min(i + 6, nearStars.length); j++) {
         const dx = nearStars[i].x - nearStars[j].x;
         const dy = nearStars[i].y - nearStars[j].y;
         const distSq = dx * dx + dy * dy;
         if (distSq < 9200) {
-          const linkAlpha = (1 - Math.sqrt(distSq) / 96) * 0.14;
-          ctx.strokeStyle = `rgba(244, 239, 228, ${linkAlpha})`;
+          ctx.globalAlpha = (1 - Math.sqrt(distSq) / 96) * 0.14;
           ctx.beginPath();
           ctx.moveTo(nearStars[i].x, nearStars[i].y);
           ctx.lineTo(nearStars[j].x, nearStars[j].y);
@@ -298,6 +418,7 @@ export class AmbientMotionCanvas {
         }
       }
     }
+    ctx.globalAlpha = 1;
 
     // C. Luminous Shooting Stars / Deep-Space Meteors
     if (dt > 0) {
@@ -350,19 +471,22 @@ export class AmbientMotionCanvas {
       ctx.lineTo(headX, headY);
       ctx.stroke();
 
-      ctx.fillStyle = `rgba(255, 252, 244, ${alpha})`;
+      ctx.fillStyle = SHOOTING_STAR_HEAD_COLOR;
+      ctx.globalAlpha = alpha;
       ctx.beginPath();
       ctx.arc(headX, headY, 2.1, 0, Math.PI * 2);
       ctx.fill();
+      ctx.globalAlpha = 1;
     }
   }
-  mount() {
+  mount(options = {}) {
     if (typeof window === 'undefined' || typeof document === 'undefined') return this;
     if (this.controller) {
       this.controller.abort();
       this.controller = null;
     }
     this.destroyed = false;
+    this.routePaused = Boolean(options?.routePaused);
 
     this.controller = typeof AbortController === 'function' ? new AbortController() : null;
     const signal = this.controller?.signal;
@@ -375,7 +499,7 @@ export class AmbientMotionCanvas {
       if (this.destroyed) return;
       this.#resize();
       this.#initParticles();
-      if (this.reducedMotion) {
+      if (this.reducedMotion && !this.routePaused && !document.hidden) {
         this.renderStaticFrame();
       }
     };
@@ -395,7 +519,11 @@ export class AmbientMotionCanvas {
       if (this.destroyed) return;
       if (document.hidden) {
         this.pause();
-      } else if (!this.reducedMotion) {
+      } else if (this.reducedMotion) {
+        if (!this.routePaused) {
+          this.renderStaticFrame();
+        }
+      } else {
         this.resume();
       }
     };
@@ -404,7 +532,7 @@ export class AmbientMotionCanvas {
       if (this.destroyed) return;
       this.#resize();
       this.#initParticles();
-      if (this.reducedMotion) {
+      if (this.reducedMotion && !this.routePaused && !document.hidden) {
         this.renderStaticFrame();
       }
     };
@@ -456,8 +584,8 @@ export class AmbientMotionCanvas {
 
 export const ambientCanvas = new AmbientMotionCanvas();
 
-export function mountAmbientCanvas() {
+export function mountAmbientCanvas(options = {}) {
   const instance = new AmbientMotionCanvas();
-  instance.mount();
+  instance.mount(options);
   return { instance, destroy: () => instance.destroy() };
 }
