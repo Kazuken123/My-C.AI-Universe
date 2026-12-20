@@ -1,15 +1,24 @@
-import { spawn } from 'child_process';
+import { execFile as defaultExecFile, spawn as defaultSpawn } from 'child_process';
 import path from 'path';
 import { config, PROJECT_ROOT } from '../../config/index.js';
 
 const ALLOWED_MEMORY_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 
 export class MemoryClient {
-  constructor({ spawnFn = spawn, hasPythonRuntimeFn = null } = {}) {
-    this._spawn = spawnFn;
-    this._hasPythonRuntimeFn = hasPythonRuntimeFn;
+  constructor({
+    execFileImpl = defaultExecFile,
+    spawnImpl = defaultSpawn,
+    spawnFn = null,
+    hasPythonRuntimeFn = null,
+    fetchImpl = fetch,
+    serviceUrl = null
+  } = {}) {
     this.pythonProcess = null;
-    const configuredUrl = config.MEMORY_SERVICE_URL || 'http://localhost:5001';
+    this._execFile = execFileImpl;
+    this._spawn = spawnFn || spawnImpl;
+    this._hasPythonRuntimeFn = hasPythonRuntimeFn;
+    this._fetch = fetchImpl;
+    const configuredUrl = serviceUrl || config.MEMORY_SERVICE_URL || 'http://localhost:5001';
     this.serviceUrl = this.isAllowedServiceUrl(configuredUrl) ? configuredUrl.replace(/\/+$/, '') : 'http://localhost:5001';
     this.isRunning = false;
     this.lastHealthCheckFailedAt = 0;
@@ -39,7 +48,7 @@ export class MemoryClient {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), timeoutMs);
     try {
-      return await fetch(`${this.serviceUrl}${endpoint}`, {
+      return await this._fetch(`${this.serviceUrl}${endpoint}`, {
         ...options,
         signal: controller.signal
       });
@@ -76,9 +85,8 @@ export class MemoryClient {
     if (typeof this._hasPythonRuntimeFn === 'function') {
       return await this._hasPythonRuntimeFn(pythonPath);
     }
-    const { execFile } = await import('child_process');
     return new Promise((resolve) => {
-      execFile(pythonPath, ['--version'], { timeout: 2500 }, (error) => {
+      this._execFile(pythonPath, ['--version'], { timeout: 2500 }, (error) => {
         resolve(!error);
       });
     });

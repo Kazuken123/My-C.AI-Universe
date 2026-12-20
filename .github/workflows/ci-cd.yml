@@ -56,10 +56,10 @@ jobs:
         run: npm run lint
       - name: Check Python syntax
         run: python3 -c "import ast, pathlib; [ast.parse(pathlib.Path(p).read_text(encoding='utf-8')) for p in ['memory-service/memory_service.py', 'cloud_training/kaggle_unsloth_gemma4.py', 'cloud_training/modal_gemma4_server.py']]"
-      - name: Run Python memory-service unit tests
+      - name: Run Python memory-service unit and HTTP tests
         run: |
           python3 -m venv "${{ runner.temp }}/memory-service-venv"
-          "${{ runner.temp }}/memory-service-venv/bin/python" -m pip install --no-cache-dir flask numpy
+          "${{ runner.temp }}/memory-service-venv/bin/python" -m pip install --disable-pip-version-check --no-cache-dir flask numpy
           "${{ runner.temp }}/memory-service-venv/bin/python" -m unittest discover -s memory-service/tests -v
       - name: Run all discovered regressions and isolated HTTP/SQLite tests
         run: npm test
