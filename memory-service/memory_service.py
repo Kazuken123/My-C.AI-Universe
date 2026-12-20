@@ -4,12 +4,11 @@ Character.AI Memory Service
 Handles long-term memory storage and retrieval using sentence embeddings.
 """
 
-from datetime import datetime, timezone
 import json
 import logging
 import math
 import os
-import tempfile
+import sqlite3
 import threading
 from typing import Any, Dict, List, Optional
 import uuid
@@ -37,29 +36,86 @@ def _extract_session_id(memory: Dict[str, Any]) -> Any:
     return None
 
 
+def _encode_metadata(metadata: Any) -> str:
+    """Encode memory metadata compactly to keep per-row payloads small."""
+    safe_meta = metadata if isinstance(metadata, dict) else {}
+    return json.dumps(safe_meta, separators=(',', ':'), ensure_ascii=False)
+
+
+def _decode_metadata(raw: Any) -> Dict[str, Any]:
+    """Decode stored JSON metadata into a dictionary."""
+    if not raw:
+        return {}
+    if isinstance(raw, dict):
+        return raw
+    try:
+        parsed = json.loads(raw)
+        return parsed if isinstance(parsed, dict) else {}
+    except (ValueError, TypeError):
+        return {}
+
+
 class MemoryService:
     def __init__(
         self,
         model_name: str = 'all-MiniLM-L6-v2',
-        memory_file: str = 'memories.json',
+        memory_file: str = 'memories.sqlite',
         model: Any = None,
+        legacy_json_file: Optional[str] = None,
     ):
         """
-        Initialize the memory service with lazy sentence transformer loading.
+        Initialize the memory service with SQLite WAL persistence and lazy sentence transformer loading.
 
         Args:
             model_name: Sentence transformer model name
-            memory_file: File to store memories
+            memory_file: SQLite database path (or legacy .json path to derive sibling .sqlite)
             model: Optional pre-configured encoder instance (useful for testing)
+            legacy_json_file: Optional legacy JSON file path for one-time migration
         """
         self.model_name = model_name
-        self.memory_file = memory_file
+        if memory_file.endswith('.json'):
+            self.db_file = f"{os.path.splitext(memory_file)[0]}.sqlite"
+            self.legacy_json_file = legacy_json_file or memory_file
+        else:
+            self.db_file = memory_file
+            self.legacy_json_file = legacy_json_file or f"{os.path.splitext(memory_file)[0]}.json"
+        self.memory_file = self.db_file
         self.memories: List[Dict[str, Any]] = []
         self.model = model
         self._lock = threading.RLock()
+        self._conn = sqlite3.connect(self.db_file, check_same_thread=False)
 
-        # Load memories from file
+        self._init_db()
         self.load_memories()
+
+    def _init_db(self):
+        """Configure SQLite WAL mode and create the memories table if needed."""
+        with self._lock:
+            self._conn.execute('PRAGMA journal_mode=WAL')
+            self._conn.execute('PRAGMA synchronous=NORMAL')
+            self._conn.execute('PRAGMA busy_timeout=5000')
+            with self._conn:
+                self._conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS memories (
+                        id TEXT PRIMARY KEY,
+                        content TEXT,
+                        embedding BLOB,
+                        character_id TEXT,
+                        session_id TEXT,
+                        source TEXT,
+                        metadata TEXT,
+                        created_at TEXT
+                    )
+                    """
+                )
+
+    def close(self):
+        """Close the underlying SQLite connection safely."""
+        with self._lock:
+            if self._conn is not None:
+                self._conn.close()
+                self._conn = None
 
     def _load_model(self):
         """Lazy load the sentence transformer model."""
@@ -76,69 +132,86 @@ class MemoryService:
         with self._lock:
             return len(self.memories)
 
-    def _backup_corrupt_file(self) -> Optional[str]:
-        """Move a corrupt or structurally invalid memory file to a timestamped backup."""
-        timestamp = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
-        backup_file = f"{self.memory_file}.corrupt.{timestamp}"
-        if os.path.exists(backup_file):
-            backup_file = f"{backup_file}.{uuid.uuid4().hex[:8]}"
+    def _migrate_legacy_json(self):
+        """Import legacy memories.json into SQLite in one transaction, preserving corrupt files untouched."""
         try:
-            os.replace(self.memory_file, backup_file)
-            logger.warning(f"Backed up invalid memory file to {backup_file}")
-            return backup_file
-        except OSError as backup_err:
-            logger.error(f"Failed to back up invalid memory file {self.memory_file}: {backup_err}")
-            return None
+            with open(self.legacy_json_file, 'r', encoding='utf-8') as f:
+                loaded = json.load(f)
+            if not isinstance(loaded, list) or not all(isinstance(item, dict) for item in loaded):
+                raise ValueError("Memories file must contain a JSON list of objects")
+
+            rows = []
+            for item in loaded:
+                meta = item.get('metadata') if isinstance(item.get('metadata'), dict) else {}
+                resolved_session_id = _extract_session_id(item)
+                resolved_source = item.get('source') or meta.get('source', 'conversation')
+                raw_embedding = item.get('embedding')
+                if raw_embedding is not None:
+                    embedding_blob = np.asarray(raw_embedding, dtype=np.float32).tobytes()
+                else:
+                    embedding_blob = b''
+                rows.append((
+                    item.get('id') or meta.get('id') or str(uuid.uuid4()),
+                    item.get('content', ''),
+                    embedding_blob,
+                    item.get('character_id'),
+                    resolved_session_id,
+                    resolved_source,
+                    _encode_metadata(meta),
+                    item.get('created_at') or str(np.datetime64('now')),
+                ))
+
+            with self._conn:
+                self._conn.executemany(
+                    """
+                    INSERT OR IGNORE INTO memories
+                        (id, content, embedding, character_id, session_id, source, metadata, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    rows,
+                )
+
+            migrated_path = f"{self.legacy_json_file}.migrated"
+            os.replace(self.legacy_json_file, migrated_path)
+            logger.info(
+                f"Migrated {len(rows)} legacy memories from {self.legacy_json_file} to {self.db_file}"
+            )
+        except Exception as e:
+            logger.error(f"Error migrating legacy memories from {self.legacy_json_file}: {e}")
 
     def load_memories(self):
-        """Load memories from JSON file, backing up corrupt or non-list files."""
+        """Load memories from SQLite, migrating a legacy memories.json once if the table is empty."""
         with self._lock:
-            if os.path.exists(self.memory_file):
-                try:
-                    with open(self.memory_file, 'r', encoding='utf-8') as f:
-                        loaded = json.load(f)
-                    if not isinstance(loaded, list) or not all(isinstance(item, dict) for item in loaded):
-                        raise ValueError("Memories file must contain a JSON list of objects")
-                    self.memories = loaded
-                    logger.info(f"Loaded {len(self.memories)} memories from {self.memory_file}")
-                except Exception as e:
-                    logger.error(f"Error loading memories from {self.memory_file}: {e}")
-                    self._backup_corrupt_file()
-                    self.memories = []
-            else:
-                logger.info(f"No existing memory file found at {self.memory_file}")
-                self.memories = []
+            row_count = self._conn.execute('SELECT COUNT(*) FROM memories').fetchone()[0]
+            if row_count == 0 and self.legacy_json_file and os.path.exists(self.legacy_json_file):
+                self._migrate_legacy_json()
 
-    def save_memories(self):
-        """Save memories to JSON file atomically using a unique temporary file, fsync, and os.replace."""
-        with self._lock:
-            target_path = os.path.abspath(self.memory_file)
-            target_dir = os.path.dirname(target_path) or '.'
-            temp_file = None
-            try:
-                with tempfile.NamedTemporaryFile(
-                    mode='w',
-                    encoding='utf-8',
-                    dir=target_dir,
-                    prefix=f".{os.path.basename(target_path)}.",
-                    suffix='.tmp',
-                    delete=False,
-                ) as f:
-                    temp_file = f.name
-                    json.dump(self.memories, f, separators=(',', ':'), ensure_ascii=False)
-                    f.flush()
-                    os.fsync(f.fileno())
-                os.replace(temp_file, target_path)
-                temp_file = None
-                logger.info(f"Saved {len(self.memories)} memories to {self.memory_file}")
-            except Exception as e:
-                logger.error(f"Error saving memories: {e}")
-                if temp_file and os.path.exists(temp_file):
-                    try:
-                        os.remove(temp_file)
-                    except OSError:
-                        pass
-                raise
+            cursor = self._conn.execute(
+                """
+                SELECT id, content, embedding, character_id, session_id, source, metadata, created_at
+                FROM memories
+                """
+            )
+            loaded: List[Dict[str, Any]] = []
+            for mem_id, content, emb_blob, character_id, session_id, source, meta_json, created_at in cursor.fetchall():
+                embedding = (
+                    np.frombuffer(emb_blob, dtype=np.float32).copy()
+                    if emb_blob
+                    else np.array([], dtype=np.float32)
+                )
+                loaded.append({
+                    'id': mem_id,
+                    'content': content,
+                    'embedding': embedding,
+                    'character_id': character_id,
+                    'session_id': session_id,
+                    'source': source if source is not None else 'conversation',
+                    'metadata': _decode_metadata(meta_json),
+                    'created_at': created_at,
+                })
+
+            self.memories = loaded
+            logger.info(f"Loaded {len(self.memories)} memories from {self.db_file}")
 
     def add_memory(
         self,
@@ -150,7 +223,7 @@ class MemoryService:
         memory_id: str = None,
     ) -> str:
         """
-        Add a new memory with normalized float32 embedding, deduplication, and session boundary metadata.
+        Add a new memory with normalized float32 embedding, deduplication, and single-row SQLite WAL persistence.
         """
         metadata = metadata or {}
         resolved_session_id = session_id or metadata.get('sessionId') or metadata.get('session_id')
@@ -176,28 +249,44 @@ class MemoryService:
             embedding = np.asarray(
                 self.model.encode(clean_content, normalize_embeddings=True),
                 dtype=np.float32,
-            ).tolist()
+            )
 
             final_id = memory_id or metadata.get('id') or str(uuid.uuid4())
-            memory = {
-                'id': final_id,
-                'content': clean_content,
-                'embedding': embedding,
-                'character_id': character_id,
-                'session_id': resolved_session_id,
-                'source': resolved_source,
-                'metadata': metadata,
-                'created_at': str(np.datetime64('now')),
-            }
+            created_at = str(np.datetime64('now'))
+            meta_json = _encode_metadata(metadata)
 
-            self.memories.append(memory)
-            try:
-                self.save_memories()
-            except Exception:
-                self.memories.pop()
-                raise
+            with self._conn:
+                cursor = self._conn.execute(
+                    """
+                    INSERT OR IGNORE INTO memories
+                        (id, content, embedding, character_id, session_id, source, metadata, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        final_id,
+                        clean_content,
+                        embedding.tobytes(),
+                        character_id,
+                        resolved_session_id,
+                        resolved_source,
+                        meta_json,
+                        created_at,
+                    ),
+                )
 
-            logger.info(f"Added memory [{final_id}]: {clean_content[:50]}...")
+            if cursor.rowcount > 0:
+                self.memories.append({
+                    'id': final_id,
+                    'content': clean_content,
+                    'embedding': embedding,
+                    'character_id': character_id,
+                    'session_id': resolved_session_id,
+                    'source': resolved_source,
+                    'metadata': metadata,
+                    'created_at': created_at,
+                })
+                logger.info(f"Added memory [{final_id}]: {clean_content[:50]}...")
+
             return final_id
 
     def retrieve_relevant_memories(
@@ -212,110 +301,110 @@ class MemoryService:
         Retrieve relevant memories using fast float32 dot-product matrix multiplication.
         """
         with self._lock:
-            if not self.memories:
-                return []
+            memories_snapshot = list(self.memories)
 
-            filtered_memories = []
-            for m in self.memories:
-                if character_id and m.get('character_id') != character_id:
+        if not memories_snapshot:
+            return []
+
+        filtered_memories = []
+        for m in memories_snapshot:
+            if character_id and m.get('character_id') != character_id:
+                continue
+
+            meta = m.get('metadata') or {}
+            mem_source = m.get('source') or (meta.get('source', 'conversation') if isinstance(meta, dict) else 'conversation')
+            meta_source = meta.get('source') if isinstance(meta, dict) else None
+            if _is_story_summary(mem_source) or _is_story_summary(meta_source):
+                continue
+
+            mem_session_id = _extract_session_id(m)
+
+            if session_id:
+                if mem_session_id is not None and mem_session_id != session_id:
+                    continue
+            else:
+                if mem_session_id is not None:
                     continue
 
-                meta = m.get('metadata') or {}
-                mem_source = m.get('source') or (meta.get('source', 'conversation') if isinstance(meta, dict) else 'conversation')
-                meta_source = meta.get('source') if isinstance(meta, dict) else None
-                if _is_story_summary(mem_source) or _is_story_summary(meta_source):
-                    continue
+            filtered_memories.append(m)
 
-                mem_session_id = _extract_session_id(m)
+        if not filtered_memories:
+            return []
 
-                if session_id:
-                    if mem_session_id is not None and mem_session_id != session_id:
-                        continue
-                else:
-                    if mem_session_id is not None:
-                        continue
+        self._load_model()
+        query_embedding = np.asarray(
+            self.model.encode(query, normalize_embeddings=True),
+            dtype=np.float32,
+        ).reshape(1, -1)
+        memory_embeddings = np.asarray([m['embedding'] for m in filtered_memories], dtype=np.float32)
+        similarities = np.dot(memory_embeddings, query_embedding[0])
 
-                filtered_memories.append(m)
+        relevant_indices = np.argsort(similarities)[::-1][:top_k]
+        relevant_memories = []
 
-            if not filtered_memories:
-                return []
+        for idx in relevant_indices:
+            similarity = float(similarities[idx])
+            if similarity >= threshold:
+                item = filtered_memories[idx]
+                relevant_memories.append({
+                    'id': item.get('id'),
+                    'content': item.get('content'),
+                    'character_id': item.get('character_id'),
+                    'session_id': item.get('session_id'),
+                    'source': item.get('source', 'conversation'),
+                    'similarity': similarity,
+                })
 
-            self._load_model()
-            query_embedding = np.asarray(
-                self.model.encode(query, normalize_embeddings=True),
-                dtype=np.float32,
-            ).reshape(1, -1)
-            memory_embeddings = np.asarray([m['embedding'] for m in filtered_memories], dtype=np.float32)
-            similarities = np.dot(memory_embeddings, query_embedding[0])
-
-            relevant_indices = np.argsort(similarities)[::-1][:top_k]
-            relevant_memories = []
-
-            for idx in relevant_indices:
-                similarity = float(similarities[idx])
-                if similarity >= threshold:
-                    item = filtered_memories[idx]
-                    relevant_memories.append({
-                        'id': item.get('id'),
-                        'content': item.get('content'),
-                        'character_id': item.get('character_id'),
-                        'session_id': item.get('session_id'),
-                        'source': item.get('source', 'conversation'),
-                        'similarity': similarity,
-                    })
-
-            logger.info(f"Retrieved {len(relevant_memories)} relevant memories for query: {query[:50]}...")
-            return relevant_memories
+        logger.info(f"Retrieved {len(relevant_memories)} relevant memories for query: {query[:50]}...")
+        return relevant_memories
 
     def get_all_memories(self, character_id: str = None, session_id: str = None) -> List[Dict[str, Any]]:
         """Get memories without the heavy 384-float embedding vector, strictly enforcing session boundaries."""
         with self._lock:
-            source_list = (
-                [m for m in self.memories if m.get('character_id') == character_id]
-                if character_id
-                else list(self.memories)
-            )
+            memories_snapshot = list(self.memories)
+
+        source_list = (
+            [m for m in memories_snapshot if m.get('character_id') == character_id]
+            if character_id
+            else memories_snapshot
+        )
+        source_list = [
+            m for m in source_list
+            if not _is_story_summary(m.get('source') or ((m.get('metadata') or {}).get('source') if isinstance(m.get('metadata'), dict) else None))
+            and not _is_story_summary((m.get('metadata') or {}).get('source') if isinstance(m.get('metadata'), dict) else None)
+        ]
+        if session_id:
             source_list = [
                 m for m in source_list
-                if not _is_story_summary(m.get('source') or ((m.get('metadata') or {}).get('source') if isinstance(m.get('metadata'), dict) else None))
-                and not _is_story_summary((m.get('metadata') or {}).get('source') if isinstance(m.get('metadata'), dict) else None)
+                if _extract_session_id(m) in (None, session_id)
             ]
-            if session_id:
-                source_list = [
-                    m for m in source_list
-                    if _extract_session_id(m) in (None, session_id)
-                ]
-            else:
-                source_list = [
-                    m for m in source_list
-                    if _extract_session_id(m) is None
-                ]
-            return [
-                {k: v for k, v in m.items() if k != 'embedding'}
-                for m in source_list
+        else:
+            source_list = [
+                m for m in source_list
+                if _extract_session_id(m) is None
             ]
+        return [
+            {k: v for k, v in m.items() if k != 'embedding'}
+            for m in source_list
+        ]
 
     def delete_memory(self, memory_id: str) -> bool:
-        """Delete a memory by ID, rolling back in-memory state if persistence fails."""
+        """Delete a memory by ID in a single SQLite transaction, leaving in-memory state intact on failure."""
         with self._lock:
-            previous_memories = list(self.memories)
-            remaining = [m for m in self.memories if m.get('id') != memory_id]
+            if not any(m.get('id') == memory_id for m in self.memories):
+                return False
 
-            if len(remaining) < len(previous_memories):
-                self.memories = remaining
-                try:
-                    self.save_memories()
-                except Exception:
-                    self.memories = previous_memories
-                    raise
-                logger.info(f"Deleted memory: {memory_id}")
-                return True
-            return False
+            with self._conn:
+                self._conn.execute('DELETE FROM memories WHERE id = ?', (memory_id,))
+
+            self.memories = [m for m in self.memories if m.get('id') != memory_id]
+            logger.info(f"Deleted memory: {memory_id}")
+            return True
 
 
 def create_app(
     service: Optional[MemoryService] = None,
-    memory_file: str = 'memories.json',
+    memory_file: str = 'memories.sqlite',
     model_name: str = 'all-MiniLM-L6-v2',
     model: Any = None,
 ) -> Flask:
