@@ -101,7 +101,7 @@ export const MIGRATION_TABLES = [
   {
     name: 'message_variants',
     pk: 'id',
-    cols: ['id', 'message_id', 'variant_index', 'text', 'created_at']
+    cols: ['id', 'message_id', 'variant_index', 'text', 'metadata_json', 'story_state_json', 'story_memories_json', 'created_at']
   },
   {
     name: 'character_memories',

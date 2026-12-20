@@ -22,6 +22,45 @@ export function parseJsonObject(raw) {
   return {};
 }
 
+export function parseNullableJsonObject(raw) {
+  if (raw === null || raw === undefined || raw === '') {
+    return null;
+  }
+  if (typeof raw === 'object' && !Array.isArray(raw)) {
+    return Object.keys(raw).length > 0 ? raw : null;
+  }
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    try {
+      const parsed = JSON.parse(trimmed);
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) && Object.keys(parsed).length > 0
+        ? parsed
+        : null;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+export function parseJsonArray(raw) {
+  if (Array.isArray(raw)) {
+    return raw;
+  }
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed) return [];
+    try {
+      const parsed = JSON.parse(trimmed);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+}
+
 export function snapshot(session) {
   return structuredClone(
     Object.fromEntries(
@@ -57,6 +96,13 @@ export class MessageVariant extends BaseEntity {
     this.messageId = props.messageId || props.message_id || '';
     this.variantIndex = Number(props.variantIndex ?? props.variant_index ?? 0);
     this.text = props.text || '';
+    this.metadata = parseJsonObject(props.metadata ?? props.metadata_json);
+    this.storyState = parseNullableJsonObject(props.storyState ?? props.story_state ?? props.story_state_json);
+    this.storyMemories = parseJsonArray(props.storyMemories ?? props.story_memories ?? props.story_memories_json);
+  }
+
+  hasStorySnapshot() {
+    return Boolean(this.storyState && typeof this.storyState === 'object' && Object.keys(this.storyState).length > 0);
   }
 
   static fromDatabaseRow(row) {
@@ -66,6 +112,9 @@ export class MessageVariant extends BaseEntity {
       messageId: row.message_id,
       variantIndex: row.variant_index,
       text: row.text,
+      metadata_json: row.metadata_json,
+      story_state_json: row.story_state_json,
+      story_memories_json: row.story_memories_json,
       createdAt: row.created_at
     });
   }
@@ -74,7 +123,10 @@ export class MessageVariant extends BaseEntity {
     return {
       id: this.id,
       text: this.text,
-      createdAt: this.createdAt
+      createdAt: this.createdAt,
+      ...(this.metadata && Object.keys(this.metadata).length > 0 ? { metadata: this.metadata } : {}),
+      ...(this.storyState ? { storyState: this.storyState } : {}),
+      ...(Array.isArray(this.storyMemories) && this.storyMemories.length > 0 ? { storyMemories: this.storyMemories } : {})
     };
   }
 }
@@ -99,7 +151,7 @@ export class ChatMessage extends BaseEntity {
 
     const rawVariants = Array.isArray(props.variants) && props.variants.length > 0
       ? props.variants
-      : [{ id: `${this.id}_v1`, text: this.content, createdAt: this.createdAt }];
+      : [{ id: `${this.id}_v1`, text: this.content, metadata: this.metadata, createdAt: this.createdAt }];
 
     this.variants = rawVariants.map((v, idx) =>
       v instanceof MessageVariant
@@ -109,6 +161,9 @@ export class ChatMessage extends BaseEntity {
             messageId: this.id,
             variantIndex: idx,
             text: v.text ?? this.content,
+            metadata: v.metadata ?? v.metadata_json,
+            storyState: v.storyState ?? v.story_state ?? v.story_state_json,
+            storyMemories: v.storyMemories ?? v.story_memories ?? v.story_memories_json,
             createdAt: v.createdAt || this.createdAt
           })
     );
@@ -117,17 +172,23 @@ export class ChatMessage extends BaseEntity {
   /**
    * Add a newly regenerated swipe variant and select it
    */
-  addVariant(text) {
+  addVariant(text, snapshotProps = {}) {
     const newVar = new MessageVariant({
       id: `${this.id}_v_${crypto.randomBytes(8).toString('hex')}`,
       messageId: this.id,
       variantIndex: this.variants.length,
       text,
-      createdAt: new Date().toISOString()
+      metadata: snapshotProps?.metadata,
+      storyState: snapshotProps?.storyState,
+      storyMemories: snapshotProps?.storyMemories,
+      createdAt: snapshotProps?.createdAt || new Date().toISOString()
     });
     this.variants.push(newVar);
     this.selectedVariantIndex = this.variants.length - 1;
     this.content = text;
+    if (snapshotProps?.metadata && typeof snapshotProps.metadata === 'object' && !Array.isArray(snapshotProps.metadata)) {
+      this.metadata = structuredClone(snapshotProps.metadata);
+    }
     return newVar;
   }
 
@@ -136,9 +197,15 @@ export class ChatMessage extends BaseEntity {
    */
   selectVariant(index) {
     if (index >= 0 && index < this.variants.length) {
+      const selected = this.variants[index];
       this.selectedVariantIndex = index;
-      this.content = this.variants[index].text;
+      this.content = selected.text;
+      if (selected.hasStorySnapshot() || (selected.metadata && Object.keys(selected.metadata).length > 0)) {
+        this.metadata = structuredClone(selected.metadata || {});
+      }
+      return selected;
     }
+    return null;
   }
 
   /**

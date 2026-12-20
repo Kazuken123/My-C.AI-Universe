@@ -211,6 +211,9 @@ CREATE TABLE IF NOT EXISTS message_variants (
     message_id TEXT NOT NULL,
     variant_index INTEGER NOT NULL DEFAULT 0,
     text TEXT NOT NULL,
+    metadata_json TEXT NOT NULL DEFAULT '{}',
+    story_state_json TEXT,
+    story_memories_json TEXT NOT NULL DEFAULT '[]',
     created_at TEXT NOT NULL,
     FOREIGN KEY (message_id) REFERENCES chat_messages(id) ON DELETE CASCADE
 );
