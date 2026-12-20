@@ -28,13 +28,15 @@
   - Live isolated SQLite verification (`PORT=3055`, `SQLITE_PATH` in scratch): `PUT /api/chats/:sessionId/story-config` verified `404` (missing/foreign), `400` (invalid enum), `200` (auto-promotion + reload persistence); headless Edge CDP visual audit verified desktop (`1440×900`) and mobile (`390×844`) layouts, single-row drawer tabs, formatted italic preview, `Regenerate Take` modal, reload persistence, `0` horizontal overflow, and `0` console errors.
   - **Disclosed Limitation**: Local `.env` does not contain `GEMINI_API_KEY`, so live Gemini API prose outputs (`npm run eval:story`) were not benchmarked in this environment.
 
-## 2026-12-20 - Full-Width Discover Feature Strip
+## 2026-12-20 - Full-Width Discover Feature Strip & Browser-Verified Polish
 
-- **Edge-to-Edge Discover Strip & Content (`nextjs-frontend/styles/orbit.css`)**:
-  - Added `--discover-gutter: clamp(28px, 4vw, 72px)` on `.orbit-discover` (with responsive `22px` at `<= 768px` and `16px` at `<= 380px`) and shared it across `.orbit-discover`, the desktop sidebar overlap offset, and `.orbit-art.universe-art`.
-  - Stretched `.universe-strip` ("Memories that stay / Stories that unfold / A universe to make your own"), `.orbit-roster`, `.orbit-continue`, and `.orbit-footer` full-width from the sidebar's right border to the right edge of the viewport via `margin-inline: calc(var(--discover-gutter) * -1)` with `padding-inline: clamp(16px, 2vw, 28px)` (`16px` at `<= 768px`, `12px` at `<= 380px`).
-  - Restored the original right-fading glass sidebar style (`27da1cb`) and bumped its opacity slightly (`0.62/0.34/0.12` -> `0.74/0.48/0.20`, white sheen `0.06/0.03/0.008` -> `0.08/0.045/0.015`, blur `20px` -> `24px`, mask hold `54%` -> `62%`) while keeping `border-right: 0` and fading cleanly to transparent.
-  - Verified with `node --test tests/dashboard-story-and-taskbar-ui.test.mjs` (`7/7` passed) and `npm --prefix nextjs-frontend run build:app` (`22/22` static routes prerendered).
+- **Edge-to-Edge Discover Strip & Seamless Sidebar Under-Bleed (`nextjs-frontend/styles/orbit.css`)**:
+  - Added `--discover-gutter: clamp(28px, 4vw, 72px)` on `.orbit-discover` (`22px` at `<= 768px`, `16px` at `<= 380px`), stretched `.universe-strip` ("Memories that stay / Stories that unfold / A universe to make your own"), `.orbit-roster`, `.orbit-continue`, and `.orbit-footer` to the viewport right edge, and extended `.universe-strip` and `.orbit-footer` left underneath the frosted sidebar on desktop (`>= 1025px`) so hairlines flow continuously with no `x=256` seam.
+  - Kept the original right-fading borderless glass sidebar (`27da1cb`) and bumped opacity/blur slightly (`0.62/0.34/0.12` -> `0.74/0.48/0.20`, sheen `0.06/0.03/0.008` -> `0.08/0.045/0.015`, blur `20px` -> `24px`, mask hold `54%` -> `62%`).
+- **Motion-Orb Clearance & Resting Carousel Edge Fade (`nextjs-frontend/styles/orbit.css`)**:
+  - Increased `.orbit-discover` bottom padding (`52px` -> `84px`), adjusted `.orbit-hero.universe-hero` height clearance (`min-height: clamp(600px, calc(100svh - 204px), 860px)` and `min(820px, calc(100svh - 196px))` at `>= 1700px`), and added shared `padding-right: clamp(76px, 5vw, 90px)` to both `.universe-strip` and `.orbit-footer` on desktop so the fixed bottom-right motion orb never overlaps text.
+  - Added CSS edge-feather masks on `.character-track` whenever `.rail-prev` or `.rail-next` is active so clipped carousel cards fade smoothly at rest without altering hover-only `.rail-arrow` behavior.
+  - Verified with `node --test tests/dashboard-story-and-taskbar-ui.test.mjs` (`7/7` passed), `npm --prefix nextjs-frontend run build:app` (`22/22` static routes prerendered), and live browser inspection at `1920×1080` and `1440×900` (`final_step_32.png` and `final_step_40.png`).
 
 ## 2026-12-18 - Oshi no Ko Live Recovery, Chat Resilience & Space Atlas Motion Redesign
 
