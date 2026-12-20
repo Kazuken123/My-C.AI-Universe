@@ -37,6 +37,10 @@
   - Increased `.orbit-discover` bottom padding (`52px` -> `84px`), adjusted `.orbit-hero.universe-hero` height clearance (`min-height: clamp(600px, calc(100svh - 204px), 860px)` and `min(820px, calc(100svh - 196px))` at `>= 1700px`), and added shared `padding-right: clamp(76px, 5vw, 90px)` to both `.universe-strip` and `.orbit-footer` on desktop so the fixed bottom-right motion orb never overlaps text.
   - Added CSS edge-feather masks on `.character-track` whenever `.rail-prev` or `.rail-next` is active so clipped carousel cards fade smoothly at rest without altering hover-only `.rail-arrow` behavior.
   - Verified with `node --test tests/dashboard-story-and-taskbar-ui.test.mjs` (`7/7` passed), `npm --prefix nextjs-frontend run build:app` (`22/22` static routes prerendered), and live browser inspection at `1920×1080` and `1440×900` (`final_step_32.png` and `final_step_40.png`).
+- **Mobile & Tablet Drawer Stacking Fix (`nextjs-frontend/styles/orbit.css`)**:
+  - Root cause: `[data-theme="higgsfield"] .sidebar` set `z-index: 20` with higher specificity than `@media (max-width: 1024px) .sidebar { z-index: 1001 }`, trapping the open off-canvas drawer behind `.sidebar-backdrop` (`z-index: 1000`) and blurring the entire screen.
+  - Raised `[data-theme="higgsfield"] .sidebar` / `.sidebar.mobile-open` to `z-index: 1001 !important` inside `@media (max-width: 1024px)` with a crisp dark frosted drawer surface (`rgba(10, 13, 24, 0.94)` -> `rgba(6, 8, 16, 0.97)`, `blur(28px) saturate(165%)`, subtle `1px` right border, `::before` mask hidden) while leaving the desktop right-fading glass sidebar untouched.
+  - Verified live in the browser across desktop (`1440×900`), narrow tablet (`795×900`), and phone (`390×844`, opening/closing via `#mobileNavMenuBtn`, `#mobileMenuBtn`, and `#mobileSidebarClose`; confirmed sharp in `final_step_64.png`).
 
 ## 2026-12-18 - Oshi no Ko Live Recovery, Chat Resilience & Space Atlas Motion Redesign
 

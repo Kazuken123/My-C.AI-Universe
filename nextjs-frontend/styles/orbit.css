@@ -293,7 +293,7 @@
 }
 
 /* Universe navigation: one comfortable rail, a floating capsule, compact shelves. */
-.sidebar { width: 256px; padding: 24px 16px 18px; transition: width .4s var(--orbit-ease), padding .4s var(--orbit-ease), background-color .3s ease, border-color .3s ease; }
+.sidebar { width: var(--atlas-sidebar-width, 256px); padding: 24px 16px 18px; transition: width .4s var(--orbit-ease), padding .4s var(--orbit-ease), background-color .3s ease, border-color .3s ease; }
 .sidebar .brand-logo { min-width: 0; gap: 10px; }
 .sidebar .brand-mark { flex-shrink: 0; border-radius: 11px; transition: transform .25s var(--orbit-ease), border-color .25s ease, box-shadow .25s ease; }
 .sidebar .brand-logo:hover .brand-mark { transform: translateY(-1px) scale(1.04); }
@@ -782,6 +782,18 @@
 @media (max-width: 1024px) {
   .app-shell { z-index: auto; }
   body.mobile-drawer-locked { touch-action: auto; }
+  [data-theme="higgsfield"] .sidebar,
+  [data-theme="higgsfield"] .sidebar.mobile-open {
+    z-index: 1001 !important;
+    background: linear-gradient(180deg, rgba(10, 13, 24, 0.94) 0%, rgba(6, 8, 16, 0.97) 100%) !important;
+    backdrop-filter: blur(28px) saturate(165%) !important;
+    -webkit-backdrop-filter: blur(28px) saturate(165%) !important;
+    border-right: 1px solid rgba(255, 255, 255, 0.14) !important;
+    box-shadow: 12px 0 40px rgba(0, 0, 0, 0.72) !important;
+  }
+  [data-theme="higgsfield"] .sidebar::before {
+    display: none;
+  }
 }
 
 /* Keep compact controls readable and usable across saved themes. */
@@ -818,7 +830,7 @@ body:has(.orbit-discover) .ambient-grain { opacity: .035; }
 /* Let the Discover universe canvas bleed underneath the translucent left taskbar on desktop. */
 @media (min-width: 1025px) {
   .app-shell:has(> .main-workspace .orbit-discover) {
-    --discover-sidebar-overlap: 256px;
+    --discover-sidebar-overlap: var(--atlas-sidebar-width, 256px);
   }
   .app-shell:has(> .sidebar.collapsed):has(> .main-workspace .orbit-discover) {
     --discover-sidebar-overlap: 72px;
@@ -987,6 +999,47 @@ body:has(.orbit-discover) .ambient-grain { opacity: .035; }
 @media (min-width: 1700px) {
   .universe-hero .orbit-title { font-size: 6.5rem; }
   .orbit-hero.universe-hero { min-height: min(820px, calc(100svh - 196px)); }
+}
+@media (min-width: 1920px) {
+  .orbit-discover {
+    --discover-gutter: clamp(40px, 3.8vw, 88px);
+  }
+  .orbit-hero.universe-hero {
+    min-height: clamp(680px, calc(100svh - 192px), 980px);
+  }
+  .universe-hero .orbit-hero-copy {
+    width: min(46%, 640px);
+  }
+  .universe-hero .orbit-title {
+    font-size: clamp(4.8rem, 4.9vw, 6.9rem);
+  }
+  .orbit-discover .bento-character-grid.character-track {
+    grid-auto-columns: clamp(330px, 19vw, 400px);
+    gap: 18px;
+  }
+}
+@media (min-width: 2560px) {
+  .orbit-hero.universe-hero {
+    min-height: clamp(760px, calc(100svh - 196px), 1120px);
+  }
+  .universe-hero .orbit-hero-copy {
+    width: min(45%, 740px);
+  }
+  .universe-hero .orbit-title {
+    font-size: clamp(5.8rem, 4.7vw, 7.8rem);
+  }
+  .orbit-discover .bento-character-grid:not(.character-track) {
+    grid-template-columns: repeat(auto-fill, minmax(min(var(--atlas-card-min-width, 360px), 100%), 1fr));
+    gap: 24px;
+  }
+}
+@media (min-width: 3440px) {
+  .orbit-discover {
+    --discover-gutter: clamp(64px, 4.5vw, 128px);
+  }
+  .universe-hero .orbit-hero-copy {
+    width: min(42%, 820px);
+  }
 }
 @media (max-width: 1100px) and (min-width: 769px) {
   .universe-hero .orbit-hero-copy { width: 54%; }
