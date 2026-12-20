@@ -312,6 +312,7 @@ export class UniverseClient {
   resetPassword(payload: unknown): Promise<any>;
   getMe(token?: string): Promise<any>;
   updateProfile(payload: unknown): Promise<any>;
+  updatePreferences(preferences: unknown): Promise<any>;
   uploadAvatar(imageData: string): Promise<any>;
   getCurrentUser(): Promise<any>;
   logout(): Promise<any>;
