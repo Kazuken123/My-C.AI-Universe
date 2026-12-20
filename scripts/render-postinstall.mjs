@@ -1,7 +1,7 @@
 /**
  * Root postinstall hook.
- * On Render, the backend service also serves the unified Next.js UI, so the static
- * export (nextjs-frontend/out) must exist after dependency installation.
+ * On Render, the backend service also serves the unified Next.js UI via SSR, so the
+ * Next.js server build (nextjs-frontend/.next) must exist after dependency installation.
  * Everywhere else (local dev, CI, tests) this is a no-op.
  */
 import { spawnSync } from 'node:child_process';

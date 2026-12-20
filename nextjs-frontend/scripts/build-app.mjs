@@ -8,14 +8,14 @@ const FRONTEND_DIR = path.resolve(__dirname, '..');
 const require = createRequire(import.meta.url);
 const nextBin = require.resolve('next/dist/bin/next', { paths: [FRONTEND_DIR] });
 
+const buildEnv = { ...process.env };
+delete buildEnv.NEXT_EXPORT_STATIC;
+buildEnv.NEXT_PUBLIC_APP_ROUTER_MODE = 'web';
+
 const res = spawnSync(process.execPath, [nextBin, 'build'], {
   cwd: FRONTEND_DIR,
   stdio: 'inherit',
-  env: {
-    ...process.env,
-    NEXT_EXPORT_STATIC: '1',
-    NEXT_PUBLIC_APP_ROUTER_MODE: 'static',
-  },
+  env: buildEnv,
 });
 
 if (res.error) {
