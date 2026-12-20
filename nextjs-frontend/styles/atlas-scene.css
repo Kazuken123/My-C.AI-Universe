@@ -34,19 +34,27 @@
   content: '';
   position: absolute;
   z-index: 1;
-  top: 20%;
+  top: 24%;
   left: 16%;
-  width: min(19%, 24cqh, 210px);
+  width: min(18%, 23cqh, 200px);
   aspect-ratio: 666 / 460;
-  translate: calc(-38.4% + var(--pointer-x, 0) * 165px) calc(-49.1% - var(--pointer-y, 0) * 135px);
-  transform: perspective(520px) rotateX(calc(var(--pointer-y, 0) * -38deg)) rotateY(calc(var(--pointer-x, 0) * 42deg));
+  translate: calc(-38.4% + var(--pointer-x, 0) * 96px) calc(-49.1% - var(--pointer-y, 0) * 76px);
+  transform: scale(calc(1 + var(--pointer-x, 0) * .06));
   transform-origin: 38.4% 49.1%;
   background: url('/images/atlas-spiral.webp') center / contain no-repeat;
-  mask-image: linear-gradient(90deg, transparent, #000 12% 90%, transparent),
-    linear-gradient(transparent, #000 13% 86%, transparent);
-  mask-composite: intersect;
+  -webkit-mask-image:
+    radial-gradient(ellipse 37% 47% at 38.4% 49.1%, #000 0%, #000 44%, rgba(0, 0, 0, .62) 68%, rgba(0, 0, 0, .18) 86%, transparent 100%),
+    radial-gradient(ellipse 21% 20% at 66% 29%, rgba(0, 0, 0, .9) 0%, rgba(0, 0, 0, .45) 55%, transparent 100%),
+    radial-gradient(ellipse 15% 26% at 83.5% 34.5%, #000 0%, rgba(0, 0, 0, .82) 40%, rgba(0, 0, 0, .28) 72%, transparent 100%);
+  -webkit-mask-composite: source-over;
+  mask-image:
+    radial-gradient(ellipse 37% 47% at 38.4% 49.1%, #000 0%, #000 44%, rgba(0, 0, 0, .62) 68%, rgba(0, 0, 0, .18) 86%, transparent 100%),
+    radial-gradient(ellipse 21% 20% at 66% 29%, rgba(0, 0, 0, .9) 0%, rgba(0, 0, 0, .45) 55%, transparent 100%),
+    radial-gradient(ellipse 15% 26% at 83.5% 34.5%, #000 0%, rgba(0, 0, 0, .82) 40%, rgba(0, 0, 0, .28) 72%, transparent 100%);
+  mask-composite: add;
+  filter: brightness(.84) contrast(1.36) saturate(1.08);
   mix-blend-mode: screen;
-  opacity: .88;
+  opacity: .84;
   will-change: transform, translate;
   animation: atlas-spiral-drift 16s ease-in-out infinite alternate paused;
   animation-delay: var(--spiral-delay, 0s);
@@ -108,8 +116,7 @@
 }
 .universe-scene[data-universe-warm="true"][data-universe-ready="true"] .universe-canvas { opacity: 1; }
 .cosmos-backdrop:not([data-exiting="true"]) .universe-scene::after {
-  transform: translate(38%, -22%) scale(.91) perspective(520px)
-    rotateX(calc(var(--pointer-y, 0) * -38deg)) rotateY(calc(var(--pointer-x, 0) * 42deg));
+  transform: translate(38%, -22%) scale(calc(.91 + var(--pointer-x, 0) * .05));
 }
 .cosmos-frame .universe-scene::after { transition: transform .42s cubic-bezier(.32, .72, 0, 1); }
 

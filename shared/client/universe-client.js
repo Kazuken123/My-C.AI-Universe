@@ -453,8 +453,8 @@ export class UniverseClient {
     });
   }
 
-  getChatSession(sessionId) {
-    return this.request(`/api/chats/${encodeURIComponent(sessionId)}`);
+  getChatSession(sessionId, { signal } = {}) {
+    return this.request(`/api/chats/${encodeURIComponent(sessionId)}`, { signal });
   }
 
   deleteChatSession(sessionId) {
@@ -472,6 +472,14 @@ export class UniverseClient {
 
   updateSessionVoice(sessionId, payload) {
     return this.request(`/api/chats/${encodeURIComponent(sessionId)}/voice`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+      silent: true,
+    });
+  }
+
+  updateStoryConfig(sessionId, payload) {
+    return this.request(`/api/chats/${encodeURIComponent(sessionId)}/story-config`, {
       method: 'PUT',
       body: JSON.stringify(payload),
       silent: true,

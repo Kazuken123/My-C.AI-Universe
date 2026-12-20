@@ -98,6 +98,17 @@ export function ChatView({
   autoTTSRef.current = autoTTS;
   const isStreamingRef = useRef<boolean>(isStreaming);
   isStreamingRef.current = isStreaming;
+  const sessionRevisionRef = useRef<number>(0);
+
+  const safeRefreshSession = useCallback(async (targetSessionId: string) => {
+    const rev = ++sessionRevisionRef.current;
+    const refreshed = await api.getChatSession(targetSessionId);
+    if (sessionRevisionRef.current !== rev || sessionRef.current?.id !== targetSessionId) {
+      return false;
+    }
+    setSession((current) => (current?.id === targetSessionId ? refreshed : current));
+    return true;
+  }, []);
 
   useEffect(() => {
     const model = sessionModelRef.current;
@@ -405,6 +416,7 @@ export function ChatView({
       };
     });
 
+    sessionRevisionRef.current += 1;
     setActionError('');
     streamingBufferStoreRef.current?.reset();
     setIsStreaming(true);
@@ -492,9 +504,11 @@ export function ChatView({
         return;
       }
       // An interrupted stream may already have committed. Read before allowing a manual retry.
-      try { setSession(await api.getChatSession(session.id)); }
-      catch { setSession(prev => prev ? {...prev,messages:prev.messages.filter(m=>m.id!==tempUserMsgId)} : prev); }
-      setActionError(getErrorMessage(streamErr, 'Connection interrupted. Review the conversation before sending again.'));
+      try { await safeRefreshSession(session.id); }
+      catch { setSession(prev => prev?.id === session.id ? {...prev,messages:prev.messages.filter(m=>m.id!==tempUserMsgId)} : prev); }
+      if (sessionRef.current?.id === session.id) {
+        setActionError(getErrorMessage(streamErr, 'Connection interrupted. Review the conversation before sending again.'));
+      }
       throw streamErr;
     } finally {
       if (streamAbortRef.current === abortController) {
@@ -509,6 +523,8 @@ export function ChatView({
   const handleContinueScene = async () => {
     if (!character || !session || isStreaming || pendingSessionChange.current) return;
 
+    sessionRevisionRef.current += 1;
+    setActionError('');
     streamingBufferStoreRef.current?.reset();
     setIsStreaming(true);
 
@@ -553,8 +569,14 @@ export function ChatView({
         speakText(res.response, finalAiMsg.id, finalAiMsg.selectedVariantIndex ?? 0, res.sessionId || session.id);
       }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Failed to continue scene';
-      alert(msg);
+      try {
+        await safeRefreshSession(session.id);
+      } catch {
+        // Keep current client view if reload fails
+      }
+      if (sessionRef.current?.id === session.id) {
+        setActionError(getErrorMessage(err, 'Could not continue the scene right now. Please try again.'));
+      }
     } finally {
       setIsStreaming(false);
       streamingBufferStoreRef.current?.reset();
@@ -565,6 +587,7 @@ export function ChatView({
   const handleSelectVariant = useCallback((messageId: string, index: number) => {
     const currentSession = sessionRef.current;
     if (!currentSession) return;
+    sessionRevisionRef.current += 1;
     const model = sessionModelRef.current;
     if (model) {
       if (model.getState().session?.id !== currentSession.id) {
@@ -599,6 +622,7 @@ export function ChatView({
     const currentCharacter = characterRef.current;
     const currentSession = sessionRef.current;
     if (!currentCharacter || !currentSession || isStreamingRef.current || pendingSessionChange.current) return;
+    sessionRevisionRef.current += 1;
     streamingBufferStoreRef.current?.reset();
     setIsStreaming(true);
 
@@ -634,13 +658,19 @@ export function ChatView({
         speakText(res.response, res.message?.id || messageId, res.message?.selectedVariantIndex ?? 0, res.sessionId || currentSession.id);
       }
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Failed to regenerate take';
-      alert(msg);
+      try {
+        await safeRefreshSession(currentSession.id);
+      } catch {
+        // Keep current client view if reload fails
+      }
+      if (sessionRef.current?.id === currentSession.id) {
+        setActionError(getErrorMessage(err, 'Could not generate a new take right now. Please try again.'));
+      }
     } finally {
       setIsStreaming(false);
       streamingBufferStoreRef.current?.reset();
     }
-  }, [speakText]);
+  }, [safeRefreshSession, speakText]);
 
   // Pin message to character memory
   const handlePinMessage = useCallback(async (messageId: string) => {
@@ -650,9 +680,11 @@ export function ChatView({
     if (!msg) return;
 
     try {
+      sessionRevisionRef.current += 1;
       const res = await api.updateChatMessage(currentSession.id, messageId, {
         isPinned: !msg.isPinned,
       });
+      sessionRevisionRef.current += 1;
       setSession((current) => {
         if (current?.id !== currentSession.id) return current;
         return {
@@ -672,9 +704,11 @@ export function ChatView({
     const currentSession = sessionRef.current;
     if (!currentSession) return;
     try {
+      sessionRevisionRef.current += 1;
       const res = await api.updateChatMessage(currentSession.id, messageId, {
         content: newContent,
       });
+      sessionRevisionRef.current += 1;
       setSession((current) => {
         if (current?.id !== currentSession.id) return current;
         const rel = res.relationship;
@@ -697,8 +731,7 @@ export function ChatView({
         };
       });
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Failed to update message';
-      alert(msg);
+      setActionError(getErrorMessage(err, 'Failed to update message. Please try again.'));
     }
   }, []);
 
@@ -709,11 +742,14 @@ export function ChatView({
     if (!confirm('Rewind conversation to this turn? Later messages will be discarded.')) return;
 
     try {
+      sessionRevisionRef.current += 1;
       const updated = await api.rewindChatSession(currentSession.id, messageId);
+      sessionRevisionRef.current += 1;
       setSession(current => current?.id === currentSession.id ? updated : current);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Failed to rewind storyline';
-      alert(msg);
+      if (sessionRef.current?.id === currentSession.id) {
+        setActionError(getErrorMessage(err, 'Failed to rewind storyline. Please try again.'));
+      }
     }
   }, []);
 
@@ -727,7 +763,9 @@ export function ChatView({
   }) => {
     if (!session) return;
     try {
+      sessionRevisionRef.current += 1;
       const res = await api.updateSessionRelationship(session.id, overrides);
+      sessionRevisionRef.current += 1;
       setSession((prev) => {
         if (prev?.id !== session.id) return prev;
         return {
@@ -740,8 +778,9 @@ export function ChatView({
         };
       });
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Failed to update relationship';
-      alert(msg);
+      if (sessionRef.current?.id === session.id) {
+        setActionError(getErrorMessage(err, 'Failed to update relationship state. Please try again.'));
+      }
     }
   };
 
@@ -790,7 +829,7 @@ export function ChatView({
   const personaDisplayName = activePersona?.name || user.displayName || 'Traveler';
 
   return (
-    <div className="atlas-chat-reader relative flex flex-col rounded-2xl border border-border-hairline bg-canvas overflow-hidden">
+    <div className="atlas-chat-reader relative flex h-full min-h-0 flex-col bg-transparent overflow-hidden">
       {/* Interactive Chat Header */}
       <ChatHeader
         character={character}
@@ -833,8 +872,32 @@ export function ChatView({
 
       {actionError && !isHistoryOpen && (
         <div className="atlas-chat-action-error" role="alert">
-          <span>{actionError}</span>
-          <button type="button" className="btn-secondary btn-sm" onClick={() => setActionError('')}>Dismiss</button>
+          <div className="atlas-chat-action-error-copy">
+            <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" aria-hidden="true" />
+            <span>{actionError}</span>
+          </div>
+          <div className="atlas-chat-action-error-actions">
+            {session?.id && (
+              <button
+                type="button"
+                className="btn-ghost btn-sm"
+                onClick={async () => {
+                  const targetId = session.id;
+                  setActionError('');
+                  try {
+                    await safeRefreshSession(targetId);
+                  } catch {
+                    if (sessionRef.current?.id === targetId) {
+                      setActionError('Could not refresh conversation. Please check your connection.');
+                    }
+                  }
+                }}
+              >
+                Refresh
+              </button>
+            )}
+            <button type="button" className="btn-secondary btn-sm" onClick={() => setActionError('')}>Dismiss</button>
+          </div>
         </div>
       )}
 

@@ -66,6 +66,7 @@ import type {
   StoryAssistPayload,
   StoryListParams,
   StoryMemoryItem,
+  StorySessionConfig,
   StorySummaryWithLike,
   StoryTurnDoneEvent,
   StoryTurnStreamCallbacks,
@@ -116,7 +117,7 @@ export interface FrontendApiClient extends AdminOperationsClient {
   // Chat Sessions & Streaming
   getChatSessions(characterId?: string): Promise<ChatSessionSummary[]>;
   createChatSession(payload: CreateChatSessionPayload): Promise<ChatSession>;
-  getChatSession(sessionId: string): Promise<ChatSession>;
+  getChatSession(sessionId: string, options?: { signal?: AbortSignal }): Promise<ChatSession>;
   deleteChatSession(sessionId: string): Promise<{ success: boolean; deletedId: string }>;
   updateSessionRelationship(
     sessionId: string,
@@ -129,6 +130,15 @@ export interface FrontendApiClient extends AdminOperationsClient {
     revision?: number;
     updatedAt?: string;
     session?: ChatSession;
+  }>;
+  updateStoryConfig(
+    sessionId: string,
+    payload: Partial<Pick<StorySessionConfig, 'writingStyle' | 'outputLength' | 'thinkingDepth' | 'directorEffort' | 'userNote'>>
+  ): Promise<{
+    success: boolean;
+    sessionId: string;
+    storyConfig: StorySessionConfig;
+    updatedAt: string;
   }>;
   sendChatMessage(payload: SendChatMessagePayload): Promise<SendChatMessageResponse>;
   sendChatMessageStream(

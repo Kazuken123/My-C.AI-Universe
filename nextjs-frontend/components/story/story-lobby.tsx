@@ -3,6 +3,12 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { playableStoryCast, storySignInUrl } from '../../../shared/domain/story-role.js';
+import {
+  STORY_WRITING_STYLES,
+  STORY_OUTPUT_LENGTHS,
+  type StoryWritingStyleId,
+  type StoryOutputLengthId,
+} from '../../../shared/domain/story-style.js';
 import { useRouter } from 'next/navigation';
 import type { CanonOverride, StoryWithLike } from '@/types/story';
 import type { ChatSessionSummary } from '@/types/chat';
@@ -72,6 +78,8 @@ export function StoryLobby({ storyId }: { storyId: string }) {
   const [openingHookIndex, setOpeningHookIndex] = useState<number>(0);
   const [personaId, setPersonaId] = useState<string>('');
   const [provider, setProvider] = useState<string>('gemini');
+  const [writingStyle, setWritingStyle] = useState<StoryWritingStyleId>('default');
+  const [outputLength, setOutputLength] = useState<StoryOutputLengthId>('default');
   const [glmStatus, setGlmStatus] = useState<GlmEndpointStatus | null>(null);
   const [sessionOverrides, setSessionOverrides] = useState<CanonOverride[]>([]);
   const [isLaunching, setIsLaunching] = useState(false);
@@ -264,6 +272,8 @@ export function StoryLobby({ storyId }: { storyId: string }) {
       const res = await api.createStorySession(story.id, {
         personaId: playerRoleType === 'oc' ? personaId || undefined : undefined,
         provider: provider || 'gemini',
+        writingStyle,
+        outputLength,
         ...(isWiki
           ? {
               startingArcId: selectedArc?.id || undefined,
@@ -820,6 +830,42 @@ export function StoryLobby({ storyId }: { storyId: string }) {
                       : '○ Colab G4 Offline'}
                   </div>
                 )}
+              </div>
+
+              <div className="form-group" style={{ marginBottom: 0 }}>
+                <label htmlFor="lobbyWritingStyleSelect">Writing Style</label>
+                <div className="select-wrap">
+                  <select
+                    className="select-control"
+                    id="lobbyWritingStyleSelect"
+                    value={writingStyle}
+                    onChange={(e) => setWritingStyle(e.target.value as StoryWritingStyleId)}
+                  >
+                    {STORY_WRITING_STYLES.map((style) => (
+                      <option key={style.id} value={style.id}>
+                        {style.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="form-group" style={{ marginBottom: 0 }}>
+                <label htmlFor="lobbyOutputLengthSelect">Output Length</label>
+                <div className="select-wrap">
+                  <select
+                    className="select-control"
+                    id="lobbyOutputLengthSelect"
+                    value={outputLength}
+                    onChange={(e) => setOutputLength(e.target.value as StoryOutputLengthId)}
+                  >
+                    {STORY_OUTPUT_LENGTHS.map((len) => (
+                      <option key={len.id} value={len.id}>
+                        {len.multiplierLabel} · {len.label} (~{len.targetWords}w)
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
 
               <button
