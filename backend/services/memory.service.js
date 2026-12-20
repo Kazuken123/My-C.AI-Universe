@@ -226,16 +226,53 @@ export class SemanticMemoryService {
   }
 
   /**
-   * Retrieve top-K relevant memories scoped to character lore + active session
+   * Retrieve top-K relevant memories scoped to character lore + active session.
+   * Runs bounded Python RAG retrieval (<=450ms) in parallel with SQL findForContext (or uses preloadedRows).
+   * Python remains a ranking cache and never overrides SQL deletion or session scope rules.
    */
-  async retrieveRelevantMemories(query, characterId, topK = 4, sessionId = null, { preloadedRows = null } = {}) {
-    const pyResults = await this.pyClient.retrieveMemories(query, characterId, topK, 0.25, sessionId);
+  async retrieveRelevantMemories(query, characterId, topK = 4, sessionId = null, options = {}) {
+    const preloadedRows = Array.isArray(options?.preloadedRows) ? options.preloadedRows : null;
+    const ragTimeoutMs = Number.isFinite(Number(options?.ragTimeoutMs)) && Number(options.ragTimeoutMs) > 0
+      ? Math.floor(Number(options.ragTimeoutMs))
+      : 450;
+    const signal = options?.signal || null;
+
+    const boundedPyRetrieve = async () => {
+      if (!this.pyClient || typeof this.pyClient.retrieveMemories !== 'function' || signal?.aborted) {
+        return null;
+      }
+      let timer = null;
+      let onAbort = null;
+      try {
+        const pyPromise = Promise.resolve()
+          .then(() => this.pyClient.retrieveMemories(query, characterId, topK, 0.25, sessionId, { timeoutMs: ragTimeoutMs, signal }))
+          .catch(() => null);
+        const timeoutPromise = new Promise((resolve) => {
+          timer = setTimeout(() => resolve(null), ragTimeoutMs);
+          timer.unref?.();
+          if (signal) {
+            onAbort = () => resolve(null);
+            signal.addEventListener('abort', onAbort, { once: true });
+          }
+        });
+        return await Promise.race([pyPromise, timeoutPromise]);
+      } finally {
+        if (timer) clearTimeout(timer);
+        if (signal && onAbort) signal.removeEventListener('abort', onAbort);
+      }
+    };
+
+    const [pyResults, initialSqlMemories] = await Promise.all([
+      boundedPyRetrieve(),
+      preloadedRows ? Promise.resolve(preloadedRows) : this.repository.findForContext(characterId, sessionId)
+    ]);
+
     // Python is a ranking cache, never an authority for existence, scope, or text.
-    // Read SQL after the upstream call whenever Python retrieval ran so a deletion during retrieval is respected.
-    const charMemories = (pyResults === null && Array.isArray(preloadedRows))
-      ? preloadedRows
-      : await this.repository.findForContext(characterId, sessionId);
+    // When Python returns ranked IDs, re-verify against SQL after the upstream call
+    // so a deletion occurring during retrieval is strictly respected.
+    let charMemories = initialSqlMemories;
     if (Array.isArray(pyResults) && pyResults.length > 0) {
+      charMemories = await this.repository.findForContext(characterId, sessionId);
       const allowed = new Map(charMemories.map(memory => [memory.id, memory]));
       const ranked = [];
       for (const result of pyResults) {

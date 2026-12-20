@@ -18,6 +18,11 @@ import {
 } from '../../../shared/domain/story-style.js';
 import { resolveActivePersona } from './turn-context.js';
 import {
+  LIVE_TURN_DEADLINE_MS,
+  MIN_FALLBACK_BUDGET_MS,
+  createTurnDeadline
+} from './turn-deadline.js';
+import {
   applyAutoAgreeRating,
   buildHistoryWindow,
   collectExcludedVariants,
@@ -26,6 +31,70 @@ import {
   resolveRegenerationTarget,
   streamOrChatReply
 } from './turn-helpers.js';
+
+function scheduleStoryPostTurnLookahead(pipeline, {
+  story,
+  session,
+  nextState,
+  recentHistory,
+  provider,
+  expectedRevision,
+  expectedMessageCount,
+  expectedLastMessageId
+}) {
+  if (typeof pipeline.storyDirector?.computeLookaheadBeat !== 'function') return;
+
+  const taskPromise = new Promise((resolve) => {
+    pipeline.scheduleBackground(() => {
+      return Promise.resolve()
+        .then(async () => {
+          const lookahead = await pipeline.storyDirector.computeLookaheadBeat({
+            story,
+            session: {
+              id: session.id,
+              storyConfig: session.storyConfig,
+              revision: expectedRevision,
+              messages: session.messages.slice()
+            },
+            storyState: structuredClone(nextState),
+            recentHistory,
+            provider
+          });
+          if (!lookahead) return null;
+
+          if (typeof pipeline.sessionsRepo?.commitLookaheadState === 'function') {
+            await pipeline.sessionsRepo.commitLookaheadState(session.id, {
+              expectedRevision,
+              expectedMessageCount,
+              expectedLastMessageId,
+              updateFn: (current) => ({
+                narrativeState: {
+                  ...(current.narrativeState || {}),
+                  lookaheadDirectorBeat: lookahead
+                }
+              })
+            });
+          } else if (
+            session.revision === expectedRevision &&
+            session.messages.length === expectedMessageCount &&
+            session.messages.at(-1)?.id === expectedLastMessageId
+          ) {
+            session.narrativeState = {
+              ...(session.narrativeState || {}),
+              lookaheadDirectorBeat: lookahead
+            };
+          }
+          return lookahead;
+        })
+        .catch(err => {
+          console.warn('[CHAT PIPELINE] Background story director lookahead warning:', err?.message || err);
+        })
+        .finally(resolve);
+    });
+  });
+
+  backgroundTaskRegistry.track(taskPromise, 'storyDirector.postTurnLookahead');
+}
 
 /**
  * Execute an interactive multi-cast Story Mode turn (including regenerate, slash commands, and auto-play).
@@ -426,19 +495,19 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
     await onReady();
   }
 
-  const effectiveHistory = buildHistoryWindow(session.messages, config.MAX_MEMORY_MESSAGES);
+  const turnDeadline = createTurnDeadline(input.turnDeadlineMs ?? LIVE_TURN_DEADLINE_MS, signal || input.signal || null);
+  try {
+    const effectiveHistory = buildHistoryWindow(session.messages, config.MAX_MEMORY_MESSAGES);
 
-  const beforeState = snapshot(session);
-  const preTurnStory = session.narrativeState?.story
-    ? structuredClone(session.narrativeState.story)
-    : pipeline.storyDirector.initStoryState(story, session.storyConfig);
+    const beforeState = snapshot(session);
+    const preTurnStory = session.narrativeState?.story
+      ? structuredClone(session.narrativeState.story)
+      : pipeline.storyDirector.initStoryState(story, session.storyConfig);
 
-  const slashCommand = !isAutoAdvance ? pipeline.storyDirector.parseStoryCommand(trimmedMessage) : null;
-  const isEmptyRecap = Boolean(slashCommand?.command === 'recap' && !slashCommand.args);
+    const slashCommand = !isAutoAdvance ? pipeline.storyDirector.parseStoryCommand(trimmedMessage) : null;
+    const isEmptyRecap = Boolean(slashCommand?.command === 'recap' && !slashCommand.args);
 
-  const [storyMemories, beatResult, writingPreferences] = await Promise.all([
-    loadStoryMemories(),
-    pipeline.storyDirector.evaluateStoryBeat({
+    const beatParams = {
       story,
       session,
       storyState: preTurnStory,
@@ -449,242 +518,263 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
       provider: resolvedProvider,
       storySummary,
       directorEffort: effectiveDirectorEffort
-    }),
-    loadStoryPreferences(isAutoAdvance ? '' : trimmedMessage)
-  ]);
-  const { storyState: postBeatState, directorBeat, deterministicRecap } = beatResult;
+    };
+    const useSyncLookaheadBeat =
+      typeof pipeline.storyDirector.resolveTurnBeat === 'function' &&
+      (!directorEffortExplicit || effectiveDirectorEffort === 'low');
 
-  turnSpan.setAttributes({
-    'story.director_beat_type': directorBeat?.beatType || 'none',
-    'story.slash_command': slashCommand?.command || undefined
-  });
+    const [storyMemories, beatResult, writingPreferences] = await Promise.all([
+      loadStoryMemories(),
+      useSyncLookaheadBeat
+        ? Promise.resolve(pipeline.storyDirector.resolveTurnBeat(beatParams))
+        : pipeline.storyDirector.evaluateStoryBeat(beatParams),
+      loadStoryPreferences(isAutoAdvance ? '' : trimmedMessage)
+    ]);
+    const { storyState: postBeatState, directorBeat, deterministicRecap } = beatResult;
 
-  if (directorBeat && directorBeat.beatType && directorBeat.beatType !== 'none' && typeof onDirector === 'function') {
-    await onDirector({
-      beatType: directorBeat.beatType,
-      label: directorBeat.label || directorBeat.beatType,
-      eventHook: directorBeat.eventHook || null,
-      activatedCastIds: directorBeat.activatedCastIds || [],
-      ...(Array.isArray(directorBeat.characterAgendas) && directorBeat.characterAgendas.length > 0
-        ? { characterAgendas: directorBeat.characterAgendas }
-        : {}),
-      effort: effectiveDirectorEffort
+    turnSpan.setAttributes({
+      'story.director_beat_type': directorBeat?.beatType || 'none',
+      'story.slash_command': slashCommand?.command || undefined
     });
-  }
 
-  const slashWithDirective = slashCommand
-    ? { ...slashCommand, directive: directorBeat?.directorDirective || slashCommand.args || slashCommand.command }
-    : null;
-
-  let triggeredLoreIds = [];
-  const aiOptions = {
-    mode: 'story',
-    storyMode: true,
-    story,
-    session,
-    storyState: postBeatState,
-    storyConfig: effectiveStoryConfig,
-    writingStyle,
-    outputLength,
-    thinkingDepth: storySampling.thinkingDepth,
-    directorBeat,
-    slashCommand: slashWithDirective,
-    autoPlay: isAutoAdvance,
-    storyAutoPlay: isAutoAdvance,
-    fallbackContinuationPrompt: isAutoAdvance,
-    persona: personaContext,
-    pinnedMessages,
-    storySummary,
-    storyMemories,
-    memories: storyMemories,
-    writingPreferences,
-    userMsg: isAutoAdvance ? '' : trimmedMessage,
-    provider: resolvedProvider,
-    ...(storyRoute.modelOverride ? { modelOverride: storyRoute.modelOverride } : {}),
-    reasoningLevel: effectiveReasoningLevel,
-    maxOutputTokens: storySampling.maxOutputTokens,
-    thinkingLevel: storySampling.thinkingLevel,
-    thinkingBudget: storySampling.thinkingBudget,
-    failOnProviderError: true,
-    ...(signal ? { signal } : {}),
-    onLorebookResolved: (res) => {
-      triggeredLoreIds = Array.isArray(res?.lorebookIds)
-        ? res.lorebookIds
-        : (Array.isArray(res?.triggeredLoreIds) ? res.triggeredLoreIds : []);
+    if (directorBeat && directorBeat.beatType && directorBeat.beatType !== 'none' && typeof onDirector === 'function') {
+      await onDirector({
+        beatType: directorBeat.beatType,
+        label: directorBeat.label || directorBeat.beatType,
+        eventHook: directorBeat.eventHook || null,
+        activatedCastIds: directorBeat.activatedCastIds || [],
+        ...(Array.isArray(directorBeat.characterAgendas) && directorBeat.characterAgendas.length > 0
+          ? { characterAgendas: directorBeat.characterAgendas }
+          : {}),
+        effort: effectiveDirectorEffort
+      });
     }
-  };
 
-  const userInputForAi = isAutoAdvance ? '' : trimmedMessage;
-  const { fullReply, streamedThought } = await streamOrChatReply({
-    ai: pipeline.ai,
-    subject: storySubject,
-    userInput: userInputForAi,
-    history: effectiveHistory,
-    aiOptions,
-    signal,
-    stream,
-    onToken,
-    onThought,
-    logLabel: '[CHAT PIPELINE] Story streaming fallback:'
-  });
+    const slashWithDirective = slashCommand
+      ? { ...slashCommand, directive: directorBeat?.directorDirective || slashCommand.args || slashCommand.command }
+      : null;
 
-  const autoAgreeTarget = resolveAutoAgreeTarget(session);
-  const { autoAgreeMessageId } = autoAgreeTarget;
+    let triggeredLoreIds = [];
+    const aiOptions = {
+      mode: 'story',
+      storyMode: true,
+      story,
+      session,
+      storyState: postBeatState,
+      storyConfig: effectiveStoryConfig,
+      writingStyle,
+      outputLength,
+      thinkingDepth: storySampling.thinkingDepth,
+      directorBeat,
+      slashCommand: slashWithDirective,
+      autoPlay: isAutoAdvance,
+      storyAutoPlay: isAutoAdvance,
+      fallbackContinuationPrompt: isAutoAdvance,
+      persona: personaContext,
+      pinnedMessages,
+      storySummary,
+      storyMemories,
+      memories: storyMemories,
+      writingPreferences,
+      userMsg: isAutoAdvance ? '' : trimmedMessage,
+      provider: resolvedProvider,
+      ...(storyRoute.modelOverride ? { modelOverride: storyRoute.modelOverride } : {}),
+      reasoningLevel: effectiveReasoningLevel,
+      maxOutputTokens: storySampling.maxOutputTokens,
+      thinkingLevel: storySampling.thinkingLevel,
+      thinkingBudget: storySampling.thinkingBudget,
+      failOnProviderError: true,
+      onLorebookResolved: (res) => {
+        triggeredLoreIds = Array.isArray(res?.lorebookIds)
+          ? res.lorebookIds
+          : (Array.isArray(res?.triggeredLoreIds) ? res.triggeredLoreIds : []);
+      }
+    };
 
-  const reduced = await pipeline.storyDirector.applyStoryTurnState({
-    story,
-    session,
-    storyState: postBeatState,
-    rawReply: fullReply,
-    directorBeat,
-    slashCommand,
-    triggeredLoreIds,
-    storyRepo: pipeline.storiesRepo
-  });
+    const userInputForAi = isAutoAdvance ? '' : trimmedMessage;
+    const { fullReply, streamedThought } = await streamOrChatReply({
+      ai: pipeline.ai,
+      subject: storySubject,
+      userInput: userInputForAi,
+      history: effectiveHistory,
+      aiOptions,
+      turnDeadline,
+      minFallbackBudgetMs: MIN_FALLBACK_BUDGET_MS,
+      stream,
+      onToken,
+      onThought,
+      logLabel: '[CHAT PIPELINE] Story streaming fallback:'
+    });
 
-  if (isEmptyRecap) {
-    reduced.nextState.turnIndex = preTurnStory.turnIndex;
-    reduced.nextState.turnsSinceLastBeat = preTurnStory.turnsSinceLastBeat;
-    reduced.nextState.activeEvents = structuredClone(preTurnStory.activeEvents || []);
-    reduced.nextState.canonDivergence = preTurnStory.canonDivergence;
-    reduced.nextState.tensionLevel = preTurnStory.tensionLevel;
-  }
+    const autoAgreeTarget = resolveAutoAgreeTarget(session);
+    const { autoAgreeMessageId } = autoAgreeTarget;
 
-  if (!reduced.cleanText.trim()) {
-    if (deterministicRecap) {
-      reduced.cleanText = deterministicRecap;
-    } else {
-      throw new Error('Empty story response');
+    const reduced = await pipeline.storyDirector.applyStoryTurnState({
+      story,
+      session,
+      storyState: postBeatState,
+      rawReply: fullReply,
+      directorBeat,
+      slashCommand,
+      triggeredLoreIds,
+      storyRepo: pipeline.storiesRepo
+    });
+
+    if (isEmptyRecap) {
+      reduced.nextState.turnIndex = preTurnStory.turnIndex;
+      reduced.nextState.turnsSinceLastBeat = preTurnStory.turnsSinceLastBeat;
+      reduced.nextState.activeEvents = structuredClone(preTurnStory.activeEvents || []);
+      reduced.nextState.canonDivergence = preTurnStory.canonDivergence;
+      reduced.nextState.tensionLevel = preTurnStory.tensionLevel;
     }
-  }
 
-  if (streamedThought && !reduced.messageMetadata.internalThought) {
-    reduced.messageMetadata.internalThought = streamedThought;
-  }
-
-  const userMsgObj = !isAutoAdvance ? session.addMessage({ role: 'user', content: trimmedMessage }) : null;
-  const aiMsgObj = session.addMessage({
-    role: 'model',
-    content: reduced.cleanText,
-    metadata: reduced.messageMetadata
-  });
-  applyAutoAgreeRating(autoAgreeTarget);
-  session.touch();
-
-  const nextNarrativeState = {
-    ...(session.narrativeState || {}),
-    story: reduced.nextState,
-    lastChange: reduced.messageMetadata?.directorBeat?.label || 'Story turn completed.'
-  };
-  delete nextNarrativeState.directorPreplan;
-  session.narrativeState = nextNarrativeState;
-
-  const turnEvent = {
-    kind: isAutoAdvance ? 'autoplay' : 'turn',
-    position: session.messages.length - 1,
-    messageId: aiMsgObj.id,
-    before: beforeState,
-    after: snapshot(session)
-  };
-  const events = isNewSession && initialEvent ? [initialEvent, turnEvent] : [turnEvent];
-  const newlyAdded = isNewSession
-    ? session.messages
-    : (userMsgObj ? [userMsgObj, aiMsgObj] : [aiMsgObj]);
-
-  await pipeline.sessionsRepo.appendMessages(session, newlyAdded, { events, autoAgreeMessageId });
-  backgroundTaskRegistry.track(
-    pipeline.storiesRepo.incrementInteractions(story.id).catch(err => {
-      console.warn('[CHAT PIPELINE] Failed to increment story interactions:', err?.message || err);
-    }),
-    'story.incrementInteractions'
-  );
-
-  const postTurnRevision = session.revision;
-  const postTurnHistory = session.messages
-    .slice(-config.MAX_MEMORY_MESSAGES)
-    .map(m => ({
-      role: m.role,
-      content: (m.variants && m.variants[m.selectedVariantIndex]?.text) || m.content
-    }));
-
-  if (typeof pipeline.scheduleBackground === 'function') {
-    pipeline.scheduleBackground(() => {
-      if (session.messages.length >= 24 && typeof pipeline.memoryService?.updateRollingStoryChronicle === 'function') {
-        backgroundTaskRegistry.track(
-          pipeline.memoryService.updateRollingStoryChronicle(session, story, { storyRepo: pipeline.storiesRepo }).catch(err => {
-            console.warn('[CHAT PIPELINE] Background story chronicle warning:', err?.message || err);
-          }),
-          'story.updateRollingChronicle'
-        );
+    if (!reduced.cleanText.trim()) {
+      if (deterministicRecap) {
+        reduced.cleanText = deterministicRecap;
+      } else {
+        throw new Error('Empty story response');
       }
-      if (session.messages.length >= 12 && typeof pipeline.memoryService?.updateRollingStorySummary === 'function') {
-        backgroundTaskRegistry.track(
-          pipeline.memoryService.updateRollingStorySummary(session, storySubject).catch(err => {
-            console.warn('[CHAT PIPELINE] Story rolling summary warning:', err?.message || err);
-          }),
-          'story.updateRollingStorySummary'
-        );
-      }
+    }
 
-      if (
-        effectiveDirectorEffort === 'low' &&
-        !isEmptyRecap &&
-        typeof pipeline.storyDirector?.planNextStoryBeat === 'function'
-      ) {
-        backgroundTaskRegistry.track(
-          (async () => {
-            const preplan = await pipeline.storyDirector.planNextStoryBeat({
-              story,
-              session,
-              storyState: reduced.nextState,
-              recentHistory: postTurnHistory,
-              storySummary,
-              provider: resolvedProvider
-            });
-            if (!preplan) return null;
-            if (typeof pipeline.sessionsRepo?.saveDirectorPreplan === 'function') {
-              const saved = await pipeline.sessionsRepo.saveDirectorPreplan(session.id, postTurnRevision, preplan);
-              if (saved && session.revision === postTurnRevision && session.narrativeState) {
+    if (streamedThought && !reduced.messageMetadata.internalThought) {
+      reduced.messageMetadata.internalThought = streamedThought;
+    }
+
+    const userMsgObj = !isAutoAdvance ? session.addMessage({ role: 'user', content: trimmedMessage }) : null;
+    const aiMsgObj = session.addMessage({
+      role: 'model',
+      content: reduced.cleanText,
+      metadata: reduced.messageMetadata
+    });
+    applyAutoAgreeRating(autoAgreeTarget);
+    session.touch();
+
+    const nextNarrativeState = {
+      ...(session.narrativeState || {}),
+      story: reduced.nextState,
+      lastChange: reduced.messageMetadata?.directorBeat?.label || 'Story turn completed.'
+    };
+    delete nextNarrativeState.lookaheadDirectorBeat;
+    delete nextNarrativeState.directorPreplan;
+    session.narrativeState = nextNarrativeState;
+
+    const turnEvent = {
+      kind: isAutoAdvance ? 'autoplay' : 'turn',
+      position: session.messages.length - 1,
+      messageId: aiMsgObj.id,
+      before: beforeState,
+      after: snapshot(session)
+    };
+    const events = isNewSession && initialEvent ? [initialEvent, turnEvent] : [turnEvent];
+    const newlyAdded = isNewSession
+      ? session.messages
+      : (userMsgObj ? [userMsgObj, aiMsgObj] : [aiMsgObj]);
+
+    await pipeline.sessionsRepo.appendMessages(session, newlyAdded, { events, autoAgreeMessageId });
+    backgroundTaskRegistry.track(
+      pipeline.storiesRepo.incrementInteractions(story.id).catch(err => {
+        console.warn('[CHAT PIPELINE] Failed to increment story interactions:', err?.message || err);
+      }),
+      'story.incrementInteractions'
+    );
+
+    const postTurnRevision = session.revision;
+    const postTurnHistory = buildHistoryWindow(session.messages, config.MAX_MEMORY_MESSAGES);
+
+    if (!isEmptyRecap) {
+      scheduleStoryPostTurnLookahead(pipeline, {
+        story,
+        session,
+        nextState: reduced.nextState,
+        recentHistory: postTurnHistory,
+        provider: resolvedProvider,
+        expectedRevision: postTurnRevision,
+        expectedMessageCount: session.messages.length,
+        expectedLastMessageId: aiMsgObj.id
+      });
+    }
+
+    if (typeof pipeline.scheduleBackground === 'function') {
+      pipeline.scheduleBackground(() => {
+        if (session.messages.length >= 24 && typeof pipeline.memoryService?.updateRollingStoryChronicle === 'function') {
+          backgroundTaskRegistry.track(
+            pipeline.memoryService.updateRollingStoryChronicle(session, story, { storyRepo: pipeline.storiesRepo }).catch(err => {
+              console.warn('[CHAT PIPELINE] Background story chronicle warning:', err?.message || err);
+            }),
+            'story.updateRollingChronicle'
+          );
+        }
+        if (session.messages.length >= 12 && typeof pipeline.memoryService?.updateRollingStorySummary === 'function') {
+          backgroundTaskRegistry.track(
+            pipeline.memoryService.updateRollingStorySummary(session, storySubject).catch(err => {
+              console.warn('[CHAT PIPELINE] Story rolling summary warning:', err?.message || err);
+            }),
+            'story.updateRollingStorySummary'
+          );
+        }
+
+        if (
+          effectiveDirectorEffort === 'low' &&
+          !isEmptyRecap &&
+          typeof pipeline.storyDirector?.planNextStoryBeat === 'function'
+        ) {
+          backgroundTaskRegistry.track(
+            (async () => {
+              const preplan = await pipeline.storyDirector.planNextStoryBeat({
+                story,
+                session,
+                storyState: reduced.nextState,
+                recentHistory: postTurnHistory,
+                storySummary,
+                provider: resolvedProvider
+              });
+              if (!preplan) return null;
+              if (typeof pipeline.sessionsRepo?.saveDirectorPreplan === 'function') {
+                const saved = await pipeline.sessionsRepo.saveDirectorPreplan(session.id, postTurnRevision, preplan);
+                if (saved && session.revision === postTurnRevision && session.narrativeState) {
+                  session.narrativeState.directorPreplan = preplan;
+                  if (session.narrativeState.story) {
+                    session.narrativeState.story.preplannedBeat = preplan;
+                  }
+                }
+              } else if (session.narrativeState) {
                 session.narrativeState.directorPreplan = preplan;
                 if (session.narrativeState.story) {
                   session.narrativeState.story.preplannedBeat = preplan;
                 }
               }
-            } else if (session.narrativeState) {
-              session.narrativeState.directorPreplan = preplan;
-              if (session.narrativeState.story) {
-                session.narrativeState.story.preplannedBeat = preplan;
-              }
-            }
-            return preplan;
-          })().catch(err => {
-            console.warn('[CHAT PIPELINE] Story low-tier lookahead warning:', err?.message || err);
-          }),
-          'story.directorLookahead'
-        );
-      }
+              return preplan;
+            })().catch(err => {
+              console.warn('[CHAT PIPELINE] Story low-tier lookahead warning:', err?.message || err);
+            }),
+            'story.directorLookahead'
+          );
+        }
+      });
+    }
+
+    turnSpan.setAttributes({
+      'turn.latency_ms': Date.now() - turnStartedAt,
+      'turn.output_chars': reduced.cleanText.length,
+      'turn.memories_used': Array.isArray(storyMemories) ? storyMemories.length : 0,
+      'story.triggered_lore_count': triggeredLoreIds.length,
+      'story.turn_index': reduced.nextState?.turnIndex
     });
+
+    return {
+      response: reduced.cleanText,
+      sessionId: session.id,
+      directorEffort: effectiveDirectorEffort,
+      ...(userMsgObj ? { userMessage: userMsgObj.toJSON() } : {}),
+      aiMessage: aiMsgObj.toJSON(),
+      ...(isContinue && !autoPlay ? { continuation: true, message: aiMsgObj.toJSON() } : {}),
+      autoPlay: Boolean(autoPlay),
+      storyState: reduced.nextState,
+      messageMetadata: reduced.messageMetadata
+    };
+  } finally {
+    turnDeadline.dispose();
   }
-
-  turnSpan.setAttributes({
-    'turn.latency_ms': Date.now() - turnStartedAt,
-    'turn.output_chars': reduced.cleanText.length,
-    'turn.memories_used': Array.isArray(storyMemories) ? storyMemories.length : 0,
-    'story.triggered_lore_count': triggeredLoreIds.length,
-    'story.turn_index': reduced.nextState?.turnIndex
-  });
-
-  return {
-    response: reduced.cleanText,
-    sessionId: session.id,
-    directorEffort: effectiveDirectorEffort,
-    ...(userMsgObj ? { userMessage: userMsgObj.toJSON() } : {}),
-    aiMessage: aiMsgObj.toJSON(),
-    ...(isContinue && !autoPlay ? { continuation: true, message: aiMsgObj.toJSON() } : {}),
-    autoPlay: Boolean(autoPlay),
-    storyState: reduced.nextState,
-    messageMetadata: reduced.messageMetadata
-  };
     }
   );
 }
