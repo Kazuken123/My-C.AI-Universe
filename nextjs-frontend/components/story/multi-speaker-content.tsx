@@ -8,7 +8,7 @@ import { InlineRoleplayText } from '@/components/chat/inline-roleplay-text';
 import { resolveStorySpeakerAvatar } from '../../../shared/domain/character-expressions.js';
 import { safeStoryImgSrc } from './story-studio-editors';
 
-const STORY_SPEAKER_PALETTE = ['#c4b5fd', '#79c9ef', '#34d399', '#fbbf24', '#f472b6', '#a5b4fc'];
+const STORY_SPEAKER_PALETTE = ['#79c9ef', '#e5b567', '#5ec4a8', '#e88d97', '#9fb6d8', '#d4a373'];
 
 function getNpcMoodFromState(matched: { id?: string; name?: string } | undefined, speakerName: string, storyState?: StoryNarrativeState | null) {
   const npcRelations = storyState?.npcRelations && typeof storyState.npcRelations === 'object' ? storyState.npcRelations : null;
@@ -97,10 +97,24 @@ function parseEnsembleBlocks(rawText: string): ParsedBlock[] {
       continue;
     }
     const boldMatch = line.match(/^\s*\*\*([^*\n]{1,60})\*\*\s*:\s*(.*)$/);
-    const plainMatch = !boldMatch ? line.match(/^\s*([A-Z\u00C0-\u024F][\w\s'.-]{0,38})\s*:\s+(.+)$/) : null;
-    const matchedName =
-      boldMatch?.[1]?.trim() || (plainMatch && !/^https?$/i.test(plainMatch[1].trim()) ? plainMatch[1].trim() : '');
-    const matchedBody = boldMatch ? boldMatch[2] : matchedName ? plainMatch?.[2] || '' : '';
+    const pipeMatch = !boldMatch
+      ? line.match(/^\s*(?:💬\s*)?([A-Z\u00C0-\u024F][\w\s'.-]{0,38})\s*\|\s*["“](.+)$/)
+      : null;
+    const plainMatch = !boldMatch && !pipeMatch
+      ? line.match(/^\s*([A-Z\u00C0-\u024F][\w\s'.-]{0,38})\s*:\s+(.+)$/)
+      : null;
+    const rawCandidateName =
+      boldMatch?.[1]?.trim() ||
+      pipeMatch?.[1]?.trim() ||
+      (plainMatch ? plainMatch[1].trim() : '');
+    const matchedName = rawCandidateName && !/^https?$/i.test(rawCandidateName) ? rawCandidateName : '';
+    const matchedBody = boldMatch
+      ? boldMatch[2]
+      : pipeMatch && matchedName
+        ? `"${pipeMatch[2]}`
+        : matchedName
+          ? plainMatch?.[2] || ''
+          : '';
 
     if (matchedName) {
       flushNarration();

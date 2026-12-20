@@ -11,6 +11,11 @@ import ts from 'typescript';
 import { createStreamingBufferStore } from '../../lib/streaming-buffer-store.ts';
 import { getErrorMessage, isAbortError, runAsyncAction } from '../../lib/client-resilience.ts';
 import { ChatSessionModel } from '../../../shared/client/chat-session-model.js';
+import {
+  MAX_STORY_REGEN_INSTRUCTION_CHARS,
+  STORY_WRITING_STYLE_BY_ID,
+  normalizeStoryWritingStyle,
+} from '../../../shared/domain/story-style.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const frontendRoot = path.resolve(__dirname, '../..');
@@ -276,6 +281,19 @@ function loadTsxModule(relPath, customMocks = {}) {
     }
     if (specifier === '@/context/live-announcer-context') {
       return { useLiveAnnouncer: () => stableLiveAnnouncerMock };
+    }
+    if (specifier.endsWith('story-style.js')) {
+      return {
+        MAX_STORY_REGEN_INSTRUCTION_CHARS,
+        STORY_WRITING_STYLE_BY_ID,
+        normalizeStoryWritingStyle,
+      };
+    }
+    if (specifier === '@/components/ui/modal-dialog') {
+      return {
+        ModalDialog: ({ isOpen, children, ...rest }) =>
+          isOpen ? React.createElement('dialog', { open: true, ...rest }, children) : null,
+      };
     }
     if (specifier === '@/components/ui/status-banner') {
       return {

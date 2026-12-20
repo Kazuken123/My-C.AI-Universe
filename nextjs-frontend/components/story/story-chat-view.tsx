@@ -17,9 +17,11 @@ import {
   Sliders,
   Compass,
   Plus,
+  Sparkles,
+  X,
 } from 'lucide-react';
 import type { ChatMessage, ChatSession } from '@/types/chat';
-import type { StoryNarrativeState, StoryTurnDirectorEvent, StoryWithLike } from '@/types/story';
+import type { StoryNarrativeState, StorySessionConfig, StoryTurnDirectorEvent, StoryWithLike } from '@/types/story';
 import type { UserPersona } from '@/types/persona';
 import { api } from '@/lib/api';
 import { InlineRoleplayText } from '@/components/chat/inline-roleplay-text';
@@ -44,8 +46,21 @@ import { useLiveAnnouncer } from '@/context/live-announcer-context';
 import { StoryHud } from './story-hud';
 import { MultiSpeakerContent } from './multi-speaker-content';
 import { StorySlashBar } from './story-slash-bar';
-import { StoryDrawer } from './story-drawer';
+import { StoryDrawer, type StoryDrawerTab } from './story-drawer';
 import { safeStoryImgSrc } from './story-studio-editors';
+import { ModalDialog } from '@/components/ui/modal-dialog';
+import {
+  MAX_STORY_REGEN_INSTRUCTION_CHARS,
+  STORY_WRITING_STYLE_BY_ID,
+  normalizeStoryWritingStyle,
+} from '../../../shared/domain/story-style.js';
+
+const REGEN_QUICK_PRESETS = [
+  'More tension',
+  'Focus on character reactions',
+  'Slower & more descriptive',
+  'Sharper dialogue',
+];
 
 export interface StoryChatViewProps {
   storyId: string;
@@ -198,7 +213,7 @@ export const StoryMessageRow = React.memo(function StoryMessageRow({
             </div>
           </div>
         ) : (
-          <div className="relative rounded-2xl border border-bubble-ai-border bg-bubble-ai px-4 py-3 text-text-primary shadow-sm w-full">
+          <div className="relative rounded-2xl border border-bubble-ai-border bg-bubble-ai px-5 py-4 text-text-primary shadow-sm w-full">
             <MultiSpeakerContent
               text={displayText}
               story={story}
@@ -377,7 +392,11 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
   const [composerValue, setComposerValue] = useState('');
 
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
-  const [drawerTab, setDrawerTab] = useState<'cast' | 'events' | 'memories'>('cast');
+  const [drawerTab, setDrawerTab] = useState<StoryDrawerTab>('cast');
+  const [regenTargetId, setRegenTargetId] = useState<string | null>(null);
+  const [regenInstruction, setRegenInstruction] = useState('');
+  const [regenSubmitting, setRegenSubmitting] = useState(false);
+  const regenTitleId = React.useId();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editText, setEditText] = useState('');
   const editTextRef = useRef(editText);
@@ -655,11 +674,39 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
   }, [announce]);
 
   const handleRegenerateVariant = useCallback((msgId: string) => {
-    void runModelAction(
-      () => modelRef.current?.regenerateVariant(msgId) ?? Promise.resolve(),
-      'Failed to generate alternative take.'
+    setRegenTargetId(msgId);
+    setRegenInstruction('');
+  }, []);
+
+  const handleConfirmRegenerate = useCallback(async () => {
+    const targetId = regenTargetId;
+    if (!targetId || regenSubmitting) return;
+    const instruction = regenInstruction.trim().slice(0, MAX_STORY_REGEN_INSTRUCTION_CHARS);
+    setRegenSubmitting(true);
+    setRegenTargetId(null);
+    try {
+      await runModelAction(
+        () =>
+          modelRef.current?.regenerateVariant(
+            targetId,
+            instruction ? { regenerationInstruction: instruction } : {}
+          ) ?? Promise.resolve(),
+        'Failed to generate alternative take.'
+      );
+    } finally {
+      setRegenSubmitting(false);
+      setRegenInstruction('');
+    }
+  }, [regenTargetId, regenInstruction, regenSubmitting, runModelAction]);
+
+  const handleStoryConfigUpdated = useCallback((nextConfig: StorySessionConfig, updatedAt?: string) => {
+    modelRef.current?.applyStoryConfig(nextConfig, updatedAt);
+    setSession((prev) =>
+      prev
+        ? { ...prev, storyConfig: { ...(prev.storyConfig || {}), ...nextConfig }, ...(updatedAt ? { updatedAt } : {}) }
+        : prev
     );
-  }, [runModelAction]);
+  }, []);
 
   const handleTogglePin = useCallback((msgId: string) => {
     void runModelAction(
@@ -720,6 +767,17 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
   const userInitials = getInitials(userPersonaName);
   const messages = Array.isArray(session.messages) ? session.messages : [];
   const presentCastNames = storyState?.presentCastNames || session.narrativeState?.story?.presentCastNames || [];
+  const activeWritingStyleId = normalizeStoryWritingStyle(session.storyConfig?.writingStyle);
+  const activeWritingStylePreset = STORY_WRITING_STYLE_BY_ID[activeWritingStyleId];
+  const latestMsg = messages.length > 0 ? messages[messages.length - 1] : null;
+  const latestSuggestions =
+    !isStreaming && latestMsg?.role === 'model'
+      ? Array.isArray(latestMsg.metadata?.suggestedActions) && latestMsg.metadata.suggestedActions.length > 0
+        ? latestMsg.metadata.suggestedActions
+        : Array.isArray(storyState?.lastSuggestedActions)
+          ? storyState.lastSuggestedActions
+          : []
+      : [];
 
   return (
     <div className="atlas-chat-reader chat-main-column flex h-full min-h-0 w-full flex-col overflow-hidden bg-transparent text-text-primary">
@@ -815,6 +873,21 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
             type="button"
             className="btn-secondary btn-sm"
             onClick={() => {
+              setDrawerTab('style');
+              setIsDrawerOpen(true);
+            }}
+            title="Writing Style, Length, Thinking Depth & User Note"
+          >
+            <Sparkles size={14} aria-hidden="true" />
+            <span className="max-sm:sr-only">
+              {activeWritingStyleId !== 'default' ? `Style: ${activeWritingStylePreset.name}` : 'Style & Note'}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            className="btn-secondary btn-sm"
+            onClick={() => {
               setDrawerTab('cast');
               setIsDrawerOpen(true);
             }}
@@ -902,6 +975,32 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
         )}
       </div>
 
+      {/* Contextual Suggested Player Actions */}
+      {latestSuggestions.length > 0 && (
+        <div className="story-suggested-actions" aria-label="Suggested next moves">
+          {latestSuggestions.slice(0, 3).map((suggestion: string, idx: number) => (
+            <div className="story-suggested-chip" key={`${idx}-${suggestion.slice(0, 16)}`}>
+              <button
+                type="button"
+                className="story-suggested-chip-send"
+                onClick={() => handleSendText(suggestion)}
+              >
+                {suggestion}
+              </button>
+              <button
+                type="button"
+                className="story-suggested-chip-edit"
+                aria-label={`Edit suggestion: ${suggestion}`}
+                title="Load into composer"
+                onClick={() => setComposerValue(suggestion)}
+              >
+                <Edit3 className="h-3 w-3" aria-hidden="true" />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
       {/* Slash Command Bar + Auto-Play Composer */}
       <StorySlashBar
         story={story}
@@ -923,7 +1022,70 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
         storyState={storyState}
         onClose={() => setIsDrawerOpen(false)}
         onPrefillSummon={(name) => setComposerValue(`/summon ${name} `)}
+        onStoryConfigUpdated={handleStoryConfigUpdated}
       />
+
+      {/* Regenerate With Optional One-Shot Instruction */}
+      <ModalDialog
+        isOpen={Boolean(regenTargetId)}
+        onClose={() => setRegenTargetId(null)}
+        labelledBy={regenTitleId}
+        style={{ maxWidth: '30rem', width: 'calc(100% - 2rem)', padding: '1.15rem' }}
+      >
+        <div style={{ display: 'grid', gap: '.85rem' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '.5rem' }}>
+            <h2 id={regenTitleId} style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+              Regenerate Take
+            </h2>
+            <button type="button" className="icon-btn" onClick={() => setRegenTargetId(null)} aria-label="Close regenerate dialog">
+              <X size="1em" strokeWidth={1.6} aria-hidden="true" />
+            </button>
+          </div>
+          <label htmlFor="storyRegenInstruction" style={{ fontSize: '.8rem', color: 'var(--text-secondary)' }}>
+            How should the response change? (Optional)
+          </label>
+          <textarea
+            id="storyRegenInstruction"
+            className="story-note-textarea"
+            style={{ minHeight: '5rem' }}
+            maxLength={MAX_STORY_REGEN_INSTRUCTION_CHARS}
+            value={regenInstruction}
+            onChange={(e) => setRegenInstruction(e.target.value)}
+            placeholder="e.g. Make the room tenser and linger on Kana's reaction..."
+          />
+          <div className="story-regen-chips">
+            {REGEN_QUICK_PRESETS.map((preset) => (
+              <button
+                key={preset}
+                type="button"
+                className="story-regen-chip"
+                onClick={() => setRegenInstruction(preset)}
+              >
+                {preset}
+              </button>
+            ))}
+          </div>
+          <div className="story-note-footer">
+            <span>One-shot only — your instruction won&apos;t be saved.</span>
+            <span className="font-mono">
+              {regenInstruction.length} / {MAX_STORY_REGEN_INSTRUCTION_CHARS}
+            </span>
+          </div>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '.5rem' }}>
+            <button type="button" className="btn-ghost btn-sm" onClick={() => setRegenTargetId(null)}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn-island btn-sm"
+              disabled={regenSubmitting}
+              onClick={handleConfirmRegenerate}
+            >
+              {regenSubmitting ? 'Regenerating...' : 'Regenerate'}
+            </button>
+          </div>
+        </div>
+      </ModalDialog>
     </div>
   );
 }
