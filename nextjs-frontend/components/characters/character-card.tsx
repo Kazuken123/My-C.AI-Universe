@@ -7,7 +7,7 @@ import type { Character } from '@/types/character';
 import { formatCount, resolveAvatarUrl } from '@/lib/character-utils';
 import { api } from '@/lib/api';
 import { ApiError } from '@/types/api';
-import { characterChatHref } from '@/lib/routes';
+import { characterChatHref, characterProfileHref } from '@/lib/routes';
 import { useAuth } from '@/context/auth-context';
 import { LikeButton } from '@/components/ui/like-button';
 
@@ -125,8 +125,8 @@ export function CharacterCard({
             <div className="cai-card-info">
               <h3 className="cai-card-name">
                 <Link
-                  href={chatHref}
-                  style={{ color: 'inherit', textDecoration: 'none' }}
+                  href={characterProfileHref(character.id)}
+                  className="text-inherit no-underline hover:underline focus:underline"
                 >
                   {character.name}
                 </Link>

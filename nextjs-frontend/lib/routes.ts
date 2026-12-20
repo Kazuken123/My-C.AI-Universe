@@ -38,10 +38,12 @@ export function storyChatHref(
   return `/chat/story/${encodeURIComponent(cleanId)}${query ? `?${query}` : ''}`;
 }
 
-export function storyLobbyHref(storyId: string, mode?: string): string {
+export function characterProfileHref(characterId: string): string {
+  const cleanId = String(characterId || '').trim();
+  return `/characters/${encodeURIComponent(cleanId)}`;
+}
+
+export function storyLobbyHref(storyId: string, _mode?: string): string {
   const cleanId = String(storyId || '').trim();
-  if (isStaticAppMode(mode)) {
-    return `/stories?${new URLSearchParams({ id: cleanId }).toString()}`;
-  }
   return `/stories/${encodeURIComponent(cleanId)}`;
 }

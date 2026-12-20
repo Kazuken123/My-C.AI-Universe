@@ -8,6 +8,7 @@ import { config, validateEnvironment } from './config/index.js';
 import apiRoutes from './routes/index.js';
 import discoveryRoutes from './routes/discovery.routes.js';
 import { mediaAssetStore } from './services/media-asset.store.js';
+import { seoHtmlService } from './services/seo-html.service.js';
 import { DatabaseConnection } from './db/database.js';
 import {
   securityHeadersMiddleware,
@@ -418,6 +419,66 @@ export class ApplicationServer {
         next();
       });
 
+      // Server-side HTML injection for crawlable directories and canonical entity pages
+      this.app.get(['/characters', '/characters/'], async (req, res, next) => {
+        try {
+          const rendered = await seoHtmlService.renderCharactersDirectory(this.staticWebDir, req);
+          if (rendered.status !== 200 || !rendered.html) return next();
+          res.setHeader('Content-Type', 'text/html; charset=utf-8');
+          res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+          return res.status(200).send(rendered.html);
+        } catch (err) {
+          return next(err);
+        }
+      });
+
+      this.app.get(['/stories', '/stories/'], async (req, res, next) => {
+        try {
+          const allowed = await this.#validateStaticQueryEntity('/stories', req, res);
+          if (!allowed) return this.#sendNotFound(req, res);
+          const rendered = await seoHtmlService.renderStoriesDirectory(this.staticWebDir, req);
+          if (rendered.status !== 200 || !rendered.html) return next();
+          res.setHeader('Content-Type', 'text/html; charset=utf-8');
+          res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+          return res.status(200).send(rendered.html);
+        } catch (err) {
+          return next(err);
+        }
+      });
+
+      const isReservedOrAssetSegment = (segment) => {
+        if (!segment || segment === 'create' || segment === '_shell') return true;
+        return /\.(?:html|txt|js|css|json|map|ico|png|jpe?g|webp|gif|svg)$/i.test(segment);
+      };
+
+      this.app.get('/characters/:id', async (req, res, next) => {
+        const id = this.#safeDecodeSegment(req.params.id);
+        if (isReservedOrAssetSegment(id)) return next();
+        try {
+          const rendered = await seoHtmlService.renderCharacterProfile(this.staticWebDir, id, req);
+          if (rendered.status !== 200 || !rendered.html) return next();
+          res.setHeader('Content-Type', 'text/html; charset=utf-8');
+          res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+          return res.status(200).send(rendered.html);
+        } catch (err) {
+          return next(err);
+        }
+      });
+
+      this.app.get('/stories/:id', optionalAuth, async (req, res, next) => {
+        const id = this.#safeDecodeSegment(req.params.id);
+        if (isReservedOrAssetSegment(id)) return next();
+        try {
+          const rendered = await seoHtmlService.renderStoryPage(this.staticWebDir, id, req);
+          if (rendered.status !== 200 || !rendered.html) return next();
+          res.setHeader('Content-Type', 'text/html; charset=utf-8');
+          res.setHeader('Cache-Control', rendered.privateDraft ? 'private, no-store' : 'no-cache, must-revalidate');
+          return res.status(200).send(rendered.html);
+        } catch (err) {
+          return next(err);
+        }
+      });
+
       // Directories such as out/stories/ coexist with out/stories.html in a Next export,
       // so directory redirects are disabled and clean URLs are resolved below.
       this.app.use(express.static(this.staticWebDir, {
@@ -617,14 +678,6 @@ export class ApplicationServer {
       const id = this.#safeDecodeSegment(charChatMatch[1]);
       if (id && id !== 'story' && id !== '_shell' && (await characterRepository.existsById(id))) {
         return this.#buildQueryRedirect('/chat', id, req.query);
-      }
-      return null;
-    }
-    const storyLobbyMatch = req.path.match(/^\/stories\/([^/]+)\/?$/);
-    if (storyLobbyMatch) {
-      const id = this.#safeDecodeSegment(storyLobbyMatch[1]);
-      if (id && id !== 'create' && id !== '_shell' && (await this.#canAccessStory(id, req, res))) {
-        return this.#buildQueryRedirect('/stories', id, req.query);
       }
       return null;
     }
