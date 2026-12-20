@@ -3,6 +3,10 @@
 import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { ArrowLeft } from 'lucide-react';
+import '@/app/dashboard.css';
+import '@/app/story-studio.css';
+import '@/app/studio.css';
 import type { Story, WikiDiscoverResponse } from '@/types/story';
 import { api } from '@/lib/api';
 import { storyLobbyHref } from '@/lib/routes';
@@ -376,7 +380,7 @@ export function StoryStudio() {
 
         <div className="story-studio-header-actions">
           <Link href="/stories" className="btn-ghost btn-sm">
-            <i className="ph-light ph-arrow-left" aria-hidden="true" />
+            <ArrowLeft size="1em" strokeWidth={1.6} aria-hidden="true" />
             <span>Back to Stories</span>
           </Link>
           {!editStoryId && stage !== 'landing' && (

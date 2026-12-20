@@ -2,6 +2,19 @@
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
+import {
+  ArrowLeft,
+  Heart,
+  ExternalLink,
+  Pencil,
+  Trash2,
+  Contact2,
+  Plus,
+  Play,
+} from 'lucide-react';
+import '@/app/dashboard.css';
+import '@/app/story-studio.css';
+import '@/app/studio.css';
 import { playableStoryCast, storySignInUrl } from '../../../shared/domain/story-role.js';
 import {
   STORY_WRITING_STYLES,
@@ -321,7 +334,7 @@ export function StoryLobby({ storyId }: { storyId: string }) {
     <div className="content-container story-lobby-page atlas-workspace">
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem', gap: '12px', flexWrap: 'wrap' }}>
         <Link href="/stories" className="btn-ghost btn-sm">
-          <i className="ph-light ph-arrow-left" aria-hidden="true" />
+          <ArrowLeft size="1em" strokeWidth={1.6} aria-hidden="true" />
           <span>Back to Stories</span>
         </Link>
         {actionMsg && (
@@ -376,19 +389,19 @@ export function StoryLobby({ storyId }: { storyId: string }) {
               aria-pressed={Boolean(story.isLiked)}
               onClick={handleToggleLike}
             >
-              <i className={story.isLiked ? 'ph-fill ph-heart' : 'ph-light ph-heart'} />
+              <Heart size="1em" strokeWidth={1.6} fill={story.isLiked ? 'currentColor' : 'none'} aria-hidden="true" />
               <span>Like ({formatCount(story.likes || 0)})</span>
             </button>
             {wikiUrlSafe && (
               <a href={wikiUrlSafe} target="_blank" rel="noopener noreferrer" className="btn-ghost btn-sm">
-                <i className="ph-light ph-arrow-square-out" />
+                <ExternalLink size="1em" strokeWidth={1.6} aria-hidden="true" />
                 <span>Wiki Source</span>
               </a>
             )}
             {canModify && (
               <>
                 <Link href={`/stories/create?id=${encodeURIComponent(story.id)}`} className="btn-secondary btn-sm">
-                  <i className="ph-light ph-pencil-simple" />
+                  <Pencil size="1em" strokeWidth={1.6} aria-hidden="true" />
                   <span>Edit Story</span>
                 </Link>
                 <button
@@ -397,7 +410,7 @@ export function StoryLobby({ storyId }: { storyId: string }) {
                   disabled={isDeletingStory}
                   onClick={handleDeleteStory}
                 >
-                  <i className="ph-light ph-trash" />
+                  <Trash2 size="1em" strokeWidth={1.6} aria-hidden="true" />
                   <span>{isDeletingStory ? 'Deleting...' : 'Delete'}</span>
                 </button>
               </>
@@ -412,7 +425,7 @@ export function StoryLobby({ storyId }: { storyId: string }) {
           <div className="story-role-shelf" role="radiogroup" aria-labelledby="story-role-title">
             <label className="story-role-option">
               <input type="radio" name="story-role" value="" checked={playerRoleType === 'oc'} onChange={() => setPlayerRoleType('oc')} />
-              <span className="story-role-portrait story-role-persona" aria-hidden="true"><i className="ph-light ph-identification-card" /></span>
+              <span className="story-role-portrait story-role-persona" aria-hidden="true"><Contact2 size="1em" strokeWidth={1.6} /></span>
               <span>Custom persona</span>
             </label>
             {playableCast.map(member => (
@@ -567,7 +580,7 @@ export function StoryLobby({ storyId }: { storyId: string }) {
                         ])
                       }
                     >
-                      <i className="ph-light ph-plus" />
+                      <Plus size="1em" strokeWidth={1.6} aria-hidden="true" />
                       <span>Add What-If Rule</span>
                     </button>
                   </div>
@@ -899,7 +912,7 @@ export function StoryLobby({ storyId }: { storyId: string }) {
               >
                 <span>{isLaunching ? 'Starting Story...' : 'Enter Story'}</span>
                 <span className="btn-island-icon" aria-hidden="true">
-                  <i className="ph-light ph-play" />
+                  <Play size="1em" strokeWidth={1.6} />
                 </span>
               </button>
 
@@ -929,7 +942,7 @@ export function StoryLobby({ storyId }: { storyId: string }) {
                           aria-label="Delete playthrough"
                           onClick={() => handleDeleteSession(sess.id)}
                         >
-                          <i className="ph-light ph-trash" />
+                          <Trash2 size="1em" strokeWidth={1.6} aria-hidden="true" />
                         </button>
                       </div>
                     ))}

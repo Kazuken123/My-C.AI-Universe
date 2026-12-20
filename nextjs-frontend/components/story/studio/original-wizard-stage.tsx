@@ -1,6 +1,14 @@
 'use client';
 
 import React from 'react';
+import {
+  Wand2,
+  ArrowRight,
+  Users,
+  Plus,
+  ArrowLeft,
+  Check,
+} from 'lucide-react';
 import { Tabs, TabList, Tab, TabPanel } from '@/components/ui/tabs';
 import { FormField } from '@/components/ui/form-field';
 import { CastRosterEditor, LorebookEditorList, makeStudioId } from '../story-studio-editors';
@@ -76,7 +84,7 @@ export function OriginalWizardStage({
                     disabled={assistingStep === 'premise'}
                     onClick={() => onOriginalAssist('premise')}
                   >
-                    <i className="ph-light ph-magic-wand" aria-hidden="true" />
+                    <Wand2 size="1em" strokeWidth={1.6} aria-hidden="true" />
                     <span>{assistingStep === 'premise' ? 'Thinking...' : 'AI Co-Author'}</span>
                   </button>
                 </div>
@@ -184,7 +192,7 @@ export function OriginalWizardStage({
                   >
                     <span>Next: Cast Roster</span>
                     <span className="btn-island-icon" aria-hidden="true">
-                      <i className="ph-light ph-arrow-right" aria-hidden="true" />
+                      <ArrowRight size="1em" strokeWidth={1.6} aria-hidden="true" />
                     </span>
                   </button>
                 </div>
@@ -199,7 +207,7 @@ export function OriginalWizardStage({
                   <h2 className="card-heading">Step 2 — Cast Roster ({draft.cast.length})</h2>
                   <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                     <button type="button" className="btn-secondary btn-sm" onClick={onOpenImport}>
-                      <i className="ph-light ph-users" aria-hidden="true" />
+                      <Users size="1em" strokeWidth={1.6} aria-hidden="true" />
                       <span>Import from My Characters</span>
                     </button>
                     <button
@@ -208,7 +216,7 @@ export function OriginalWizardStage({
                       disabled={assistingStep === 'cast'}
                       onClick={() => onOriginalAssist('cast')}
                     >
-                      <i className="ph-light ph-magic-wand" aria-hidden="true" />
+                      <Wand2 size="1em" strokeWidth={1.6} aria-hidden="true" />
                       <span>{assistingStep === 'cast' ? 'Suggesting...' : 'AI Suggest Cast'}</span>
                     </button>
                     <button
@@ -241,7 +249,7 @@ export function OriginalWizardStage({
                         }))
                       }
                     >
-                      <i className="ph-light ph-plus" aria-hidden="true" />
+                      <Plus size="1em" strokeWidth={1.6} aria-hidden="true" />
                       <span>Add Custom Cast</span>
                     </button>
                   </div>
@@ -251,7 +259,7 @@ export function OriginalWizardStage({
 
                 <div className="story-step-footer">
                   <button type="button" className="btn-ghost" onClick={() => setOriginalStep(0)}>
-                    <i className="ph-light ph-arrow-left" aria-hidden="true" />
+                    <ArrowLeft size="1em" strokeWidth={1.6} aria-hidden="true" />
                     <span>Back</span>
                   </button>
                   <button
@@ -264,7 +272,7 @@ export function OriginalWizardStage({
                   >
                     <span>Next: Lore &amp; Event Deck</span>
                     <span className="btn-island-icon" aria-hidden="true">
-                      <i className="ph-light ph-arrow-right" aria-hidden="true" />
+                      <ArrowRight size="1em" strokeWidth={1.6} aria-hidden="true" />
                     </span>
                   </button>
                 </div>
@@ -284,7 +292,7 @@ export function OriginalWizardStage({
                       disabled={assistingStep === 'lore'}
                       onClick={() => onOriginalAssist('lore')}
                     >
-                      <i className="ph-light ph-magic-wand" aria-hidden="true" />
+                      <Wand2 size="1em" strokeWidth={1.6} aria-hidden="true" />
                       <span>{assistingStep === 'lore' ? 'Generating...' : 'AI Suggest Lore & Events'}</span>
                     </button>
                     <button
@@ -425,7 +433,7 @@ export function OriginalWizardStage({
 
                 <div className="story-step-footer">
                   <button type="button" className="btn-ghost" onClick={() => setOriginalStep(1)}>
-                    <i className="ph-light ph-arrow-left" aria-hidden="true" />
+                    <ArrowLeft size="1em" strokeWidth={1.6} aria-hidden="true" />
                     <span>Back</span>
                   </button>
                   <button
@@ -438,7 +446,7 @@ export function OriginalWizardStage({
                   >
                     <span>Next: Opening Hooks</span>
                     <span className="btn-island-icon" aria-hidden="true">
-                      <i className="ph-light ph-arrow-right" aria-hidden="true" />
+                      <ArrowRight size="1em" strokeWidth={1.6} aria-hidden="true" />
                     </span>
                   </button>
                 </div>
@@ -458,7 +466,7 @@ export function OriginalWizardStage({
                       disabled={assistingStep === 'opening'}
                       onClick={() => onOriginalAssist('opening')}
                     >
-                      <i className="ph-light ph-magic-wand" aria-hidden="true" />
+                      <Wand2 size="1em" strokeWidth={1.6} aria-hidden="true" />
                       <span>{assistingStep === 'opening' ? 'Drafting...' : 'AI Suggest Hooks'}</span>
                     </button>
                     {draft.startingHooks.length < 3 && (
@@ -587,7 +595,7 @@ export function OriginalWizardStage({
 
                 <div className="story-step-footer">
                   <button type="button" className="btn-ghost" onClick={() => setOriginalStep(2)}>
-                    <i className="ph-light ph-arrow-left" aria-hidden="true" />
+                    <ArrowLeft size="1em" strokeWidth={1.6} aria-hidden="true" />
                     <span>Back</span>
                   </button>
                   <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
@@ -607,7 +615,7 @@ export function OriginalWizardStage({
                     >
                       <span>{isSaving ? 'Saving...' : editStoryId ? 'Save Story Changes' : 'Publish Story'}</span>
                       <span className="btn-island-icon" aria-hidden="true">
-                        <i className="ph-light ph-check" aria-hidden="true" />
+                        <Check size="1em" strokeWidth={1.6} aria-hidden="true" />
                       </span>
                     </button>
                   </div>

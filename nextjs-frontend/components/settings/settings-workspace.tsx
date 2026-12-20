@@ -3,6 +3,29 @@
 import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import {
+  ArrowRight,
+  Check,
+  Contact2,
+  Download,
+  Eraser,
+  ExternalLink,
+  Keyboard,
+  LogOut,
+  MessageCircle,
+  Monitor,
+  Play,
+  Plus,
+  RotateCcw,
+  Settings,
+  Sparkles,
+  Upload,
+  User,
+  UserCircle,
+  Volume2,
+  X,
+  type LucideIcon,
+} from 'lucide-react';
 import { useAuth } from '@/context/auth-context';
 import { useUserPreferences } from '@/context/user-preferences-context';
 import { api } from '@/lib/api';
@@ -42,28 +65,28 @@ const SHORTCUT_MODE_OPTIONS: Array<{
 
 const NAV_GROUPS: Array<{
   label: string;
-  items: Array<{ id: SettingsTabId; label: string; icon: string }>;
+  items: Array<{ id: SettingsTabId; label: string; Icon: LucideIcon }>;
 }> = [
   {
     label: 'Identity',
     items: [
-      { id: 'account', label: 'Account', icon: 'ph-light ph-user' },
-      { id: 'personas', label: 'Personas', icon: 'ph-light ph-identification-card' },
+      { id: 'account', label: 'Account', Icon: User },
+      { id: 'personas', label: 'Personas', Icon: Contact2 },
     ],
   },
   {
     label: 'Experience',
     items: [
-      { id: 'display', label: 'Display & Resolution', icon: 'ph-light ph-monitor' },
-      { id: 'chat', label: 'Chat & Reading', icon: 'ph-light ph-chats-circle' },
-      { id: 'story', label: 'Story & AI', icon: 'ph-light ph-sparkle' },
-      { id: 'audio', label: 'Voice & Audio', icon: 'ph-light ph-speaker-high' },
+      { id: 'display', label: 'Display & Resolution', Icon: Monitor },
+      { id: 'chat', label: 'Chat & Reading', Icon: MessageCircle },
+      { id: 'story', label: 'Story & AI', Icon: Sparkles },
+      { id: 'audio', label: 'Voice & Audio', Icon: Volume2 },
     ],
   },
   {
     label: 'System',
     items: [
-      { id: 'shortcuts', label: 'Shortcuts & Data', icon: 'ph-light ph-keyboard' },
+      { id: 'shortcuts', label: 'Shortcuts & Data', Icon: Keyboard },
     ],
   },
 ];
@@ -461,7 +484,7 @@ export function SettingsWorkspace({
       <header className="settings-modal-header">
         <div className="settings-modal-title-group">
           <span className="settings-modal-icon" aria-hidden="true">
-            <i className="ph-light ph-gear" aria-hidden="true" />
+            <Settings size="1em" strokeWidth={1.6} aria-hidden="true" />
           </span>
           <div>
             <Heading className="settings-modal-title" id="settingsModalTitle">
@@ -475,7 +498,7 @@ export function SettingsWorkspace({
 
         <div className="settings-header-meta">
           <span className="settings-spec-chip" title={deviceProfile.summary}>
-            <i className="ph-light ph-desktop" aria-hidden="true" />
+            <Monitor size="1em" strokeWidth={1.6} aria-hidden="true" />
             <span>
               {deviceProfile.resolutionLabel} · {effectiveSettings.uiScalePercent}% · {effectiveSettings.renderQuality}
             </span>
@@ -491,7 +514,7 @@ export function SettingsWorkspace({
               aria-label="Close Settings"
               onClick={onClose}
             >
-              <i className="ph-light ph-x" aria-hidden="true" />
+              <X size="1em" strokeWidth={1.6} aria-hidden="true" />
             </button>
           )}
         </div>
@@ -519,16 +542,19 @@ export function SettingsWorkspace({
               {NAV_GROUPS.map((group) => (
                 <React.Fragment key={group.label}>
                   <span className="settings-nav-group-label">{group.label}</span>
-                  {group.items.map((item) => (
-                    <Tab
-                      key={item.id}
-                      value={item.id}
-                      className={`settings-nav-tab${activeTab === item.id ? ' active' : ''}`}
-                    >
-                      <i className={item.icon} aria-hidden="true" />
-                      <span>{item.label}</span>
-                    </Tab>
-                  ))}
+                  {group.items.map((item) => {
+                    const TabIcon = item.Icon;
+                    return (
+                      <Tab
+                        key={item.id}
+                        value={item.id}
+                        className={`settings-nav-tab${activeTab === item.id ? ' active' : ''}`}
+                      >
+                        <TabIcon size="1em" strokeWidth={1.6} aria-hidden="true" />
+                        <span>{item.label}</span>
+                      </Tab>
+                    );
+                  })}
                 </React.Fragment>
               ))}
 
@@ -560,7 +586,7 @@ export function SettingsWorkspace({
                 {!user ? (
                   <div className="settings-modal-guest">
                     <span className="settings-modal-icon" aria-hidden="true" style={{ width: 48, height: 48, fontSize: '1.45rem' }}>
-                      <i className="ph-light ph-user-circle" aria-hidden="true" />
+                      <UserCircle size="1em" strokeWidth={1.6} aria-hidden="true" />
                     </span>
                     <p>
                       Sign in to sync your display name, avatar, username handle, personas, and roleplay defaults across
@@ -574,7 +600,7 @@ export function SettingsWorkspace({
                     >
                       <span>Sign In / Register</span>
                       <span className="btn-island-icon" aria-hidden="true">
-                        <i className="ph-light ph-arrow-right" aria-hidden="true" />
+                        <ArrowRight size="1em" strokeWidth={1.6} aria-hidden="true" />
                       </span>
                     </Link>
                   </div>
@@ -594,7 +620,7 @@ export function SettingsWorkspace({
                           onClose?.();
                         }}
                       >
-                        <i className="ph-light ph-sign-out" aria-hidden="true" />
+                        <LogOut size="1em" strokeWidth={1.6} aria-hidden="true" />
                         <span>Sign Out</span>
                       </button>
                     </div>
@@ -670,7 +696,7 @@ export function SettingsWorkspace({
                 {!user ? (
                   <div className="settings-modal-guest">
                     <span className="settings-modal-icon" aria-hidden="true" style={{ width: 48, height: 48, fontSize: '1.45rem' }}>
-                      <i className="ph-light ph-identification-card" aria-hidden="true" />
+                      <Contact2 size="1em" strokeWidth={1.6} aria-hidden="true" />
                     </span>
                     <p>Sign in to create and switch between roleplay personas across characters and stories.</p>
                     <Link
@@ -680,7 +706,7 @@ export function SettingsWorkspace({
                     >
                       <span>Sign In / Register</span>
                       <span className="btn-island-icon" aria-hidden="true">
-                        <i className="ph-light ph-arrow-right" aria-hidden="true" />
+                        <ArrowRight size="1em" strokeWidth={1.6} aria-hidden="true" />
                       </span>
                     </Link>
                   </div>
@@ -696,7 +722,11 @@ export function SettingsWorkspace({
                         className="btn-secondary btn-sm"
                         onClick={() => setShowNewPersonaForm((v) => !v)}
                       >
-                        <i className={showNewPersonaForm ? 'ph-light ph-x' : 'ph-light ph-plus'} aria-hidden="true" />
+                        {showNewPersonaForm ? (
+                          <X size="1em" strokeWidth={1.6} aria-hidden="true" />
+                        ) : (
+                          <Plus size="1em" strokeWidth={1.6} aria-hidden="true" />
+                        )}
                         <span>{showNewPersonaForm ? 'Cancel New' : 'New Persona'}</span>
                       </button>
                     </div>
@@ -861,7 +891,7 @@ export function SettingsWorkspace({
                       disabled={voicePreviewing}
                       onClick={handleTestVoice}
                     >
-                      <i className="ph-light ph-play" aria-hidden="true" />
+                      <Play size="1em" strokeWidth={1.6} aria-hidden="true" />
                       <span>{voicePreviewing ? 'Playing...' : 'Test Voice Sample'}</span>
                     </button>
                   </div>
@@ -1011,7 +1041,7 @@ export function SettingsWorkspace({
                     </p>
                     <div className="settings-action-row">
                       <button type="button" className="btn-secondary btn-sm" onClick={handleExportJson}>
-                        <i className="ph-light ph-download-simple" aria-hidden="true" />
+                        <Download size="1em" strokeWidth={1.6} aria-hidden="true" />
                         <span>Export Settings JSON</span>
                       </button>
                       <button
@@ -1019,7 +1049,7 @@ export function SettingsWorkspace({
                         className="btn-secondary btn-sm"
                         onClick={() => importFileInputRef.current?.click()}
                       >
-                        <i className="ph-light ph-upload-simple" aria-hidden="true" />
+                        <Upload size="1em" strokeWidth={1.6} aria-hidden="true" />
                         <span>Import Settings JSON</span>
                       </button>
                       <input
@@ -1041,7 +1071,7 @@ export function SettingsWorkspace({
                     </p>
                     <div className="settings-action-row">
                       <button type="button" className="btn-secondary btn-sm" onClick={handleClearCache}>
-                        <i className="ph-light ph-broom" aria-hidden="true" />
+                        <Eraser size="1em" strokeWidth={1.6} aria-hidden="true" />
                         <span>Clear Local UI Cache</span>
                       </button>
                       <button
@@ -1050,7 +1080,7 @@ export function SettingsWorkspace({
                         style={{ color: '#fca5a5', borderColor: 'rgba(248, 113, 113, 0.4)' }}
                         onClick={handleResetAll}
                       >
-                        <i className="ph-light ph-arrow-counter-clockwise" aria-hidden="true" />
+                        <RotateCcw size="1em" strokeWidth={1.6} aria-hidden="true" />
                         <span>Reset All to Auto Defaults</span>
                       </button>
                     </div>
@@ -1063,16 +1093,16 @@ export function SettingsWorkspace({
           <footer className="settings-modal-footer">
             <div className="settings-modal-footer-links">
               <Link href="/personas" className="settings-modal-link" onClick={onClose}>
-                <i className="ph-light ph-identification-card" aria-hidden="true" />
+                <Contact2 size="1em" strokeWidth={1.6} aria-hidden="true" />
                 <span>All Personas</span>
               </Link>
               <Link href="/profile" className="settings-modal-link" onClick={onClose}>
-                <i className="ph-light ph-user" aria-hidden="true" />
+                <User size="1em" strokeWidth={1.6} aria-hidden="true" />
                 <span>Profile</span>
               </Link>
               {mode === 'modal' && (
                 <Link href="/settings" className="settings-modal-link" onClick={onClose}>
-                  <i className="ph-light ph-arrow-square-out" aria-hidden="true" />
+                  <ExternalLink size="1em" strokeWidth={1.6} aria-hidden="true" />
                   <span>Full Page</span>
                 </Link>
               )}
@@ -1098,7 +1128,7 @@ export function SettingsWorkspace({
               >
                 <span>{isSaving ? 'Saving...' : 'Save Changes'}</span>
                 <span className="btn-island-icon" aria-hidden="true">
-                  <i className="ph-light ph-check" aria-hidden="true" />
+                  <Check size="1em" strokeWidth={1.6} aria-hidden="true" />
                 </span>
               </button>
             </div>

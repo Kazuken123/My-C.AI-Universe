@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useRef, useEffect } from 'react';
+import { Clapperboard } from 'lucide-react';
 import type { StoryWithLike } from '@/types/story';
 import { getNextOptionIndex } from '@/lib/tabs-navigation';
 import { useUserPreferences } from '@/context/user-preferences-context';
@@ -205,7 +206,7 @@ export const StorySlashBar = React.memo(function StorySlashBar({
             title="Let the Story Director advance the ensemble scene automatically"
             onClick={onAutoPlay}
           >
-            <i className="ph-light ph-film-slate" aria-hidden="true" />
+            <Clapperboard size="1em" strokeWidth={1.6} aria-hidden="true" />
             <span>Auto-Play</span>
           </button>
 

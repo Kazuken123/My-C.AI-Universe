@@ -460,7 +460,8 @@
   font-size: 0.83rem !important;
 }
 
-.sidebar .nav-item i {
+.sidebar .nav-item i,
+.sidebar .nav-item svg {
   font-size: 1.05rem;
 }
 
@@ -1157,7 +1158,8 @@ dialog.settings-modal-dialog::backdrop {
   transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 
-.settings-nav-tab i {
+.settings-nav-tab i,
+.settings-nav-tab svg {
   font-size: 1.05rem;
   flex-shrink: 0;
   opacity: 0.82;
@@ -1178,7 +1180,9 @@ dialog.settings-modal-dialog::backdrop {
 }
 
 .settings-nav-tab[aria-selected="true"] i,
-.settings-nav-tab.active i {
+.settings-nav-tab[aria-selected="true"] svg,
+.settings-nav-tab.active i,
+.settings-nav-tab.active svg {
   color: #f4efe4;
   opacity: 1;
 }

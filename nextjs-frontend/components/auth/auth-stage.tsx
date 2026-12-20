@@ -3,6 +3,7 @@
 import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { ArrowLeft } from 'lucide-react';
+import '@/app/atlas-scene.css';
 import { useCosmosTransition } from '@/components/layout/cosmos-backdrop';
 
 export function WorkspaceLink({

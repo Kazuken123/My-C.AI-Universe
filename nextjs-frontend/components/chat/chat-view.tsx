@@ -2,6 +2,8 @@
 
 import React, { useState, useEffect, useLayoutEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
+import '@/app/chat.css';
+import '@/app/atlas-chat.css';
 import { AlertCircle } from 'lucide-react';
 import type { Character } from '@/types/character';
 import type { ChatSession, ChatMessage, RelationshipMetrics } from '@/types/chat';

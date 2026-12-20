@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { Monitor, RefreshCw } from 'lucide-react';
 import { useUserPreferences } from '@/context/user-preferences-context';
 import { useMotionPreference } from '@/context/motion-preference-context';
 import {
@@ -78,7 +79,7 @@ export function SettingsDisplayPanel() {
       <div className="settings-card settings-telemetry-card">
         <div className="settings-card-title-row">
           <span className="settings-card-title">
-            <i className="ph-light ph-monitor" aria-hidden="true" />
+            <Monitor size="1em" strokeWidth={1.6} aria-hidden="true" />
             <span>Detected Hardware &amp; Display Specs</span>
           </span>
           <button
@@ -86,7 +87,7 @@ export function SettingsDisplayPanel() {
             className="btn-secondary btn-sm"
             onClick={handleRedetectAuto}
           >
-            <i className="ph-light ph-arrows-clockwise" aria-hidden="true" />
+            <RefreshCw size="1em" strokeWidth={1.6} aria-hidden="true" />
             <span>Re-detect &amp; Apply Auto</span>
           </button>
         </div>
