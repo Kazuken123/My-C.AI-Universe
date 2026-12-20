@@ -5,6 +5,7 @@
  */
 
 import { getMotionController } from './motion-preference.js';
+import { getRenderQualitySpec } from '../../../shared/domain/user-preferences.js';
 
 const FRAME_INTERVAL_MS = 1000 / 30;
 const MAX_BACKING_PIXELS = 1600000;
@@ -48,6 +49,7 @@ export class AmbientMotionCanvas {
     this.animId = null;
     this.lastTime = 0;
     this.lastDraw = -Infinity;
+    this.frameIntervalMs = FRAME_INTERVAL_MS;
     this.currentTheme = 'higgsfield';
     this.isRunning = false;
     this.reducedMotion = false;
@@ -160,6 +162,11 @@ export class AmbientMotionCanvas {
     this.ctx = el.getContext('2d', { alpha: true });
   }
 
+  #getQualitySpec() {
+    const tier = typeof document !== 'undefined' ? document.documentElement?.dataset?.renderQuality : '';
+    return getRenderQualitySpec(tier || 'balanced');
+  }
+
   #buildAuroraGradients() {
     if (!this.ctx) {
       this.auroraGradients = [];
@@ -193,13 +200,17 @@ export class AmbientMotionCanvas {
 
   #resize() {
     if (!this.canvas) return;
+    const spec = this.#getQualitySpec();
     this.width = Math.max(1, window.innerWidth || 1200);
     this.height = Math.max(1, window.innerHeight || 800);
     const compact = this.width < 769;
+    const maxDpr = compact ? spec.maxDprCompact : spec.ambientMaxDpr;
+    const pixelBudget = spec.pixelBudget || MAX_BACKING_PIXELS;
+    this.frameIntervalMs = 1000 / (spec.targetFps || 30);
     this.dpr = Math.min(
       window.devicePixelRatio || 1,
-      compact ? 1.25 : 1.5,
-      Math.sqrt(MAX_BACKING_PIXELS / (this.width * this.height))
+      maxDpr,
+      Math.sqrt(pixelBudget / (this.width * this.height))
     );
 
     this.canvas.width = Math.max(1, Math.floor(this.width * this.dpr));
@@ -221,9 +232,10 @@ export class AmbientMotionCanvas {
   #initParticles() {
     const w = this.width || 1200;
     const h = this.height || 800;
+    const spec = this.#getQualitySpec();
 
     this.stars = [];
-    const starCount = w < 768 ? 96 : 156;
+    const starCount = Math.min(340, Math.max(64, Math.round(((w * h) / 11000) * spec.ambientStarFactor)));
     for (let i = 0; i < starCount; i++) {
       const depthRoll = Math.random();
       const depth = depthRoll < 0.55 ? 0.35 : depthRoll < 0.85 ? 0.72 : 1.15;
@@ -255,7 +267,7 @@ export class AmbientMotionCanvas {
         this.pause();
         return;
       }
-      if (now - this.lastDraw >= FRAME_INTERVAL_MS) {
+      if (now - this.lastDraw >= this.frameIntervalMs) {
         const dt = Number.isFinite(this.lastDraw)
           ? Math.min(Math.max(0, (now - this.lastDraw) / 1000), 0.1)
           : Math.min(Math.max(0, (now - this.lastTime) / 1000), 0.1);
@@ -516,7 +528,17 @@ export class AmbientMotionCanvas {
       }
     };
 
+    this._onQualityChange = () => {
+      if (this.destroyed) return;
+      this.#resize();
+      this.#initParticles();
+      if (this.reducedMotion && !this.routePaused && !document.hidden) {
+        this.renderStaticFrame();
+      }
+    };
+
     window.addEventListener('resize', this._onResize, signal ? { passive: true, signal } : { passive: true });
+    window.addEventListener('cai:display-quality-change', this._onQualityChange, signal ? { signal } : undefined);
     window.addEventListener('pointermove', this._onPointerMove, signal ? { passive: true, signal } : { passive: true });
     document.addEventListener('pointerleave', this._onPointerLeave, signal ? { passive: true, signal } : { passive: true });
     document.addEventListener('visibilitychange', this._onVisibilityChange, signal ? { signal } : undefined);
@@ -536,11 +558,13 @@ export class AmbientMotionCanvas {
       this.controller = null;
     } else if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       if (this._onResize) window.removeEventListener('resize', this._onResize);
+      if (this._onQualityChange) window.removeEventListener('cai:display-quality-change', this._onQualityChange);
       if (this._onPointerMove) window.removeEventListener('pointermove', this._onPointerMove);
       if (this._onPointerLeave) document.removeEventListener('pointerleave', this._onPointerLeave);
       if (this._onVisibilityChange) document.removeEventListener('visibilitychange', this._onVisibilityChange);
     }
     this._onResize = null;
+    this._onQualityChange = null;
     this._onPointerMove = null;
     this._onPointerLeave = null;
     this._onVisibilityChange = null;

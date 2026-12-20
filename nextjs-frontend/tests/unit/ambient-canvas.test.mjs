@@ -442,6 +442,41 @@ test('AmbientMotionCanvas setRoutePaused composes with document.hidden and reduc
   }
 });
 
+test('AmbientMotionCanvas responds to cai:display-quality-change and respects routePaused', async () => {
+  const { mountAmbientCanvas } = await import('../../lib/scene/ambient-canvas.js');
+  const env = createAmbientEnv({ width: 1920, height: 1080, dpr: 2 });
+  try {
+    const handle = mountAmbientCanvas();
+    const balancedPixels = env.canvas.width * env.canvas.height;
+    assert.ok(balancedPixels <= 1600000, `balanced pixels (${balancedPixels}) must be <= 1.6M`);
+
+    // Switching to eco tightens backing pixel budget to <= 900K and 24 fps
+    env.document.documentElement.dataset.renderQuality = 'eco';
+    env.window.dispatchEvent(new Event('cai:display-quality-change'));
+    const ecoPixels = env.canvas.width * env.canvas.height;
+    assert.ok(ecoPixels <= 900000, `eco pixels (${ecoPixels}) must be <= 900K`);
+    assert.ok(handle.instance.dpr <= 1.0, `eco dpr (${handle.instance.dpr}) must be <= 1.0`);
+
+    // Switching to high expands backing pixel budget up to 4.0M
+    env.document.documentElement.dataset.renderQuality = 'high';
+    env.window.dispatchEvent(new Event('cai:display-quality-change'));
+    const highPixels = env.canvas.width * env.canvas.height;
+    assert.ok(highPixels > balancedPixels && highPixels <= 4000000);
+
+    // Changing quality while reducedMotion + routePaused must not draw a static frame
+    handle.instance.setRoutePaused(true);
+    env.emitMediaChange(true);
+    const clearsBefore = env.stats.clearRects;
+    env.document.documentElement.dataset.renderQuality = 'balanced';
+    env.window.dispatchEvent(new Event('cai:display-quality-change'));
+    assert.equal(env.stats.clearRects, clearsBefore);
+
+    handle.destroy();
+  } finally {
+    env.restore();
+  }
+});
+
 test('UniverseRuntime wires usePathname to ambient canvas route pause state', () => {
   const source = fs.readFileSync(
     path.join(FRONTEND_ROOT, 'components/layout/universe-runtime.tsx'),

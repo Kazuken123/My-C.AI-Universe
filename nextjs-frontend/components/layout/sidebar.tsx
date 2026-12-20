@@ -501,7 +501,7 @@ export function Sidebar({
           <button
             type="button"
             className="sidebar-settings-link"
-            title="Account & Identity Settings"
+            title="Display, Chat, Story & Account Settings"
             aria-label="Settings"
             onClick={() => {
               onMobileClose();

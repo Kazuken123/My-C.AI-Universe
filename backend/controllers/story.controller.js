@@ -17,6 +17,13 @@ import { wikiScraperService } from '../services/wiki.service.js';
 import { wikiUniverseService } from '../services/wiki-universe.service.js';
 import { isSafeImageRef } from '../../shared/domain/image-ref.js';
 import { storyDirectorService, normalizeDirectorEffort } from '../services/story-director.service.js';
+import {
+  normalizeStoryWritingStyle,
+  normalizeStoryOutputLength,
+  normalizeStoryThinkingDepth,
+  resolveEffectiveStoryThinkingDepth,
+  sanitizeStoryUserNote
+} from '../../shared/domain/story-style.js';
 import { normalizeProviderName, enforceProviderAccess } from '../ai/index.js';
 import { config } from '../config/index.js';
 import { ValidationError, NotFoundError } from '../core/errors.js';
@@ -474,6 +481,21 @@ export class StoryController extends BaseController {
       }
 
       const directorEffort = normalizeDirectorEffort(body.directorEffort, { defaultValue: 'medium', strict: true });
+      let writingStyle = 'default';
+      let outputLength = 'default';
+      let thinkingDepth = 'off';
+      try {
+        writingStyle = normalizeStoryWritingStyle(body.writingStyle, { defaultValue: 'default', strict: true });
+        outputLength = normalizeStoryOutputLength(body.outputLength, { defaultValue: 'default', strict: true });
+        thinkingDepth = normalizeStoryThinkingDepth(body.thinkingDepth, { defaultValue: 'off', strict: true });
+      } catch (err) {
+        throw new ValidationError(err.message, 'storyConfig');
+      }
+      if (thinkingDepth !== 'off' && body.outputLength === undefined && outputLength === 'default') {
+        outputLength = '1.5x';
+      }
+      thinkingDepth = resolveEffectiveStoryThinkingDepth(outputLength, thinkingDepth);
+      const userNote = sanitizeStoryUserNote(body.userNote);
 
       const rawHookIndex = body.openingHookIndex === undefined ? 0 : Number(body.openingHookIndex);
       if (!Number.isInteger(rawHookIndex) || rawHookIndex < 0) {
@@ -513,7 +535,11 @@ export class StoryController extends BaseController {
         canonStrictness,
         openingHookIndex: rawHookIndex,
         sessionOverrides,
-        directorEffort
+        directorEffort,
+        writingStyle,
+        outputLength,
+        thinkingDepth,
+        userNote
       };
 
       const initialStoryState = this.storyDirector.initStoryState(story, storyConfig);

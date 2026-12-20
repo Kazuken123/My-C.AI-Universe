@@ -2,6 +2,7 @@ import { aiGateway, resolveStageRoute } from '../ai/index.js';
 import { ValidationError } from '../core/errors.js';
 import { extractAndStripStateTag } from '../core/llm-state-tags.js';
 import { mergeCanonOverrides, formatCanonOverrideLine } from '../ai/prompt/ensemble-prompt.js';
+import { sanitizeSuggestedActions } from '../../shared/domain/story-style.js';
 import { withSpan, OpenInferenceSpanKind, SemanticConventions } from '../core/tracing.js';
 
 export const DIRECTOR_EFFORT_TIERS = ['off', 'low', 'medium', 'high'];
@@ -1116,6 +1117,7 @@ export class StoryDirectorService {
       : '';
 
     lines.push(
+      `Prioritize dramatic friction between present NPCs (grounded in Motivation and FrictionTrigger), tangible room/staging shifts, and physical subtext that complicates spoken dialogue over passive check-ins.\n` +
       `Output strict JSON matching schema. Cap activatedCastIds to at most 2 IDs from Eligible Dormant Cast (and [] for offscreen_pov). Optionally emit worldUpdates for off-screen NPC/faction state transitions.${highGuidance} NEVER write dialogue, actions, or decisions for the user's character or canon player character.`
     );
     return lines.join('\n\n');
@@ -1261,12 +1263,29 @@ export class StoryDirectorService {
     }
 
     if (autoPlay) {
+      const presentSet = new Set((nextState.presentCastIds || []).map(String));
+      const presentNameSet = new Set((nextState.presentCastNames || []).map(n => String(n || '').toLowerCase().trim()));
+      const presentNpcs = npcRoster.filter(c =>
+        presentSet.has(String(c.id)) || presentNameSet.has(String(c.name).toLowerCase().trim())
+      );
+      const lead = presentNpcs[0] || npcRoster[0] || null;
+      const foil = presentNpcs[1] || null;
+      let directorDirective = 'Advance the scene organically through active NPC initiatives and environmental momentum.';
+      if (lead) {
+        const cue = lead.motivation || lead.frictionTrigger || '';
+        const foilCue = foil
+          ? ` while ${foil.name} pushes back or reacts${foil.frictionTrigger ? ` around "${String(foil.frictionTrigger).slice(0, 70)}"` : ''}`
+          : '';
+        directorDirective = cue
+          ? `Drive the beat through ${lead.name} acting on "${String(cue).slice(0, 90)}"${foilCue}, keeping a concrete environmental shift in play.`
+          : `Drive the beat through ${lead.name}'s immediate in-scene initiative${foil ? ` in friction with ${foil.name}` : ''} and environmental momentum.`;
+      }
       return {
         beatType: 'npc_interjection',
         label: 'Scene Progression',
         activatedCastIds: [],
         eventHook: null,
-        directorDirective: 'Advance the scene organically through active NPC initiatives and environmental momentum.',
+        directorDirective,
         triggeredMilestone: null,
         divergenceDelta: 0,
         tensionDelta: 2
@@ -2281,6 +2300,10 @@ export class StoryDirectorService {
     }
 
     const speakers = extractValidatedSpeakers(cleanText, npcRoster);
+    const suggestedActions = sanitizeSuggestedActions(parsedState?.suggestedActions);
+    if (suggestedActions.length > 0) {
+      nextState.lastSuggestedActions = suggestedActions;
+    }
 
     const candidateMemories = [];
     if (directorBeat?.eventHook?.title) {
@@ -2396,11 +2419,18 @@ export class StoryDirectorService {
     const messageMetadata = {
       ...(thought ? { internalThought: thought } : {}),
       speakers,
+      ...(suggestedActions.length > 0 ? { suggestedActions } : {}),
       directorBeat: directorBeat && directorBeat.beatType !== 'none'
         ? {
             beatType: directorBeat.beatType,
             label: directorBeat.label || directorBeat.beatType,
-            eventHook: directorBeat.eventHook || null
+            eventHook: directorBeat.eventHook || null,
+            ...(directorBeat.directorDirective
+              ? { directorDirective: String(directorBeat.directorDirective).trim().slice(0, 220) }
+              : {}),
+            ...(Array.isArray(directorBeat.characterAgendas) && directorBeat.characterAgendas.length > 0
+              ? { characterAgendas: directorBeat.characterAgendas.slice(0, 3) }
+              : {})
           }
         : null,
       ...(slashCommand ? { slashCommand: slashCommand.command } : {}),

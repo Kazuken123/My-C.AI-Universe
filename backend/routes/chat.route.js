@@ -8,7 +8,8 @@ import {
   updateChatMessage,
   rewindChatSession,
   updateSessionRelationship,
-  updateSessionVoice
+  updateSessionVoice,
+  updateSessionStoryConfig
 } from '../controllers/chat.controller.js';
 import { requireAuth } from '../middlewares/auth.js';
 
@@ -21,6 +22,7 @@ router.get('/chats/:sessionId', requireAuth, getChatSession);
 router.delete('/chats/:sessionId', requireAuth, deleteChatSession);
 router.put('/chats/:sessionId/relationship', requireAuth, updateSessionRelationship);
 router.put('/chats/:sessionId/voice', requireAuth, updateSessionVoice);
+router.put('/chats/:sessionId/story-config', requireAuth, updateSessionStoryConfig);
 
 // Message editing, variant selection, pinning, rating, and rewind
 router.put('/chats/:sessionId/messages/:messageId', requireAuth, updateChatMessage);

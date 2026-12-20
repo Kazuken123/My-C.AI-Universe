@@ -11,6 +11,14 @@ import { relationshipService } from '../services/relationship.service.js';
 import { ChatTurnPipeline } from '../services/chat-turn.pipeline.js';
 import { ValidationError, NotFoundError } from '../core/errors.js';
 import { SAFE_VOICE_ID_REGEX } from '../models/Character.js';
+import { normalizeDirectorEffort } from '../services/story-director.service.js';
+import {
+  normalizeStoryWritingStyle,
+  normalizeStoryOutputLength,
+  normalizeStoryThinkingDepth,
+  resolveEffectiveStoryThinkingDepth,
+  sanitizeStoryUserNote
+} from '../../shared/domain/story-style.js';
 
 export function createSseStreamWriter(res, {
   keepaliveMs = 15000,
@@ -120,6 +128,7 @@ export class ChatController extends BaseController {
     this.sendChatMessage = this.sendChatMessage.bind(this);
     this.updateSessionRelationship = this.updateSessionRelationship.bind(this);
     this.updateSessionVoice = this.updateSessionVoice.bind(this);
+    this.updateSessionStoryConfig = this.updateSessionStoryConfig.bind(this);
   }
 
   async getChatSessions(req, res) {
@@ -272,6 +281,7 @@ export class ChatController extends BaseController {
         message,
         memory,
         regenerate,
+        regenerationInstruction,
         previousResponse,
         continue: isContinue,
         autoPlay,
@@ -293,6 +303,7 @@ export class ChatController extends BaseController {
           message,
           memory,
           regenerate,
+          regenerationInstruction,
           previousResponse,
           continue: isContinue,
           autoPlay,
@@ -337,9 +348,13 @@ export class ChatController extends BaseController {
         return sse?.end();
       }
       if (res.headersSent) {
-        const safeMsg = error?.name === 'AIError' && error?.message
-          ? error.message
-          : 'Turn could not be saved. Reload the conversation before retrying.';
+        let safeMsg = 'Turn could not be saved. Reload the conversation before retrying.';
+        if (error?.name === 'AIError') {
+          // SDK failures can contain a serialized upstream response. Apply the
+          // same public-message policy here as for a regular HTTP failure.
+          const canExpose = error.exposeMessage || error.statusCode < 500;
+          safeMsg = error.publicMessage || (canExpose && error.message) || 'Could not generate a reply. Please try again.';
+        }
         sse?.writeEvent({ error: safeMsg });
         return sse?.end();
       }
@@ -412,6 +427,86 @@ export class ChatController extends BaseController {
       return this.handleError(res, error, 'Failed to update session voice');
     }
   }
+
+  async updateSessionStoryConfig(req, res) {
+    try {
+      const { sessionId } = req.params;
+      const userId = req.user ? req.user.id : null;
+      const body = req.body || {};
+
+      const session = typeof this.sessionsRepo.findMetaById === 'function'
+        ? await this.sessionsRepo.findMetaById(sessionId, userId)
+        : await this.sessionsRepo.findById(sessionId, userId);
+      if (!session) throw new NotFoundError('Chat session not found');
+
+      const isStorySession = session.mode === 'story' || (!session.characterId && Boolean(session.storyId));
+      if (!isStorySession) {
+        throw new ValidationError('Story settings are only available for Story Mode sessions', 'sessionId');
+      }
+
+      const existing = session.storyConfig && typeof session.storyConfig === 'object' ? session.storyConfig : {};
+      const nextConfig = { ...existing };
+
+      if (body.writingStyle !== undefined) {
+        try {
+          nextConfig.writingStyle = normalizeStoryWritingStyle(body.writingStyle, { strict: true });
+        } catch (err) {
+          throw new ValidationError(err.message, 'writingStyle');
+        }
+      } else if (!nextConfig.writingStyle) {
+        nextConfig.writingStyle = 'default';
+      }
+
+      const hasOutputLength = body.outputLength !== undefined;
+      if (hasOutputLength) {
+        try {
+          nextConfig.outputLength = normalizeStoryOutputLength(body.outputLength, { strict: true });
+        } catch (err) {
+          throw new ValidationError(err.message, 'outputLength');
+        }
+      } else if (!nextConfig.outputLength) {
+        nextConfig.outputLength = 'default';
+      }
+
+      const hasThinkingDepth = body.thinkingDepth !== undefined;
+      if (hasThinkingDepth) {
+        try {
+          nextConfig.thinkingDepth = normalizeStoryThinkingDepth(body.thinkingDepth, { strict: true });
+        } catch (err) {
+          throw new ValidationError(err.message, 'thinkingDepth');
+        }
+      } else if (!nextConfig.thinkingDepth) {
+        nextConfig.thinkingDepth = 'off';
+      }
+
+      // Auto-promote default -> 1.5x when the user turns on thinkingDepth without specifying outputLength
+      if (hasThinkingDepth && nextConfig.thinkingDepth !== 'off' && !hasOutputLength && nextConfig.outputLength === 'default') {
+        nextConfig.outputLength = '1.5x';
+      }
+      nextConfig.thinkingDepth = resolveEffectiveStoryThinkingDepth(nextConfig.outputLength, nextConfig.thinkingDepth);
+
+      if (body.directorEffort !== undefined) {
+        nextConfig.directorEffort = normalizeDirectorEffort(body.directorEffort, { defaultValue: 'medium', strict: true });
+      }
+
+      if (body.userNote !== undefined) {
+        nextConfig.userNote = sanitizeStoryUserNote(body.userNote);
+      }
+
+      await this.sessionsRepo.updateStoryConfig(sessionId, nextConfig, session);
+      session.storyConfig = nextConfig;
+      session.touch();
+
+      return this.sendJson(res, {
+        success: true,
+        sessionId: session.id,
+        storyConfig: nextConfig,
+        updatedAt: session.updatedAt
+      });
+    } catch (error) {
+      return this.handleError(res, error, 'Failed to update story settings');
+    }
+  }
 }
 
 export const chatController = new ChatController();
@@ -425,5 +520,6 @@ export const {
   rewindChatSession,
   sendChatMessage,
   updateSessionRelationship,
-  updateSessionVoice
+  updateSessionVoice,
+  updateSessionStoryConfig
 } = chatController;
