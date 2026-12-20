@@ -18,8 +18,10 @@ import { getInitials, stripStreamingRelState } from '@/lib/chat-utils';
 import type { StreamingBufferStore } from '@/lib/streaming-buffer-store';
 import { resolveCharacterExpressionAvatar } from '../../../shared/domain/character-expressions.js';
 import { useLiveAnnouncer } from '@/context/live-announcer-context';
+import { useUserPreferences } from '@/context/user-preferences-context';
 import { cn } from '@/lib/utils';
 import { AccentButton } from '@/components/ui/accent-button';
+import { InlineRoleplayText } from '@/components/chat/inline-roleplay-text';
 
 function getLatestAssistantReply(messages: ChatMessage[]) {
   for (let i = messages.length - 1; i >= 0; i -= 1) {
@@ -59,7 +61,7 @@ export interface ChatMessagesProps {
 const noopSubscribe = () => () => {};
 
 /**
- * Format markdown roleplay markers (*action*, **bold**) into safe React elements
+ * Keep the transcript's line spacing while formatting roleplay emphasis.
  */
 export const FormattedRoleplayText = React.memo(function FormattedRoleplayText({ text }: { text: string }) {
   const clean = stripStreamingRelState(text);
@@ -73,39 +75,9 @@ export const FormattedRoleplayText = React.memo(function FormattedRoleplayText({
       {lines.map((line, idx) => {
         if (!line.trim()) return <div key={idx} className="h-2" />;
 
-        // Format *italic* and **bold**
-        const formatted = line
-          .replace(/\*\*([^*]+)\*\*/g, '___BOLD_START___$1___BOLD_END___')
-          .replace(/\*([^*]+)\*/g, '___ITALIC_START___$1___ITALIC_END___');
-
-        const parts = formatted.split(/(___(?:BOLD|ITALIC)_(?:START|END)___)/);
-        let inBold = false;
-        let inItalic = false;
-
         return (
           <p key={idx} className="break-words">
-            {parts.map((part, pIdx) => {
-              if (part === '___BOLD_START___') {
-                inBold = true;
-                return null;
-              }
-              if (part === '___BOLD_END___') {
-                inBold = false;
-                return null;
-              }
-              if (part === '___ITALIC_START___') {
-                inItalic = true;
-                return null;
-              }
-              if (part === '___ITALIC_END___') {
-                inItalic = false;
-                return null;
-              }
-
-              if (inBold) return <strong key={pIdx} className="font-semibold text-text-primary">{part}</strong>;
-              if (inItalic) return <em key={pIdx} className="italic text-text-secondary">{part}</em>;
-              return <span key={pIdx}>{part}</span>;
-            })}
+            <InlineRoleplayText text={line} />
           </p>
         );
       })}
@@ -166,8 +138,8 @@ export const ChatMessageRow = React.memo(function ChatMessageRow({
 
   if (isUser) {
     return (
-      <div data-turn-id={msg.id} tabIndex={-1} className="flex justify-end gap-3 group">
-        <div className="flex flex-col items-end max-w-xl space-y-1">
+      <div data-turn-id={msg.id} tabIndex={-1} className="atlas-turn-row flex justify-end gap-3 group">
+        <div className="atlas-turn-bubble-wrap flex flex-col items-end space-y-1">
           <span className="font-mono text-[11px] text-text-muted px-1">
             {userPersonaName}
           </span>
@@ -240,14 +212,14 @@ export const ChatMessageRow = React.memo(function ChatMessageRow({
 
   // Model / Character Message
   return (
-    <div data-turn-id={msg.id} tabIndex={-1} className="flex justify-start gap-3 group">
+    <div data-turn-id={msg.id} tabIndex={-1} className="atlas-turn-row flex justify-start gap-3 group">
       {/* Character Avatar */}
       <div className="h-8 w-8 shrink-0 rounded-full overflow-hidden border border-border-subtle bg-core-elevated shadow-sm">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={avatarUrl} alt={characterName} className="h-full w-full object-cover" />
       </div>
 
-      <div className="flex flex-col items-start max-w-xl space-y-1">
+      <div className="atlas-turn-bubble-wrap flex flex-col items-start space-y-1">
         <div className="flex items-center gap-2 px-1">
           <span className="font-display font-bold text-xs text-text-primary">
             {characterName}
@@ -417,13 +389,13 @@ const ChatStreamingBubble = React.memo(function ChatStreamingBubble({
   }, [streamingBuffer, onBufferUpdate]);
 
   return (
-    <div className="flex justify-start gap-3">
-      <div className="h-8 w-8 shrink-0 rounded-full overflow-hidden border border-accent/60 bg-core-elevated shadow-md shadow-accent/20 animate-pulse">
+    <div className="atlas-turn-row flex justify-start gap-3">
+      <div className="h-8 w-8 shrink-0 rounded-full overflow-hidden border border-accent/60 bg-core-elevated shadow-md">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={avatarUrl} alt={characterName} className="h-full w-full object-cover" />
       </div>
 
-      <div className="flex flex-col items-start max-w-xl space-y-1">
+      <div className="atlas-turn-bubble-wrap flex flex-col items-start space-y-1">
         <div className="flex items-center gap-2 px-1">
           <span className="font-display font-bold text-xs text-text-primary">
             {characterName}
@@ -433,17 +405,15 @@ const ChatStreamingBubble = React.memo(function ChatStreamingBubble({
           </span>
         </div>
 
-        <div className="relative rounded-2xl border border-accent/40 bg-bubble-ai px-4 py-3 text-text-primary shadow-md min-h-[44px]">
+        <div className="atlas-stream-bubble relative rounded-2xl border border-accent/40 bg-bubble-ai px-4 py-3 text-text-primary shadow-md min-h-[44px]">
           {streamingBuffer.trim() ? (
             <FormattedRoleplayText text={streamingBuffer} />
           ) : (
-            <span className="text-text-muted italic text-xs animate-pulse">
+            <span className="text-text-muted italic text-xs">
               Contemplating response...
             </span>
           )}
-          <span className="inline-block animate-pulse font-mono text-accent ml-0.5">
-            ▌
-          </span>
+          <span className="atlas-stream-caret" aria-hidden="true" />
         </div>
       </div>
     </div>
@@ -480,6 +450,10 @@ export function ChatMessages({
   const messagesRef = useRef(messages);
   messagesRef.current = messages;
   const { announce } = useLiveAnnouncer();
+  const { accountPreferences } = useUserPreferences();
+  const autoScroll = accountPreferences.chat.autoScroll;
+  const autoScrollRef = useRef(autoScroll);
+  autoScrollRef.current = autoScroll;
   const wasStreamingRef = useRef(isStreaming);
   const streamStartSignatureRef = useRef<string | null>(null);
 
@@ -506,14 +480,14 @@ export function ChatMessages({
         .find(element => element.dataset.turnId === anchor.id);
       if (row) container.scrollTop += row.getBoundingClientRect().top - anchor.top;
       historyAnchor.current = null;
-    } else if (keepAtBottom.current) {
+    } else if (autoScroll && keepAtBottom.current) {
       container.scrollTop = container.scrollHeight;
     }
-  }, [messages, visibleCount, isStreaming]);
+  }, [messages, visibleCount, isStreaming, autoScroll]);
 
   const scrollToBottomIfPinned = useCallback(() => {
     const container = containerRef.current;
-    if (container && keepAtBottom.current) {
+    if (container && autoScrollRef.current && keepAtBottom.current) {
       container.scrollTop = container.scrollHeight;
     }
   }, []);
@@ -578,7 +552,7 @@ export function ChatMessages({
         const container = event.currentTarget;
         keepAtBottom.current = container.scrollHeight - container.scrollTop - container.clientHeight < 120;
       }}
-      className="atlas-chat-transcript flex-1 overflow-y-auto p-4 md:p-6 space-y-6"
+      className="atlas-chat-transcript min-h-0 flex-1 overflow-y-auto p-4 md:p-6 space-y-6"
     >
       {messages.length === 0 && !isStreaming && (
         <div className="flex min-h-[300px] flex-col items-center justify-center text-center p-8 space-y-3">

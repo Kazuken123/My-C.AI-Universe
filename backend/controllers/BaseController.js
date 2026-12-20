@@ -59,10 +59,16 @@ export class BaseController {
       console.error(`[BaseController Error]:`, error);
     }
 
+    const explicitPublicMessage =
+      typeof error?.publicMessage === 'string' && error.publicMessage.trim().length > 0
+        ? error.publicMessage.trim()
+        : (error?.exposeMessage === true && typeof error?.message === 'string' && error.message.trim().length > 0
+            ? error.message.trim()
+            : null);
     const safeMessage =
       statusCode >= 500
-        ? defaultMessage
-        : (error?.message || defaultMessage);
+        ? (explicitPublicMessage || defaultMessage)
+        : (explicitPublicMessage || error?.message || defaultMessage);
 
     return res.status(statusCode).json({
       error: {
