@@ -20,14 +20,15 @@ test('atlas.css pins sidebar header/footer, dedicates scrollable Active Storylin
 
 test('Next.js Admin and Response Lab pages use local stylesheets and shared Response Lab controller', () => {
   const adminTsx = read('nextjs-frontend/app/admin/page.tsx');
-  const adminCss = read('nextjs-frontend/app/admin.css');
   const labTsx = read('nextjs-frontend/components/response-lab/response-lab-view.tsx');
-  const labCss = read('nextjs-frontend/app/response-lab.css');
 
-  assert.ok(adminTsx.includes("@/app/admin.css"));
-  assert.ok(adminCss.includes('../styles/admin.css'));
+  assert.ok(adminTsx.includes("@/styles/admin.css"));
+  assert.ok(fs.existsSync(path.join(ROOT, 'nextjs-frontend/styles/admin.css')));
+  assert.ok(!fs.existsSync(path.join(ROOT, 'nextjs-frontend/app/admin.css')));
   assert.ok(labTsx.includes('createResponseLabController'));
-  assert.ok(labCss.includes('../styles/response-lab.css'));
+  assert.ok(labTsx.includes("@/styles/response-lab.css"));
+  assert.ok(fs.existsSync(path.join(ROOT, 'nextjs-frontend/styles/response-lab.css')));
+  assert.ok(!fs.existsSync(path.join(ROOT, 'nextjs-frontend/app/response-lab.css')));
 });
 
 test('Next.js ShellLayout, Sidebar, and SettingsModal maintain full popup Settings and storyline filter parity', () => {
