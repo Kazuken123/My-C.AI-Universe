@@ -193,6 +193,13 @@ export class UniverseClient {
     });
   }
 
+  updatePreferences(preferences) {
+    return this.request('/api/auth/preferences', {
+      method: 'PUT',
+      body: JSON.stringify({ preferences }),
+    });
+  }
+
   uploadAvatar(imageData) {
     return this.request('/api/auth/upload-avatar', {
       method: 'POST',

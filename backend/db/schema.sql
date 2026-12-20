@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS users (
     role TEXT NOT NULL DEFAULT 'user' CHECK(role IN ('user', 'admin')),
     auth_provider TEXT NOT NULL DEFAULT 'local',
     provider_id TEXT,
+    preferences_json TEXT NOT NULL DEFAULT '{}',
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );

@@ -25,7 +25,7 @@ export const MIGRATION_TABLES = [
     pk: 'id',
     cols: [
       'id', 'username', 'email', 'password_hash', 'display_name', 'avatar',
-      'role', 'auth_provider', 'provider_id', 'created_at', 'updated_at'
+      'role', 'auth_provider', 'provider_id', 'preferences_json', 'created_at', 'updated_at'
     ]
   },
   {

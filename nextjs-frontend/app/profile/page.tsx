@@ -13,6 +13,7 @@ import {
   LogOut,
   KeyRound,
   ChevronRight,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { useAuth } from '@/context/auth-context';
 import { DoubleBezel } from '@/components/ui/double-bezel';
@@ -65,6 +66,13 @@ export default function ProfilePage() {
         </div>
 
         <div className="flex items-center gap-2">
+          <Link
+            href="/settings"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-border-hairline bg-core px-3.5 py-2 text-xs font-semibold text-text-primary hover:border-accent/60 hover:bg-white/5 active:scale-[0.98] transition-all"
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5 text-accent" />
+            <span>Workspace Settings</span>
+          </Link>
           <Link
             href="/personas"
             className="inline-flex items-center gap-1.5 rounded-xl border border-border-hairline bg-core px-3.5 py-2 text-xs font-semibold text-text-primary hover:border-accent/60 hover:bg-white/5 active:scale-[0.98] transition-all"
