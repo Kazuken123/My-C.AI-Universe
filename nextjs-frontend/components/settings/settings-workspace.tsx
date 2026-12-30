@@ -648,7 +648,7 @@ function AccountSettingsWorkspace({
                       </div>
                       <button
                         type="button"
-                        className="btn-secondary btn-sm"
+                        className="btn-secondary btn-sm whitespace-nowrap shrink-0"
                         style={{ color: '#fca5a5', borderColor: 'rgba(248, 113, 113, 0.35)' }}
                         onClick={() => {
                           logout();

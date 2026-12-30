@@ -207,7 +207,7 @@ function PersonaAccountForm({
                 type="button"
                 onClick={() => setAvatar(glyph)}
                 className={cn(
-                  'rounded px-2 py-0.5 text-xs font-mono transition-colors border cursor-pointer',
+                  'min-h-[28px] min-w-[34px] rounded px-2 py-1 text-xs font-mono transition-colors border cursor-pointer',
                   avatar === glyph
                     ? 'border-accent bg-accent/20 text-accent font-bold'
                     : 'border-border-hairline bg-white/5 text-text-muted hover:text-text-primary hover:bg-white/10'
@@ -273,12 +273,12 @@ function PersonaAccountForm({
           {submitting ? (
             <span className="flex items-center gap-2">
               <Loader2 className="h-4 w-4 animate-spin" />
-              <span>Saving Identity to SQL...</span>
+              <span>Saving Persona...</span>
             </span>
           ) : (
             <span className="flex items-center gap-2">
               <Sparkles className="h-4 w-4" />
-              <span>Save Identity to SQL</span>
+              <span>Save Persona</span>
             </span>
           )}
           <span className="btn-island-icon">

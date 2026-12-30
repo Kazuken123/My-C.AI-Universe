@@ -1,0 +1,311 @@
+/* ============================================================================
+   SPACE ATLAS — UNIFIED MOTION & REDUCED-MOTION POLICY (P6)
+   Single controller source of truth: nextjs-frontend/lib/scene/motion-preference.js
+   - Explicit Pause (ambient_motion_disabled = "true") -> data-orbit-motion="paused"
+   - Explicit Play  (ambient_motion_disabled = "false") -> data-orbit-motion="running"
+     (overrides OS prefers-reduced-motion: reduce)
+   - Clean profile with OS Reduce -> pre-paint bootstrap & CSS media fallback apply
+     paused semantics with zero first-frame flash, while preserving content visibility,
+     keyboard focus rings, scrolling, open/close states, and active async spinners.
+   ============================================================================ */
+
+[data-orbit-motion="paused"] :where(
+  .era-seal,
+  .universe-scroll-cue > :last-child,
+  .universe-fallback-horizon::before,
+  .universe-live-dot,
+  .universe-waypoint > span,
+  .universe-hero .orbit-eyebrow,
+  .universe-hero .orbit-title,
+  .universe-hero .orbit-description,
+  .universe-hero .hero-actions,
+  .universe-hero .universe-hero-note,
+  .orbit-floating-label,
+  .orbit-skeleton,
+  .skeleton-box,
+  .skeleton-line,
+  .skeleton-pill,
+  .skeleton-btn-sm,
+  .atlas-skeleton,
+  .orbit-discover .discover-topbar::after,
+  .orbit-roster,
+  .character-track > .bento-cell,
+  .msg-row,
+  .studio-card,
+  .persona-card,
+  .auth-card,
+  .drawer-pane.active,
+  .view-panel.active,
+  .atlas-turn-row,
+  .atlas-stream-bubble,
+  .atlas-stream-caret,
+  .settings-modal-dialog,
+  .settings-modal-backdrop,
+  .status-dot,
+  .animate-pulse,
+  .animate-bounce
+),
+[data-orbit-motion="paused"] .content-container[data-enter-dir] > :not(nav.atlas-discover-mode-toggle),
+[data-orbit-motion="paused"] .content-container[data-leave-dir] > :not(nav.atlas-discover-mode-toggle) {
+  animation: none !important;
+  animation-play-state: paused !important;
+  opacity: 1;
+  transform: none;
+}
+
+[data-orbit-motion="paused"] .orbit-reveal,
+[data-orbit-motion="paused"] .orbit-reveal[data-reveal="waiting"] {
+  opacity: 1 !important;
+  translate: none !important;
+  transform: none !important;
+  transition: none !important;
+  transition-delay: 0ms !important;
+}
+
+[data-orbit-motion="paused"] :where(
+  .discover-mode-thumb,
+  .discover-mode-btn,
+  .auth-tab-thumb,
+  .universe-scene,
+  .universe-canvas,
+  .universe-fallback,
+  .universe-island,
+  .island-trigger-hint,
+  .island-menu,
+  .rail-arrow,
+  .rail-arrow svg,
+  .roll-link > span,
+  .orbit-discover .card-shell,
+  .orbit-discover .card-shell::after,
+  .orbit-discover .cai-card,
+  .orbit-discover .cai-avatar,
+  .story-feature,
+  .story-feature::before,
+  .story-feature-cover,
+  .story-feature-action,
+  .story-feature-action-arrow,
+  .atlas-workspace[data-discover-mode="stories"] .card-shell,
+  .story-card-cover,
+  .atlas-saved-entry,
+  .atlas-composer-submit,
+  .persona-card-shell,
+  .story-origin-card,
+  .double-bezel-shell,
+  .double-bezel-shell::before,
+  .double-bezel-core,
+  .sidebar,
+  .sidebar .nav-item,
+  .sidebar .nav-item::before,
+  .sidebar .recent-chat-item,
+  .island-dock,
+  .display-motion-toggle,
+  .display-motion-glyph,
+  .display-motion-ring,
+  .story-cast-pill,
+  .story-meter-pill,
+  .story-slash-item,
+  .story-drawer-tab,
+  .story-hud-bar
+) {
+  transition: none !important;
+  transition-delay: 0ms !important;
+}
+
+[data-orbit-motion="paused"] :where(
+  .orbit-art,
+  .orbit-discover .card-shell:hover,
+  .orbit-discover .character-track .card-shell:hover,
+  .orbit-discover .card-shell:hover .cai-avatar,
+  .orbit-discover .cai-card:active,
+  .orbit-discover .card-shell:active .cai-card,
+  .atlas-workspace[data-discover-mode="stories"] .card-shell:hover,
+  .atlas-workspace[data-discover-mode="stories"] .card-shell:hover .story-card-cover,
+  .story-feature:hover,
+  .story-feature:hover .story-feature-cover,
+  .story-feature:hover .story-feature-action-arrow,
+  .story-feature:active .story-feature-action,
+  .atlas-saved-entry:hover,
+  .atlas-composer-submit:hover:not(:disabled),
+  .atlas-composer-submit:active:not(:disabled),
+  .persona-card-shell:hover,
+  .story-origin-card:hover,
+  .sidebar .nav-item:hover,
+  .sidebar .recent-chat-item:hover,
+  .universe-island:hover:not(.is-open),
+  .display-motion-toggle:hover,
+  .display-motion-toggle:hover .display-motion-glyph,
+  .rail-prev:hover svg,
+  .rail-next:hover svg
+) {
+  transform: none !important;
+}
+
+[data-orbit-motion="paused"] .island-menu {
+  filter: none !important;
+}
+
+[data-orbit-motion="paused"] .is-open .island-menu {
+  opacity: 1 !important;
+  transform: none !important;
+  filter: none !important;
+}
+
+[data-orbit-motion="paused"] .roll-link > span:first-child {
+  transform: none !important;
+}
+
+[data-orbit-motion="paused"] .roll-link > span:last-child {
+  display: none;
+}
+
+/* Clean profile OS Reduce fallback before hydration (never overrides explicit Play data-orbit-motion="running") */
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-orbit-motion="running"]) :where(
+    .era-seal,
+    .universe-scroll-cue > :last-child,
+    .universe-fallback-horizon::before,
+    .universe-live-dot,
+    .universe-waypoint > span,
+    .universe-hero .orbit-eyebrow,
+    .universe-hero .orbit-title,
+    .universe-hero .orbit-description,
+    .universe-hero .hero-actions,
+    .universe-hero .universe-hero-note,
+    .orbit-floating-label,
+    .orbit-skeleton,
+    .skeleton-box,
+    .skeleton-line,
+    .skeleton-pill,
+    .skeleton-btn-sm,
+    .atlas-skeleton,
+    .orbit-discover .discover-topbar::after,
+    .orbit-roster,
+    .character-track > .bento-cell,
+    .msg-row,
+    .studio-card,
+    .persona-card,
+    .auth-card,
+    .drawer-pane.active,
+    .view-panel.active,
+    .atlas-turn-row,
+    .atlas-stream-bubble,
+    .atlas-stream-caret,
+    .settings-modal-dialog,
+    .settings-modal-backdrop,
+    .status-dot,
+    .animate-pulse,
+    .animate-bounce
+  ),
+  :root:not([data-orbit-motion="running"]) .content-container[data-enter-dir] > :not(nav.atlas-discover-mode-toggle),
+  :root:not([data-orbit-motion="running"]) .content-container[data-leave-dir] > :not(nav.atlas-discover-mode-toggle) {
+    animation: none !important;
+    animation-play-state: paused !important;
+    opacity: 1;
+    transform: none;
+  }
+
+  :root:not([data-orbit-motion="running"]) .orbit-reveal,
+  :root:not([data-orbit-motion="running"]) .orbit-reveal[data-reveal="waiting"] {
+    opacity: 1 !important;
+    translate: none !important;
+    transform: none !important;
+    transition: none !important;
+    transition-delay: 0ms !important;
+  }
+
+  :root:not([data-orbit-motion="running"]) :where(
+    .discover-mode-thumb,
+    .discover-mode-btn,
+    .auth-tab-thumb,
+    .universe-scene,
+    .universe-canvas,
+    .universe-fallback,
+    .universe-island,
+    .island-trigger-hint,
+    .island-menu,
+    .rail-arrow,
+    .rail-arrow svg,
+    .roll-link > span,
+    .orbit-discover .card-shell,
+    .orbit-discover .card-shell::after,
+    .orbit-discover .cai-card,
+    .orbit-discover .cai-avatar,
+    .story-feature,
+    .story-feature::before,
+    .story-feature-cover,
+    .story-feature-action,
+    .story-feature-action-arrow,
+    .atlas-workspace[data-discover-mode="stories"] .card-shell,
+    .story-card-cover,
+    .atlas-saved-entry,
+    .atlas-composer-submit,
+    .persona-card-shell,
+    .story-origin-card,
+    .double-bezel-shell,
+    .double-bezel-shell::before,
+    .double-bezel-core,
+    .sidebar,
+    .sidebar .nav-item,
+    .sidebar .nav-item::before,
+    .sidebar .recent-chat-item,
+    .island-dock,
+    .display-motion-toggle,
+    .display-motion-glyph,
+    .display-motion-ring,
+    .story-cast-pill,
+    .story-meter-pill,
+    .story-slash-item,
+    .story-drawer-tab,
+    .story-hud-bar
+  ) {
+    transition: none !important;
+    transition-delay: 0ms !important;
+  }
+
+  :root:not([data-orbit-motion="running"]) :where(
+    .orbit-art,
+    .orbit-discover .card-shell:hover,
+    .orbit-discover .character-track .card-shell:hover,
+    .orbit-discover .card-shell:hover .cai-avatar,
+    .orbit-discover .cai-card:active,
+    .orbit-discover .card-shell:active .cai-card,
+    .atlas-workspace[data-discover-mode="stories"] .card-shell:hover,
+    .atlas-workspace[data-discover-mode="stories"] .card-shell:hover .story-card-cover,
+    .story-feature:hover,
+    .story-feature:hover .story-feature-cover,
+    .story-feature:hover .story-feature-action-arrow,
+    .story-feature:active .story-feature-action,
+    .atlas-saved-entry:hover,
+    .atlas-composer-submit:hover:not(:disabled),
+    .atlas-composer-submit:active:not(:disabled),
+    .persona-card-shell:hover,
+    .story-origin-card:hover,
+    .sidebar .nav-item:hover,
+    .sidebar .recent-chat-item:hover,
+    .universe-island:hover:not(.is-open),
+    .display-motion-toggle:hover,
+    .display-motion-toggle:hover .display-motion-glyph,
+    .rail-prev:hover svg,
+    .rail-next:hover svg
+  ) {
+    transform: none !important;
+  }
+
+  :root:not([data-orbit-motion="running"]) .island-menu {
+    filter: none !important;
+  }
+
+  :root:not([data-orbit-motion="running"]) .is-open .island-menu {
+    opacity: 1 !important;
+    transform: none !important;
+    filter: none !important;
+  }
+
+  :root:not([data-orbit-motion="running"]) .roll-link > span:first-child {
+    transform: none !important;
+  }
+
+  :root:not([data-orbit-motion="running"]) .roll-link > span:last-child {
+    display: none;
+  }
+}

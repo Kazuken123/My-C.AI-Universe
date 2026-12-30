@@ -833,20 +833,18 @@ export function CharacterStudio() {
         </p>
       )}
 
-      <a className="atlas-preview-link" href="#studio-preview">
-        Preview character ↓
-      </a>
-
-      <SynthesisAccelerators
-        aiConcept={aiConcept}
-        onAiConceptChange={setAiConcept}
-        isGeneratingAI={isGeneratingAI}
-        onGenerateAI={handleGenerateAI}
-        wikiInput={wikiInput}
-        onWikiInputChange={setWikiInput}
-        isExtractingWiki={isExtractingWiki}
-        onExtractWiki={handleExtractWiki}
-      />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <a className="atlas-preview-link" href="#studio-preview">
+          Preview character ↓
+        </a>
+        <a
+          href="#studio-accelerators"
+          className="inline-flex min-h-[32px] items-center gap-1.5 rounded-full border border-border-hairline bg-core/80 px-3 py-1 font-mono text-[11px] text-text-secondary hover:border-border-strong hover:text-text-primary transition-colors"
+        >
+          <Sparkles className="h-3 w-3 text-accent" aria-hidden="true" />
+          <span>Quick-start from concept or Wiki ↓</span>
+        </a>
+      </div>
 
       {statusMessage && (
         <StatusBanner
@@ -915,12 +913,12 @@ export function CharacterStudio() {
               <FormField
                 label="Avatar URL"
                 labelExtra={
-                  <div className="flex items-center gap-3">
+                  <div className="flex items-center gap-2">
                     <button
                       type="button"
                       onClick={handleGenerateAvatarAI}
                       disabled={isGeneratingAvatarAI}
-                      className="inline-flex items-center gap-1 font-mono text-[11px] text-accent hover:underline disabled:opacity-50"
+                      className="inline-flex min-h-[28px] items-center gap-1 rounded px-1.5 py-1 font-mono text-[11px] text-accent hover:bg-accent/10 hover:underline disabled:opacity-50"
                     >
                       {isGeneratingAvatarAI ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
                       {isGeneratingAvatarAI ? 'Generating...' : 'AI Portrait'}
@@ -928,7 +926,7 @@ export function CharacterStudio() {
                     <button
                       type="button"
                       onClick={handleRandomAvatar}
-                      className="inline-flex items-center gap-1 font-mono text-[11px] text-accent hover:underline"
+                      className="inline-flex min-h-[28px] items-center gap-1 rounded px-1.5 py-1 font-mono text-[11px] text-accent hover:bg-accent/10 hover:underline"
                     >
                       <Shuffle className="h-3 w-3" />
                       Procedural Seed
@@ -1148,6 +1146,27 @@ export function CharacterStudio() {
           relationshipDynamic={relationshipDynamic}
         />
       </div>
+
+      <section id="studio-accelerators" aria-label="Quick-start character generators" className="space-y-3 pt-2 border-t border-border-hairline">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="font-serif text-lg font-medium text-text-primary">
+            Optional quick-start generators
+          </h2>
+          <span className="font-mono text-[11px] text-text-muted">
+            Prefill fields from a one-line prompt or canon wiki page
+          </span>
+        </div>
+        <SynthesisAccelerators
+          aiConcept={aiConcept}
+          onAiConceptChange={setAiConcept}
+          isGeneratingAI={isGeneratingAI}
+          onGenerateAI={handleGenerateAI}
+          wikiInput={wikiInput}
+          onWikiInputChange={setWikiInput}
+          isExtractingWiki={isExtractingWiki}
+          onExtractWiki={handleExtractWiki}
+        />
+      </section>
 
       <VoicePickerModal
         isOpen={isVoicePickerOpen}
