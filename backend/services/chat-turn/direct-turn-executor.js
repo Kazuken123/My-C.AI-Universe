@@ -5,6 +5,7 @@ import { backgroundTaskRegistry } from '../../core/background-tasks.js';
 import { extractAndStripStateTag } from '../../core/llm-state-tags.js';
 import { withSpan, OpenInferenceSpanKind, SemanticConventions } from '../../core/tracing.js';
 import { snapshot } from '../../models/ChatSession.js';
+import { sanitizeRegenerationInstruction } from '../../../shared/domain/story-style.js';
 import { resolveDirectorEffort } from '../story-director.service.js';
 import { tryHandleCharacterSlashCommand } from './slash-commands.js';
 import {
@@ -111,6 +112,7 @@ async function executeRegenerateTurn(pipeline, {
   lastMessage,
   previousResponse,
   excludeVariants,
+  regenerationInstruction,
   isContinuation,
   effectiveHistory,
   aiOptions
@@ -134,6 +136,7 @@ async function executeRegenerateTurn(pipeline, {
     ...aiOptions,
     isRegenerate: true,
     isContinuation: isContinuationTurn,
+    ...(regenerationInstruction ? { regenerationInstruction } : {}),
     excludeVariants: existingVariants
   };
 
@@ -347,15 +350,11 @@ export async function executeCharacterTurn(
     isNewSession = true;
   }
 
-  if (personaId && activePersona) session.personaId = activePersona.id;
   const effectiveDirectorEffort = resolveDirectorEffort(
     directorEffortExplicit ? (inputDirectorEffort ?? optDirectorEffort) : undefined,
     session,
     { mode: 'character' }
   );
-  if (directorEffortExplicit || !session.storyConfig?.directorEffort) {
-    session.storyConfig = { ...(session.storyConfig || {}), directorEffort: effectiveDirectorEffort };
-  }
   const chatRoute = resolveStageRoute('chat_prose', {
     requestedProvider: provider,
     sessionProvider: resolveStoredProviderName(session.provider),
@@ -363,7 +362,14 @@ export async function executeCharacterTurn(
     user
   });
   const effectiveProvider = chatRoute.provider;
-  session.provider = effectiveProvider;
+  // A reroll uses the requested context, but appendVariant does not save session settings.
+  if (!regenerate) {
+    if (personaId && activePersona) session.personaId = activePersona.id;
+    if (directorEffortExplicit || !session.storyConfig?.directorEffort) {
+      session.storyConfig = { ...(session.storyConfig || {}), directorEffort: effectiveDirectorEffort };
+    }
+    session.provider = effectiveProvider;
+  }
 
   turnSpan.setAttributes({
     [SemanticConventions.SESSION_ID]: session.id,
@@ -496,6 +502,7 @@ export async function executeCharacterTurn(
       lastMessage,
       previousResponse,
       excludeVariants,
+      regenerationInstruction: sanitizeRegenerationInstruction(input.regenerationInstruction),
       isContinuation,
       effectiveHistory,
       aiOptions

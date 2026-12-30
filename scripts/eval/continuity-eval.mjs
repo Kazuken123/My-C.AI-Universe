@@ -99,7 +99,7 @@ export function runKeylessContinuityEval(fixtures = DEFAULT_CONTINUITY_FIXTURES)
     return [id, {
       turns,
       alternation: evaluateTurnAlternation(turns),
-      systemInstruction: buildSystemInstruction(character, options)
+      systemInstruction: buildSystemInstruction(character, { ...options, userMsg, memory })
     }];
   }));
 

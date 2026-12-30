@@ -211,18 +211,21 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
     isNewSession = true;
   }
 
-  if (personaId && activePersona) session.personaId = activePersona.id;
   const effectiveDirectorEffort = resolveDirectorEffort(requestedDirectorEffort, session, { mode: 'story' });
-  if (directorEffortExplicit || !session.storyConfig?.directorEffort) {
-    session.storyConfig = { ...(session.storyConfig || {}), directorEffort: effectiveDirectorEffort };
-  }
   const storyRoute = resolveStageRoute('story_prose', {
     requestedProvider,
     sessionProvider: resolveStoredProviderName(session.provider || config.AI_PROVIDER || 'gemini'),
     user
   });
   const resolvedProvider = storyRoute.provider;
-  session.provider = resolvedProvider;
+  // A reroll uses the requested context, but appendVariant does not save session settings.
+  if (!regenerate) {
+    if (personaId && activePersona) session.personaId = activePersona.id;
+    if (directorEffortExplicit || !session.storyConfig?.directorEffort) {
+      session.storyConfig = { ...(session.storyConfig || {}), directorEffort: effectiveDirectorEffort };
+    }
+    session.provider = resolvedProvider;
+  }
 
   const writingStyle = normalizeStoryWritingStyle(session.storyConfig?.writingStyle);
   const outputLength = normalizeStoryOutputLength(session.storyConfig?.outputLength);

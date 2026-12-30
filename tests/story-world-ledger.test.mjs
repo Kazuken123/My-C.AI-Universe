@@ -555,9 +555,10 @@ describe('Chronicle migration, rolling chronicle summarizer, and hybrid memory r
       storyRepo: storiesRepo
     });
 
-    assert.equal(hybrid.length, 10, 'Hybrid retrieval must return 4 newest + 6 older semantic rows');
+    assert.equal(hybrid.length, 5, 'Hybrid retrieval must return 4 newest + 1 relevant older row and omit zero-relevance filler');
     assert.ok(hybrid.slice(0, 4).every((m, idx) => m.content.includes(`Turn ${26 - idx}:`)), 'First 4 rows must be the 4 newest');
     assert.ok(hybrid.some(m => m.content.includes('Sapphire Bell blood oath alliance')), 'Older turn-2 memory must be retrieved semantically');
+    assert.equal(hybrid.slice(4).some(m => m.content.includes('Routine watch report')), false, 'Zero-relevance older watch reports must be omitted');
 
     // 2. Rolling chronicle triggers at 24 messages and writes a kind='chronicle' row
     let generateCalls = 0;
@@ -639,7 +640,7 @@ describe('Chronicle migration, rolling chronicle summarizer, and hybrid memory r
 
     assert.ok(directorReceivedSummary.includes('Sapphire Bell oath'), 'evaluateStoryBeat must receive rolling chronicle as storySummary');
     assert.ok(aiReceivedSummary.includes('Sapphire Bell oath'), 'compileStorySystemPrompt must receive rolling chronicle as storySummary');
-    assert.equal(aiReceivedMemories.length, 10);
+    assert.equal(aiReceivedMemories.length, 5);
     assert.ok(aiReceivedMemories.some(m => m.content.includes('Sapphire Bell blood oath alliance')));
     assert.equal(scheduledBgCount, 1, 'Background chronicle task must be scheduled when session.messages.length >= 24');
   });

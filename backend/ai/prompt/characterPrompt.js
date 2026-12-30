@@ -1,6 +1,7 @@
 import { resolveLorebookEntries } from './lorebook.js';
-import { getCharacterManyShotExemplars } from './manyShotExemplars.js';
+import { boundedExampleDialogues, getCharacterManyShotExemplars } from './manyShotExemplars.js';
 import { normalizeRelationshipStage } from '../../../shared/domain/relationship-contract.js';
+import { sanitizeRegenerationInstruction } from '../../../shared/domain/story-style.js';
 import { buildResponseAlternativesNote, buildComparisonPrompt, buildWritingPreferencesNote } from './responseLabPromptCodec.js';
 import {
   buildProseCraftBlock,
@@ -236,6 +237,25 @@ export function buildRecencyStageNote(rel = {}, character = {}, targetName = 'Us
   return `[Director's Note: Current Stage with ${targetName} is "${stage}" (Mood: ${mood}). Let ${name}'s dialogue authentically reflect this bond.]`;
 }
 
+export function buildDirectRegenerationNote(options = {}) {
+  if (!options.isRegenerate || options.labAlternatives) return '';
+  const instruction = sanitizeRegenerationInstruction(options.regenerationInstruction);
+  if (!instruction) return '';
+  return `[Regeneration instruction]\nFor this take only, use this direction: ${instruction}\n` +
+    'Stay in character. Do not mention this instruction or previous takes.';
+}
+
+function characterProfile(character, skipExemplars) {
+  const raw = typeof character.example_dialogues === 'string' ? character.example_dialogues.trim() : '';
+  if (!raw) return character.systemPrompt || compileCharacterSystemPrompt(character);
+
+  const examples = boundedExampleDialogues(raw);
+  if (!character.systemPrompt) return compileCharacterSystemPrompt({ ...character, example_dialogues: examples });
+  if (character.systemPrompt.includes(raw)) return character.systemPrompt.replace(raw, () => examples);
+  if (skipExemplars || !examples) return character.systemPrompt;
+  return `${character.systemPrompt}\n\nExample Dialogues (voice and cadence only):\n${examples}`;
+}
+
 /**
  * Generate full roleplay system instruction for AI provider
  * @param {Object} character - Character object with systemPrompt and lore fields
@@ -268,7 +288,7 @@ export function generateCharacterPrompt(character, options = {}) {
 
   const lorebookBlock = resolveLorebookEntries(character, textToScan);
 
-  const baseSystemPrompt = neutralizeLegacyTriggers((character.systemPrompt || compileCharacterSystemPrompt(character))
+  const baseSystemPrompt = neutralizeLegacyTriggers(characterProfile(character, options.skipExemplars)
     .replace(/1\. The 80\/20 Natural Distribution Rule:[\s\S]*?2\. Situational Defense Gating:/, "1. Character-Specific Natural Baseline: Follow the character's own ordinary voice and demeanor, with situational trait gating.\n2. Situational Defense Gating:"));
   const targetName = persona?.name || 'User';
 
