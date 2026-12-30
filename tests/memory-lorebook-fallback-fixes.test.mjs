@@ -243,20 +243,20 @@ test('Req 4: Story Mode executeStoryTurn records loreCooldowns from res.lorebook
   // Turn 2: suppressed while on cooldown (2 -> 1)
   const sessionAfterT1 = await chatSessionRepository.findById(turn1.sessionId, userId);
   const turn2 = await executeStoryTurn(pipeline, { userId, storyId, sessionId: turn1.sessionId, message: 'Explain starlight again.' }, sessionAfterT1);
-  assert.deepEqual(injectedLorePerTurn[1], [], 'lore_star must be suppressed on turn +1');
+  assert.deepEqual(injectedLorePerTurn[1], [], 'lore_star must be suppressed on turn +1 while post-beat cooldown > 0');
   assert.equal(turn2.storyState.loreCooldowns.lore_star, 1);
 
-  // Turn 3: still suppressed on turn +2 (1 -> 0)
+  // Turn 3: post-beat decay reaches 0 (1 -> 0) -> eligible again and re-armed to 2
   const sessionAfterT2 = await chatSessionRepository.findById(turn1.sessionId, userId);
   const turn3 = await executeStoryTurn(pipeline, { userId, storyId, sessionId: turn1.sessionId, message: 'Starlight check.' }, sessionAfterT2);
-  assert.deepEqual(injectedLorePerTurn[2], [], 'lore_star must remain suppressed on turn +2');
-  assert.equal(turn3.storyState.loreCooldowns.lore_star, undefined);
+  assert.deepEqual(injectedLorePerTurn[2], ['lore_star'], 'lore_star must re-activate once post-beat cooldown decays to 0');
+  assert.equal(turn3.storyState.loreCooldowns.lore_star, 2);
 
-  // Turn 4: cooldown expired -> eligible and re-injected
+  // Turn 4: re-armed cooldown suppresses again on the following turn (2 -> 1)
   const sessionAfterT3 = await chatSessionRepository.findById(turn1.sessionId, userId);
   const turn4 = await executeStoryTurn(pipeline, { userId, storyId, sessionId: turn1.sessionId, message: 'Starlight status.' }, sessionAfterT3);
-  assert.deepEqual(injectedLorePerTurn[3], ['lore_star']);
-  assert.equal(turn4.storyState.loreCooldowns.lore_star, 2);
+  assert.deepEqual(injectedLorePerTurn[3], [], 're-armed lore_star must be suppressed again on turn +3');
+  assert.equal(turn4.storyState.loreCooldowns.lore_star, 1);
 });
 
 test('Req 5: SemanticMemoryService Node fallback returns 0 on empty tokens and [] on unrelated queries', async () => {

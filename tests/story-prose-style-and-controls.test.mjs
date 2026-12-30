@@ -27,7 +27,7 @@ import {
   buildStoryRecencyDirectives
 } from '../backend/ai/prompt/ensemble-prompt.js';
 import { buildStoryEnsembleExemplars } from '../backend/ai/prompt/storyExemplars.js';
-import { buildNormalizedTurns, buildFullPrompt } from '../backend/ai/ai-gateway.js';
+import { buildNormalizedTurns, buildFullPrompt, buildSystemInstruction } from '../backend/ai/ai-gateway.js';
 import { StoryDirectorService, initStoryState } from '../backend/services/story-director.service.js';
 import { ChatTurnPipeline } from '../backend/services/chat-turn.pipeline.js';
 import { ChatController } from '../backend/controllers/chat.controller.js';
@@ -351,6 +351,61 @@ describe('StoryDirector suggestedActions, directorBeat retention & grounded fall
 });
 
 describe('Story turn executor scaling & regeneration instruction flow', () => {
+  it('uses the same post-beat cast and decayed lore cooldown in the system and scene anchor before committing', async () => {
+    const story = {
+      id: 'tide-ledger', title: 'Tide Ledger', originType: 'original',
+      cast: [
+        { id: 'eper', name: 'Eper', roleTier: 'lead' },
+        { id: 'lumaq', name: 'Lumaq', roleTier: 'minor', speechStyle: 'Terse harbor calls' }
+      ],
+      lorebooks: [{ id: 'brine', title: 'Buoy', keywords: ['Lumaq'], content: 'Brine signal 61' }]
+    };
+    const storyConfig = { directorEffort: 'off' };
+    const session = new ChatSession({
+      mode: 'story', storyId: story.id, storyConfig, narrativeState: { story: initStoryState(story, storyConfig) }
+    });
+    session.narrativeState.story.loreCooldowns = { brine: 1 };
+    const before = structuredClone(session.narrativeState);
+    const userMsg = '/summon Lumaq';
+    const { storyState, directorBeat } = await new StoryDirectorService().evaluateStoryBeat({
+      story, session, storyState: before.story, userText: userMsg,
+      slashCommand: { command: 'summon', args: 'Lumaq' }, directorEffort: 'off'
+    });
+    const options = { story, session, storyState, directorBeat };
+    const system = buildSystemInstruction(story, { ...options, userMsg });
+    const tail = buildNormalizedTurns({ character: story, userMsg, options }).at(-1).text;
+    const flat = buildFullPrompt(story, userMsg, [], options);
+    for (const prompt of [system, flat]) {
+      assert.equal(prompt.split('### Lumaq').length - 1, 1);
+      assert.doesNotMatch(prompt, /Dormant Cast — Lumaq|- Lumaq \(minor\):/);
+      assert.equal(prompt.split('Brine signal 61').length - 1, 1);
+    }
+    for (const prompt of [tail, flat]) assert.match(prompt, /Cast Present: Eper, Lumaq/);
+    assert.deepEqual(session.narrativeState, before);
+    const fallback = compileStorySystemPrompt(story, session, { userMsg });
+    assert.doesNotMatch(fallback, /### Lumaq|Brine signal 61/);
+  });
+
+  it('places bounded non-canon prior takes only on Story regenerations in both prompt formats', () => {
+    const story = { title: 'Glass Harbor' };
+    const options = {
+      story, isRegenerate: true, regenerationInstruction: 'Follow the tide.',
+      excludeVariants: ['Oldest discarded', 'Buoy A', 'Buoy B', 'Buoy C' + 'x'.repeat(300) + 'too-far']
+    };
+    const render = opts => [
+      buildNormalizedTurns({ character: story, userMsg: 'Look out.', options: opts }).at(-1).text,
+      buildFullPrompt(story, 'Look out.', [], opts)
+    ];
+    for (const prompt of render(options)) {
+      assert.match(prompt, /non-canon/i);
+      for (const phrase of ['Buoy A', 'Buoy B', 'Buoy C', 'Follow the tide.']) {
+        assert.equal(prompt.split(phrase).length - 1, 1);
+      }
+      assert.doesNotMatch(prompt, /Oldest discarded|too-far/);
+    }
+    assert.deepEqual(render({ ...options, isRegenerate: false }), render({ story }));
+  });
+
   it('forwards scaled sampling on turns and preserves directorBeat + one-shot instruction on regenerate', async () => {
     const { story, session } = makeStorySession({
       writingStyle: 'literary',
