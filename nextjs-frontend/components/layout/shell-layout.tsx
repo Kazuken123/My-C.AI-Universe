@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation';
 import { CosmosBackdrop } from '@/components/layout/cosmos-backdrop';
 import { Sidebar } from '@/components/layout/sidebar';
 import { SettingsModal } from '@/components/layout/settings-modal';
+import { ErrorBoundary } from '@/components/ui/error-boundary';
 import { MotionToggleButton } from '@/components/layout/motion-toggle-button';
 import { useNavigationShortcuts } from '@/hooks/use-navigation-shortcuts';
 import { useModalFocusTrap } from '@/hooks/use-modal-focus-trap';
@@ -106,7 +107,7 @@ function ShellContent({ isStandaloneAuth, children }: { isStandaloneAuth: boolea
 
   // Dedicated full-screen layouts for authentication, setup, and response lab
   if (isStandaloneWorkspace) {
-    return <>{children}</>;
+    return <ErrorBoundary resetKey={pathname}>{children}</ErrorBoundary>;
   }
 
   if (isStandaloneAuth) {
@@ -119,7 +120,7 @@ function ShellContent({ isStandaloneAuth, children }: { isStandaloneAuth: boolea
           className="auth-workspace"
         >
           <MotionToggleButton variant="auth" />
-          {children}
+          <ErrorBoundary resetKey={pathname}>{children}</ErrorBoundary>
         </main>
       </>
     );
@@ -178,7 +179,7 @@ function ShellContent({ isStandaloneAuth, children }: { isStandaloneAuth: boolea
         />
 
         <main ref={mainWorkspaceRef} className="main-workspace" id="main-workspace" tabIndex={-1}>
-          {children}
+          <ErrorBoundary resetKey={pathname}>{children}</ErrorBoundary>
           {!isChatWorkspace && !isAdminWorkspace && <MotionToggleButton variant="display" />}
         </main>
       </div>
