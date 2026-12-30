@@ -1,11 +1,15 @@
 'use client';
 
-import React, { useState, useEffect, useId } from 'react';
+import React, { useState, useEffect, useId, useRef } from 'react';
 import Link from 'next/link';
-import type { StoryMemoryItem, StoryNarrativeState, StoryNpcRelationState, StorySessionConfig, StoryWithLike } from '@/types/story';
+import type {
+  StoryCheckpoint, StoryCheckpoints, StoryLedger, StoryLedgerRuntimeProvenance, StoryLedgerWorldEntry,
+  StoryMemoryItem, StoryNarrativeState,
+  StoryNpcRelationState, StorySessionConfig, StoryWithLike,
+} from '@/types/story';
 import type { ChatSession } from '@/types/chat';
 import { api } from '@/lib/api';
-import { storyLobbyHref } from '@/lib/routes';
+import { storyChatHref, storyLobbyHref } from '@/lib/routes';
 import { useAuth } from '@/context/auth-context';
 import { Tabs, TabList, Tab, TabPanel } from '@/components/ui/tabs';
 import { ModalDialog } from '@/components/ui/modal-dialog';
@@ -33,7 +37,7 @@ const DIRECTOR_EFFORT_OPTIONS = [
   { id: 'high' as const, label: 'High' },
 ];
 
-export type StoryDrawerTab = 'cast' | 'events' | 'memories' | 'style';
+export type StoryDrawerTab = 'cast' | 'events' | 'memories' | 'style' | 'ledger';
 
 export interface StoryDrawerProps {
   open: boolean;
@@ -46,8 +50,40 @@ export interface StoryDrawerProps {
   onStoryConfigUpdated?: (nextConfig: StorySessionConfig, updatedAt?: string) => void;
 }
 
-export function StoryDrawer({
-  open,
+export function StoryDrawer(props: StoryDrawerProps) {
+  const titleId = useId();
+  const { user, loading, isAuthenticated } = useAuth();
+  const { open, session, story, onClose } = props;
+  const visible = Boolean(
+    open && !loading && isAuthenticated && user?.id && session.id &&
+    (!session.userId || session.userId === user.id) && (!session.storyId || session.storyId === story.id)
+  );
+
+  return (
+    <ModalDialog
+      isOpen={visible}
+      onClose={onClose}
+      variant="drawer"
+      labelledBy={titleId}
+      style={{ padding: '1rem' }}
+    >
+      {visible && user && (
+        <StoryInspector
+          {...props}
+          key={props.initialTab}
+          titleId={titleId}
+          accountId={user.id}
+          canEdit={user.role === 'admin' || user.id === story.ownerUserId}
+        />
+      )}
+    </ModalDialog>
+  );
+}
+
+function StoryInspector({
+  titleId,
+  accountId,
+  canEdit,
   initialTab = 'cast',
   story,
   session,
@@ -55,12 +91,8 @@ export function StoryDrawer({
   onClose,
   onPrefillSummon,
   onStoryConfigUpdated,
-}: StoryDrawerProps) {
-  const titleId = useId();
-  const { user } = useAuth();
+}: StoryDrawerProps & { titleId: string; accountId: string; canEdit: boolean }) {
   const [tab, setTab] = useState<StoryDrawerTab>(initialTab);
-  const [memories, setMemories] = useState<StoryMemoryItem[]>([]);
-  const [loadingMemories, setLoadingMemories] = useState(false);
 
   const [draftStyle, setDraftStyle] = useState<StoryWritingStyleId>('default');
   const [draftLength, setDraftLength] = useState<StoryOutputLengthId>('default');
@@ -71,11 +103,6 @@ export function StoryDrawer({
   const [settingsStatus, setSettingsStatus] = useState<{ kind: 'saved' | 'error'; text: string } | null>(null);
 
   useEffect(() => {
-    setTab(initialTab);
-  }, [initialTab]);
-
-  useEffect(() => {
-    if (!open) return;
     const cfg = session?.storyConfig || {};
     const len = normalizeStoryOutputLength(cfg.outputLength);
     setDraftStyle(normalizeStoryWritingStyle(cfg.writingStyle));
@@ -85,29 +112,9 @@ export function StoryDrawer({
     setDraftEffort(eff === 'off' || eff === 'low' || eff === 'medium' || eff === 'high' ? eff : 'medium');
     setDraftUserNote(typeof cfg.userNote === 'string' ? cfg.userNote : '');
     setSettingsStatus(null);
-  }, [open, session?.id, session?.storyConfig]);
+  }, [session?.id, session?.storyConfig]);
 
-  useEffect(() => {
-    if (!open || !session?.id) return;
-    let active = true;
-    setLoadingMemories(true);
-    api
-      .getStoryMemories(session.id)
-      .then((res) => {
-        if (active) setMemories(Array.isArray(res?.memories) ? res.memories : []);
-      })
-      .catch(() => {
-        if (active) setMemories([]);
-      })
-      .finally(() => {
-        if (active) setLoadingMemories(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [open, session?.id, session?.messages?.length]);
-
-  const st: Partial<StoryNarrativeState> = open ? (storyState || session?.narrativeState?.story || {}) : {};
+  const st: Partial<StoryNarrativeState> = storyState || session?.narrativeState?.story || {};
   const cast = Array.isArray(story.cast) ? story.cast : [];
   const presentIds = Array.isArray(st.presentCastIds) ? st.presentCastIds : [];
   const presentNames = Array.isArray(st.presentCastNames) ? st.presentCastNames : [];
@@ -123,7 +130,6 @@ export function StoryDrawer({
     );
 
   const sortedCast = [...cast].sort((a, b) => Number(isPresent(b)) - Number(isPresent(a)));
-  const canEdit = Boolean(user && (user.role === 'admin' || user.id === story.ownerUserId));
 
   const activeEvents = Array.isArray(st.activeEvents) ? st.activeEvents : [];
   const allOverrides = [
@@ -188,13 +194,7 @@ export function StoryDrawer({
   };
 
   return (
-    <ModalDialog
-      isOpen={open}
-      onClose={onClose}
-      variant="drawer"
-      labelledBy={titleId}
-      style={{ padding: '1rem' }}
-    >
+    <>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '.85rem' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '.65rem', minWidth: 0 }}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -204,10 +204,10 @@ export function StoryDrawer({
             style={{ width: '40px', height: '40px', borderRadius: '.5rem', objectFit: 'cover' }}
           />
           <div style={{ minWidth: 0 }}>
-            <h2 id={titleId} style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: 'var(--text-primary)' }}>
+            <h2 id={titleId} className="truncate" style={{ margin: 0, fontSize: '1rem', fontWeight: 700, color: 'var(--text-primary)' }}>
               {story.title}
             </h2>
-            <span className="mono-tag">By {story.creator || '@community'}</span>
+            <span className="mono-tag block truncate">By {story.creator || '@community'}</span>
           </div>
         </div>
         <button type="button" className="icon-btn" onClick={onClose} aria-label="Close inspector">
@@ -242,9 +242,22 @@ export function StoryDrawer({
             <Tab value="style" className="story-drawer-tab">
               Style &amp; Note
             </Tab>
+            <Tab value="ledger" className="story-drawer-tab">
+              Ledger
+            </Tab>
           </TabList>
 
-          <div style={{ flex: 1, overflowY: 'auto', paddingRight: '2px' }}>
+          {/* A new scope gets a fresh scroll region and fresh request state in the
+              same commit. Inactive TabPanels unmount their readers entirely. */}
+          <div
+            key={JSON.stringify([accountId, story.id, session.id, tab])}
+            className="story-drawer-scroll"
+          >
+            <TabPanel value="ledger" tabIndex={0} className="story-ledger px-1 pt-1 pb-4 text-sm text-text-secondary">
+              <LedgerReader sessionId={session.id} storyId={story.id} />
+              <CheckpointsSection sessionId={session.id} storyId={story.id} />
+            </TabPanel>
+
             <TabPanel value="cast">
               {sortedCast.length === 0 ? (
                 <p className="story-drawer-empty">No cast members defined yet.</p>
@@ -420,18 +433,7 @@ export function StoryDrawer({
                 <i className="ph-light ph-database" aria-hidden="true" />
                 <span>Recorded Story Memories</span>
               </div>
-              {loadingMemories ? (
-                <p className="story-drawer-empty">Loading memories...</p>
-              ) : memories.length === 0 ? (
-                <p className="story-drawer-empty">No persistent story memories recorded yet.</p>
-              ) : (
-                memories.map((mem) => (
-                  <div className="story-drawer-card" key={mem.id}>
-                    <div className="story-drawer-card-meta">{String(mem.kind || 'event').toUpperCase()}</div>
-                    <div className="story-drawer-card-body">{mem.content}</div>
-                  </div>
-                ))
-              )}
+              <RecordedMemories key={session.messages?.length} sessionId={session.id} />
             </TabPanel>
 
             <TabPanel value="style">
@@ -581,6 +583,471 @@ export function StoryDrawer({
             </TabPanel>
           </div>
         </Tabs>
-    </ModalDialog>
+    </>
+  );
+}
+
+function RecordedMemories({ sessionId }: { sessionId: string }) {
+  const [memories, setMemories] = useState<StoryMemoryItem[] | null>(null);
+  useEffect(() => {
+    // This older client method has no AbortSignal. Ignore completions after unmount.
+    let active = true;
+    api.getStoryMemories(sessionId)
+      .then((res) => {
+        if (active) setMemories(Array.isArray(res?.memories) ? res.memories : []);
+      })
+      .catch(() => { if (active) setMemories([]); });
+    return () => { active = false; };
+  }, [sessionId]);
+
+  if (!memories) return <p className="story-drawer-empty">Loading memories...</p>;
+  if (!memories.length) return <p className="story-drawer-empty">No persistent story memories recorded yet.</p>;
+  return memories.map((mem) => (
+    <div className="story-drawer-card" key={mem.id}>
+      <div className="story-drawer-card-meta">{String(mem.kind || 'event').toUpperCase()}</div>
+      <div className="story-drawer-card-body">{mem.content}</div>
+    </div>
+  ));
+}
+
+const checkpointLabels = {
+  initial: 'Opening event', turn: 'Turn event', autoplay: 'Autoplay event',
+};
+const checkpointStateLabels = {
+  recorded: 'Recorded state', unavailable: 'State unavailable',
+  malformed: 'Malformed state', oversized: 'State unavailable (oversized)',
+};
+
+type CheckpointsScope = { sessionId: string; storyId: string };
+type CheckpointsResult = StoryCheckpoints | 'loading' | 'error' | 'unavailable' | 'legacy-unavailable';
+
+function checkpointRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+const checkpointIndex = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+const checkpointCount = (value: unknown) => value === null || checkpointIndex(value);
+const checkpointScore = (value: unknown) => value === null ||
+  (typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100);
+const checkpointText = (value: unknown) => value === null ||
+  (typeof value === 'string' && value.length <= 160 && !/[\p{Cc}\p{Cf}]/u.test(value));
+const checkpointId = (value: unknown) => typeof value === 'string' && value.length > 0 && value.length <= 128 &&
+  value === value.trim() && !/[\p{Cc}\p{Cf}]/u.test(value) && !['__proto__', 'constructor', 'prototype'].includes(value);
+const optionalCheckpointId = (value: unknown) => value === null || checkpointId(value);
+const checkpointDate = (value: unknown) => value === null ||
+  (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(value) &&
+    Number.isFinite(Date.parse(value)));
+
+function validCheckpoint(value: unknown) {
+  if (!checkpointRecord(value)) return false;
+  const { id, position, kind, messageId, createdAt, state, stateStatus } = value;
+  if (!optionalCheckpointId(id) || !checkpointCount(position) || !optionalCheckpointId(messageId) ||
+    !checkpointDate(createdAt) || (kind !== null && kind !== 'initial' && kind !== 'turn' && kind !== 'autoplay')) {
+    return false;
+  }
+  if (stateStatus === 'recorded') {
+    return checkpointRecord(state) && checkpointIndex(state.turnIndex) && optionalCheckpointId(state.arcId) &&
+      [state.location, state.arcTitle, state.beatType, state.beatLabel].every(checkpointText) &&
+      checkpointScore(state.canonDivergence) && checkpointScore(state.tensionLevel) &&
+      checkpointCount(state.activeEventCount);
+  }
+  return state === null && (stateStatus === 'unavailable' || stateStatus === 'malformed' || stateStatus === 'oversized');
+}
+
+function readCheckpoints(value: unknown, { sessionId, storyId }: CheckpointsScope): CheckpointsResult {
+  if (!checkpointRecord(value) || !checkpointRecord(value.meta)) return 'error';
+  const { meta, checkpoints, siblings, chronicleCursor } = value;
+  if (meta.sessionId !== sessionId || typeof meta.legacy !== 'boolean' || !checkpointCount(meta.revision)) return 'error';
+  if (meta.storyAvailable === false && meta.storyId === null) {
+    return meta.legacy ? 'legacy-unavailable' : 'unavailable';
+  }
+  if (meta.storyAvailable !== true || meta.storyId !== storyId) return 'error';
+
+  const { bounds, truncation } = meta;
+  if (!checkpointRecord(bounds) || bounds.checkpoints !== 24 || bounds.siblings !== 12 ||
+    bounds.text !== 160 || bounds.stateJsonBytes !== 262144 || !checkpointRecord(truncation) ||
+    !['checkpoints', 'siblings', 'text', 'stateJson'].every(key => typeof truncation[key] === 'boolean')) return 'error';
+  if (!Array.isArray(checkpoints) || checkpoints.length > bounds.checkpoints || !checkpoints.every(validCheckpoint) ||
+    !Array.isArray(siblings) || siblings.length > bounds.siblings || !siblings.every(row =>
+      checkpointRecord(row) && checkpointId(row.sessionId) && row.isCurrent === (row.sessionId === sessionId) &&
+      checkpointText(row.title) && checkpointCount(row.revision) && checkpointCount(row.turnIndex) &&
+      checkpointCount(row.messageCount) && checkpointDate(row.updatedAt))) return 'error';
+  if (chronicleCursor !== null && (!checkpointRecord(chronicleCursor) ||
+    chronicleCursor.kind !== 'internal_summarization' || !checkpointCount(chronicleCursor.summarizedCount) ||
+    !checkpointCount(chronicleCursor.revision) || !optionalCheckpointId(chronicleCursor.lastMessageId) ||
+    !checkpointDate(chronicleCursor.updatedAt))) return 'error';
+
+  return value as unknown as StoryCheckpoints;
+}
+
+function CheckpointsSection({ sessionId, storyId }: CheckpointsScope) {
+  const [expanded, setExpanded] = useState(false);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const contentId = useId();
+
+  return (
+    <section className="story-ledger-section mt-3 border-t border-border-subtle">
+      <button
+        ref={buttonRef}
+        type="button"
+        className="flex min-h-12 w-full items-center gap-2 rounded-sm text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
+        aria-expanded={expanded}
+        aria-controls={contentId}
+        onClick={() => setExpanded(previous => !previous)}
+      >
+        <i className={expanded ? 'ph-light ph-caret-down' : 'ph-light ph-caret-right'} aria-hidden="true" />
+        <span className="story-ledger-heading font-semibold text-text-primary">Checkpoints &amp; Playthroughs</span>
+      </button>
+      <div id={contentId} hidden={!expanded}>
+        {expanded && (
+          <CheckpointsReader sessionId={sessionId} storyId={storyId} focusDisclosure={() => buttonRef.current?.focus()} />
+        )}
+      </div>
+    </section>
+  );
+}
+
+function CheckpointsReader({ sessionId, storyId, focusDisclosure }: CheckpointsScope & { focusDisclosure: () => void }) {
+  const [result, setResult] = useState<CheckpointsResult>('loading');
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    api.getStoryCheckpoints(sessionId, { signal })
+      .then(value => {
+        if (!signal.aborted) setResult(readCheckpoints(value, { sessionId, storyId }));
+      })
+      .catch(() => { if (!signal.aborted) setResult('error'); });
+    return () => controller.abort();
+  }, [sessionId, storyId, attempt]);
+
+  if (result === 'loading') return <p role="status">Loading checkpoints and playthroughs…</p>;
+  if (result === 'error') {
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p role="alert">Couldn’t load checkpoints and playthroughs for this session.</p>
+        <button
+          type="button"
+          className="btn-secondary btn-sm"
+          onClick={() => {
+            focusDisclosure();
+            setResult('loading');
+            setAttempt(previous => previous + 1);
+          }}
+        >
+          Retry checkpoints
+        </button>
+      </div>
+    );
+  }
+  if (result === 'unavailable' || result === 'legacy-unavailable') {
+    return <p role="status">{result === 'legacy-unavailable' && 'Legacy session. '}The original Story is unavailable.</p>;
+  }
+  return <CheckpointsContents data={result} storyId={storyId} />;
+}
+
+function CheckpointRow({ item }: { item: StoryCheckpoint }) {
+  const { state } = item;
+  return (
+    <LedgerRow title={item.kind ? checkpointLabels[item.kind] : 'Recorded event'} source={checkpointStateLabels[item.stateStatus]}>
+      {item.position !== null && <p>Position · {item.position}</p>}
+      {item.createdAt && <p>Recorded · <time dateTime={item.createdAt}>{item.createdAt}</time></p>}
+      {state && (
+        <>
+          <p>Turn {state.turnIndex}</p>
+          {state.location && <p>Location · {state.location}</p>}
+          {state.arcTitle && <p>Arc · {state.arcTitle}</p>}
+          {(state.beatLabel || state.beatType) && <p>Beat · {state.beatLabel || state.beatType}</p>}
+          {state.canonDivergence !== null && <p>Canon divergence · {state.canonDivergence}</p>}
+          {state.tensionLevel !== null && <p>Tension · {state.tensionLevel}</p>}
+          {state.activeEventCount !== null && <p>Active events · {state.activeEventCount}</p>}
+        </>
+      )}
+    </LedgerRow>
+  );
+}
+
+function CheckpointsContents({ data, storyId }: { data: StoryCheckpoints; storyId: string }) {
+  const { meta, checkpoints, chronicleCursor, siblings } = data;
+  const { truncation } = meta;
+  return (
+    <div className="grid gap-3">
+      {meta.legacy && <p>Legacy session. Some recorded details may be missing.</p>}
+      <div>
+        <h4 className="font-semibold text-text-primary">Recorded checkpoints</h4>
+        {truncation.checkpoints && <p>Older checkpoints are outside this list.</p>}
+        {truncation.text && <p>Some text was shortened.</p>}
+        {truncation.stateJson && <p>Some recorded state was too large to display.</p>}
+        {checkpoints.length === 0 && <p>No recorded checkpoints for this session.</p>}
+        {checkpoints.map((item, index) => <CheckpointRow key={index} item={item} />)}
+      </div>
+      <div>
+        <h4 className="font-semibold text-text-primary">Chronicle summary cursor</h4>
+        <p>Internal summarization progress.</p>
+        <p>Messages summarized · {chronicleCursor?.summarizedCount ?? 'Unavailable'}</p>
+        {chronicleCursor?.updatedAt && (
+          <p>Updated · <time dateTime={chronicleCursor.updatedAt}>{chronicleCursor.updatedAt}</time></p>
+        )}
+      </div>
+      <div>
+        <h4 className="font-semibold text-text-primary">Playthroughs</h4>
+        {truncation.siblings && <p>Older playthroughs are outside this list.</p>}
+        {!siblings.some(row => !row.isCurrent) && !truncation.siblings && <p>No other playthroughs to show.</p>}
+        {siblings.map(row => {
+          const title = row.title || 'Untitled playthrough';
+          return (
+            <LedgerRow key={row.sessionId} title={title} source={row.isCurrent ? 'Current session' : 'Same Story'}>
+              <p>Turn index · {row.turnIndex ?? 'Unavailable'}</p>
+              <p>Message count · {row.messageCount ?? 'Unavailable'}</p>
+              {row.updatedAt && <p>Updated · <time dateTime={row.updatedAt}>{row.updatedAt}</time></p>}
+              {!row.isCurrent && (
+                <Link
+                  href={storyChatHref(storyId, row.sessionId)}
+                  prefetch={false}
+                  className="btn-secondary btn-sm w-fit max-w-full"
+                  aria-label={`Resume ${title}`}
+                >
+                  Resume
+                </Link>
+              )}
+            </LedgerRow>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function LedgerReader({ sessionId, storyId }: { sessionId: string; storyId: string }) {
+  const [result, setResult] = useState<StoryLedger | 'loading' | 'error'>('loading');
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    api.getStoryLedger(sessionId, { signal })
+      .then((ledger) => {
+        if (signal.aborted) return;
+        const { meta } = ledger;
+        const matches = meta.sessionId === sessionId && (!meta.storyAvailable || meta.storyId === storyId);
+        setResult(matches ? ledger : 'error');
+      })
+      .catch(() => { if (!signal.aborted) setResult('error'); });
+    return () => controller.abort();
+  }, [sessionId, storyId, attempt]);
+
+  if (result === 'loading') {
+    return (
+      <div role="status">
+        <p>Loading ledger…</p>
+        <div aria-hidden="true" className="mt-4 grid gap-3">
+          <span className="atlas-skeleton h-4 w-2/3" />
+          <span className="atlas-skeleton h-10" />
+          <span className="atlas-skeleton h-10" />
+        </div>
+      </div>
+    );
+  }
+  if (result === 'error') {
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p role="alert">Couldn’t load this session’s ledger.</p>
+        <button
+          type="button"
+          className="btn-secondary btn-sm"
+          onClick={(event) => {
+            event.currentTarget.closest<HTMLElement>('[role="tabpanel"]')?.focus();
+            setResult('loading');
+            setAttempt((previous) => previous + 1);
+          }}
+        >
+          Retry
+        </button>
+      </div>
+    );
+  }
+  return <LedgerContents ledger={result} />;
+}
+
+const provenanceLabel = { authored: 'Authored', inferred: 'Inferred', unavailable: 'Unavailable' };
+const overrideLabel = {
+  delete_event: 'Removed event', alter_event: 'Changed event',
+  add_fact: 'Added fact', alter_relationship: 'Changed relationship',
+};
+const limitLabel: Record<keyof StoryLedger['meta']['truncation'], string> = {
+  overrides: 'overrides', milestones: 'milestones', npcs: 'characters', factions: 'factions',
+  events: 'events', knownFacts: 'known facts', memories: 'memories', text: 'text', sessionJson: 'session data',
+};
+
+function runtimeSummary(count: number, provenance: StoryLedgerRuntimeProvenance) {
+  return count ? `${count} · ${provenanceLabel[provenance]}` : 'Unavailable';
+}
+
+function LedgerSection({ title, summary, children }: {
+  title: string; summary: string; children: React.ReactNode;
+}) {
+  return (
+    <details className="story-ledger-section border-t border-border-subtle open:pb-3">
+      <summary className="flex min-h-12 cursor-pointer items-center gap-2.5">
+        <span className="story-ledger-heading font-semibold text-text-primary">{title}</span>
+        <span className="story-ledger-meta ml-auto text-right">{summary}</span>
+      </summary>
+      {children}
+    </details>
+  );
+}
+
+function LedgerRow({ title, source, children }: {
+  title: string; source: string; children?: React.ReactNode;
+}) {
+  return (
+    <div className="story-ledger-row my-2 grid gap-1 whitespace-pre-wrap rounded-sm bg-input p-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <strong className="font-semibold text-text-primary">{title}</strong>
+        <span className="story-ledger-meta">{source}</span>
+      </div>
+      {children}
+    </div>
+  );
+}
+
+function WorldRow({ entry, kind }: { entry: StoryLedgerWorldEntry; kind: string }) {
+  return (
+    <LedgerRow title={entry.name || kind} source={kind}>
+      {entry.location && <p>Location · {entry.location}</p>}
+      {entry.status && <p>Status · {entry.status}</p>}
+      {entry.agenda && <p>Agenda · {entry.agenda}</p>}
+      {entry.knownFacts.length > 0 && (
+        <ul className="list-disc pl-5">
+          {entry.knownFacts.map((fact, index) => <li key={index}>{fact}</li>)}
+        </ul>
+      )}
+      {entry.lastUpdatedTurn !== null && <p className="story-ledger-meta">Updated on turn {entry.lastUpdatedTurn}</p>}
+    </LedgerRow>
+  );
+}
+
+function ledgerScore(value: number | null) {
+  if (value === null || value === 0) return 'Unavailable';
+  return value > 0 ? `+${value}` : String(value);
+}
+
+function LedgerContents({ ledger }: { ledger: StoryLedger }) {
+  const { meta, canon, relationships, worldLedger, events, memories } = ledger;
+  if (!meta.storyAvailable) {
+    return (
+      <p role="status">
+        {meta.legacy && 'Legacy session. '}The original Story is unavailable. Its ledger can’t be shown.
+      </p>
+    );
+  }
+  const { baseline, userNote, overrides, milestones } = canon;
+  const inferred = milestones.filter((item) => item.provenance === 'inferred').length;
+  const authored = [baseline, userNote].filter(Boolean).length + overrides.length + milestones.length - inferred;
+  const worldCount = worldLedger.npcs.length + worldLedger.factions.length;
+  const characterCount = relationships.npcs.length;
+  const hasSessionEntries = Boolean(
+    userNote || overrides.some((item) => item.source === 'session') || inferred ||
+    characterCount || worldCount || events.items.length || memories.items.length
+  );
+  const limits = (Object.keys(limitLabel) as Array<keyof typeof limitLabel>)
+    .filter((key) => meta.truncation[key]).map((key) => limitLabel[key]);
+  const canonSummary = [authored && `${authored} authored`, inferred && `${inferred} inferred`].filter(Boolean).join(' · ');
+
+  return (
+    <>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-2">
+        <h3 className="font-serif text-2xl font-medium text-text-primary">Story ledger</h3>
+        {meta.turnIndex !== null && <span className="story-ledger-meta">Turn {meta.turnIndex}</span>}
+      </div>
+      {meta.legacy && <p className="my-2">Legacy session. Some details may be missing.</p>}
+      {limits.length > 0 && (
+        <p className="my-3 border-l-2 border-accent pl-3">Some entries were shortened or omitted ({limits.join(', ')}).</p>
+      )}
+      {!authored && !hasSessionEntries ? (
+        <p role="status" className="mt-3">No ledger entries to show for this session.</p>
+      ) : (
+        <>
+          {!hasSessionEntries && <p role="status" className="mt-2">No session entries to show yet.</p>}
+          <dl className="story-ledger-key my-4 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[.8rem]">
+            <dt>Authored</dt><dd>Saved Story text or your settings</dd>
+            <dt>Inferred</dt><dd>Generated during play, unconfirmed</dd>
+            <dt>Unavailable</dt><dd>No reliable record</dd>
+          </dl>
+
+          <LedgerSection title="Canon" summary={canonSummary || 'Unavailable'}>
+            {baseline && (
+              <LedgerRow title={baseline.title || 'Story'} source={provenanceLabel[baseline.provenance]}>
+                {baseline.worldPremise && <p>{baseline.worldPremise}</p>}
+                {baseline.worldRules && <p>World rules · {baseline.worldRules}</p>}
+              </LedgerRow>
+            )}
+            {userNote && (
+              <LedgerRow title="Your note" source={provenanceLabel[userNote.provenance]}>
+                <p>{userNote.content}</p>
+              </LedgerRow>
+            )}
+            {overrides.map((item, index) => (
+              <LedgerRow key={index} title={overrideLabel[item.type]}
+                source={`${provenanceLabel[item.provenance]} · ${item.source === 'story' ? 'Story' : 'Session'}`}>
+                {item.target && <p>Target · {item.target}</p>}
+                {item.replacement && <p>{item.replacement}</p>}
+                {item.note && <p>Note · {item.note}</p>}
+              </LedgerRow>
+            ))}
+            {milestones.map((item, index) => (
+              <LedgerRow key={index} title="Milestone" source={provenanceLabel[item.provenance]}>
+                <p>{item.content}</p>
+              </LedgerRow>
+            ))}
+            {!canonSummary && <p>No canon recorded.</p>}
+          </LedgerSection>
+
+          <LedgerSection
+            title="Relationships"
+            summary={characterCount ? `${characterCount} ${characterCount === 1 ? 'character' : 'characters'}` : 'Unavailable'}
+          >
+            <p>Session appraisal · {provenanceLabel[relationships.sessionAppraisal.provenance]}</p>
+            {relationships.npcs.map((npc) => (
+              <LedgerRow key={npc.id} title={npc.name || 'Unnamed character'} source={`Scores · ${provenanceLabel[npc.provenance]}`}>
+                <div className="flex flex-wrap gap-x-4">
+                  <span>Trust {ledgerScore(npc.trust)}</span>
+                  <span>Affinity {ledgerScore(npc.affinity)}</span>
+                </div>
+                {npc.disposition && <p>{npc.disposition}</p>}
+                {npc.note && <p>{npc.note}</p>}
+              </LedgerRow>
+            ))}
+          </LedgerSection>
+
+          <LedgerSection title="World" summary={runtimeSummary(worldCount, worldLedger.provenance)}>
+            {worldLedger.npcs.map((npc) => <WorldRow key={npc.id} kind="Character" entry={npc} />)}
+            {worldLedger.factions.map((faction) => <WorldRow key={faction.id} kind="Faction" entry={faction} />)}
+            {!worldCount && <p>No world updates recorded.</p>}
+          </LedgerSection>
+
+          <LedgerSection title="Events" summary={runtimeSummary(events.items.length, events.provenance)}>
+            {events.items.map((item, index) => (
+              <LedgerRow key={index} title={item.title} source={provenanceLabel[events.provenance]}>
+                {item.description && <p>{item.description}</p>}
+                {item.ttlTurns !== null && <p>{item.ttlTurns} {item.ttlTurns === 1 ? 'turn' : 'turns'} left</p>}
+              </LedgerRow>
+            ))}
+            {!events.items.length && <p>No active events recorded.</p>}
+          </LedgerSection>
+
+          <LedgerSection title="Memories" summary={runtimeSummary(memories.items.length, memories.provenance)}>
+            {memories.items.map((item) => (
+              <LedgerRow key={`${item.source}:${item.id}`} title={item.source === 'story_memory' ? 'Story memory' : 'Session memory'}
+                source={`${provenanceLabel[item.provenance]} · ${item.kind}`}>
+                <p>{item.content}</p>
+              </LedgerRow>
+            ))}
+            {!memories.items.length && <p>No memories recorded.</p>}
+          </LedgerSection>
+        </>
+      )}
+    </>
   );
 }

@@ -124,6 +124,11 @@ export const MIGRATION_TABLES = [
     cols: ['session_id', 'message_count', 'revision']
   },
   {
+    name: 'story_chronicle_checkpoints',
+    pk: 'session_id',
+    cols: ['session_id', 'summarized_count', 'last_message_id', 'revision', 'updated_at']
+  },
+  {
     name: 'media_assets',
     pk: 'id',
     cols: ['id', 'filename', 'mime_type', 'data_base64', 'size', 'created_at']

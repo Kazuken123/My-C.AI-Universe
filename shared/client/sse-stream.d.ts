@@ -1,6 +1,7 @@
 export declare const DEFAULT_SSE_INACTIVITY_TIMEOUT_MS: number;
 
 export interface SseStreamCallbacks<TDone = Record<string, unknown>> {
+  validateFrame?: (frame: Record<string, unknown>) => void;
   onToken?: (token: string) => void;
   onDone?: (doneChunk: TDone) => Promise<void> | void;
   onDirector?: (

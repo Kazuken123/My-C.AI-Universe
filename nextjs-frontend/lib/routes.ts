@@ -45,3 +45,13 @@ export function storyLobbyHref(storyId: string, mode?: string): string {
   }
   return `/stories/${encodeURIComponent(cleanId)}`;
 }
+
+export const SCENE_SPARK_FROM = 'scene-spark' as const;
+
+export function sceneSparkCreateHref(_mode?: string): string {
+  return `/create?from=${SCENE_SPARK_FROM}`;
+}
+
+export function sceneSparkAuthHref(): string {
+  return `/auth?mode=signin&return=${encodeURIComponent(sceneSparkCreateHref())}`;
+}

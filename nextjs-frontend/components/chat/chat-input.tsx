@@ -7,6 +7,11 @@ import { useUserPreferences } from '@/context/user-preferences-context';
 export interface ChatInputProps {
   onSendMessage: (message: string) => Promise<void>;
   onContinueScene: () => Promise<void>;
+  sessionId?: string | null;
+  accountId?: string | null;
+  draftsRef?: React.MutableRefObject<Map<string, string>>;
+  recoveredDraft?: { id: string; scopeKey: string; text: string } | null;
+  onConsumeRecoveredDraft?: (id: string) => void;
   disabled?: boolean;
   isStreaming?: boolean;
 }
@@ -14,9 +19,22 @@ export interface ChatInputProps {
 export const ChatInput = React.memo(function ChatInput({
   onSendMessage,
   onContinueScene,
+  sessionId = null,
+  accountId = null,
+  draftsRef,
+  recoveredDraft = null,
+  onConsumeRecoveredDraft,
   disabled = false,
   isStreaming = false,
 }: ChatInputProps) {
+  const scopeKey = `${accountId || 'guest'}:${sessionId || 'none'}`;
+  const localDraftsRef = useRef<Map<string, string>>(new Map());
+  const draftsByScopeRef = draftsRef ?? localDraftsRef;
+  const prevAccountRef = useRef<string | null>(accountId);
+  const activeScopeRef = useRef<string>(scopeKey);
+  const openerConsumedRef = useRef<boolean>(false);
+  const lastRecoveredIdRef = useRef<string | null>(null);
+
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -24,14 +42,51 @@ export const ChatInput = React.memo(function ChatInput({
   const enterToSend = accountPreferences.chat.enterToSend;
 
   useEffect(() => {
+    if (prevAccountRef.current !== accountId) {
+      prevAccountRef.current = accountId;
+      draftsByScopeRef.current.clear();
+    }
+    activeScopeRef.current = scopeKey;
+    setText(draftsByScopeRef.current.get(scopeKey) || '');
+  }, [accountId, scopeKey, draftsByScopeRef]);
+
+  useEffect(() => {
+    if (!recoveredDraft || recoveredDraft.scopeKey !== scopeKey) return;
+    if (lastRecoveredIdRef.current === recoveredDraft.id) return;
+    lastRecoveredIdRef.current = recoveredDraft.id;
+    setText((current) => {
+      const next = current || recoveredDraft.text;
+      if (next) draftsByScopeRef.current.set(scopeKey, next);
+      return next;
+    });
+    onConsumeRecoveredDraft?.(recoveredDraft.id);
+  }, [recoveredDraft, scopeKey, draftsByScopeRef, onConsumeRecoveredDraft]);
+
+  useEffect(() => {
+    if (openerConsumedRef.current || !sessionId) return;
     const url = new URL(window.location.href);
     const opener = url.searchParams.get('opener')?.trim().slice(0, 1000);
     if (!opener) return;
-    setText(current => current || opener);
+    openerConsumedRef.current = true;
+    const targetScope = `${accountId || 'guest'}:${sessionId}`;
+    setText((current) => {
+      const next = current || opener;
+      draftsByScopeRef.current.set(targetScope, next);
+      return next;
+    });
     // Remove the consumed draft from the URL without changing Next router state.
     url.searchParams.delete('opener');
     window.history.replaceState(window.history.state, '', url);
-  }, []);
+  }, [accountId, sessionId, draftsByScopeRef]);
+
+  const updateDraftText = (nextValue: string) => {
+    setText(nextValue);
+    if (nextValue) {
+      draftsByScopeRef.current.set(activeScopeRef.current, nextValue);
+    } else {
+      draftsByScopeRef.current.delete(activeScopeRef.current);
+    }
+  };
 
   // Auto-resize textarea height
   useEffect(() => {
@@ -56,8 +111,10 @@ export const ChatInput = React.memo(function ChatInput({
     }
 
     if (disabled || isStreaming || sending) return;
+    const sendScopeKey = activeScopeRef.current;
+    const sendAccountId = prevAccountRef.current;
     setSending(true);
-    setText('');
+    updateDraftText('');
     if (textareaRef.current) {
       textareaRef.current.style.height = 'auto';
     }
@@ -65,8 +122,12 @@ export const ChatInput = React.memo(function ChatInput({
     try {
       await onSendMessage(trimmed);
     } catch {
-      // If sending failed, restore text
-      setText(trimmed);
+      if (prevAccountRef.current === sendAccountId) {
+        draftsByScopeRef.current.set(sendScopeKey, trimmed);
+        if (activeScopeRef.current === sendScopeKey) {
+          setText(trimmed);
+        }
+      }
     } finally {
       setSending(false);
     }
@@ -92,7 +153,7 @@ export const ChatInput = React.memo(function ChatInput({
             aria-label="Message"
             rows={1}
             value={text}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => updateDraftText(e.target.value)}
             onKeyDown={handleKeyDown}
             disabled={disabled || isStreaming}
             placeholder={

@@ -2,7 +2,8 @@ import { BaseController } from './BaseController.js';
 import {
   characterRepository,
   chatSessionRepository,
-  personaRepository
+  personaRepository,
+  storyRepository
 } from '../repositories/index.js';
 import { aiOrchestrator } from '../ai/index.js';
 import { memoryService } from '../services/memory.service.js';
@@ -11,7 +12,12 @@ import { relationshipService } from '../services/relationship.service.js';
 import { ChatTurnPipeline } from '../services/chat-turn.pipeline.js';
 import { ValidationError, NotFoundError } from '../core/errors.js';
 import { SAFE_VOICE_ID_REGEX } from '../models/Character.js';
+import { Story } from '../models/Story.js';
 import { normalizeDirectorEffort } from '../services/story-director.service.js';
+import {
+  isLedgerId, ledgerStoryState, projectStoryLedger, readLedgerStateMemories, STORY_LEDGER_BOUNDS
+} from '../services/story-ledger-projection.js';
+import { projectStoryCheckpoints, STORY_CHECKPOINT_BOUNDS } from '../services/story-checkpoints-projection.js';
 import {
   normalizeStoryWritingStyle,
   normalizeStoryOutputLength,
@@ -21,6 +27,7 @@ import {
 } from '../../shared/domain/story-style.js';
 
 export function createSseStreamWriter(res, {
+  requestId,
   keepaliveMs = 15000,
   setIntervalFn = globalThis.setInterval,
   clearIntervalFn = globalThis.clearInterval
@@ -71,7 +78,8 @@ export function createSseStreamWriter(res, {
       keepaliveTimer?.unref?.();
     },
     writeEvent(payload) {
-      safeWrite(`data: ${JSON.stringify(payload)}\n\n`);
+      const frame = requestId ? { ...payload, requestId } : payload;
+      safeWrite(`data: ${JSON.stringify(frame)}\n\n`);
     },
     end() {
       cleanup();
@@ -122,6 +130,8 @@ export class ChatController extends BaseController {
     this.getChatSessions = this.getChatSessions.bind(this);
     this.createChatSession = this.createChatSession.bind(this);
     this.getChatSession = this.getChatSession.bind(this);
+    this.getStoryLedger = this.getStoryLedger.bind(this);
+    this.getStoryCheckpoints = this.getStoryCheckpoints.bind(this);
     this.deleteChatSession = this.deleteChatSession.bind(this);
     this.updateChatMessage = this.updateChatMessage.bind(this);
     this.rewindChatSession = this.rewindChatSession.bind(this);
@@ -211,6 +221,78 @@ export class ChatController extends BaseController {
     }
   }
 
+  async getStoryLedger(req, res) {
+    try {
+      const { sessionId } = req.params;
+      if (!isLedgerId(sessionId)) throw new ValidationError('Invalid session ID', 'sessionId');
+      const bounds = STORY_LEDGER_BOUNDS;
+      const session = await this.sessionsRepo.findMetaById(sessionId, req.user.id, null, {
+        maxJsonBytes: bounds.sessionJsonBytes
+      });
+      if (!session) throw new NotFoundError('Chat session not found');
+      const legacyStoryMode = session.mode === 'character' && !session.characterId && Boolean(session.storyId);
+      if (session.mode !== 'story' && !legacyStoryMode) {
+        throw new ValidationError('The ledger is only available for Story Mode sessions', 'sessionId');
+      }
+
+      const state = ledgerStoryState(session);
+      if (!isLedgerId(session.storyId) || legacyStoryMode) {
+        return this.sendJson(res, projectStoryLedger({ session, state, legacyStoryMode }));
+      }
+
+      const storyMemories = await storyRepository.listLedgerMemories(session.id, session.storyId, {
+        rowLimit: bounds.memories + 1, textLimit: bounds.text, keyLimit: bounds.key
+      });
+      // Resolve access after the runtime read so a newly private parent gates those rows as well.
+      const parent = await storyRepository.findLedgerCanonById(session.storyId, {
+        textLimit: bounds.text, jsonByteLimit: bounds.parentJsonBytes
+      });
+      const story = parent?.story;
+      // Match Story reads for drafts. Session ownership was already enforced above.
+      const accessible = story?.visibility === 'public' || (story?.visibility === 'draft' && story.canModify(req.user));
+      if (!accessible) return this.sendJson(res, projectStoryLedger({ session, state }));
+      const stateMemories = readLedgerStateMemories(session, scoped => this.pipeline.listSessionStateMemories(scoped));
+      return this.sendJson(res, projectStoryLedger({ session, state, parent, storyMemories, stateMemories }));
+    } catch (error) {
+      return this.handleError(res, error, 'Failed to load Story ledger');
+    }
+  }
+
+  async getStoryCheckpoints(req, res) {
+    try {
+      const { sessionId } = req.params;
+      if (!isLedgerId(sessionId)) throw new ValidationError('Invalid session ID', 'sessionId');
+      const userId = req.user.id;
+      const { checkpoints, siblings: siblingLimit, text, stateJsonBytes } = STORY_CHECKPOINT_BOUNDS;
+      const session = await this.sessionsRepo.findStoryCheckpointSession(sessionId, userId, stateJsonBytes);
+      if (!session) throw new NotFoundError('Chat session not found');
+      const storyId = session.story_id;
+      const mode = String(session.mode ?? '').trim() || 'character';
+      const legacyStoryMode = mode === 'character' && !String(session.character_id ?? '').trim() && Boolean(storyId);
+      if (mode !== 'story' && !legacyStoryMode) {
+        throw new ValidationError('Checkpoints are only available for Story Mode sessions', 'sessionId');
+      }
+      if (!isLedgerId(storyId) || legacyStoryMode) {
+        return this.sendJson(res, projectStoryCheckpoints({ session, legacyStoryMode }));
+      }
+
+      const [events, cursor, siblings] = await Promise.all([
+        this.sessionsRepo.listStoryCheckpointEvents(sessionId, userId, storyId, {
+          rowLimit: checkpoints + 1, stateJsonBytes
+        }),
+        this.sessionsRepo.findStoryCheckpointCursor(sessionId, userId, storyId),
+        this.sessionsRepo.listStorySiblingHeaders(userId, storyId, { rowLimit: siblingLimit + 1, textLimit: text })
+      ]);
+
+      const parent = await this.sessionsRepo.findStoryCheckpointParent(sessionId, userId, storyId);
+      const storyAvailable = parent?.visibility === 'public' || (parent?.visibility === 'draft' &&
+        new Story({ id: storyId, ownerUserId: parent.owner_user_id }).canModify(req.user));
+      return this.sendJson(res, projectStoryCheckpoints({ session, storyAvailable, events, cursor, siblings }));
+    } catch (error) {
+      return this.handleError(res, error, 'Failed to load Story checkpoints');
+    }
+  }
+
   async deleteChatSession(req, res) {
     try {
       const userId = req.user ? req.user.id : null;
@@ -259,7 +341,7 @@ export class ChatController extends BaseController {
 
   async sendChatMessage(req, res) {
     const isStreaming = req.query?.stream === 'true' || req.headers?.accept === 'text/event-stream';
-    const sse = isStreaming ? createSseStreamWriter(res) : null;
+    let sse = null;
     const abortController = new AbortController();
     const onClientClose = () => {
       if (!res.writableEnded && !res.ended) {
@@ -269,6 +351,13 @@ export class ChatController extends BaseController {
     res.on?.('close', onClientClose);
 
     try {
+      if (isStreaming) {
+        const requestId = req.body?.requestId;
+        if (requestId !== undefined && (typeof requestId !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(requestId))) {
+          throw new ValidationError('Invalid stream request ID', 'requestId');
+        }
+        sse = createSseStreamWriter(res, { requestId });
+      }
       const {
         charId,
         storyId,
@@ -515,6 +604,8 @@ export const {
   getChatSessions,
   createChatSession,
   getChatSession,
+  getStoryLedger,
+  getStoryCheckpoints,
   deleteChatSession,
   updateChatMessage,
   rewindChatSession,

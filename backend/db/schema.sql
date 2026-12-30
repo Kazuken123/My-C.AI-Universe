@@ -266,6 +266,14 @@ CREATE TABLE IF NOT EXISTS chat_summary_checkpoints (
     revision INTEGER NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS story_chronicle_checkpoints (
+    session_id TEXT PRIMARY KEY REFERENCES chat_sessions(id) ON DELETE CASCADE,
+    summarized_count INTEGER NOT NULL DEFAULT 0,
+    last_message_id TEXT,
+    revision INTEGER NOT NULL,
+    updated_at TEXT NOT NULL
+);
+
 -- 8. MEDIA_ASSET Table (Persistent cloud storage for user uploaded images: webp, png, jpg, gif, svg)
 CREATE TABLE IF NOT EXISTS media_assets (
     id TEXT PRIMARY KEY,

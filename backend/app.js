@@ -3,6 +3,7 @@ import cors from 'cors';
 import { rateLimit } from 'express-rate-limit';
 import path from 'node:path';
 import fs from 'node:fs';
+import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
 import { config, validateEnvironment } from './config/index.js';
 import apiRoutes from './routes/index.js';
@@ -100,7 +101,7 @@ function resolveDefaultStaticWebDir() {
  * ApplicationServer (HTTP server composition, middleware pipeline, and lifecycle manager).
  */
 export class ApplicationServer {
-  constructor({ staticWebDir, healthCacheMs = 5000 } = {}) {
+  constructor({ staticWebDir, healthCacheMs = 5000, now = () => performance.now() } = {}) {
     this.app = express();
     this.httpServer = null;
     this.dbConnection = DatabaseConnection.getInstance();
@@ -109,6 +110,7 @@ export class ApplicationServer {
         ? (staticWebDir ? path.resolve(staticWebDir) : null)
         : resolveDefaultStaticWebDir();
     this.healthCacheMs = Math.max(0, Number(healthCacheMs) || 0);
+    this.now = now;
     this.healthCache = { expiresAt: 0, payload: null, inFlight: null };
     this.staticHtmlPages = new Map();
     this.notFoundHtml = null;
@@ -205,11 +207,12 @@ export class ApplicationServer {
 
   async #computeHealthPayload() {
     const connMgr = DatabaseConnection.getInstance();
+    const countOptions = { strict: true };
     const [characters, chat_sessions, chat_messages, message_variants, user_personas, character_memories] = await Promise.all([
       characterRepository.count(),
       chatSessionRepository.count(),
-      chatSessionRepository.countMessages(),
-      chatSessionRepository.countVariants(),
+      chatSessionRepository.countMessages(null, countOptions),
+      chatSessionRepository.countVariants(null, countOptions),
       personaRepository.count(),
       memoryRepository.count()
     ]);
@@ -241,11 +244,13 @@ export class ApplicationServer {
 
     this.app.get('/api/health', async (_req, res, next) => {
       try {
-        const now = Date.now();
+        const now = this.now();
         if (this.healthCacheMs > 0 && this.healthCache.payload && now < this.healthCache.expiresAt) {
           return res.json(this.healthCache.payload);
         }
         if (!this.healthCache.inFlight) {
+          this.healthCache.payload = null;
+          this.healthCache.expiresAt = 0;
           this.healthCache.inFlight = this.#computeHealthPayload().finally(() => {
             this.healthCache.inFlight = null;
           });
@@ -253,7 +258,7 @@ export class ApplicationServer {
         const payload = await this.healthCache.inFlight;
         if (this.healthCacheMs > 0) {
           this.healthCache.payload = payload;
-          this.healthCache.expiresAt = Date.now() + this.healthCacheMs;
+          this.healthCache.expiresAt = this.now() + this.healthCacheMs;
         }
         return res.json(payload);
       } catch (err) {

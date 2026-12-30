@@ -1,12 +1,13 @@
 import crypto from 'node:crypto';
 import { User } from '../../models/User.js';
 import { emailService as defaultEmailService } from '../email.service.js';
-import { ValidationError, NotFoundError } from '../../core/errors.js';
+import { ValidationError } from '../../core/errors.js';
 import { config } from '../../config/index.js';
 
 export const DEFAULT_MAX_FAILED_RESET_ENTRIES = 1000;
 export const DEFAULT_FAILED_RESET_TTL_MS = 15 * 60 * 1000; // 15 minutes
 export const MAX_FAILED_RESET_ATTEMPTS = 5;
+const RESET_CODE_TTL_MS = 15 * 60 * 1000;
 
 /**
  * Bounded, TTL-expiring in-memory tracker for failed OTP verification attempts.
@@ -177,7 +178,8 @@ export async function requestPasswordReset({
   userRepo,
   passwordResetRepo,
   failedResetAttempts,
-  emailService = defaultEmailService
+  emailService = defaultEmailService,
+  nowFn = Date.now
 }) {
   if (!email || typeof email !== 'string') {
     throw new ValidationError('Email is required', 'email');
@@ -185,71 +187,59 @@ export async function requestPasswordReset({
 
   const { cleanInput, user, targetEmail } = await resolveResetTarget(email, userRepo);
 
-  if (!user) {
-    return {
-      success: true,
-      message: 'A 6-digit verification code has been sent to your email address if an account exists.',
-      email: maskEmail(cleanInput)
-    };
-  }
-
-  if (!isValidEmailFormat(targetEmail)) {
-    throw new ValidationError('This account does not have a valid email configured to receive verification codes');
-  }
-
-  // Invalidate previous active codes for this email and reset failed attempt counter
-  await passwordResetRepo.invalidateByEmail(targetEmail);
-  failedResetAttempts.delete(targetEmail);
-
-  // Generate cryptographically secure 6-digit OTP
-  const code = String(crypto.randomInt(100000, 999999));
-  const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
-  const id = `reset_${crypto.randomUUID()}`;
-
-  await passwordResetRepo.createReset({
-    id,
-    email: targetEmail,
-    code,
-    expiresAt
-  });
-
-  const emailResult = await emailService.sendPasswordResetOtp({
-    email: targetEmail,
-    code,
-    baseUrl
-  });
-
   const response = {
     success: true,
-    message: 'A 6-digit verification code has been sent to your email address.',
-    email: maskEmail(targetEmail)
+    message: 'A 6-digit verification code has been sent to your email address if an account exists.',
+    email: maskEmail(cleanInput)
   };
+  if (!user || !isValidEmailFormat(targetEmail)) return response;
 
-  if (config.IS_TEST && emailResult.previewCode) {
-    response.previewCode = emailResult.previewCode;
+  const code = String(crypto.randomInt(100000, 1000000));
+  let emailResult;
+  try {
+    emailResult = await emailService.sendPasswordResetOtp({ email: targetEmail, code, baseUrl });
+  } catch {
+    console.error('[PasswordReset] OTP delivery failed');
+    return response;
   }
+  const simulated = config.IS_TEST && emailResult?.simulated === true;
+  if (emailResult?.delivered !== true && !simulated) return response;
 
-  return response;
+  await passwordResetRepo.runInTransaction(async (db) => {
+    const now = nowFn();
+    await passwordResetRepo.invalidateByEmail(targetEmail, db);
+    await passwordResetRepo.createReset({
+      id: `reset_${crypto.randomUUID()}`,
+      email: targetEmail,
+      code,
+      expiresAt: new Date(now + RESET_CODE_TTL_MS).toISOString(),
+      createdAt: new Date(now).toISOString()
+    }, db);
+  });
+  failedResetAttempts.delete(targetEmail);
+
+  return { ...response, email: maskEmail(targetEmail), ...(simulated ? { previewCode: code } : {}) };
 }
 
 /**
  * Verify whether an OTP code is valid and unexpired for an email or username.
  */
-export async function verifyResetCode({
+async function findValidReset({
   email,
   code,
   userRepo,
   passwordResetRepo,
-  failedResetAttempts
+  failedResetAttempts,
+  nowFn = Date.now
 }) {
   if (!email || !code) {
     throw new ValidationError('Email and verification code are required');
   }
 
-  const { targetEmail } = await resolveResetTarget(email, userRepo);
+  const { user, targetEmail } = await resolveResetTarget(email, userRepo);
   const cleanCode = String(code).trim();
 
-  const row = await passwordResetRepo.findActiveByEmailAndCode(targetEmail, cleanCode);
+  const row = user && await passwordResetRepo.findActiveByEmailAndCode(targetEmail, cleanCode);
 
   if (!row) {
     const attempts = failedResetAttempts.increment(targetEmail);
@@ -265,11 +255,15 @@ export async function verifyResetCode({
     throw new ValidationError('Invalid or previously used verification code');
   }
 
-  if (Date.now() > new Date(row.expires_at).getTime()) {
+  if (!(new Date(row.expires_at).getTime() > nowFn())) {
     throw new ValidationError('Verification code has expired');
   }
+  return { row, user, targetEmail };
+}
 
-  failedResetAttempts.delete(targetEmail);
+export async function verifyResetCode(options) {
+  const { targetEmail } = await findValidReset(options);
+  options.failedResetAttempts.delete(targetEmail);
   return { valid: true };
 }
 
@@ -283,27 +277,26 @@ export async function resetPassword({
   userRepo,
   passwordResetRepo,
   failedResetAttempts,
-  verifyFn
+  nowFn = Date.now
 }) {
-  if (typeof verifyFn === 'function') {
-    await verifyFn({ email, code });
-  } else {
-    await verifyResetCode({ email, code, userRepo, passwordResetRepo, failedResetAttempts });
-  }
-
+  const { row, user, targetEmail } = await findValidReset({
+    email, code, userRepo, passwordResetRepo, failedResetAttempts, nowFn
+  });
   if (!newPassword || typeof newPassword !== 'string' || newPassword.length < 6) {
     throw new ValidationError('New password must contain at least 6 characters', 'newPassword');
   }
 
-  const { user, targetEmail } = await resolveResetTarget(email, userRepo);
-  if (!user) {
-    throw new NotFoundError('User account not found');
-  }
-
   const newHash = await User.hashPassword(newPassword);
-  await userRepo.updatePassword(user.id, newHash);
+  await passwordResetRepo.runInTransaction(async (db) => {
+    const consumed = await passwordResetRepo.consumeActiveReset({
+      id: row.id, userId: user.id, email: targetEmail, now: new Date(nowFn()).toISOString()
+    }, db);
+    if (!consumed) throw new ValidationError('Invalid, expired, or previously used verification code');
 
-  await passwordResetRepo.markUsedByEmailAndCode(targetEmail, String(code).trim());
+    await userRepo.updatePassword(user.id, newHash, db);
+    await passwordResetRepo.invalidateByEmail(targetEmail, db);
+  });
+  failedResetAttempts.delete(targetEmail);
 
   return {
     success: true,

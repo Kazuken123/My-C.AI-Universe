@@ -2,6 +2,7 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useAuth } from '@/context/auth-context';
+import { getAuthToken } from '@/lib/auth';
 import { readDeviceSpecs } from '@/lib/device-specs';
 import {
   ACCOUNT_PREFERENCES_STORAGE_KEY,
@@ -9,6 +10,7 @@ import {
   DEFAULT_DISPLAY_PREFERENCES,
   DISPLAY_PREFERENCES_STORAGE_KEY,
   detectDeviceProfile,
+  getAccountPreferencesStorageKey,
   mergeAccountPreferences,
   normalizeAccountPreferences,
   normalizeDisplayPreferences,
@@ -93,6 +95,15 @@ function writeJsonStorage(key: string, value: unknown): void {
   }
 }
 
+function removeStorageKey(key: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(key);
+  } catch {
+    // Ignore storage access errors
+  }
+}
+
 function applyEffectiveSettingsToDom(
   effective: EffectiveDisplaySettings,
   prevRenderQualityRef: React.MutableRefObject<string | null>
@@ -128,7 +139,7 @@ function applyEffectiveSettingsToDom(
 }
 
 export function UserPreferencesProvider({ children }: { children: React.ReactNode }) {
-  const { user, updatePreferences: saveRemotePreferences } = useAuth();
+  const { user, token: authToken, updatePreferences: saveRemotePreferences } = useAuth();
   const isAdmin = user?.role === 'admin';
 
   const [deviceProfile, setDeviceProfile] = useState<DeviceProfile>(DEFAULT_DEVICE_PROFILE);
@@ -140,10 +151,33 @@ export function UserPreferencesProvider({ children }: { children: React.ReactNod
 
   const prevRenderQualityRef = useRef<string | null>(null);
   const lastSyncedUserIdRef = useRef<string | null>(null);
+  const activeUserIdRef = useRef<string | null>(user?.id ?? null);
+  const accountScopeEpochRef = useRef<number>(0);
+  const mutationEpochRef = useRef<number>(0);
+  const pendingRemoteWritesRef = useRef<number>(0);
+  const mutationQueueRef = useRef<Promise<void>>(Promise.resolve());
   const accountPrefsRef = useRef<AccountPreferences>(accountPreferences);
-  accountPrefsRef.current = accountPreferences;
 
-  // Initial client hydration: detect hardware specs & load local preferences
+  const currentUserId = user?.id ?? null;
+  const resolvedRenderAccountPreferences = useMemo<AccountPreferences>(() => {
+    if (!hydrated) return accountPreferences;
+    if (activeUserIdRef.current !== currentUserId) {
+      if (!currentUserId) {
+        const storedGuest = readJsonStorage<unknown>(getAccountPreferencesStorageKey(null));
+        return normalizeAccountPreferences(storedGuest || DEFAULT_ACCOUNT_PREFERENCES, { isAdmin: false });
+      }
+      if (user?.preferences) {
+        return normalizeAccountPreferences(user.preferences, { isAdmin });
+      }
+      const storedUser = readJsonStorage<unknown>(getAccountPreferencesStorageKey(currentUserId));
+      return normalizeAccountPreferences(storedUser || DEFAULT_ACCOUNT_PREFERENCES, { isAdmin });
+    }
+    return accountPreferences;
+  }, [hydrated, currentUserId, user?.preferences, isAdmin, accountPreferences]);
+
+  accountPrefsRef.current = resolvedRenderAccountPreferences;
+
+  // Initial client hydration: detect hardware specs & load device-local + scoped preferences
   useEffect(() => {
     const specs = readDeviceSpecs();
     setDeviceProfile(detectDeviceProfile(specs));
@@ -153,14 +187,20 @@ export function UserPreferencesProvider({ children }: { children: React.ReactNod
       setDisplayPreferences(normalizeDisplayPreferences(storedDisplay));
     }
 
-    const storedAccount = readJsonStorage<unknown>(ACCOUNT_PREFERENCES_STORAGE_KEY);
+    // Quarantine legacy unscoped account preferences key so prior users never leak to guests/other users
+    removeStorageKey(ACCOUNT_PREFERENCES_STORAGE_KEY);
+
+    const initialUserId = user?.id ?? null;
+    activeUserIdRef.current = initialUserId;
+    const storedAccount = readJsonStorage<unknown>(getAccountPreferencesStorageKey(initialUserId));
     if (storedAccount) {
-      const normalized = normalizeAccountPreferences(storedAccount, { isAdmin: true });
+      const normalized = normalizeAccountPreferences(storedAccount, { isAdmin: Boolean(initialUserId && isAdmin) });
       setAccountPreferences(normalized);
       accountPrefsRef.current = normalized;
     }
 
     setHydrated(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Re-detect display specs when window moves across monitors or resizes (debounced 180ms)
@@ -180,32 +220,56 @@ export function UserPreferencesProvider({ children }: { children: React.ReactNod
     };
   }, []);
 
-  // Sync account-scoped preferences when user signs in (device-local display prefs stay untouched)
+  // Sync account-scoped preferences when user signs in, switches, or logs out
   useEffect(() => {
     if (!hydrated) return;
-    if (!user?.id) {
+    const nextUserId = user?.id ?? null;
+    const identityChanged = activeUserIdRef.current !== nextUserId;
+    if (identityChanged) {
+      activeUserIdRef.current = nextUserId;
+      accountScopeEpochRef.current += 1;
+    }
+
+    if (!nextUserId) {
+      const storedGuest = readJsonStorage<unknown>(getAccountPreferencesStorageKey(null));
+      const nextGuest = normalizeAccountPreferences(storedGuest || DEFAULT_ACCOUNT_PREFERENCES, { isAdmin: false });
+      accountPrefsRef.current = nextGuest;
+      setAccountPreferences(nextGuest);
       lastSyncedUserIdRef.current = null;
       setSyncStatus('local');
       setLastSyncError(null);
       return;
     }
 
-    if (user.preferences) {
+    const scopedKey = getAccountPreferencesStorageKey(nextUserId);
+    if (user?.preferences) {
+      if (!identityChanged && pendingRemoteWritesRef.current > 0) {
+        return;
+      }
       const mergedFromServer = normalizeAccountPreferences(user.preferences, { isAdmin });
       setAccountPreferences(mergedFromServer);
       accountPrefsRef.current = mergedFromServer;
-      writeJsonStorage(ACCOUNT_PREFERENCES_STORAGE_KEY, mergedFromServer);
-      if (lastSyncedUserIdRef.current !== user.id) {
-        lastSyncedUserIdRef.current = user.id;
-      }
+      writeJsonStorage(scopedKey, mergedFromServer);
+      lastSyncedUserIdRef.current = nextUserId;
       setSyncStatus('synced');
+      setLastSyncError(null);
+      return;
+    }
+
+    if (identityChanged) {
+      const storedForUser = readJsonStorage<unknown>(scopedKey);
+      const nextUserPrefs = normalizeAccountPreferences(storedForUser || DEFAULT_ACCOUNT_PREFERENCES, { isAdmin });
+      accountPrefsRef.current = nextUserPrefs;
+      setAccountPreferences(nextUserPrefs);
+      lastSyncedUserIdRef.current = nextUserId;
+      setSyncStatus('local');
       setLastSyncError(null);
     }
   }, [hydrated, user?.id, user?.preferences, isAdmin]);
 
   const effectiveSettings = useMemo(
-    () => resolveEffectiveDisplaySettings(displayPreferences, accountPreferences, deviceProfile),
-    [displayPreferences, accountPreferences, deviceProfile]
+    () => resolveEffectiveDisplaySettings(displayPreferences, resolvedRenderAccountPreferences, deviceProfile),
+    [displayPreferences, resolvedRenderAccountPreferences, deviceProfile]
   );
 
   // Apply CSS custom properties & data attributes whenever resolved settings change
@@ -222,30 +286,87 @@ export function UserPreferencesProvider({ children }: { children: React.ReactNod
     });
   }, []);
 
+  const enqueueRemoteMutation = useCallback(
+    (
+      requestUserId: string,
+      capturedToken: string | null,
+      requestEpoch: number,
+      requestMutationEpoch: number,
+      payload: AccountPreferencesPatch,
+      errorFallback: string
+    ): Promise<void> => {
+      pendingRemoteWritesRef.current += 1;
+      const task = mutationQueueRef.current.then(async () => {
+        try {
+          if (accountScopeEpochRef.current !== requestEpoch || activeUserIdRef.current !== requestUserId) {
+            return;
+          }
+          const currentStorageToken = getAuthToken();
+          if (capturedToken && currentStorageToken !== capturedToken) {
+            return;
+          }
+          await saveRemotePreferences(payload, capturedToken ? { token: capturedToken } : undefined);
+          if (
+            accountScopeEpochRef.current !== requestEpoch ||
+            activeUserIdRef.current !== requestUserId ||
+            mutationEpochRef.current !== requestMutationEpoch
+          ) {
+            return;
+          }
+          setSyncStatus('synced');
+        } catch (err: unknown) {
+          if (
+            accountScopeEpochRef.current !== requestEpoch ||
+            activeUserIdRef.current !== requestUserId ||
+            mutationEpochRef.current !== requestMutationEpoch
+          ) {
+            return;
+          }
+          setSyncStatus('error');
+          setLastSyncError(err instanceof Error ? err.message : errorFallback);
+        } finally {
+          pendingRemoteWritesRef.current = Math.max(0, pendingRemoteWritesRef.current - 1);
+        }
+      });
+      mutationQueueRef.current = task.catch(() => {});
+      return task;
+    },
+    [saveRemotePreferences]
+  );
+
   const updateAccountPreferences = useCallback(
     async (patch: AccountPreferencesPatch, options?: { skipRemote?: boolean }) => {
+      const capturedUserId = user?.id ?? null;
+      if (activeUserIdRef.current !== capturedUserId) return;
+      const capturedToken = authToken ?? getAuthToken();
+      const requestEpoch = accountScopeEpochRef.current;
+      const requestMutationEpoch = ++mutationEpochRef.current;
       const next = mergeAccountPreferences(accountPrefsRef.current, patch, { isAdmin });
       accountPrefsRef.current = next;
       setAccountPreferences(next);
-      writeJsonStorage(ACCOUNT_PREFERENCES_STORAGE_KEY, next);
+      writeJsonStorage(getAccountPreferencesStorageKey(capturedUserId), next);
 
-      if (!user?.id || options?.skipRemote) {
-        setSyncStatus(user?.id ? 'synced' : 'local');
+      if (!capturedUserId || options?.skipRemote) {
+        setSyncStatus(capturedUserId ? 'synced' : 'local');
         setLastSyncError(null);
+        return;
+      }
+      if (authToken && getAuthToken() !== authToken) {
         return;
       }
 
       setSyncStatus('saving');
       setLastSyncError(null);
-      try {
-        await saveRemotePreferences(patch);
-        setSyncStatus('synced');
-      } catch (err: unknown) {
-        setSyncStatus('error');
-        setLastSyncError(err instanceof Error ? err.message : 'Could not sync preferences to account.');
-      }
+      await enqueueRemoteMutation(
+        capturedUserId,
+        capturedToken,
+        requestEpoch,
+        requestMutationEpoch,
+        patch,
+        'Could not sync preferences to account.'
+      );
     },
-    [isAdmin, saveRemotePreferences, user?.id]
+    [authToken, enqueueRemoteMutation, isAdmin, user?.id]
   );
 
   const redetectHardware = useCallback((applyAuto = false): DeviceProfile => {
@@ -263,6 +384,11 @@ export function UserPreferencesProvider({ children }: { children: React.ReactNod
   }, []);
 
   const resetAllPreferences = useCallback(async () => {
+    const capturedUserId = user?.id ?? null;
+    if (activeUserIdRef.current !== capturedUserId) return;
+    const capturedToken = authToken ?? getAuthToken();
+    const requestEpoch = accountScopeEpochRef.current;
+    const requestMutationEpoch = ++mutationEpochRef.current;
     const profile = detectDeviceProfile(readDeviceSpecs({ freshGpu: true }));
     setDeviceProfile(profile);
     const defaultDisplay = normalizeDisplayPreferences({
@@ -275,32 +401,40 @@ export function UserPreferencesProvider({ children }: { children: React.ReactNod
     const defaultAccount = normalizeAccountPreferences(DEFAULT_ACCOUNT_PREFERENCES, { isAdmin });
     accountPrefsRef.current = defaultAccount;
     setAccountPreferences(defaultAccount);
-    writeJsonStorage(ACCOUNT_PREFERENCES_STORAGE_KEY, defaultAccount);
+    writeJsonStorage(getAccountPreferencesStorageKey(capturedUserId), defaultAccount);
 
-    if (user?.id) {
+    if (capturedUserId) {
       setSyncStatus('saving');
       setLastSyncError(null);
-      try {
-        await saveRemotePreferences(defaultAccount);
-        setSyncStatus('synced');
-      } catch (err: unknown) {
-        setSyncStatus('error');
-        setLastSyncError(err instanceof Error ? err.message : 'Failed to reset remote preferences.');
-      }
+      await enqueueRemoteMutation(
+        capturedUserId,
+        capturedToken,
+        requestEpoch,
+        requestMutationEpoch,
+        defaultAccount,
+        'Failed to reset remote preferences.'
+      );
     } else {
       setSyncStatus('local');
     }
-  }, [isAdmin, saveRemotePreferences, user?.id]);
+  }, [authToken, enqueueRemoteMutation, isAdmin, user?.id]);
 
   const exportPreferences = useCallback(() => {
     return serializePreferencesExport({
       display: displayPreferences,
-      account: accountPreferences,
+      account: resolvedRenderAccountPreferences,
     });
-  }, [displayPreferences, accountPreferences]);
+  }, [displayPreferences, resolvedRenderAccountPreferences]);
 
   const importPreferences = useCallback(
     async (jsonText: string) => {
+      const capturedUserId = user?.id ?? null;
+      if (activeUserIdRef.current !== capturedUserId) {
+        return { displayUpdated: false, accountUpdated: false };
+      }
+      const capturedToken = authToken ?? getAuthToken();
+      const requestEpoch = accountScopeEpochRef.current;
+      const requestMutationEpoch = ++mutationEpochRef.current;
       const imported = parsePreferencesImport(jsonText);
       let displayUpdated = false;
       let accountUpdated = false;
@@ -315,25 +449,26 @@ export function UserPreferencesProvider({ children }: { children: React.ReactNod
         const sanitizedAccount = normalizeAccountPreferences(imported.account, { isAdmin });
         accountPrefsRef.current = sanitizedAccount;
         setAccountPreferences(sanitizedAccount);
-        writeJsonStorage(ACCOUNT_PREFERENCES_STORAGE_KEY, sanitizedAccount);
+        writeJsonStorage(getAccountPreferencesStorageKey(capturedUserId), sanitizedAccount);
         accountUpdated = true;
 
-        if (user?.id) {
+        if (capturedUserId) {
           setSyncStatus('saving');
           setLastSyncError(null);
-          try {
-            await saveRemotePreferences(sanitizedAccount);
-            setSyncStatus('synced');
-          } catch (err: unknown) {
-            setSyncStatus('error');
-            setLastSyncError(err instanceof Error ? err.message : 'Imported locally, but account sync failed.');
-          }
+          await enqueueRemoteMutation(
+            capturedUserId,
+            capturedToken,
+            requestEpoch,
+            requestMutationEpoch,
+            sanitizedAccount,
+            'Imported locally, but account sync failed.'
+          );
         }
       }
 
       return { displayUpdated, accountUpdated };
     },
-    [isAdmin, saveRemotePreferences, user?.id]
+    [authToken, enqueueRemoteMutation, isAdmin, user?.id]
   );
 
   const clearLocalUiCache = useCallback(() => {
@@ -342,7 +477,7 @@ export function UserPreferencesProvider({ children }: { children: React.ReactNod
       'cai_auth_token',
       'auth_token',
       DISPLAY_PREFERENCES_STORAGE_KEY,
-      ACCOUNT_PREFERENCES_STORAGE_KEY,
+      getAccountPreferencesStorageKey(activeUserIdRef.current),
     ]);
     try {
       const toRemove: string[] = [];
@@ -364,7 +499,7 @@ export function UserPreferencesProvider({ children }: { children: React.ReactNod
     () => ({
       deviceProfile,
       displayPreferences,
-      accountPreferences,
+      accountPreferences: resolvedRenderAccountPreferences,
       effectiveSettings,
       syncStatus,
       lastSyncError,
@@ -380,7 +515,7 @@ export function UserPreferencesProvider({ children }: { children: React.ReactNod
     [
       deviceProfile,
       displayPreferences,
-      accountPreferences,
+      resolvedRenderAccountPreferences,
       effectiveSettings,
       syncStatus,
       lastSyncError,

@@ -253,6 +253,27 @@ export class StoryRepository extends BaseRepository {
     return Story.fromDatabaseRow(row, castRows, loreRows);
   }
 
+  // The ledger needs only the authored baseline and its access fields.
+  async findLedgerCanonById(id, { textLimit, jsonByteLimit }) {
+    const row = await this.db.prepare(`
+      SELECT id, visibility, owner_user_id,
+        substr(title, 1, ?) AS title,
+        substr(world_premise, 1, ?) AS world_premise,
+        substr(world_rules, 1, ?) AS world_rules,
+        CASE WHEN length(CAST(arcs_json AS BLOB)) <= ? THEN arcs_json END AS arcs_json,
+        CASE WHEN length(CAST(canon_overrides_json AS BLOB)) <= ? THEN canon_overrides_json END AS canon_overrides_json,
+        length(CAST(arcs_json AS BLOB)) > ? AS arcs_oversize,
+        length(CAST(canon_overrides_json AS BLOB)) > ? AS overrides_oversize
+      FROM stories WHERE id = ? LIMIT 1
+    `).get(textLimit + 1, textLimit + 1, textLimit + 1,
+      jsonByteLimit, jsonByteLimit, jsonByteLimit, jsonByteLimit, id);
+    return row ? {
+      story: new Story(row),
+      arcsOversize: Boolean(row.arcs_oversize),
+      overridesOversize: Boolean(row.overrides_oversize)
+    } : null;
+  }
+
   async save(storyObj, targetDb = null) {
     const conn = targetDb || this.db;
     const story = storyObj instanceof Story ? storyObj : new Story(storyObj);
@@ -460,36 +481,18 @@ export class StoryRepository extends BaseRepository {
     const conn = targetDb || this.db;
     const incFlag = liked ? 1 : 0;
 
-    try {
-      const row = await conn.prepare(`
-        UPDATE stories
-        SET likes = CASE WHEN ? = 1 THEN COALESCE(likes, 0) + 1 ELSE MAX(0, COALESCE(likes, 0) - 1) END
-        WHERE id = ?
-        RETURNING likes
-      `).get(incFlag, id);
-      if (row) {
-        return {
-          likes: Number(row.likes || 0),
-          liked: Boolean(liked),
-          isLiked: Boolean(liked)
-        };
-      }
-      return null;
-    } catch {
-      const res = await conn.prepare(`
-        UPDATE stories
-        SET likes = CASE WHEN ? = 1 THEN COALESCE(likes, 0) + 1 ELSE MAX(0, COALESCE(likes, 0) - 1) END
-        WHERE id = ?
-      `).run(incFlag, id);
-      if (res.changes === 0) return null;
-      const row = await conn.prepare('SELECT likes FROM stories WHERE id = ?').get(id);
-      if (!row) return null;
-      return {
-        likes: Number(row.likes || 0),
-        liked: Boolean(liked),
-        isLiked: Boolean(liked)
-      };
-    }
+    const row = await conn.prepare(`
+      UPDATE stories
+      SET likes = CASE WHEN ? = 1 THEN COALESCE(likes, 0) + 1 ELSE MAX(0, COALESCE(likes, 0) - 1) END
+      WHERE id = ?
+      RETURNING likes
+    `).get(incFlag, id);
+    if (!row) return null;
+    return {
+      likes: Number(row.likes || 0),
+      liked: Boolean(liked),
+      isLiked: Boolean(liked)
+    };
   }
 
   async toggleUserLikeAtomic(id, userId, explicitLiked = null, targetDbOrOptions = null, maybeOptions = null) {
@@ -602,6 +605,15 @@ export class StoryRepository extends BaseRepository {
     return await this.getStoryMemories(sessionId, { limit }, targetDb);
   }
 
+  async listLedgerMemories(sessionId, storyId, { rowLimit, textLimit, keyLimit }) {
+    return this.db.prepare(`
+      SELECT substr(id, 1, ?) AS id, substr(kind, 1, ?) AS kind,
+        substr(content, 1, ?) AS content, substr(created_at, 1, ?) AS createdAt
+      FROM story_memories WHERE session_id = ? AND story_id = ?
+      ORDER BY story_memories.created_at DESC, rowid DESC LIMIT ?
+    `).all(keyLimit + 1, keyLimit + 1, textLimit + 1, keyLimit + 1, sessionId, storyId, rowLimit);
+  }
+
   async findChronicleSummary(sessionId, targetDb = null) {
     if (!sessionId) return null;
     const conn = targetDb || this.db;
@@ -613,16 +625,19 @@ export class StoryRepository extends BaseRepository {
 
   async upsertChronicleSummary(storyId, sessionId, content, targetDb = null) {
     if (!storyId || !sessionId || !content || !String(content).trim()) return null;
-    const conn = targetDb || this.db;
-    await conn.prepare(
-      "DELETE FROM story_memories WHERE session_id = ? AND kind = 'chronicle'"
-    ).run(sessionId);
-    return await this.addStoryMemory({
-      storyId,
-      sessionId,
-      kind: 'chronicle',
-      content: String(content).trim().slice(0, 2000)
-    }, conn);
+    const replaceChronicle = async (db) => {
+      await db.prepare(
+        "DELETE FROM story_memories WHERE session_id = ? AND kind = 'chronicle'"
+      ).run(sessionId);
+      return await this.addStoryMemory({
+        storyId,
+        sessionId,
+        kind: 'chronicle',
+        content: String(content).trim().slice(0, 2000)
+      }, db);
+    };
+    if (targetDb) return await replaceChronicle(targetDb);
+    return await this.runInTransaction(replaceChronicle);
   }
 
   async deleteStoryMemoriesBySession(sessionId, targetDb = null) {

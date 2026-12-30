@@ -994,6 +994,28 @@ body:has(.orbit-discover) .ambient-grain { opacity: .035; }
 .universe-fallback-horizon::after { content: ''; position: absolute; inset: 18% 17% 20%; border-radius: 50%; border: 3px solid #edc58a99; border-top-color: #ffe6b3; border-bottom-color: #c28b4722; mask-image: linear-gradient(#000 0 36%,transparent 51%); }
 @keyframes universe-accretion { from { transform: scaleY(.17) rotate(0deg); } to { transform: scaleY(.17) rotate(360deg); } }
 
+/* Fit complete portraits between the roster gutters. The arrow gradients
+   already signal overflow on hover and focus, so keep resting edges clear. */
+@media (min-width: 1440px) {
+  .orbit-discover[data-discover-mode="characters"] .character-rail {
+    container-type: inline-size;
+    --rail-gap: 14px;
+    --rail-count: 3;
+  }
+  .orbit-discover[data-discover-mode="characters"] .character-rail .bento-character-grid.character-track {
+    gap: var(--rail-gap);
+    grid-auto-columns: calc((100% + var(--rail-gap)) / var(--rail-count) - var(--rail-gap));
+    mask-image: none;
+  }
+  /* Browsers with typed division can also use the space freed by the
+     collapsed sidebar. Include one trailing gap on both sides of the ratio. */
+  @supports (width: calc(1px * round(down, 1cqi / 1px, 1))) {
+    .orbit-discover[data-discover-mode="characters"] .character-track {
+      --rail-min: max(320px, var(--atlas-card-min-width, 360px));
+      --rail-count: max(1, round(down, (100cqi + var(--rail-gap)) / (var(--rail-min) + var(--rail-gap)), 1));
+    }
+  }
+}
 @media (min-width: 1700px) {
   .universe-hero .orbit-title { font-size: 6.5rem; }
   .orbit-hero.universe-hero { min-height: min(820px, calc(100svh - 196px)); }
@@ -1015,8 +1037,15 @@ body:has(.orbit-discover) .ambient-grain { opacity: .035; }
     grid-auto-columns: clamp(330px, 19vw, 400px);
     gap: 18px;
   }
+  .orbit-discover[data-discover-mode="characters"] .character-rail {
+    --rail-gap: 18px;
+    --rail-count: 4;
+  }
 }
 @media (min-width: 2560px) {
+  .orbit-discover[data-discover-mode="characters"] .character-rail {
+    --rail-count: 5;
+  }
   .orbit-hero.universe-hero {
     min-height: clamp(760px, calc(100svh - 196px), 1120px);
   }
@@ -1032,6 +1061,9 @@ body:has(.orbit-discover) .ambient-grain { opacity: .035; }
   }
 }
 @media (min-width: 3440px) {
+  .orbit-discover[data-discover-mode="characters"] .character-rail {
+    --rail-count: 8;
+  }
   .orbit-discover {
     --discover-gutter: clamp(64px, 4.5vw, 128px);
   }

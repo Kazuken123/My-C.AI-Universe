@@ -1,11 +1,12 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useAuth } from '@/context/auth-context';
 import { useUserPreferences } from '@/context/user-preferences-context';
 import { api } from '@/lib/api';
+import { SETTINGS_TABS_HORIZONTAL_MEDIA_QUERY } from '@/lib/tabs-navigation';
 import { playUiCue } from '@/lib/sound-effects';
 import { AvatarUploader } from '@/components/profile/avatar-uploader';
 import { Tabs, TabList, Tab, TabPanel } from '@/components/ui/tabs';
@@ -98,15 +99,29 @@ export interface SettingsWorkspaceProps {
   onSaved?: () => void;
 }
 
-export function SettingsWorkspace({
+type SaveScope = 'account' | 'persona' | 'preferences';
+type PersonaDraft = Pick<UserPersona, 'name' | 'avatar' | 'description'>;
+
+function personaDraftFrom(persona: UserPersona): PersonaDraft {
+  return { name: persona.name || '', avatar: persona.avatar || 'TR', description: persona.description || '' };
+}
+
+export function SettingsWorkspace(props: SettingsWorkspaceProps) {
+  const auth = useAuth();
+  const key = JSON.stringify([auth.user?.id ?? null, props.isOpen ?? true]);
+  return <AccountSettingsWorkspace key={key} {...props} auth={auth} />;
+}
+
+function AccountSettingsWorkspace({
+  auth,
   mode,
   isOpen = true,
   initialTab,
   onClose,
   onSaved,
-}: SettingsWorkspaceProps) {
+}: SettingsWorkspaceProps & { auth: ReturnType<typeof useAuth> }) {
   const pathname = usePathname();
-  const { user, logout, updateProfile, refreshUser } = useAuth();
+  const { user, logout, updateProfile } = auth;
   const {
     deviceProfile,
     accountPreferences,
@@ -123,9 +138,16 @@ export function SettingsWorkspace({
   const [activeTab, setActiveTab] = useState<SettingsTabId>(initialTab || (user ? 'account' : 'display'));
 
   // Account draft fields
-  const [displayName, setDisplayName] = useState('');
-  const [username, setUsername] = useState('');
-  const [avatar, setAvatar] = useState('👤');
+  const [accountBaseline, setAccountBaseline] = useState(() => ({
+    displayName: user?.displayName || user?.username || '',
+    username: user?.username || '',
+    avatar: user?.avatar || '👤',
+  }));
+  const [displayName, setDisplayName] = useState(accountBaseline.displayName);
+  const [username, setUsername] = useState(accountBaseline.username);
+  const [avatar, setAvatar] = useState(accountBaseline.avatar);
+  const accountDirty = displayName !== accountBaseline.displayName ||
+    username !== accountBaseline.username || avatar !== accountBaseline.avatar;
 
   // Personas state
   const [personas, setPersonas] = useState<UserPersona[]>([]);
@@ -137,226 +159,263 @@ export function SettingsWorkspace({
   const [newPersonaName, setNewPersonaName] = useState('');
   const [newPersonaGlyph, setNewPersonaGlyph] = useState('OC');
   const [newPersonaDesc, setNewPersonaDesc] = useState('');
-  const [creatingPersona, setCreatingPersona] = useState(false);
+  const [personaLoadFailed, setPersonaLoadFailed] = useState(false);
+  const [personaBaseline, setPersonaBaseline] = useState<PersonaDraft | null>(null);
+  const personaDirty = personaBaseline !== null && (
+    personaName !== personaBaseline.name || personaAvatar !== personaBaseline.avatar ||
+    personaDesc !== personaBaseline.description
+  );
 
   // Story global user note draft (saved explicitly via Save Changes)
-  const [globalNoteDraft, setGlobalNoteDraft] = useState('');
+  const [globalNoteEdit, setGlobalNoteDraft] = useState<{ value: string } | null>(null);
+  const globalNoteBaseline = accountPreferences.storyDefaults.globalUserNote || '';
+  const globalNoteDraft = globalNoteEdit?.value ?? globalNoteBaseline;
+  const globalNoteDirty = globalNoteDraft !== globalNoteBaseline;
 
   // Shortcuts & Data state
   const [shortcutMode, setShortcutModeState] = useState<ShortcutMode>('single');
-  const [isSaving, setIsSaving] = useState(false);
+  const [busyScopes, setBusyScopes] = useState<SaveScope[]>([]);
+  const personaBusy = busyScopes.includes('persona');
+  const preferencesBusy = busyScopes.includes('preferences');
+  const isSaving = activeTab === 'personas' ? personaBusy
+    : activeTab === 'story' ? preferencesBusy
+    : busyScopes.includes('account');
+  const canSave = activeTab === 'account' ? Boolean(user) && accountDirty
+    : activeTab === 'personas' ? personaDirty
+    : activeTab === 'story' && globalNoteDirty;
   const [alertMsg, setAlertMsg] = useState<string | null>(null);
   const [alertType, setAlertType] = useState<'error' | 'success'>('error');
   const [voicePreviewing, setVoicePreviewing] = useState(false);
   const importFileInputRef = useRef<HTMLInputElement>(null);
 
+  // Keep the guard local to the keyed account workspace. Layout cleanup invalidates
+  // requests at the same commit that replaces the account's drafts.
+  const activeUserId = user?.id ?? null;
+  const accountEpochRef = useRef(0);
+  const sequencesRef = useRef({ account: 0, persona: 0, preferences: 0 });
+  const pendingRef = useRef(new Set<SaveScope>());
+  const selectedTabRef = useRef(activeTab);
+  const dirtyScopesRef = useRef({ account: false, persona: false, preferences: false });
+  dirtyScopesRef.current = {
+    account: accountDirty,
+    persona: personaDirty,
+    preferences: globalNoteDirty,
+  };
+
+  useLayoutEffect(() => {
+    const pending = pendingRef.current;
+    return () => {
+      accountEpochRef.current += 1;
+      pending.clear();
+    };
+  }, []);
+
+  function beginRequest(scope: SaveScope) {
+    if (pendingRef.current.has(scope)) return null;
+    pendingRef.current.add(scope);
+    const epoch = accountEpochRef.current;
+    const sequence = ++sequencesRef.current[scope];
+    const tab = selectedTabRef.current;
+    const isCurrent = () => accountEpochRef.current === epoch && sequencesRef.current[scope] === sequence;
+    return {
+      isCurrent,
+      canShowStatus: () => isCurrent() && selectedTabRef.current === tab,
+      finish() {
+        if (isCurrent()) pendingRef.current.delete(scope);
+      },
+    };
+  }
+
+  function applyPersona(persona: UserPersona | null, draft: PersonaDraft) {
+    setActivePersona(persona);
+    setPersonaBaseline(draft);
+    setPersonaName(draft.name);
+    setPersonaAvatar(draft.avatar);
+    setPersonaDesc(draft.description);
+  }
+
   const loadPersonas = async () => {
-    if (!user) {
-      setPersonas([]);
-      setActivePersona(null);
-      return;
-    }
+    if (!activeUserId || !user) return;
+    const request = beginRequest('persona');
+    if (!request) return;
+    setPersonaLoadFailed(false);
     try {
       const list = await api.getPersonas();
+      if (!request.isCurrent()) return;
       const safeList = Array.isArray(list) ? list : [];
       setPersonas(safeList);
-      const found = safeList.length > 0 ? (safeList.find((p) => p.isDefault) || safeList[0]) : null;
-      setActivePersona(found);
-      if (found) {
-        setPersonaName(found.name || '');
-        setPersonaAvatar(found.avatar || 'TR');
-        setPersonaDesc(found.description || '');
-      } else {
-        const defName = user.displayName || 'Traveler';
-        setPersonaName(defName);
-        setPersonaAvatar(defName.replace(/[^a-zA-Z]/g, '').slice(0, 2).toUpperCase() || 'TR');
-        setPersonaDesc(`Roleplay persona for @${user.username}.`);
-      }
+      const found = safeList.find((p) => p.isDefault) ?? safeList[0] ?? null;
+      const name = user.displayName || 'Traveler';
+      applyPersona(found, found ? personaDraftFrom(found) : {
+        name,
+        avatar: name.replace(/[^a-zA-Z]/g, '').slice(0, 2).toUpperCase() || 'TR',
+        description: `Roleplay persona for @${user.username}.`,
+      });
     } catch {
-      // Non-fatal load issue
+      if (request.isCurrent()) setPersonaLoadFailed(true);
+    } finally {
+      request.finish();
     }
   };
 
   useEffect(() => {
     if (!isOpen) return;
-    setAlertMsg(null);
     setShortcutModeState(getShortcutMode());
-    setGlobalNoteDraft(accountPreferences.storyDefaults.globalUserNote || '');
 
-    if (mode === 'page' && typeof window !== 'undefined') {
-      const paramTab = new URLSearchParams(window.location.search).get('tab');
-      if (isValidTab(paramTab)) {
-        setActiveTab(paramTab);
-      } else if (initialTab) {
-        setActiveTab(initialTab);
-      } else {
-        setActiveTab(user ? 'account' : 'display');
-      }
-    } else if (initialTab) {
-      setActiveTab(initialTab);
-    } else {
-      setActiveTab(user ? 'account' : 'display');
-    }
-
-    if (!user) return;
-    setDisplayName(user.displayName || user.username || '');
-    setUsername(user.username || '');
-    setAvatar(user.avatar || '👤');
-    loadPersonas();
+    const paramTab = mode === 'page' ? new URLSearchParams(window.location.search).get('tab') : null;
+    const tab = isValidTab(paramTab) ? paramTab : initialTab || (user ? 'account' : 'display');
+    selectedTabRef.current = tab;
+    setActiveTab(tab);
+    void loadPersonas();
+    // The workspace remounts when the account or open state changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen, user?.id, mode, initialTab]);
-
-  useEffect(() => {
-    setGlobalNoteDraft(accountPreferences.storyDefaults.globalUserNote || '');
-  }, [accountPreferences.storyDefaults.globalUserNote]);
+  }, [isOpen, mode, initialTab]);
 
   const handleShortcutModeChange = (nextMode: ShortcutMode) => {
     setShortcutModeState(nextMode);
     setShortcutMode(nextMode);
   };
 
-  const handleSelectDefaultPersona = async (persona: UserPersona) => {
-    setActivePersona(persona);
-    setPersonaName(persona.name || '');
-    setPersonaAvatar(persona.avatar || 'TR');
-    setPersonaDesc(persona.description || '');
+  async function runAction(
+    scope: SaveScope,
+    action: (isCurrent: () => boolean) => Promise<string>,
+    fallback: string,
+    save = false,
+  ) {
+    const request = beginRequest(scope);
+    if (!request) return;
+    setBusyScopes((previous) => [...previous, scope]);
+    setAlertMsg(null);
     try {
-      await api.setDefaultPersona(persona.id);
-      setPersonas((prev) => prev.map((p) => ({ ...p, isDefault: p.id === persona.id })));
+      const message = await action(request.isCurrent);
+      if (!request.canShowStatus()) return;
       setAlertType('success');
-      setAlertMsg(`Switched active persona to ${persona.name}.`);
-      onSaved?.();
+      setAlertMsg(message);
+      if (save && accountPreferences.audio.soundEffects) {
+        playUiCue('save', accountPreferences.audio.voiceVolume);
+      }
+      if (scope !== 'preferences') onSaved?.();
+      const liveDirty = dirtyScopesRef.current;
+      const hasOtherUnsavedDrafts =
+        (scope !== 'account' && liveDirty.account) ||
+        (scope !== 'persona' && liveDirty.persona) ||
+        (scope !== 'preferences' && liveDirty.preferences);
+      if (save && mode === 'modal' && !hasOtherUnsavedDrafts) onClose?.();
     } catch (err: unknown) {
+      if (!request.canShowStatus()) return;
       setAlertType('error');
-      setAlertMsg(err instanceof Error ? err.message : 'Failed to switch persona.');
+      setAlertMsg(err instanceof Error ? err.message : fallback);
+    } finally {
+      if (request.isCurrent()) {
+        request.finish();
+        setBusyScopes((previous) => previous.filter((busy) => busy !== scope));
+      }
     }
+  }
+
+  function activateSavedPersona(persona: UserPersona) {
+    const active = { ...persona, isDefault: true };
+    setPersonas((previous) => {
+      const others = previous.map((item) => item.id === active.id ? active : { ...item, isDefault: false });
+      return others.some((item) => item.id === active.id) ? others : [...others, active];
+    });
+    return active;
+  }
+
+  const handleSelectDefaultPersona = (persona: UserPersona) => {
+    if (!activeUserId || (persona.id === activePersona?.id && persona.isDefault)) return;
+    return runAction('persona', async (isCurrent) => {
+      await api.setDefaultPersona(persona.id);
+      if (isCurrent()) applyPersona(activateSavedPersona(persona), personaDraftFrom(persona));
+      return `Switched active persona to ${persona.name}.`;
+    }, 'Failed to switch persona.');
   };
 
-  const handleCreateQuickPersona = async () => {
+  const handleCreateQuickPersona = () => {
+    if (!activeUserId || !personaBaseline) return;
     const cleanName = newPersonaName.trim();
     if (!cleanName) {
       setAlertType('error');
       setAlertMsg('New persona name is required.');
       return;
     }
-    setCreatingPersona(true);
-    setAlertMsg(null);
-    try {
+    return runAction('persona', async (isCurrent) => {
       const created = await api.createPersona({
         name: cleanName,
         avatar: (newPersonaGlyph.trim() || cleanName.slice(0, 2)).toUpperCase().slice(0, 4),
         description: newPersonaDesc.trim(),
         isDefault: true,
       });
-      setNewPersonaName('');
-      setNewPersonaGlyph('OC');
-      setNewPersonaDesc('');
-      setShowNewPersonaForm(false);
-      await loadPersonas();
-      if (created?.name) {
-        setAlertType('success');
-        setAlertMsg(`Created and activated persona "${created.name}".`);
+      if (isCurrent()) {
+        applyPersona(activateSavedPersona(created), personaDraftFrom(created));
+        setNewPersonaName('');
+        setNewPersonaGlyph('OC');
+        setNewPersonaDesc('');
+        setShowNewPersonaForm(false);
       }
-      onSaved?.();
-    } catch (err: unknown) {
-      setAlertType('error');
-      setAlertMsg(err instanceof Error ? err.message : 'Failed to create persona.');
-    } finally {
-      setCreatingPersona(false);
-    }
+      return `Created and activated persona "${created.name}".`;
+    }, 'Failed to create persona.');
   };
 
-  const handleSubmit = async (e?: React.FormEvent) => {
-    e?.preventDefault();
-    setAlertMsg(null);
-
-    if (!user) {
-      await updateAccountPreferences({
-        storyDefaults: { globalUserNote: globalNoteDraft },
-      });
-      setAlertType('success');
-      setAlertMsg('Preferences saved on this device.');
-      if (accountPreferences.audio.soundEffects) {
-        playUiCue('save', accountPreferences.audio.voiceVolume);
-      }
-      return;
-    }
-
-    const cleanDisplayName = displayName.trim();
-    const cleanUsername = username.trim().toLowerCase();
-    const cleanAvatar = avatar.trim() || '👤';
-    const cleanPersonaName = personaName.trim();
-    const cleanPersonaAvatar = (personaAvatar.trim() || 'TR').toUpperCase();
-    const cleanPersonaDesc = personaDesc.trim();
-
-    if (!cleanDisplayName) {
-      setActiveTab('account');
+  const handleSaveAccount = () => {
+    if (!activeUserId || !accountDirty) return;
+    const payload = {
+      displayName: displayName.trim(),
+      username: username.trim().toLowerCase(),
+      avatar: avatar.trim() || '👤',
+    };
+    const usernameCheck = validateUsername(payload.username);
+    if (!payload.displayName || !usernameCheck.valid) {
       setAlertType('error');
-      setAlertMsg('Display name is required.');
+      setAlertMsg(!usernameCheck.valid ? `${usernameCheck.message}.` : 'Display name is required.');
       return;
     }
-    const usernameCheck = validateUsername(cleanUsername);
-    if (!usernameCheck.valid) {
-      setActiveTab('account');
-      setAlertType('error');
-      setAlertMsg(`${usernameCheck.message}.`);
-      return;
-    }
-    if (activePersona && !cleanPersonaName) {
-      setActiveTab('personas');
+    return runAction('account', async (isCurrent) => {
+      await updateProfile(payload);
+      if (isCurrent()) setAccountBaseline({ displayName, username, avatar });
+      return 'Account profile saved.';
+    }, 'Failed to save account profile.', true);
+  };
+
+  const handleSavePersona = () => {
+    if (!activeUserId || !personaDirty) return;
+    const payload = {
+      name: personaName.trim(),
+      avatar: (personaAvatar.trim() || 'TR').toUpperCase(),
+      description: personaDesc.trim(),
+      isDefault: true,
+    };
+    if (!payload.name) {
       setAlertType('error');
       setAlertMsg('Persona name is required.');
       return;
     }
-
-    setIsSaving(true);
-    try {
-      await updateProfile({
-        displayName: cleanDisplayName,
-        username: cleanUsername,
-        avatar: cleanAvatar,
-      });
-
-      if (globalNoteDraft !== accountPreferences.storyDefaults.globalUserNote) {
-        await updateAccountPreferences({
-          storyDefaults: { globalUserNote: globalNoteDraft },
-        });
+    return runAction('persona', async (isCurrent) => {
+      const saved = activePersona
+        ? await api.updatePersona(activePersona.id, payload)
+        : await api.createPersona(payload);
+      if (isCurrent()) {
+        setActivePersona(activateSavedPersona(saved));
+        setPersonaBaseline({ name: personaName, avatar: personaAvatar, description: personaDesc });
       }
+      return 'Persona saved.';
+    }, 'Failed to save persona.', true);
+  };
 
-      if (activePersona?.id) {
-        await api.updatePersona(activePersona.id, {
-          name: cleanPersonaName,
-          avatar: cleanPersonaAvatar,
-          description: cleanPersonaDesc,
-          isDefault: true,
-        });
-      } else if (cleanPersonaName) {
-        await api.createPersona({
-          name: cleanPersonaName,
-          avatar: cleanPersonaAvatar,
-          description: cleanPersonaDesc,
-          isDefault: true,
-        });
-      }
+  const handleSaveGlobalNote = () => {
+    if (!globalNoteDirty) return;
+    return runAction('preferences', async (isCurrent) => {
+      await updateAccountPreferences({ storyDefaults: { globalUserNote: globalNoteDraft } });
+      if (isCurrent()) setGlobalNoteDraft((current) => current === globalNoteEdit ? null : current);
+      return 'Global user note saved.';
+    }, 'Failed to save global user note.', true);
+  };
 
-      await refreshUser();
-      await loadPersonas();
-      if (accountPreferences.audio.soundEffects) {
-        playUiCue('save', accountPreferences.audio.voiceVolume);
-      }
-      onSaved?.();
-      if (mode === 'modal' && onClose) {
-        onClose();
-      } else {
-        setAlertType('success');
-        setAlertMsg('All settings and profile changes saved.');
-      }
-    } catch (err: unknown) {
-      setAlertType('error');
-      setAlertMsg(err instanceof Error ? err.message : 'Failed to save settings.');
-    } finally {
-      setIsSaving(false);
-    }
+  const handleSubmit = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (activeTab === 'account') return handleSaveAccount();
+    if (activeTab === 'personas') return handleSavePersona();
+    if (activeTab === 'story') return handleSaveGlobalNote();
   };
 
   const handleTestVoice = () => {
@@ -398,30 +457,30 @@ export function SettingsWorkspace({
     }
   };
 
-  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    try {
-      const text = await file.text();
-      const res = await importPreferences(text);
+    return runAction('preferences', async (isCurrent) => {
+      const contents = await file.text();
+      if (!isCurrent()) return '';
+      const result = await importPreferences(contents);
+      if (isCurrent() && result.accountUpdated) {
+        setGlobalNoteDraft((current) => current === globalNoteEdit ? null : current);
+      }
       const parts = [
-        res.displayUpdated ? 'display settings' : null,
-        res.accountUpdated ? 'chat/story/audio preferences' : null,
+        result.displayUpdated ? 'display settings' : null,
+        result.accountUpdated ? 'chat/story/audio preferences' : null,
       ].filter(Boolean);
-      setAlertType('success');
-      setAlertMsg(`Imported ${parts.join(' and ')} successfully.`);
-    } catch (err: unknown) {
-      setAlertType('error');
-      setAlertMsg(err instanceof Error ? err.message : 'Invalid settings file.');
-    }
+      return `Imported ${parts.join(' and ')} successfully.`;
+    }, 'Invalid settings file.');
   };
 
-  const handleResetAll = async () => {
+  const handleResetAll = () => runAction('preferences', async (isCurrent) => {
     await resetAllPreferences();
-    setAlertType('success');
-    setAlertMsg('Reset all preferences to auto-detected defaults.');
-  };
+    if (isCurrent()) setGlobalNoteDraft((current) => current === globalNoteEdit ? null : current);
+    return 'Reset all preferences to auto-detected defaults.';
+  }, 'Failed to reset preferences.');
 
   const handleClearCache = () => {
     clearLocalUiCache();
@@ -500,6 +559,7 @@ export function SettingsWorkspace({
       <Tabs
         value={activeTab}
         onValueChange={(next) => {
+          selectedTabRef.current = next;
           setActiveTab(next);
           setAlertMsg(null);
         }}
@@ -513,6 +573,7 @@ export function SettingsWorkspace({
           <div className="settings-hub-grid">
             <TabList
               orientation="vertical"
+              responsiveHorizontalQuery={SETTINGS_TABS_HORIZONTAL_MEDIA_QUERY}
               className="settings-nav-rail"
               aria-label="Settings sections"
             >
@@ -694,12 +755,22 @@ export function SettingsWorkspace({
                       <button
                         type="button"
                         className="btn-secondary btn-sm"
+                        disabled={personaBusy || !personaBaseline}
                         onClick={() => setShowNewPersonaForm((v) => !v)}
                       >
                         <i className={showNewPersonaForm ? 'ph-light ph-x' : 'ph-light ph-plus'} aria-hidden="true" />
                         <span>{showNewPersonaForm ? 'Cancel New' : 'New Persona'}</span>
                       </button>
                     </div>
+
+                    {personaLoadFailed && (
+                      <div className="settings-action-row">
+                        <span role="alert">Could not load personas.</span>
+                        <button type="button" className="btn-secondary btn-sm" onClick={loadPersonas}>
+                          Retry
+                        </button>
+                      </div>
+                    )}
 
                     {showNewPersonaForm && (
                       <div className="settings-card">
@@ -709,6 +780,7 @@ export function SettingsWorkspace({
                             <label htmlFor="settingsNewPersonaName">Name</label>
                             <input
                               id="settingsNewPersonaName"
+                              disabled={personaBusy}
                               type="text"
                               value={newPersonaName}
                               onChange={(e) => setNewPersonaName(e.target.value)}
@@ -720,6 +792,7 @@ export function SettingsWorkspace({
                             <label htmlFor="settingsNewPersonaGlyph">Glyph</label>
                             <input
                               id="settingsNewPersonaGlyph"
+                              disabled={personaBusy}
                               type="text"
                               value={newPersonaGlyph}
                               onChange={(e) => setNewPersonaGlyph(e.target.value)}
@@ -732,6 +805,7 @@ export function SettingsWorkspace({
                           <label htmlFor="settingsNewPersonaDesc">Traits &amp; Backstory</label>
                           <textarea
                             id="settingsNewPersonaDesc"
+                            disabled={personaBusy}
                             rows={3}
                             value={newPersonaDesc}
                             onChange={(e) => setNewPersonaDesc(e.target.value)}
@@ -742,10 +816,10 @@ export function SettingsWorkspace({
                           <button
                             type="button"
                             className="btn-island btn-sm"
-                            disabled={creatingPersona}
+                            disabled={personaBusy || !personaBaseline}
                             onClick={handleCreateQuickPersona}
                           >
-                            {creatingPersona ? 'Creating...' : 'Create & Set Active'}
+                            Create &amp; Set Active
                           </button>
                         </div>
                       </div>
@@ -762,6 +836,7 @@ export function SettingsWorkspace({
                                 key={persona.id}
                                 type="button"
                                 className={`settings-persona-card${selected ? ' active' : ''}`}
+                                disabled={personaBusy}
                                 onClick={() => handleSelectDefaultPersona(persona)}
                               >
                                 <span className="settings-persona-glyph">{persona.avatar || 'TR'}</span>
@@ -787,6 +862,7 @@ export function SettingsWorkspace({
                           <label htmlFor="settingsPersonaName">Persona Name</label>
                           <input
                             id="settingsPersonaName"
+                            disabled={!personaBaseline || personaBusy}
                             type="text"
                             value={personaName}
                             onChange={(e) => setPersonaName(e.target.value)}
@@ -800,6 +876,7 @@ export function SettingsWorkspace({
                           <label htmlFor="settingsPersonaAvatar">Persona Glyph</label>
                           <input
                             id="settingsPersonaAvatar"
+                            disabled={!personaBaseline || personaBusy}
                             type="text"
                             value={personaAvatar}
                             onChange={(e) => setPersonaAvatar(e.target.value)}
@@ -815,6 +892,7 @@ export function SettingsWorkspace({
                         <label htmlFor="settingsPersonaDesc">Backstory &amp; Roleplay Traits</label>
                         <textarea
                           id="settingsPersonaDesc"
+                          disabled={!personaBaseline || personaBusy}
                           rows={4}
                           value={personaDesc}
                           onChange={(e) => setPersonaDesc(e.target.value)}
@@ -843,7 +921,7 @@ export function SettingsWorkspace({
               <TabPanel value="story" className="settings-modal-panel">
                 <SettingsStoryPanel
                   globalNoteDraft={globalNoteDraft}
-                  onGlobalNoteDraftChange={setGlobalNoteDraft}
+                  onGlobalNoteDraftChange={(value) => setGlobalNoteDraft({ value })}
                 />
               </TabPanel>
 
@@ -1048,6 +1126,7 @@ export function SettingsWorkspace({
                         type="button"
                         className="btn-secondary btn-sm"
                         style={{ color: '#fca5a5', borderColor: 'rgba(248, 113, 113, 0.4)' }}
+                        disabled={preferencesBusy}
                         onClick={handleResetAll}
                       >
                         <i className="ph-light ph-arrow-counter-clockwise" aria-hidden="true" />
@@ -1093,8 +1172,8 @@ export function SettingsWorkspace({
               <button
                 type="submit"
                 className="btn-island"
-                disabled={isSaving}
-                style={{ padding: '7px 14px', fontSize: '0.82rem', opacity: isSaving ? 0.6 : 1 }}
+                disabled={isSaving || !canSave}
+                style={{ padding: '7px 14px', fontSize: '0.82rem', opacity: isSaving || !canSave ? 0.6 : 1 }}
               >
                 <span>{isSaving ? 'Saving...' : 'Save Changes'}</span>
                 <span className="btn-island-icon" aria-hidden="true">

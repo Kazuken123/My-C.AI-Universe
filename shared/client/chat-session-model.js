@@ -3,6 +3,7 @@ import {
   clearActiveSessionForCharacter,
   getSessionScopeKey,
 } from './session-store.js';
+import { AccountScopeChangedError } from './universe-client.js';
 
 /**
  * Framework-agnostic observable store for active chat sessions (both 1:1 Character and Story Mode).
@@ -350,6 +351,7 @@ export class ChatSessionModel {
 
     let accumulatedTokens = '';
     let finalized = null;
+    const isCurrentSession = () => this.state.session?.id === session.id;
 
     const payload = {
       ...(isStory ? { storyId } : { charId: character.id }),
@@ -363,6 +365,7 @@ export class ChatSessionModel {
     };
 
     const handleDirector = (beat, frame) => {
+      if (!isCurrentSession()) return;
       this.state = {
         ...this.state,
         activeDirectorBeat: beat || null,
@@ -374,6 +377,7 @@ export class ChatSessionModel {
     };
 
     const handleToken = (token) => {
+      if (!isCurrentSession()) return;
       accumulatedTokens += token;
       this.state = {
         ...this.state,
@@ -384,6 +388,7 @@ export class ChatSessionModel {
     };
 
     const handleDone = async (doneChunk) => {
+      if (!isCurrentSession()) return;
       finalized = this.applyStreamDone(doneChunk, {
         tempUserMsgId,
         fallbackUserMsg: userMsg,
@@ -412,14 +417,27 @@ export class ChatSessionModel {
       }
       return finalized;
     } catch (err) {
+      if (!isCurrentSession()) return null;
+      if (err instanceof AccountScopeChangedError) {
+        const current = this.state.session;
+        if (current?.id === session.id && tempUserMsgId) {
+          this.state = {
+            ...this.state,
+            session: { ...current, messages: current.messages.filter(message => message.id !== tempUserMsgId) },
+          };
+        }
+        return null;
+      }
       try {
         // Check whether the turn was committed, but never leave the composer
         // waiting indefinitely for a second request after a failed stream.
         const recovered = await this.client.getChatSession(session.id, { signal: AbortSignal.timeout(8000) });
+        if (!isCurrentSession()) return null;
         this.setSession(recovered);
-      } catch {
+      } catch (recoveryError) {
+        if (recoveryError instanceof AccountScopeChangedError) return null;
         const curr = this.state.session;
-        if (curr && tempUserMsgId) {
+        if (curr?.id === session.id && tempUserMsgId) {
           this.state = {
             ...this.state,
             session: {

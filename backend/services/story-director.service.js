@@ -2066,7 +2066,8 @@ export class StoryDirectorService {
 
   /**
    * Post-turn state reducer: strips/parses [[STORY_STATE:...]], clamps NPC deltas & meters,
-   * records loreCooldowns, extracts validated speakers, and records story_memories.
+   * records loreCooldowns, extracts validated speakers, and collects story memories.
+   * Turn executors can defer writing the memories to their session transaction.
    */
   async applyStoryTurnState({
     story = {},
@@ -2076,7 +2077,8 @@ export class StoryDirectorService {
     directorBeat = null,
     slashCommand = null,
     triggeredLoreIds = [],
-    storyRepo = null
+    storyRepo = null,
+    persistMemories = true
   } = {}) {
     const storyConfig = session?.storyConfig || {};
     const nextState = cloneState(storyState ?? session?.narrativeState?.story ?? initStoryState(story, storyConfig));
@@ -2403,7 +2405,7 @@ export class StoryDirectorService {
       memoriesToRecord.push(mem);
     }
 
-    if (repo && memoriesToRecord.length > 0 && story?.id && session?.id) {
+    if (persistMemories && repo && memoriesToRecord.length > 0 && story?.id && session?.id) {
       const saveFn = repo.addMemory?.bind(repo) || repo.saveStoryMemory?.bind(repo);
       if (typeof saveFn === 'function') {
         for (const mem of memoriesToRecord) {

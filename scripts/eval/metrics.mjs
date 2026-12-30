@@ -337,3 +337,35 @@ export function aggregateSuiteMetrics(runs = []) {
     }
   };
 }
+
+const LEAKED_STATE_TAG = /<\/?thought\b|\[\[(?:REL|STORY)_STATE\s*:/i;
+
+export function evaluateTurnAlternation(turns) {
+  const list = Array.isArray(turns) ? turns : [];
+  const roles = list.map(turn => turn?.role);
+  const turnCount = list.length;
+  const startsWithUser = roles[0] === 'user';
+  const strictlyAlternating = turnCount > 0 && roles.every((role, index) =>
+    (role === 'user' || role === 'model') && (index === 0 || role !== roles[index - 1])
+  );
+  const noLeakedStateTags = !list.some(turn => turn?.role === 'model' && LEAKED_STATE_TAG.test(turn.text));
+  const failures = [];
+  if (!startsWithUser) failures.push('startsWithUser');
+  if (!strictlyAlternating) failures.push('strictlyAlternating');
+  if (!noLeakedStateTags) failures.push('noLeakedStateTags');
+
+  return { passed: failures.length === 0, startsWithUser, strictlyAlternating, noLeakedStateTags, turnCount, roles, failures };
+}
+
+export function evaluateRegenerationExclusions(systemInstruction, expectedExcluded = [], forbiddenBoilerplate = []) {
+  const instruction = String(systemInstruction ?? '');
+  const hasDirective = instruction.includes('[ALTERNATIVE TAKE DIRECTIVE]');
+  const missingExcluded = expectedExcluded.filter(variant => !instruction.includes(variant));
+  const leakedBoilerplate = forbiddenBoilerplate.filter(marker => instruction.includes(marker));
+  const failures = [];
+  if (!hasDirective) failures.push('hasDirective');
+  if (missingExcluded.length) failures.push('missingExcluded');
+  if (leakedBoilerplate.length) failures.push('leakedBoilerplate');
+
+  return { passed: failures.length === 0, hasDirective, missingExcluded, leakedBoilerplate, failures };
+}

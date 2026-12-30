@@ -172,6 +172,9 @@ export const DIRECTOR_EFFORT_VALUES: readonly DirectorEffortId[];
 export const DEFAULT_PROVIDER_VALUES: readonly DefaultProviderId[];
 export const DEFAULT_DISPLAY_PREFERENCES: Readonly<DisplayPreferences>;
 export const DEFAULT_ACCOUNT_PREFERENCES: Readonly<AccountPreferences>;
+export const DISPLAY_PREFERENCES_STORAGE_KEY: 'cai_display_preferences_v1';
+export const ACCOUNT_PREFERENCES_STORAGE_KEY: 'cai_account_preferences_v1';
+export function getAccountPreferencesStorageKey(userId?: string | null): string;
 
 export function classifyGpuRenderer(renderer?: string): GpuTier;
 export function getRenderQualitySpec(tier?: string): RenderQualitySpec;

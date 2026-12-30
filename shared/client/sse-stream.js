@@ -23,6 +23,7 @@ async function processFrame(frame, callbacks, state) {
 
   if (jsonStr === '[DONE]') {
     const alreadyDone = state.receivedDone;
+    if (!alreadyDone) callbacks?.validateFrame?.({ done: true });
     state.receivedDone = true;
     if (!alreadyDone && typeof callbacks?.onDone === 'function') {
       await callbacks.onDone({ done: true });
@@ -41,6 +42,8 @@ async function processFrame(frame, callbacks, state) {
   if (!parsed || typeof parsed !== 'object') {
     return;
   }
+
+  callbacks?.validateFrame?.(parsed);
 
   if (parsed.error) {
     const errMsg = typeof parsed.error === 'string' ? parsed.error : parsed.error.message;

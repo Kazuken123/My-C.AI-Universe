@@ -599,36 +599,52 @@ Output ONLY the distilled narrative summary text:`;
   }
 
   /**
-   * Asynchronously generate a rolling Story Mode chronicle summary every 12 messages (starting at 24).
+   * Fold bounded batches of older, unseen messages into the rolling Story Mode chronicle.
    */
   async updateRollingStoryChronicle(
     session,
     story,
-    { storyRepo = storyRepository, apiKey = process.env.GEMINI_API_KEY, generate = null } = {}
+    {
+      storyRepo = storyRepository,
+      apiKey = process.env.GEMINI_API_KEY,
+      generate = null,
+      minMessages = 24,
+      tailKeep = 10,
+      checkpointInterval = 12,
+      maxBatchMessages = 24
+    } = {}
   ) {
-    if (!session || !story?.id || !Array.isArray(session.messages) || session.messages.length < 24) return null;
+    if (!session || !story?.id || !Array.isArray(session.messages) || (!apiKey && !generate)) return null;
     if (typeof storyRepo?.upsertChronicleSummary !== 'function') return null;
 
     const lockKey = `story_chronicle:${session.id}`;
     if (this.activeSummaryLocks.has(lockKey)) return null;
 
     const totalMsgs = session.messages.length;
+    const eligibleEnd = totalMsgs - tailKeep;
+    const expectedRevision = session.revision;
     this.activeSummaryLocks.add(lockKey);
     try {
-      const checkpoint = await this.sessionRepo.getSummaryCheckpoint(session.id);
-      if (checkpoint && totalMsgs - Number(checkpoint.message_count) < 12) return null;
+      const checkpoint = await this.sessionRepo.getChronicleCheckpoint(session.id);
+      const cursorStart = checkpoint ? Math.max(0, Number(checkpoint.summarized_count) || 0) : 0;
+      if (cursorStart >= eligibleEnd) return null;
 
-      const existingChronicle = await this.getStoryChronicle(session.id, storyRepo);
-      const olderMsgs = session.messages.slice(0, totalMsgs - 10);
-      if (olderMsgs.length < 8) return null;
+      const anchorId = session.messages[cursorStart - 1]?.id;
+      if (cursorStart > 0 && checkpoint.last_message_id && anchorId && anchorId !== checkpoint.last_message_id) return null;
 
-      const conversationSnippet = olderMsgs.map(m => {
+      const unseenCount = eligibleEnd - cursorStart;
+      if (cursorStart === 0 ? totalMsgs < minMessages || unseenCount < 8 : unseenCount < checkpointInterval) return null;
+
+      const batchEnd = Math.min(eligibleEnd, cursorStart + Math.max(1, maxBatchMessages));
+      const unseenMsgs = session.messages.slice(cursorStart, batchEnd);
+      const lastMessageId = unseenMsgs.at(-1)?.id || null;
+      const existingChronicle = cursorStart > 0 ? await this.getStoryChronicle(session.id, storyRepo) : '';
+
+      const conversationSnippet = unseenMsgs.map(m => {
         const text = (m.variants && m.variants[m.selectedVariantIndex]?.text) || m.content;
         const speaker = m.role === 'user' ? 'Player' : 'Narrator';
         return `${speaker}: ${String(text || '').slice(0, 320)}`;
       }).join('\n');
-
-      if (!apiKey && !generate) return null;
 
       const worldLedger = session?.narrativeState?.story?.worldLedger || {};
       const factionSnap = Object.values(worldLedger.factions || {})
@@ -643,7 +659,7 @@ Preserve:
 3. Unresolved threats and active off-screen agendas
 
 Earlier Story Turns:
-${conversationSnippet.slice(0, 15000)}
+${conversationSnippet}
 
 ${factionSnap ? `Active Factions:\n${factionSnap}\n` : ''}${existingChronicle ? `Previous Chronicle:\n${existingChronicle}\n` : ''}
 Output ONLY the distilled rolling chronicle text:`;
@@ -669,10 +685,9 @@ Output ONLY the distilled rolling chronicle text:`;
       }
 
       if (!summaryText) return null;
-      const saved = await this.sessionRepo.commitSummaryCheckpoint(
+      const saved = await this.sessionRepo.commitChronicleCheckpoint(
         session.id,
-        totalMsgs,
-        session.revision,
+        { expectedCursor: cursorStart, nextCursor: batchEnd, lastMessageId, expectedRevision },
         (db) => storyRepo.upsertChronicleSummary(story.id, session.id, summaryText, db)
       );
       return saved ? (typeof saved.toJSON === 'function' ? saved.toJSON() : saved) : null;

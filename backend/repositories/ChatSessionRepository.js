@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { BaseRepository } from './BaseRepository.js';
 import { memoryRepository as defaultMemoryRepository } from './MemoryRepository.js';
 import { storyRepository as defaultStoryRepository } from './StoryRepository.js';
-import { ChatSession, ChatMessage, snapshot, activeMemories } from '../models/ChatSession.js';
+import { ChatSession, ChatMessage, snapshot, activeMemories, parseJsonObject } from '../models/ChatSession.js';
 import { ConflictError } from '../core/errors.js';
 
 const UPSERT_CHAT_SESSION_SQL = `
@@ -116,6 +116,10 @@ export class ChatSessionRepository extends BaseRepository {
     await db.prepare('UPDATE chat_sessions SET narrative_state = ?, affinity = ?, trust = ?, strain = ?, relationship_stage = ?, relationship_mood = ? WHERE id = ?')
       .run(JSON.stringify(session.narrativeState || {}), session.affinity, session.trust, session.strain, session.relationshipStage, session.relationshipMood, session.id);
 
+    if (invalidateEventsFrom !== undefined || invalidateSummary) {
+      await db.prepare('DELETE FROM story_chronicle_checkpoints WHERE session_id = ?').run(session.id);
+    }
+
     if (invalidateEventsFrom !== undefined) {
       let cutoffAt = opts.storyMemoryCutoffAt ?? null;
       const eventMinRow = await db.prepare('SELECT MIN(created_at) AS min_at FROM chat_state_events WHERE session_id = ? AND position >= ?')
@@ -170,6 +174,10 @@ export class ChatSessionRepository extends BaseRepository {
           new Date().toISOString()
         );
     }
+
+    for (const memory of opts.storyMemories ?? []) {
+      await this.storyRepository.addStoryMemory(memory, db);
+    }
   }
 
   committed(session) {
@@ -184,6 +192,74 @@ export class ChatSessionRepository extends BaseRepository {
     return await this.db
       .prepare('SELECT * FROM chat_state_events WHERE session_id = ? ORDER BY position ASC, rowid ASC')
       .all(sessionId);
+  }
+
+  async findStoryCheckpointSession(sessionId, userId, stateJsonBytes) {
+    return this.db.prepare(`
+      SELECT id, character_id, mode, story_id, revision,
+        CASE WHEN length(CAST(narrative_state AS BLOB)) <= ? THEN
+          CASE WHEN json_valid(narrative_state) THEN
+            CASE WHEN json_type(narrative_state, '$.story.turnIndex') IN ('integer', 'real')
+            THEN json_extract(narrative_state, '$.story.turnIndex') END
+          END
+        END AS current_turn_index
+      FROM chat_sessions WHERE id = ? AND user_id = ?
+    `).get(stateJsonBytes, sessionId, userId);
+  }
+
+  async listStoryCheckpointEvents(sessionId, userId, storyId, { rowLimit, stateJsonBytes }) {
+    return this.db.prepare(`
+      SELECT CASE WHEN length(CAST(e.id AS BLOB)) <= 512 THEN e.id END AS id,
+        e.position, CASE WHEN e.kind IN ('initial', 'turn', 'autoplay') THEN e.kind END AS kind,
+        CASE WHEN length(CAST(m.id AS BLOB)) <= 512 THEN m.id END AS message_id,
+        CASE WHEN length(CAST(e.created_at AS BLOB)) <= 24 THEN e.created_at END AS created_at,
+        typeof(e.after_state) AS state_type,
+        length(CAST(e.after_state AS BLOB)) > ? AS state_oversize,
+        CASE WHEN typeof(e.after_state) = 'text' AND length(CAST(e.after_state AS BLOB)) <= ?
+          THEN e.after_state END AS after_state
+      FROM chat_state_events AS e
+      JOIN chat_sessions AS s ON s.id = e.session_id
+      LEFT JOIN chat_messages AS m ON m.id = e.message_id AND m.session_id = e.session_id AND m.position = e.position
+      WHERE e.session_id = ? AND s.user_id = ? AND s.story_id = ? AND s.mode = 'story'
+      ORDER BY e.position DESC, e.rowid DESC LIMIT ?
+    `).all(stateJsonBytes, stateJsonBytes, sessionId, userId, storyId, rowLimit);
+  }
+
+  async findStoryCheckpointCursor(sessionId, userId, storyId) {
+    // The cursor stores a count in message order. An ambiguous position cannot verify its anchor.
+    return this.db.prepare(`
+      SELECT c.summarized_count, c.revision,
+        CASE WHEN length(CAST(c.updated_at AS BLOB)) <= 24 THEN c.updated_at END AS updated_at,
+        CASE WHEN length(CAST(m.id AS BLOB)) <= 512 AND m.position BETWEEN 0 AND 9007199254740991
+          AND typeof(m.position) = 'integer'
+          AND NOT EXISTS (SELECT 1 FROM chat_messages AS peer
+            WHERE peer.session_id = m.session_id AND peer.position = m.position AND peer.id != m.id)
+          AND c.summarized_count = 1 + (SELECT COUNT(*) FROM chat_messages AS earlier
+            WHERE earlier.session_id = m.session_id AND earlier.position < m.position)
+          THEN m.id END AS last_message_id
+      FROM story_chronicle_checkpoints AS c
+      JOIN chat_sessions AS s ON s.id = c.session_id
+      LEFT JOIN chat_messages AS m ON m.id = c.last_message_id AND m.session_id = c.session_id
+      WHERE c.session_id = ? AND s.user_id = ? AND s.story_id = ? AND s.mode = 'story'
+    `).get(sessionId, userId, storyId);
+  }
+
+  async listStorySiblingHeaders(userId, storyId, { rowLimit, textLimit }) {
+    return this.db.prepare(`
+      SELECT CASE WHEN length(CAST(id AS BLOB)) <= 512 THEN id END AS id,
+        substr(title, 1, ?) AS title, revision,
+        CASE WHEN length(CAST(updated_at AS BLOB)) <= 24 THEN updated_at END AS updated_at
+      FROM chat_sessions WHERE user_id = ? AND story_id = ? AND mode = 'story'
+      ORDER BY chat_sessions.updated_at DESC, chat_sessions.id DESC LIMIT ?
+    `).all(textLimit + 1, userId, storyId, rowLimit);
+  }
+
+  async findStoryCheckpointParent(sessionId, userId, storyId) {
+    return this.db.prepare(`
+      SELECT stories.visibility, stories.owner_user_id
+      FROM stories JOIN chat_sessions AS s ON s.story_id = stories.id
+      WHERE s.id = ? AND s.user_id = ? AND stories.id = ? AND s.mode = 'story'
+    `).get(sessionId, userId, storyId);
   }
 
   async findStateAtPosition(sessionId, position) {
@@ -219,6 +295,37 @@ export class ChatSessionRepository extends BaseRepository {
       await db.prepare(
         'INSERT INTO chat_summary_checkpoints (session_id, message_count, revision) VALUES (?, ?, ?) ON CONFLICT(session_id) DO UPDATE SET message_count = excluded.message_count, revision = excluded.revision'
       ).run(sessionId, messageCount, expectedRevision);
+      return result;
+    });
+  }
+
+  async getChronicleCheckpoint(sessionId) {
+    if (!sessionId) return null;
+    return await this.db.prepare(
+      'SELECT session_id, summarized_count, last_message_id, revision, updated_at FROM story_chronicle_checkpoints WHERE session_id = ?'
+    ).get(sessionId);
+  }
+
+  async commitChronicleCheckpoint(sessionId, { expectedCursor = 0, nextCursor, lastMessageId = null, expectedRevision }, upsertFn) {
+    if (!sessionId || !Number.isSafeInteger(nextCursor) || typeof upsertFn !== 'function') return null;
+    return await this.runInTransaction(async (db) => {
+      const current = await db.prepare('SELECT revision FROM chat_sessions WHERE id = ?').get(sessionId);
+      if (!current || Number(current.revision) !== expectedRevision) return null;
+
+      const existing = await db.prepare('SELECT summarized_count FROM story_chronicle_checkpoints WHERE session_id = ?').get(sessionId);
+      const currentCursor = existing ? Number(existing.summarized_count) : 0;
+      if (currentCursor !== expectedCursor || nextCursor <= currentCursor) return null;
+
+      const result = await upsertFn(db);
+      await db.prepare(`
+        INSERT INTO story_chronicle_checkpoints (session_id, summarized_count, last_message_id, revision, updated_at)
+        VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(session_id) DO UPDATE SET
+          summarized_count = excluded.summarized_count,
+          last_message_id = excluded.last_message_id,
+          revision = excluded.revision,
+          updated_at = excluded.updated_at
+      `).run(sessionId, nextCursor, lastMessageId, expectedRevision, new Date().toISOString());
       return result;
     });
   }
@@ -521,11 +628,30 @@ export class ChatSessionRepository extends BaseRepository {
    * @param {string} sessionId
    * @param {string|null} userId
    * @param {Object} [targetDb]
+   * @param {{ maxJsonBytes?: number }} [options]
    * @returns {Promise<ChatSession|null>}
    */
-  async findMetaById(sessionId, userId = null, targetDb = null) {
+  async findMetaById(sessionId, userId = null, targetDb = null, { maxJsonBytes } = {}) {
     if (!sessionId || !userId) return null;
     const conn = targetDb || this.db;
+    if (maxJsonBytes !== undefined) {
+      const row = await conn.prepare(`
+        SELECT id, user_id, character_id, mode, story_id, revision,
+          CASE WHEN length(CAST(story_config_json AS BLOB)) <= ? THEN story_config_json END AS story_config_json,
+          CASE WHEN length(CAST(narrative_state AS BLOB)) <= ? THEN narrative_state END AS narrative_state,
+          coalesce(length(CAST(story_config_json AS BLOB)) > ?, 0) OR
+            coalesce(length(CAST(narrative_state AS BLOB)) > ?, 0) AS ledger_json_truncated
+        FROM chat_sessions WHERE id = ? AND user_id = ? LIMIT 1
+      `).get(maxJsonBytes, maxJsonBytes, maxJsonBytes, maxJsonBytes, sessionId, userId);
+      if (!row) return null;
+      const session = new ChatSession({
+        id: row.id, userId: row.user_id, characterId: row.character_id, mode: row.mode, storyId: row.story_id,
+        storyConfig: row.story_config_json, narrativeState: parseJsonObject(row.narrative_state),
+        revision: Number(row.revision ?? 0)
+      });
+      session.ledgerJsonTruncated = Boolean(row.ledger_json_truncated);
+      return session;
+    }
     const row = await conn.prepare('SELECT * FROM chat_sessions WHERE id = ? AND user_id = ?').get(sessionId, userId);
     return row ? ChatSession.fromDatabaseRow(row, []) : null;
   }
@@ -688,6 +814,7 @@ export class ChatSessionRepository extends BaseRepository {
    * Save a single ChatSession and its composed ChatMessages and MessageVariants in an ACID transaction
    * @param {ChatSession|Object} sessionObj
    * @param {Object} [targetDb]
+   * @param {Object} [stateOptions] Includes events and storyMemories to persist with the session.
    * @returns {Promise<ChatSession>}
    */
   async save(sessionObj, targetDbOrOptions = null, stateOptions = {}) {
@@ -744,6 +871,7 @@ export class ChatSessionRepository extends BaseRepository {
    * Avoids re-iterating and re-upserting the entire message history on every chat turn.
    * @param {ChatSession} session
    * @param {ChatMessage[]} newMessages
+   * @param {Object} [stateOptions] Includes events and storyMemories to persist with the messages.
    */
   async appendMessages(session, newMessages = [], stateOptions = {}) {
     if (!newMessages || newMessages.length === 0) {
@@ -844,6 +972,13 @@ export class ChatSessionRepository extends BaseRepository {
         await db.prepare('UPDATE message_variants SET text = ? WHERE message_id = ? AND variant_index = (SELECT selected_variant_index FROM chat_messages WHERE id = ? AND session_id = ?)')
           .run(fields.content, messageId, messageId, sessionId);
       }
+      if (typeof fields.selectedVariantIndex === 'number') {
+        await db.prepare(`
+          DELETE FROM story_chronicle_checkpoints
+          WHERE session_id = ?
+            AND summarized_count > (SELECT position FROM chat_messages WHERE id = ? AND session_id = ?)
+        `).run(sessionId, messageId, sessionId);
+      }
       await db.prepare('UPDATE chat_sessions SET updated_at = ? WHERE id = ?').run(new Date().toISOString(), sessionId);
       if (session) await this.writeState(db, session, stateOptions);
     });
@@ -933,14 +1068,17 @@ export class ChatSessionRepository extends BaseRepository {
   /**
    * Count total chat messages across all sessions
    * @param {Object} [targetDb]
+   * @param {Object} [options]
+   * @param {boolean} [options.strict=false] Propagate read failures for readiness probes.
    * @returns {Promise<number>}
    */
-  async countMessages(targetDb = null) {
+  async countMessages(targetDb = null, { strict = false } = {}) {
     const conn = targetDb || this.db;
     try {
       const row = await conn.prepare('SELECT COUNT(*) AS count FROM chat_messages').get();
       return Number(row?.count) || 0;
-    } catch {
+    } catch (error) {
+      if (strict) throw error;
       return 0;
     }
   }
@@ -948,14 +1086,17 @@ export class ChatSessionRepository extends BaseRepository {
   /**
    * Count total message variants across all sessions
    * @param {Object} [targetDb]
+   * @param {Object} [options]
+   * @param {boolean} [options.strict=false] Propagate read failures for readiness probes.
    * @returns {Promise<number>}
    */
-  async countVariants(targetDb = null) {
+  async countVariants(targetDb = null, { strict = false } = {}) {
     const conn = targetDb || this.db;
     try {
       const row = await conn.prepare('SELECT COUNT(*) AS count FROM message_variants').get();
       return Number(row?.count) || 0;
-    } catch {
+    } catch (error) {
+      if (strict) throw error;
       return 0;
     }
   }

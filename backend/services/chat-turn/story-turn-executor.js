@@ -146,7 +146,13 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
   }
 
   const story = storyEntity.toJSON();
-  let session = sessionLookup;
+  // Keep a failed append from changing the caller's session or its revision.
+  // Existing messages can be shared because the auto-agree rating is applied after commit.
+  let session = sessionLookup && !regenerate
+    ? Object.assign(Object.create(Object.getPrototypeOf(sessionLookup)), sessionLookup, {
+        messages: [...sessionLookup.messages]
+      })
+    : sessionLookup;
   const activePersona = await resolveActivePersona({
     personasRepo: pipeline.personasRepo,
     preloadedPersona,
@@ -539,7 +545,8 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
     directorBeat,
     slashCommand,
     triggeredLoreIds,
-    storyRepo: pipeline.storiesRepo
+    storyRepo: pipeline.storiesRepo,
+    persistMemories: false
   });
 
   if (isEmptyRecap) {
@@ -568,7 +575,6 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
     content: reduced.cleanText,
     metadata: reduced.messageMetadata
   });
-  applyAutoAgreeRating(autoAgreeTarget);
   session.touch();
 
   const nextNarrativeState = {
@@ -591,7 +597,19 @@ export async function executeStoryTurn(pipeline, input, existingSession = null, 
     ? session.messages
     : (userMsgObj ? [userMsgObj, aiMsgObj] : [aiMsgObj]);
 
-  await pipeline.sessionsRepo.appendMessages(session, newlyAdded, { events, autoAgreeMessageId });
+  await pipeline.sessionsRepo.appendMessages(session, newlyAdded, {
+    events,
+    autoAgreeMessageId,
+    storyMemories: reduced.memoriesToRecord
+  });
+  applyAutoAgreeRating(autoAgreeTarget);
+  if (sessionLookup) {
+    Object.assign(sessionLookup, session);
+    for (const field of ['pendingEvent', 'invalidateSummary', 'invalidateEventsFrom']) {
+      if (!Object.hasOwn(session, field)) delete sessionLookup[field];
+    }
+    session = sessionLookup;
+  }
   backgroundTaskRegistry.track(
     pipeline.storiesRepo.incrementInteractions(story.id).catch(err => {
       console.warn('[CHAT PIPELINE] Failed to increment story interactions:', err?.message || err);

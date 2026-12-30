@@ -221,7 +221,7 @@ export function SettingsStoryPanel({
           />
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <span className="settings-modal-hint">
-              Pre-fills User Note for new Story Mode playthroughs. Press Save Changes to sync.
+              Pre-fills User Note for new Story Mode playthroughs. Save Changes applies this note.
             </span>
             <span className="mono-tag">
               {globalNoteDraft.length} / {MAX_STORY_USER_NOTE_CHARS}

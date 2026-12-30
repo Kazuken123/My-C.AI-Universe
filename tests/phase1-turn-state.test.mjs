@@ -7,6 +7,7 @@ if (process.env.NODE_ENV !== 'test' || !process.env.SQLITE_PATH || process.env.T
 writeFileSync(process.env.SQLITE_PATH, '', { flag: 'wx' });
 const { getDatabase, closeDatabase } = await import('../backend/db/database.js');
 const { chatSessionRepository: repo } = await import('../backend/repositories/ChatSessionRepository.js');
+const { personaRepository } = await import('../backend/repositories/PersonaRepository.js');
 const { ChatSession } = await import('../backend/models/ChatSession.js');
 const { Character } = await import('../backend/models/Character.js');
 const { ChatController } = await import('../backend/controllers/chat.controller.js');
@@ -32,11 +33,69 @@ async function fixture() {
 function response() {
     return { statusCode: 200, headersSent: false, events: [], setHeader() { }, flushHeaders() { this.headersSent = true; }, write(s) { this.events.push(s); }, end() { this.ended = true; }, status(n) { this.statusCode = n; return this; }, json(v) { this.body = v; return this; } };
 }
-function controller(f, orchestrator, appraisal = base) {
+function controller(f, orchestrator, appraisal = base, personas = { findDefault: async () => null, findById: async () => null }) {
     const character = new Character({ id: f.char, name: 'Fixture', personality: 'Reserved, precise actor.' });
-    return new ChatController(repo, { findById: async () => character, incrementInteractions: async () => { } }, { findDefault: async () => null, findById: async () => null }, { retrieveRelevantMemories: async () => [], getSessionStorySummary: async () => '', updateRollingStorySummary: async () => null, detectAndStoreFromTurn: async () => { } }, orchestrator, rel, { appraise: async () => appraisal });
+    return new ChatController(repo, { findById: async () => character, incrementInteractions: async () => { } }, personas, { retrieveRelevantMemories: async () => [], getSessionStorySummary: async () => '', updateRollingStorySummary: async () => null, detectAndStoreFromTurn: async () => { } }, orchestrator, rel, { appraise: async () => appraisal });
 }
 function request(f, body = {}, stream = false) { return { user: { id: f.user }, params: { sessionId: f.session.id }, body: { charId: f.char, sessionId: f.session.id, message: 'I brought the notes', ...body }, query: stream ? { stream: 'true' } : {}, headers: {} }; }
+
+for (const kind of ['missing', 'foreign']) {
+    for (const operation of ['create', 'turn']) {
+        test(`A10 ${operation} rejects an explicit ${kind} persona`, async () => {
+            const f = await fixture();
+            const owned = await personaRepository.save({ name: 'Owned default', isDefault: true }, f.user);
+            const personaId = kind === 'foreign'
+                ? (await personaRepository.save({ name: 'Other user persona' }, (await fixture()).user)).id
+                : 'persona_missing_a10';
+            let aiCalls = 0;
+            const c = controller(f, { chat: async () => { aiCalls++; return 'Fixture reply.'; } }, base, personaRepository);
+            const sessionCount = await db.prepare('SELECT COUNT(*) AS count FROM chat_sessions WHERE user_id = ?').get(f.user);
+            const res = response();
+
+            if (operation === 'create') {
+                await c.createChatSession(request(f, { characterId: f.char, personaId }), res);
+            } else {
+                await db.prepare('UPDATE chat_sessions SET persona_id = ? WHERE id = ?').run(owned.id, f.session.id);
+                await c.sendChatMessage(request(f, { personaId }), res);
+            }
+
+            assert.equal(res.statusCode, 404);
+            assert.deepEqual(res.body, { error: { message: 'Persona not found', code: 404 } });
+            assert.equal(aiCalls, 0);
+            assert.deepEqual(await db.prepare('SELECT COUNT(*) AS count FROM chat_sessions WHERE user_id = ?').get(f.user), sessionCount);
+            const saved = await repo.findById(f.session.id, f.user);
+            assert.equal(saved.messages.length, 1);
+            assert.equal(saved.personaId, operation === 'turn' ? owned.id : f.session.personaId);
+        });
+    }
+}
+
+test('A10 preserves omitted, shared default, and owned personas', async () => {
+    const f = await fixture();
+    const defaultPersona = await personaRepository.save({ name: 'Owned default', isDefault: true }, f.user);
+    const owned = await personaRepository.save({ name: 'Owned alternative' }, f.user);
+    assert.ok(await personaRepository.findById('persona_default', f.user));
+    let capturedPersonaId;
+    const c = controller(f, { chat: async (_character, _message, _history, options) => {
+        capturedPersonaId = options.persona?.id;
+        return 'Fixture reply.';
+    } }, base, personaRepository);
+
+    for (const [personaId, expectedId] of [[undefined, defaultPersona.id], ['persona_default', 'persona_default'], [owned.id, owned.id]]) {
+        const input = personaId === undefined ? {} : { personaId };
+        const created = response();
+        await c.createChatSession(request(f, { characterId: f.char, ...input }), created);
+        assert.equal(created.statusCode, 201);
+        assert.equal(created.body.personaId, expectedId);
+
+        const turn = response();
+        await c.sendChatMessage(request(f, input), turn);
+        assert.equal(turn.statusCode, 200);
+        assert.equal(capturedPersonaId, personaId ?? f.session.personaId);
+        assert.equal((await repo.findById(f.session.id, f.user)).personaId, personaId ?? f.session.personaId);
+    }
+});
+
 test('appraisal rejects unsupported evidence, malformed scores, and unavailable models', async () => {
     assert.ok(validateAppraisal(base, 'I brought the notes'));
     assert.equal(validateAppraisal({ ...base, evidence: 'invented' }, 'I brought the notes'), null);

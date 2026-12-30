@@ -11,6 +11,18 @@ export const PREFERENCES_SCHEMA_VERSION = 1;
 export const DISPLAY_PREFERENCES_STORAGE_KEY = 'cai_display_preferences_v1';
 export const ACCOUNT_PREFERENCES_STORAGE_KEY = 'cai_account_preferences_v1';
 
+/**
+ * Scope account preferences storage per authenticated user or isolated guest slot.
+ * Never returns the legacy unscoped ACCOUNT_PREFERENCES_STORAGE_KEY.
+ * @param {string | null | undefined} userId
+ */
+export function getAccountPreferencesStorageKey(userId = null) {
+  const cleanId = typeof userId === 'string' ? userId.trim() : '';
+  return cleanId
+    ? `${ACCOUNT_PREFERENCES_STORAGE_KEY}:user:${encodeURIComponent(cleanId)}`
+    : `${ACCOUNT_PREFERENCES_STORAGE_KEY}:guest`;
+}
+
 export const RENDER_QUALITY_SPECS = Object.freeze({
   eco: Object.freeze({
     id: 'eco',

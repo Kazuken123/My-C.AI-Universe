@@ -1,7 +1,7 @@
 'use client';
 
-import React, { createContext, useContext, useId, useRef } from 'react';
-import { getNextTabIndex } from '@/lib/tabs-navigation';
+import React, { createContext, useContext, useEffect, useId, useRef, useState } from 'react';
+import { getNextTabIndex, resolveResponsiveTabOrientation, type TabOrientation } from '@/lib/tabs-navigation';
 
 export { getNextTabIndex };
 
@@ -49,12 +49,34 @@ export function Tabs<T extends string = string>({
 }
 
 export interface TabListProps extends React.HTMLAttributes<HTMLDivElement> {
-  orientation?: 'horizontal' | 'vertical';
+  orientation?: TabOrientation;
+  responsiveHorizontalQuery?: string;
 }
 
-export function TabList({ onKeyDown, orientation = 'horizontal', children, ...rest }: TabListProps) {
+export function TabList({
+  onKeyDown,
+  orientation = 'horizontal',
+  responsiveHorizontalQuery,
+  children,
+  style,
+  ...rest
+}: TabListProps) {
   const ctx = useTabsContext('TabList');
   const listRef = useRef<HTMLDivElement>(null);
+  const [matchesHorizontal, setMatchesHorizontal] = useState(false);
+
+  useEffect(() => {
+    if (!responsiveHorizontalQuery || typeof window.matchMedia !== 'function') return;
+    const media = window.matchMedia(responsiveHorizontalQuery);
+    const sync = () => setMatchesHorizontal(media.matches);
+    sync();
+    media.addEventListener('change', sync);
+    return () => media.removeEventListener('change', sync);
+  }, [responsiveHorizontalQuery]);
+
+  const effectiveOrientation = responsiveHorizontalQuery
+    ? resolveResponsiveTabOrientation({ matchesHorizontal, desktopOrientation: orientation })
+    : orientation;
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     onKeyDown?.(event);
@@ -71,7 +93,7 @@ export function TabList({ onKeyDown, orientation = 'horizontal', children, ...re
     const activeEl = document.activeElement as HTMLElement | null;
     const targetTab = (event.target as HTMLElement | null)?.closest?.('[role="tab"]') as HTMLElement | null;
     const currentIndex = enabledTabs.indexOf(activeEl ?? targetTab ?? enabledTabs[0]);
-    const nextIndex = getNextTabIndex(currentIndex, enabledTabs.length, event.key, orientation);
+    const nextIndex = getNextTabIndex(currentIndex, enabledTabs.length, event.key, effectiveOrientation);
 
     if (nextIndex === null) return;
 
@@ -86,11 +108,15 @@ export function TabList({ onKeyDown, orientation = 'horizontal', children, ...re
 
   return (
     <div
+      {...rest}
       ref={listRef}
       role="tablist"
-      aria-orientation={orientation}
+      aria-orientation={effectiveOrientation}
+      data-orientation={effectiveOrientation}
+      style={responsiveHorizontalQuery
+        ? { ...style, flexDirection: effectiveOrientation === 'vertical' ? 'column' : 'row' }
+        : style}
       onKeyDown={handleKeyDown}
-      {...rest}
     >
       {children}
     </div>

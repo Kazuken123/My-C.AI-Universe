@@ -39,6 +39,13 @@ export class ApiError extends Error {
   }
 }
 
+export class AccountScopeChangedError extends Error {
+  constructor() {
+    super('The active account changed');
+    this.name = 'AbortError';
+  }
+}
+
 function isChatEndpoint(url) {
   return typeof url === 'string' && (
     url.startsWith('/api/chat') ||
@@ -57,6 +64,9 @@ export class UniverseClient {
     }
     this.baseUrl = String(options.baseUrl ?? '').trim().replace(/\/+$/, '');
     this._getToken = options.getToken ?? getAuthToken;
+    this._getAuthTokenVersion = options.getAuthTokenVersion;
+    this._bindChatRequestIds = options.bindChatRequestIds === true;
+    this._nextChatRequestId = 0;
     this._setToken = options.setToken ?? setAuthToken;
     this._removeToken = options.removeToken ?? removeAuthToken;
     this._syncAuthCookie = options.syncAuthCookie ?? syncAuthCookie;
@@ -75,6 +85,28 @@ export class UniverseClient {
 
   syncAuthCookie(token) {
     this._syncAuthCookie(token);
+  }
+
+  #captureAccountScope() {
+    const token = this.getToken();
+    const version = this._getAuthTokenVersion?.();
+    const isCurrent = () => token === this.getToken() && version === this._getAuthTokenVersion?.();
+    return {
+      token,
+      isCurrent,
+      assertCurrent() {
+        if (!isCurrent()) throw new AccountScopeChangedError();
+      },
+    };
+  }
+
+  async #requestInAccountScope(url, options) {
+    const scope = this.#captureAccountScope();
+    try {
+      return await this.request(url, { ...options, token: scope.token });
+    } finally {
+      scope.assertCurrent();
+    }
   }
 
   async request(url, options = {}) {
@@ -121,30 +153,44 @@ export class UniverseClient {
   }
 
   // Authentication
-  async register(payload) {
+  #canCommitToken(options, res) {
+    if (options?.persistToken === false) return false;
+    if (typeof options?.shouldCommitToken === 'function') {
+      return Boolean(options.shouldCommitToken(res));
+    }
+    return true;
+  }
+
+  async register(payload, options = {}) {
     const res = await this.request('/api/auth/register', {
       method: 'POST',
       body: JSON.stringify(payload),
     });
-    if (res?.token) this.setToken(res.token);
+    if (res?.token && this.#canCommitToken(options, res)) {
+      this.setToken(res.token);
+    }
     return res;
   }
 
-  async login(payload) {
+  async login(payload, options = {}) {
     const res = await this.request('/api/auth/login', {
       method: 'POST',
       body: JSON.stringify(payload),
     });
-    if (res?.token) this.setToken(res.token);
+    if (res?.token && this.#canCommitToken(options, res)) {
+      this.setToken(res.token);
+    }
     return res;
   }
 
-  async socialAuth(payload) {
+  async socialAuth(payload, options = {}) {
     const res = await this.request('/api/auth/social', {
       method: 'POST',
       body: JSON.stringify(payload),
     });
-    if (res?.token) this.setToken(res.token);
+    if (res?.token && this.#canCommitToken(options, res)) {
+      this.setToken(res.token);
+    }
     return res;
   }
 
@@ -156,8 +202,8 @@ export class UniverseClient {
     });
   }
 
-  socialLogin(payload) {
-    return this.socialAuth(payload);
+  socialLogin(payload, options = {}) {
+    return this.socialAuth(payload, options);
   }
 
   forgotPassword(payloadOrEmail) {
@@ -186,17 +232,19 @@ export class UniverseClient {
     return this.request('/api/auth/me', { method: 'GET', token });
   }
 
-  updateProfile(payload) {
+  updateProfile(payload, options = {}) {
     return this.request('/api/auth/profile', {
       method: 'PUT',
       body: JSON.stringify(payload),
+      ...(options?.token !== undefined ? { token: options.token } : {}),
     });
   }
 
-  updatePreferences(preferences) {
+  updatePreferences(preferences, options = {}) {
     return this.request('/api/auth/preferences', {
       method: 'PUT',
       body: JSON.stringify({ preferences }),
+      ...(options?.token !== undefined ? { token: options.token } : {}),
     });
   }
 
@@ -222,13 +270,19 @@ export class UniverseClient {
     }
   }
 
-  async logout() {
+  async logout(options = {}) {
+    const outgoingToken = options?.token !== undefined ? options.token : this.getToken();
     try {
-      return await this.request('/api/auth/logout', { method: 'POST' });
+      return await this.request('/api/auth/logout', {
+        method: 'POST',
+        token: outgoingToken,
+      });
     } catch {
       return {};
     } finally {
-      this._removeToken();
+      if (this.#canCommitToken(options)) {
+        this._removeToken();
+      }
     }
   }
 
@@ -444,7 +498,7 @@ export class UniverseClient {
   }
 
   getStoryMemories(sessionId) {
-    return this.request(`/api/memories?sessionId=${encodeURIComponent(sessionId)}`);
+    return this.#requestInAccountScope(`/api/memories?sessionId=${encodeURIComponent(sessionId)}`);
   }
 
   // Chat Sessions & Messages
@@ -461,7 +515,15 @@ export class UniverseClient {
   }
 
   getChatSession(sessionId, { signal } = {}) {
-    return this.request(`/api/chats/${encodeURIComponent(sessionId)}`, { signal });
+    return this.#requestInAccountScope(`/api/chats/${encodeURIComponent(sessionId)}`, { signal });
+  }
+
+  getStoryLedger(sessionId, { signal } = {}) {
+    return this.#requestInAccountScope(`/api/chats/${encodeURIComponent(sessionId)}/story-ledger`, { signal });
+  }
+
+  getStoryCheckpoints(sessionId, { signal } = {}) {
+    return this.#requestInAccountScope(`/api/chats/${encodeURIComponent(sessionId)}/story-checkpoints`, { signal });
   }
 
   deleteChatSession(sessionId) {
@@ -552,36 +614,64 @@ export class UniverseClient {
         };
 
     const abortController = cb.abortController || new AbortController();
-    const token = this.getToken();
+    const scope = this.#captureAccountScope();
+    const token = scope.token;
+    const sessionId = payload.sessionId;
+    const requestId = this._bindChatRequestIds
+      ? (globalThis.crypto?.randomUUID?.() ?? `chat-${++this._nextChatRequestId}`)
+      : null;
     const headers = {
       'Content-Type': 'application/json',
       Accept: 'text/event-stream',
       ...(token ? { Authorization: `Bearer ${token}`, 'x-auth-token': token } : {}),
     };
 
-    const response = await this._fetch(`${this.baseUrl}/api/chat?stream=true`, {
-      method: 'POST',
-      headers,
-      body: JSON.stringify(payload),
-      signal: abortController.signal,
-    });
+    const scoped = callback => typeof callback === 'function' ? (...args) => {
+      scope.assertCurrent();
+      return callback(...args);
+    } : undefined;
+    try {
+      const response = await this._fetch(`${this.baseUrl}/api/chat?stream=true`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(requestId ? { ...payload, requestId } : payload),
+        signal: abortController.signal,
+      });
+      scope.assertCurrent();
 
-    if (!response.ok) {
-      const data = await response.json().catch(() => ({}));
-      throw ApiError.fromResponse(data, response.status, `HTTP ${response.status}: Chat stream failed`);
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw ApiError.fromResponse(data, response.status, `HTTP ${response.status}: Chat stream failed`);
+      }
+
+      await consumeSseStream(response, {
+        validateFrame: (frame) => {
+          scope.assertCurrent();
+          if (requestId && (frame.requestId !== requestId || (frame.done && sessionId && frame.sessionId !== sessionId))) {
+            throw new Error('Chat stream did not match the requested turn');
+          }
+        },
+        onDirector: scoped(cb.onDirector),
+        onProgress: scoped(cb.onProgress),
+        onEvent: scoped(cb.onEvent),
+        onToken: scoped(cb.onToken),
+        onDone: scoped(cb.onDone),
+        onError: (error) => { if (scope.isCurrent()) cb.onError?.(error); },
+        inactivityTimeoutMs: cb.inactivityTimeoutMs,
+        abortController,
+        onTimeout: () => {
+          if (scope.isCurrent()) {
+            if (cb.onTimeout) cb.onTimeout();
+            else console.warn('[API SSE] Client 60s inactivity timeout reached');
+          }
+        },
+      });
+      scope.assertCurrent();
+    } catch (error) {
+      abortController.abort(error);
+      scope.assertCurrent();
+      throw error;
     }
-
-    await consumeSseStream(response, {
-      onDirector: cb.onDirector,
-      onProgress: cb.onProgress,
-      onEvent: cb.onEvent,
-      onToken: cb.onToken,
-      onDone: cb.onDone,
-      onError: cb.onError,
-      inactivityTimeoutMs: cb.inactivityTimeoutMs,
-      abortController,
-      onTimeout: cb.onTimeout ?? (() => console.warn('[API SSE] Client 60s inactivity timeout reached')),
-    });
   }
 
   sendStoryTurnStream(payload, callbacks = {}, onDoneArg) {
@@ -642,18 +732,18 @@ export class UniverseClient {
     if (characterId) qs.set('characterId', characterId);
     if (sessionId) qs.set('sessionId', sessionId);
     const query = qs.toString();
-    return this.request(`/api/memories${query ? `?${query}` : ''}`);
+    return this.#requestInAccountScope(`/api/memories${query ? `?${query}` : ''}`);
   }
 
   addMemory(characterId, content) {
-    return this.request('/api/memories', {
+    return this.#requestInAccountScope('/api/memories', {
       method: 'POST',
       body: JSON.stringify({ characterId, content, source: 'manual' }),
     });
   }
 
   deleteMemory(id) {
-    return this.request(`/api/memories/${encodeURIComponent(id)}`, {
+    return this.#requestInAccountScope(`/api/memories/${encodeURIComponent(id)}`, {
       method: 'DELETE',
     });
   }

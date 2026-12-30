@@ -13,7 +13,7 @@ function escapeHtml(str = '') {
 /**
  * EmailService Class (OOP Email Delivery & Notification Engine)
  * Handles sending OTP verification codes and password reset emails.
- * Supports SMTP (Gmail, Brevo, SendGrid, custom) and gracefully falls back to console simulation in dev/test.
+ * Supports SMTP (Gmail, Brevo, SendGrid, custom) and a test-only simulated delivery.
  */
 export class EmailService {
   constructor() {
@@ -60,7 +60,7 @@ export class EmailService {
    * @param {string} param0.email - Recipient email
    * @param {string} param0.code - 6-digit OTP code
    * @param {string} [param0.baseUrl] - Web app base URL for direct reset link
-   * @returns {Promise<{ delivered: boolean, previewCode?: string }>}
+   * @returns {Promise<{ delivered: boolean, simulated?: boolean }>}
    */
   async sendPasswordResetOtp({ email, code, baseUrl = '' }) {
     let safeOrigin;
@@ -115,31 +115,23 @@ export class EmailService {
 
     if (this.transporter) {
       try {
-        const info = await this.transporter.sendMail({
+        await this.transporter.sendMail({
           from: process.env.EMAIL_FROM || '"C.AI Universe" <noreply@c-ai-universe.local>',
           to: email,
           subject,
           text,
           html
         });
-        console.log(`[EmailService] OTP email sent successfully to ${email} (MessageID: ${info.messageId})`);
         return { delivered: true };
-      } catch (err) {
-        console.error(`[EmailService] Failed to send email via SMTP to ${email}:`, err.message);
-        if (config.IS_TEST) {
-          return { delivered: false, error: err.message, previewCode: code };
-        }
-        return { delivered: false, error: err.message };
+      } catch {
+        console.error('[EmailService] OTP delivery failed');
+        return { delivered: false };
       }
     }
 
-    // Dev/Test mode: simulated delivery
-    console.log(`\n📨 [EmailService:Dev] Verification email for ${email} with OTP code: [${code}]`);
-    console.log(`🔗 [EmailService:Dev] Direct reset URL: ${resetUrl}\n`);
-    if (config.IS_TEST) {
-      return { delivered: false, simulated: true, previewCode: code };
-    }
-    return { delivered: false, simulated: true };
+    if (config.IS_TEST) return { delivered: false, simulated: true };
+    console.error('[EmailService] SMTP is unavailable for OTP delivery');
+    return { delivered: false };
   }
 }
 

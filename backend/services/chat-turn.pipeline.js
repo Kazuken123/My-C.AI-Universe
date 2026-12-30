@@ -46,6 +46,12 @@ export {
   prepareResponseContext
 };
 
+function assertRequestedPersonaFound(personaId, persona) {
+  if (personaId && personaId !== 'persona_default' && !persona) {
+    throw new NotFoundError('Persona not found');
+  }
+}
+
 /**
  * Facade coordinating character and interactive story chat turns, message edits,
  * timeline rewinds, relationship overrides, and session state memories.
@@ -101,6 +107,7 @@ export class ChatTurnPipeline {
     if (!character) {
       throw new NotFoundError('Character not found');
     }
+    assertRequestedPersonaFound(personaId, activePersona);
 
     const resolvedProvider = enforceProviderAccess(resolveProviderForCharacter(character, provider), user);
     const { session, initialEvent } = buildNewCharacterSession(
@@ -141,7 +148,7 @@ export class ChatTurnPipeline {
     const isSlashCommand = typeof message === 'string' && message.trim().startsWith('/update ');
     const preloadCharacterMode = typeof charId === 'string' && charId.length > 0 && !isSlashCommand;
     const preloadStoryMode = Boolean(!charId && storyId);
-    const canPreloadPersona = Boolean(personaId && !isSlashCommand);
+    const canPreloadPersona = Boolean(personaId);
     const canPreloadContextMemories = Boolean(
       preloadCharacterMode &&
       sessionId &&
@@ -188,6 +195,9 @@ export class ChatTurnPipeline {
     const sessionById = sessionRes.value;
     if (sessionId && !sessionById) {
       throw new NotFoundError('Chat session not found');
+    }
+    if (canPreloadPersona && personaRes.status === 'fulfilled') {
+      assertRequestedPersonaFound(personaId, personaRes.value);
     }
 
     const isStoryMode = Boolean(

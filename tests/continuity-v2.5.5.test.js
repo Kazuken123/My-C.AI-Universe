@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { generateCharacterPrompt } from '../backend/ai/prompt/characterPrompt.js';
 
+// Load the production gateway with the backend test configuration.
+process.env.NODE_ENV = 'test';
+const { buildNormalizedTurns, buildSystemInstruction } = await import('../backend/ai/ai-gateway.js');
+
 console.log('🧪 Running v2.5.5 Dynamic Character Continuity & Alternation Tests...\n');
 
 // Test 1: Prompt structure with dynamic evolution & anti-melodrama
@@ -21,86 +25,43 @@ assert.ok(standardPrompt.includes('atomic, vaporized, short-circuits, unadultera
 console.log('✅ 1. generateCharacterPrompt: Dynamic evolution, continuity and anti-melodrama rules verified');
 
 // Test 2: Alternative take directive when regenerating
-const regenPrompt = generateCharacterPrompt(sampleChar, {
+const regenOptions = {
   persona: { name: 'Producer' },
   isRegenerate: true,
-  excludeVariants: [
-    'Hah?! What are you even saying?!',
-    'I was not waiting for you!'
-  ]
-});
-
-assert.ok(regenPrompt.includes('[ALTERNATIVE TAKE DIRECTIVE]'), 'Regen prompt must include ALTERNATIVE TAKE DIRECTIVE');
-assert.ok(regenPrompt.includes('Hah?! What are you even saying?!'), 'Regen prompt must list excluded variant 1');
-assert.ok(regenPrompt.includes('I was not waiting for you!'), 'Regen prompt must list excluded variant 2');
-console.log('✅ 2. generateCharacterPrompt: Alternative take directive and variant exclusion in systemInstruction verified');
-
-// Test 3: GeminiProvider.#buildContents role-alternation and scene start
-// Test the logic directly matching #buildContents
-function simulateBuildContents(memory, userMsg) {
-  const rawTurns = [];
-
-  if (Array.isArray(memory) && memory.length > 0) {
-    for (const msg of memory) {
-      if (!msg || !msg.content || !msg.content.trim()) continue;
-      const role = msg.role === 'user' ? 'user' : 'model';
-      rawTurns.push({ role, text: msg.content.trim() });
-    }
+  excludeVariants: ['Hah?! What are you even saying?!', 'I was not waiting for you!']
+};
+for (const prompt of [generateCharacterPrompt(sampleChar, regenOptions), buildSystemInstruction(sampleChar, regenOptions)]) {
+  assert.ok(prompt.includes('[ALTERNATIVE TAKE DIRECTIVE]'), 'Regen prompt must include ALTERNATIVE TAKE DIRECTIVE');
+  for (const variant of regenOptions.excludeVariants) {
+    assert.ok(prompt.includes(variant), 'Regen prompt must list each excluded variant');
   }
-
-  if (userMsg && String(userMsg).trim()) {
-    rawTurns.push({
-      role: 'user',
-      text: String(userMsg).trim()
-    });
-  }
-
-  const mergedTurns = [];
-  for (const turn of rawTurns) {
-    const prev = mergedTurns[mergedTurns.length - 1];
-    if (prev && prev.role === turn.role) {
-      prev.text = `${prev.text}\n\n${turn.text}`;
-    } else {
-      mergedTurns.push({ role: turn.role, text: turn.text });
-    }
-  }
-
-  if (mergedTurns.length > 0 && mergedTurns[0].role === 'model') {
-    mergedTurns.unshift({
-      role: 'user',
-      text: '[Scene Start]'
-    });
-  }
-
-  return mergedTurns.map(t => ({
-    role: t.role,
-    parts: [{ text: t.text }]
-  }));
 }
+console.log('✅ 2. Regeneration: Character prompt and gateway system instruction exclude prior takes');
 
+// Test 3: Production turn normalization and scene start
 // Scenario A: First message is model greeting -> must prepend [Scene Start]
 const historyWithGreetingFirst = [
   { role: 'model', content: 'Kana: "Hello there."' }
 ];
-const contentsA = simulateBuildContents(historyWithGreetingFirst, 'Hello Kana');
+const contentsA = buildNormalizedTurns({ character: sampleChar, memory: historyWithGreetingFirst, userMsg: 'Hello Kana' });
 assert.equal(contentsA[0].role, 'user', 'First turn must be user');
-assert.equal(contentsA[0].parts[0].text, '[Scene Start]');
+assert.equal(contentsA[0].text, '[Scene Start]');
 assert.equal(contentsA[1].role, 'model');
 assert.equal(contentsA[2].role, 'user');
-assert.equal(contentsA[2].parts[0].text, 'Hello Kana');
+assert.equal(contentsA[2].text, 'Hello Kana');
 console.log('✅ 3. Contents Alternation: First model greeting prepended with [Scene Start]');
 
 // Scenario B: Scene Continuation creates consecutive model turns -> must merge
 const historyWithContinuation = [
   { role: 'user', content: 'What are you doing?' },
-  { role: 'model', content: 'Part 1 of monologue.' },
-  { role: 'model', content: 'Part 2 of monologue from Continue Scene.' }
+  { role: 'model', content: '<thought>Private reasoning.</thought>Part 1 of monologue.' },
+  { role: 'model', content: 'Part 2 of monologue from Continue Scene.\n[[REL_STATE:{"intent":"neutral"}]]' }
 ];
-const contentsB = simulateBuildContents(historyWithContinuation, 'Continue');
+const contentsB = buildNormalizedTurns({ character: sampleChar, memory: historyWithContinuation, userMsg: 'Continue' });
 assert.equal(contentsB.length, 3, 'Consecutive model turns must be merged into 1');
 assert.equal(contentsB[0].role, 'user');
 assert.equal(contentsB[1].role, 'model');
-assert.ok(contentsB[1].parts[0].text.includes('Part 1 of monologue.\n\nPart 2 of monologue from Continue Scene.'));
+assert.equal(contentsB[1].text, 'Part 1 of monologue.\n\nPart 2 of monologue from Continue Scene.');
 assert.equal(contentsB[2].role, 'user');
 console.log('✅ 4. Contents Alternation: Consecutive model messages cleanly merged with \\n\\n');
 

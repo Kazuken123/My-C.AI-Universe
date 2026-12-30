@@ -11,9 +11,13 @@ export class ApiError extends Error {
   static fromResponse(data: unknown, status?: number, fallbackMessage?: string): ApiError;
 }
 
+export class AccountScopeChangedError extends Error {}
+
 export interface UniverseClientOptions {
   baseUrl?: string;
   getToken?: () => string | null;
+  getAuthTokenVersion?: () => number;
+  bindChatRequestIds?: boolean;
   setToken?: (token: string | null | undefined) => void;
   removeToken?: () => void;
   syncAuthCookie?: (token: string | null | undefined) => void;
@@ -139,6 +143,149 @@ export interface StorySessionConfig {
   outputLength?: 'default' | '1.5x' | '2x' | '3x';
   thinkingDepth?: 'off' | 'basic' | 'deep' | 'deeper';
   userNote?: string;
+}
+
+export type StoryLedgerRuntimeProvenance = 'inferred' | 'unavailable';
+
+export interface StoryLedgerWorldEntry {
+  id: string;
+  name: string;
+  location: string;
+  status: string;
+  agenda: string;
+  knownFacts: string[];
+  lastUpdatedTurn: number | null;
+}
+
+export interface StoryCheckpointState {
+  turnIndex: number;
+  location: string | null;
+  arcId: string | null;
+  arcTitle: string | null;
+  beatType: string | null;
+  beatLabel: string | null;
+  canonDivergence: number | null;
+  tensionLevel: number | null;
+  activeEventCount: number | null;
+}
+
+export type StoryCheckpoint = {
+  id: string | null;
+  position: number | null;
+  kind: 'initial' | 'turn' | 'autoplay' | null;
+  messageId: string | null;
+  createdAt: string | null;
+} & (
+  | { stateStatus: 'recorded'; state: StoryCheckpointState }
+  | { stateStatus: 'unavailable' | 'malformed' | 'oversized'; state: null }
+);
+
+export interface StoryChronicleCursor {
+  kind: 'internal_summarization';
+  summarizedCount: number | null;
+  lastMessageId: string | null;
+  revision: number | null;
+  updatedAt: string | null;
+}
+
+export interface StorySiblingPlaythrough {
+  sessionId: string;
+  title: string | null;
+  revision: number | null;
+  turnIndex: number | null;
+  messageCount: number | null;
+  updatedAt: string | null;
+  isCurrent: boolean;
+}
+
+export interface StoryCheckpoints {
+  meta: {
+    sessionId: string;
+    storyId: string | null;
+    revision: number | null;
+    storyAvailable: boolean;
+    legacy: boolean;
+    bounds: { checkpoints: number; siblings: number; text: number; stateJsonBytes: number };
+    truncation: { checkpoints: boolean; siblings: boolean; text: boolean; stateJson: boolean };
+  };
+  checkpoints: StoryCheckpoint[];
+  chronicleCursor: StoryChronicleCursor | null;
+  siblings: StorySiblingPlaythrough[];
+}
+
+export interface StoryLedger {
+  meta: {
+    sessionId: string;
+    storyId: string | null;
+    revision: number | null;
+    turnIndex: number | null;
+    storyAvailable: boolean;
+    legacy: boolean;
+    bounds: {
+      overrides: 24;
+      milestones: 24;
+      npcs: 24;
+      factions: 8;
+      events: 8;
+      knownFacts: 6;
+      memories: 30;
+      text: 320;
+      key: 128;
+      scan: 256;
+      parentJsonBytes: 262144;
+      sessionJsonBytes: 262144;
+      stateMemoryText: 4096;
+      forgottenKeys: 2048;
+    };
+    truncation: Record<'overrides' | 'milestones' | 'npcs' | 'factions' | 'events' | 'knownFacts' |
+      'memories' | 'text' | 'sessionJson', boolean>;
+  };
+  canon: {
+    baseline: { title: string; worldPremise: string; worldRules: string; provenance: 'authored' } | null;
+    userNote: { content: string; provenance: 'authored' } | null;
+    overrides: Array<{
+      id: string | null;
+      type: CanonOverride['type'];
+      target: string;
+      replacement: string;
+      note: string;
+      source: 'story' | 'session';
+      provenance: 'authored';
+    }>;
+    milestones: Array<{ arcId: string | null; content: string; provenance: 'authored' | 'inferred' }>;
+  };
+  relationships: {
+    npcs: Array<{
+      id: string;
+      name: string;
+      trust: number | null;
+      affinity: number | null;
+      disposition: string;
+      note: string;
+      provenance: StoryLedgerRuntimeProvenance;
+    }>;
+    sessionAppraisal: { provenance: 'unavailable' };
+  };
+  worldLedger: {
+    provenance: StoryLedgerRuntimeProvenance;
+    npcs: StoryLedgerWorldEntry[];
+    factions: StoryLedgerWorldEntry[];
+  };
+  events: {
+    provenance: StoryLedgerRuntimeProvenance;
+    items: Array<{ title: string; description: string; ttlTurns: number | null }>;
+  };
+  memories: {
+    provenance: StoryLedgerRuntimeProvenance;
+    items: Array<{
+      id: string;
+      source: 'story_memory' | 'session_state';
+      kind: string;
+      content: string;
+      createdAt: string | null;
+      provenance: 'inferred';
+    }>;
+  };
 }
 
 export interface StoryNpcRelationState {
@@ -293,6 +440,12 @@ export interface StoryTurnStreamCallbacks<TDone = StoryTurnDoneEvent> {
   onTimeout?: () => void;
 }
 
+export interface AuthMutationOptions {
+  persistToken?: boolean;
+  shouldCommitToken?: (res?: unknown) => boolean;
+  token?: string | null;
+}
+
 export class UniverseClient {
   baseUrl: string;
 
@@ -302,20 +455,20 @@ export class UniverseClient {
   syncAuthCookie(token: string | null | undefined): void;
   request<T = unknown>(url: string, options?: UniverseRequestOptions): Promise<T>;
 
-  register(payload: unknown): Promise<any>;
-  login(payload: unknown): Promise<any>;
-  socialAuth(payload: unknown): Promise<any>;
+  register(payload: unknown, options?: AuthMutationOptions): Promise<any>;
+  login(payload: unknown, options?: AuthMutationOptions): Promise<any>;
+  socialAuth(payload: unknown, options?: AuthMutationOptions): Promise<any>;
   getAuthConfig(options?: UniverseRequestOptions): Promise<{ googleClientId: string }>;
-  socialLogin(payload: unknown): Promise<any>;
+  socialLogin(payload: unknown, options?: AuthMutationOptions): Promise<any>;
   forgotPassword(payloadOrEmail: unknown): Promise<any>;
   verifyResetCode(payload: unknown): Promise<any>;
   resetPassword(payload: unknown): Promise<any>;
   getMe(token?: string): Promise<any>;
-  updateProfile(payload: unknown): Promise<any>;
-  updatePreferences(preferences: unknown): Promise<any>;
+  updateProfile(payload: unknown, options?: AuthMutationOptions): Promise<any>;
+  updatePreferences(preferences: unknown, options?: AuthMutationOptions): Promise<any>;
   uploadAvatar(imageData: string): Promise<any>;
   getCurrentUser(): Promise<any>;
-  logout(): Promise<any>;
+  logout(options?: AuthMutationOptions): Promise<any>;
 
   getHealth(options?: UniverseRequestOptions): Promise<any>;
   getPing(): Promise<any>;
@@ -444,6 +597,8 @@ export class UniverseClient {
   getChatSessions(characterId?: string | null): Promise<any>;
   createChatSession(payload: unknown): Promise<any>;
   getChatSession(sessionId: string, options?: { signal?: AbortSignal }): Promise<any>;
+  getStoryLedger(sessionId: string, options?: { signal?: AbortSignal }): Promise<StoryLedger>;
+  getStoryCheckpoints(sessionId: string, options?: { signal?: AbortSignal }): Promise<StoryCheckpoints>;
   deleteChatSession(sessionId: string): Promise<any>;
   updateSessionRelationship(sessionId: string, payload: unknown): Promise<any>;
   updateSessionVoice(sessionId: string, payload: unknown): Promise<any>;

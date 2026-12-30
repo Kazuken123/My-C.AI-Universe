@@ -27,6 +27,12 @@ function isTransientNetworkError(err) {
   return msg.includes('fetch failed') || code === 'ECONNRESET' || code === 'ETIMEDOUT';
 }
 
+// Row-returning APIs also accept writes such as UPDATE ... RETURNING. Retry
+// only a plain SELECT. Leave CTEs, pragmas, and batches out of automatic retry.
+function isRetryableRead(sql) {
+  return typeof sql === 'string' && /^\s*SELECT\b[^;]*;?\s*$/i.test(sql);
+}
+
 async function executeOperationWithRetry(operation, { retryEnabled = true, maxRetries = 2, retryDelayMs = 120 } = {}) {
   const attemptsAllowed = retryEnabled ? Math.max(0, maxRetries) : 0;
   let lastError;
@@ -70,7 +76,7 @@ export class LibsqlStatementWrapper {
 
   async #executeWithRetry(payload, maxRetries = this.maxRetries) {
     return await executeOperationWithRetry(() => this.executor.execute(payload), {
-      retryEnabled: this.retryEnabled,
+      retryEnabled: this.retryEnabled && isRetryableRead(payload.sql),
       maxRetries,
       retryDelayMs: this.retryDelayMs
     });
@@ -93,7 +99,7 @@ export class LibsqlStatementWrapper {
   async run(...args) {
     if (this.dbConnection) await this.dbConnection.ensureReady();
     const flat = this.#flattenArgs(args);
-    const res = await this.#executeWithRetry({ sql: this.sql, args: flat });
+    const res = await this.executor.execute({ sql: this.sql, args: flat });
     return {
       changes: res.rowsAffected || 0,
       lastInsertRowid: res.lastInsertRowid
@@ -131,11 +137,13 @@ export class LibsqlConnectionWrapper {
 
   async exec(sql) {
     if (this.dbConnection) await this.dbConnection.ensureReady();
-    return await this.#executeWithRetry(() => this.client.executeMultiple(sql));
+    return await this.client.executeMultiple(sql);
   }
 
   async execute(sqlOrObj) {
     if (this.dbConnection) await this.dbConnection.ensureReady();
+    const sql = typeof sqlOrObj === 'string' ? sqlOrObj : sqlOrObj?.sql;
+    if (!isRetryableRead(sql)) return await this.client.execute(sqlOrObj);
     return await this.#executeWithRetry(() => this.client.execute(sqlOrObj));
   }
 

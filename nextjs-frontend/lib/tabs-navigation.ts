@@ -1,8 +1,29 @@
+export type TabOrientation = 'horizontal' | 'vertical';
+
+export const SETTINGS_TABS_BREAKPOINT_PX = 820;
+export const SETTINGS_TABS_HORIZONTAL_MEDIA_QUERY = `(max-width: ${SETTINGS_TABS_BREAKPOINT_PX}px)`;
+
+export function resolveResponsiveTabOrientation({
+  viewportWidth,
+  matchesHorizontal,
+  desktopOrientation = 'vertical',
+  mobileOrientation = 'horizontal',
+}: {
+  viewportWidth?: number;
+  matchesHorizontal?: boolean;
+  desktopOrientation?: TabOrientation;
+  mobileOrientation?: TabOrientation;
+} = {}): TabOrientation {
+  return (matchesHorizontal ?? (viewportWidth !== undefined && viewportWidth <= SETTINGS_TABS_BREAKPOINT_PX))
+    ? mobileOrientation
+    : desktopOrientation;
+}
+
 export function getNextTabIndex(
   currentIndex: number,
   count: number,
   key: string,
-  orientation: 'horizontal' | 'vertical' = 'horizontal'
+  orientation: TabOrientation = 'horizontal'
 ): number | null {
   if (count <= 0) return null;
   const safeCurrent = currentIndex >= 0 && currentIndex < count ? currentIndex : 0;

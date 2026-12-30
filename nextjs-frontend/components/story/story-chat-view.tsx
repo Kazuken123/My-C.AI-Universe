@@ -369,7 +369,15 @@ function getLatestAssistantReply(messages: ChatMessage[]) {
   return null;
 }
 
-export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps) {
+export function StoryChatView(props: StoryChatViewProps) {
+  const { user } = useAuth();
+  // Account changes can leave the exact Story URL unchanged. Discard the old
+  // model and its open inspector in this render, before the next session load.
+  const scope = JSON.stringify([user?.id, props.storyId, props.initialSessionId]);
+  return <StoryWorkspace key={scope} {...props} />;
+}
+
+function StoryWorkspace({ storyId, initialSessionId }: StoryChatViewProps) {
   const { user, loading: authLoading } = useAuth();
   const { announce } = useLiveAnnouncer();
   const { accountPreferences } = useUserPreferences();
@@ -566,6 +574,14 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
       }
       if (req !== sessionRequestRef.current) return;
 
+      if (
+        !nextSession?.id || (targetSessionId && nextSession.id !== targetSessionId) ||
+        (nextSession.storyId && nextSession.storyId !== storyId) ||
+        (nextSession.userId && nextSession.userId !== user?.id)
+      ) {
+        throw new Error('This session is unavailable for this Story or account.');
+      }
+
       modelRef.current?.setStory(loadedStory);
       modelRef.current?.setSession(nextSession, { defaultPersonaId });
       modelRef.current?.setProvider(resolveSupportedProvider(nextSession.provider, isAdmin));
@@ -578,12 +594,13 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
     } finally {
       if (req === sessionRequestRef.current) setLoading(false);
     }
-  }, [storyId, initialSessionId, isAdmin]);
+  }, [storyId, initialSessionId, isAdmin, user?.id]);
 
   useEffect(() => {
     if (!authLoading && user) {
       initWorkspace();
     }
+    return () => { sessionRequestRef.current += 1; };
   }, [authLoading, user, initWorkspace]);
 
   const handleSendText = async (text: string) => {
@@ -735,7 +752,7 @@ export function StoryChatView({ storyId, initialSessionId }: StoryChatViewProps)
     );
   }, [runModelAction]);
 
-  if (authLoading || loading) {
+  if (authLoading || (user && loading)) {
     return (
       <div className="content-container atlas-workspace" style={{ padding: '2rem' }}>
         <p className="hint" role="status">Entering ensemble Story World...</p>

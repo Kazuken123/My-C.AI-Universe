@@ -33,7 +33,8 @@ export class AuthService {
     personaRepo = personaRepository,
     passwordResetRepo = passwordResetRepository,
     mediaAssetRepo = mediaAssetRepository,
-    mediaStore = mediaAssetStore
+    mediaStore = mediaAssetStore,
+    { emailService, nowFn = () => Date.now() } = {}
   ) {
     this.userRepo = userRepo;
     this.personaRepo = personaRepo;
@@ -42,7 +43,9 @@ export class AuthService {
     this.mediaStore = (mediaStore === mediaAssetStore && mediaAssetRepo !== mediaAssetRepository)
       ? new MediaAssetStore({ mediaAssetRepo })
       : mediaStore;
-    this.failedResetAttempts = new FailedAttemptTracker();
+    this.emailService = emailService;
+    this.nowFn = nowFn;
+    this.failedResetAttempts = new FailedAttemptTracker({ nowFn });
   }
 
   /**
@@ -357,7 +360,9 @@ export class AuthService {
       baseUrl,
       userRepo: this.userRepo,
       passwordResetRepo: this.passwordResetRepo,
-      failedResetAttempts: this.failedResetAttempts
+      failedResetAttempts: this.failedResetAttempts,
+      emailService: this.emailService,
+      nowFn: this.nowFn
     });
   }
 
@@ -372,7 +377,8 @@ export class AuthService {
       code,
       userRepo: this.userRepo,
       passwordResetRepo: this.passwordResetRepo,
-      failedResetAttempts: this.failedResetAttempts
+      failedResetAttempts: this.failedResetAttempts,
+      nowFn: this.nowFn
     });
   }
 
@@ -389,7 +395,7 @@ export class AuthService {
       userRepo: this.userRepo,
       passwordResetRepo: this.passwordResetRepo,
       failedResetAttempts: this.failedResetAttempts,
-      verifyFn: (args) => this.verifyResetCode(args)
+      nowFn: this.nowFn
     });
   }
 

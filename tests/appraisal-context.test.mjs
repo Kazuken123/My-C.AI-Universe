@@ -84,7 +84,7 @@ function response() {
   return { statusCode: 200, headersSent: false, setHeader() {}, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } };
 }
 
-async function sendFixture({ requestedPersonaId, persistedAvailable = true, newSession = false } = {}) {
+async function sendFixture({ requestedPersonaId, persistedAvailable = true, newSession = false, expectedStatus = 200 } = {}) {
   const userId = 'context-owner';
   const character = new Character({ id: 'context-character', name: 'Liora', background: 'A married adult, age 31.', initial_memory: 'Haru and Liora are spouses.' });
   const personas = {
@@ -128,8 +128,8 @@ async function sendFixture({ requestedPersonaId, persistedAvailable = true, newS
     user: { id: userId }, query: {}, headers: {},
     body: { charId: character.id, ...(newSession ? {} : { sessionId: session.id }), message: userText, ...(requestedPersonaId ? { personaId: requestedPersonaId } : {}) }
   }, res);
-  assert.equal(res.statusCode, 200, JSON.stringify(res.body));
-  return { captured, lookups, personas, storySummary, retrievedMemories };
+  assert.equal(res.statusCode, expectedStatus, JSON.stringify(res.body));
+  return { res, captured, lookups, personas, storySummary, retrievedMemories };
 }
 
 test('controller uses the saved persona before the default and shares context with appraisal', async () => {
@@ -152,12 +152,11 @@ test('an explicit owned persona overrides the session persona', async () => {
   assert.equal(captured.appraisal.persona.name, 'Another role');
 });
 
-test('an inaccessible requested persona cannot be used or persisted', async () => {
-  const { captured, lookups } = await sendFixture({ requestedPersonaId: 'other-users-persona' });
-  assert.deepEqual(lookups, ['other-users-persona', 'saved']);
-  assert.equal(captured.generation.persona.id, 'saved');
-  assert.equal(captured.savedPersonaId, 'saved');
-  assert.equal(captured.appraisal.persona.name, 'Haru');
+test('an inaccessible requested persona is rejected before falling back to the saved persona', async () => {
+  const { res, captured, lookups } = await sendFixture({ requestedPersonaId: 'other-users-persona', expectedStatus: 404 });
+  assert.deepEqual(res.body, { error: { message: 'Persona not found', code: 404 } });
+  assert.deepEqual(lookups, ['other-users-persona']);
+  assert.deepEqual(captured, {});
 });
 
 test('a missing saved persona and a new session fall back to the owned default', async () => {

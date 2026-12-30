@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
+import { useAuth } from '@/context/auth-context';
 import { api } from '@/lib/api';
 import { UserPersona } from '@/types/persona';
 import { DoubleBezel } from '@/components/ui/double-bezel';
@@ -18,11 +19,17 @@ export interface PersonaFormProps {
 const PRESET_GLYPHS = ['AK', 'TR', '⚔️', '✨', '👑', '🕵️', '🔮', '🛡️', '🌌', '🦾'];
 const PERSONA_ERROR_ID = getFormErrorId('persona-form');
 
-export function PersonaForm({
+export function PersonaForm(props: PersonaFormProps) {
+  const { user } = useAuth();
+  return <PersonaAccountForm key={user?.id ?? ''} accountId={user?.id ?? null} {...props} />;
+}
+
+function PersonaAccountForm({
+  accountId,
   onCreated,
   existingPersonasCount = 0,
   className,
-}: PersonaFormProps) {
+}: PersonaFormProps & { accountId: string | null }) {
   const [name, setName] = useState('');
   const [avatar, setAvatar] = useState('AK');
   const [description, setDescription] = useState('');
@@ -32,10 +39,16 @@ export function PersonaForm({
   const [errorField, setErrorField] = useState<'name' | 'description' | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
+  const accountEpochRef = useRef(0);
+  const requestSequenceRef = useRef(0);
+  const pendingRef = useRef(false);
+  useLayoutEffect(() => () => { accountEpochRef.current += 1; }, []);
+
   const isFirstPersona = existingPersonasCount === 0;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!accountId || pendingRef.current) return;
     const trimmedName = name.trim();
     if (!trimmedName) {
       setError('Persona name is required.');
@@ -53,6 +66,10 @@ export function PersonaForm({
       return;
     }
 
+    const epoch = accountEpochRef.current;
+    const sequence = ++requestSequenceRef.current;
+    const isCurrent = () => accountEpochRef.current === epoch && requestSequenceRef.current === sequence;
+    pendingRef.current = true;
     setSubmitting(true);
     setError(null);
     setErrorField(null);
@@ -67,6 +84,7 @@ export function PersonaForm({
       };
 
       const created = await api.createPersona(payload);
+      if (!isCurrent()) return;
       setSuccess(`Identity "${created.name}" registered successfully.`);
       setName('');
       setDescription('');
@@ -77,10 +95,14 @@ export function PersonaForm({
         onCreated(created);
       }
     } catch (err: unknown) {
+      if (!isCurrent()) return;
       const msg = err instanceof Error ? err.message : 'Failed to register persona';
       setError(msg);
     } finally {
-      setSubmitting(false);
+      if (isCurrent()) {
+        pendingRef.current = false;
+        setSubmitting(false);
+      }
     }
   };
 
@@ -245,7 +267,7 @@ export function PersonaForm({
         {/* Submit Button */}
         <button
           type="submit"
-          disabled={submitting || !name.trim()}
+          disabled={!accountId || submitting || !name.trim()}
           className="btn-island w-full justify-center disabled:opacity-50 disabled:cursor-not-allowed mt-2 cursor-pointer"
         >
           {submitting ? (

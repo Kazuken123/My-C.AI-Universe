@@ -96,6 +96,7 @@ export function createAuthTokenStorage(adapter = {}) {
 }
 
 const defaultTokenStore = createAuthTokenStorage();
+let authTokenVersion = 0;
 
 export function getAuthToken() {
   return defaultTokenStore.getAuthToken();
@@ -106,11 +107,17 @@ export function syncAuthCookie(token) {
 }
 
 export function setAuthToken(token) {
-  return defaultTokenStore.setAuthToken(token);
+  const previous = defaultTokenStore.getAuthToken();
+  defaultTokenStore.setAuthToken(token);
+  if (defaultTokenStore.getAuthToken() !== previous) authTokenVersion += 1;
 }
 
 export function removeAuthToken() {
-  return defaultTokenStore.removeAuthToken();
+  setAuthToken(null);
+}
+
+export function getAuthTokenVersion() {
+  return authTokenVersion;
 }
 
 /**

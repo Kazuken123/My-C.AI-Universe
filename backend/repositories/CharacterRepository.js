@@ -289,33 +289,16 @@ export class CharacterRepository extends BaseRepository {
   async toggleLikeAtomic(id, targetDb = null) {
     if (!id) return null;
     const conn = targetDb || this.db;
-    try {
-      const row = await conn.prepare(`
-        UPDATE characters
-        SET
-          is_liked = CASE WHEN is_liked = 1 THEN 0 ELSE 1 END,
-          likes = CASE WHEN is_liked = 1 THEN MAX(0, likes - 1) ELSE likes + 1 END
-        WHERE id = ?
-        RETURNING likes, is_liked
-      `).get(id);
-      if (row) {
-        return {
-          likes: Number(row.likes || 0),
-          isLiked: Boolean(row.is_liked)
-        };
-      }
-    } catch {
-      const existing = await this.findById(id, conn);
-      if (!existing) return null;
-      const result = existing.toggleLike();
-      await conn.prepare(`
-        UPDATE characters
-        SET likes = ?, is_liked = ?
-        WHERE id = ?
-      `).run(result.likes, result.isLiked ? 1 : 0, id);
-      return result;
-    }
-    return null;
+    const row = await conn.prepare(`
+      UPDATE characters
+      SET
+        is_liked = CASE WHEN is_liked = 1 THEN 0 ELSE 1 END,
+        likes = CASE WHEN is_liked = 1 THEN MAX(0, likes - 1) ELSE likes + 1 END
+      WHERE id = ?
+      RETURNING likes, is_liked
+    `).get(id);
+    // If the response was lost after commit, a fallback toggle would undo it.
+    return row ? { likes: Number(row.likes || 0), isLiked: Boolean(row.is_liked) } : null;
   }
   /**
    * Anonymize creator handle and detach ownership for characters owned by a deleted user

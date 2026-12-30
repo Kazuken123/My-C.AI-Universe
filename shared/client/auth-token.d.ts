@@ -19,6 +19,7 @@ export interface AuthTokenStorage {
 
 export function createAuthTokenStorage(adapter?: AuthTokenAdapter): AuthTokenStorage;
 export function getAuthToken(): string | null;
+export function getAuthTokenVersion(): number;
 export function syncAuthCookie(token: string | null | undefined): void;
 export function setAuthToken(token: string | null | undefined): void;
 export function removeAuthToken(): void;

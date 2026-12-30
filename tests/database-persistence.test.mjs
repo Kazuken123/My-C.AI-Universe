@@ -21,6 +21,7 @@ const {
 const { runSchemaMigrations } = await import('../backend/db/migration-runner.js');
 const { applyStoryMediaAssetsMigration } = await import('../backend/db/migrations/20261204-story-media-assets.js');
 const { seedInitialCharactersIfEmpty } = await import('../backend/db/seed.js');
+const { CharacterRepository } = await import('../backend/repositories/CharacterRepository.js');
 
 const OSHI_FILES = ['cover.webp', 'ruby.webp', 'kana.webp', 'memcho.webp', 'aqua.webp'];
 
@@ -78,7 +79,49 @@ async function setupMediaAssetsSchema(client) {
   `);
 }
 
-test('standalone all, get, run, exec, and execute recover from transient network errors', async () => {
+for (const operation of ['incrementInteractions', 'toggleLikeAtomic']) {
+  test(`${operation} runs once when the database response is lost after commit`, async (t) => {
+    const repository = new CharacterRepository();
+    const { client } = makeTempClient(t);
+    await client.executeMultiple(`
+      CREATE TABLE characters (id TEXT PRIMARY KEY, interactions INTEGER, likes INTEGER, is_liked INTEGER, updated_at TEXT);
+      INSERT INTO characters VALUES ('fixture', 0, 0, 0, 'before');
+    `);
+    const error = makeTransientError('ECONNRESET');
+    let writes = 0;
+    const conn = new LibsqlConnectionWrapper({
+      async execute(statement) {
+        const result = await client.execute(statement);
+        if (/^\s*UPDATE\b/i.test(statement.sql) && ++writes === 1) throw error;
+        return result;
+      }
+    }, null, { retryDelayMs: 0 });
+    const update = operation === 'incrementInteractions'
+      ? repository.incrementInteractions('fixture', 'after', conn)
+      : repository.toggleLikeAtomic('fixture', conn);
+    const outcome = await update.then(() => null, reason => reason);
+    const [row] = (await client.execute('SELECT interactions, likes, is_liked FROM characters')).rows;
+    assert.equal(writes, 1, `${operation} sent more than one update`);
+    assert.equal(outcome, error, 'Caller must see that the outcome could not be confirmed');
+    assert.deepEqual(
+      { ...row },
+      operation === 'incrementInteractions'
+        ? { interactions: 1, likes: 0, is_liked: 0 }
+        : { interactions: 0, likes: 1, is_liked: 1 }
+    );
+
+    const healthy = new LibsqlConnectionWrapper(client);
+    if (operation === 'incrementInteractions') {
+      assert.equal(await repository.incrementInteractions('fixture', 'next', healthy), true);
+      assert.equal(await repository.incrementInteractions('missing', 'next', healthy), false);
+    } else {
+      assert.deepEqual(await repository.toggleLikeAtomic('fixture', healthy), { likes: 0, isLiked: false });
+      assert.equal(await repository.toggleLikeAtomic('missing', healthy), null);
+    }
+  });
+}
+
+test('standalone SELECTs recover from transient network errors', async () => {
   const scenarios = [
     {
       name: 'all',
@@ -95,24 +138,10 @@ test('standalone all, get, run, exec, and execute recover from transient network
       verify: (res) => assert.deepEqual(res, { n: 1 })
     },
     {
-      name: 'run',
-      errKind: 'ETIMEDOUT',
-      failTimes: 1,
-      invoke: (conn) => conn.prepare('INSERT INTO t VALUES (?)').run('x'),
-      verify: (res) => assert.deepEqual(res, { changes: 1, lastInsertRowid: 42 })
-    },
-    {
-      name: 'exec',
-      errKind: 'ECONNRESET',
-      failTimes: 2,
-      invoke: (conn) => conn.exec('CREATE TABLE t (id TEXT);'),
-      verify: (res) => assert.deepEqual(res, { ok: true })
-    },
-    {
       name: 'execute',
       errKind: 'fetch',
       failTimes: 1,
-      invoke: (conn) => conn.execute({ sql: 'UPDATE t SET a = ?', args: [1] }),
+      invoke: (conn) => conn.execute({ sql: 'SELECT ? AS n;', args: [1] }),
       verify: (res) => assert.deepEqual(res, { rows: [{ n: 1 }], rowsAffected: 1, lastInsertRowid: 42 })
     }
   ];
@@ -152,26 +181,28 @@ test('standalone all, get, run, exec, and execute recover from transient network
         return { rows: [], rowsAffected: 3, lastInsertRowid: 7 };
       }
     },
-    'DELETE FROM t',
+    'SELECT 1',
     null,
     { retryDelayMs: 1, maxRetries: 2 }
   );
-  const runResult = await stmt.run();
-  assert.deepEqual(runResult, { changes: 3, lastInsertRowid: 7 });
+  assert.deepEqual(await stmt.all(), []);
   assert.equal(directAttempts, 2);
 });
 
-test('standalone operations throw after retry exhaustion and pass through non-network errors immediately', async () => {
+test('only standalone reads retry network errors and all operations surface other errors immediately', async () => {
   const operations = [
-    { name: 'all', invoke: (conn) => conn.prepare('SELECT 1').all() },
-    { name: 'get', invoke: (conn) => conn.prepare('SELECT 1').get() },
+    { name: 'all', retries: true, invoke: (conn) => conn.prepare('SELECT 1').all() },
+    { name: 'get', retries: true, invoke: (conn) => conn.prepare('SELECT 1').get() },
+    { name: 'execute read', retries: true, invoke: (conn) => conn.execute('SELECT 1') },
+    { name: 'all with RETURNING', invoke: (conn) => conn.prepare('DELETE FROM t RETURNING id').all() },
+    { name: 'get with a CTE write', invoke: (conn) => conn.prepare('WITH v(n) AS (SELECT 1) INSERT INTO t SELECT n FROM v RETURNING id').get() },
     { name: 'run', invoke: (conn) => conn.prepare('INSERT INTO t VALUES (1)').run() },
-    { name: 'exec', invoke: (conn) => conn.exec('DELETE FROM t;') },
+    { name: 'exec batch', invoke: (conn) => conn.exec('SELECT 1; DELETE FROM t;') },
     { name: 'execute', invoke: (conn) => conn.execute('UPDATE t SET x = 1') }
   ];
 
   for (const op of operations) {
-    // 1. Exhaustion after maxRetries + 1 attempts
+    // Reads exhaust their retry budget. Writes and batches run once.
     let transientCalls = 0;
     const flakyClient = {
       async execute() {
@@ -185,7 +216,7 @@ test('standalone operations throw after retry exhaustion and pass through non-ne
     };
     const flakyConn = new LibsqlConnectionWrapper(flakyClient, null, { retryDelayMs: 0, maxRetries: 2 });
     await assert.rejects(() => op.invoke(flakyConn), /socket failure/);
-    assert.equal(transientCalls, 3, `Expected ${op.name} to exhaust 1 + 2 retries`);
+    assert.equal(transientCalls, op.retries ? 3 : 1, `Unexpected attempt count for ${op.name}`);
 
     // 2. Non-network error passes through immediately with 0 retries
     let nonNetworkCalls = 0;

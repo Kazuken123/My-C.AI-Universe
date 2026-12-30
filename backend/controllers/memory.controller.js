@@ -30,6 +30,9 @@ export class MemoryController extends BaseController {
   async getMemories(req, res) {
     try {
       const { characterId, sessionId } = req.query;
+      if ([characterId, sessionId].some(id => id !== undefined && (typeof id !== 'string' || !id.trim()))) {
+        throw new ValidationError('characterId and sessionId must be non-empty strings');
+      }
       const isAdmin = typeof req.user?.isAdmin === 'function' ? req.user.isAdmin() : req.user?.role === 'admin';
       if (!characterId && !sessionId && !isAdmin) {
         throw new ValidationError('characterId or sessionId parameter is required to retrieve memories', 'characterId');
@@ -49,7 +52,10 @@ export class MemoryController extends BaseController {
             ? await this.sessionRepo.findMetaByIdAdmin(sessionId)
             : await this.sessionRepo.findByIdAdmin(sessionId);
         }
-        if (session && (!characterId || session.characterId === characterId)) {
+        if (session && characterId && session.characterId !== characterId) {
+          throw new NotFoundError('Session not found for this character');
+        }
+        if (session) {
           verifiedSessionId = session.id;
           verifiedSession = session;
         }
@@ -80,9 +86,8 @@ export class MemoryController extends BaseController {
 
       if (verifiedSession) memories = [...memories, ...this.pipeline.listSessionStateMemories(verifiedSession)];
       let storySummary = '';
-      if (!isStorySession && (verifiedSessionId || (sessionId && isAdmin))) {
-        const targetSid = verifiedSessionId || sessionId;
-        storySummary = await this.service.getSessionStorySummary(targetSid);
+      if (!isStorySession && verifiedSessionId) {
+        storySummary = await this.service.getSessionStorySummary(verifiedSessionId);
       }
       return this.sendJson(res, { memories, count: memories.length, storySummary: storySummary || '' });
     } catch (error) {

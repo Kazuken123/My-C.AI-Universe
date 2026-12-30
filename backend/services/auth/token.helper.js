@@ -117,7 +117,7 @@ export function verifyToken(token) {
 }
 
 /**
- * Retrieve active user entity from a Bearer token and validate password fingerprint.
+ * Resolve the user and check the credential version captured when the token was issued.
  * @param {string} token
  * @param {Object} userRepo
  * @param {(token: string) => Object} [verifyFn]
@@ -128,12 +128,7 @@ export async function getUserFromToken(token, userRepo, verifyFn = verifyToken) 
     const payload = verifyFn(token);
     const user = await userRepo.findById(payload.sub);
     if (!user) return null;
-    if (user.passwordHash) {
-      const expectedTag = computeRevocationTag(user.passwordHash);
-      if (!payload.pwd || payload.pwd !== expectedTag) {
-        return null;
-      }
-    }
+    if (payload.pwd !== computeRevocationTag(user.passwordHash)) return null;
     return user;
   } catch {
     return null;

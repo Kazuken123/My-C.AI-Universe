@@ -31,12 +31,12 @@ export class PasswordResetRepository extends BaseRepository {
    * @param {Object} [targetDb]
    * @returns {Promise<void>}
    */
-  async createReset({ id, email, code, expiresAt }, targetDb = null) {
+  async createReset({ id, email, code, expiresAt, createdAt = new Date().toISOString() }, targetDb = null) {
     const conn = targetDb || this.db;
     await conn.prepare(`
       INSERT INTO password_resets (id, email, code, expires_at, used, created_at)
       VALUES (?, ?, ?, ?, 0, ?)
-    `).run(id, email, code, expiresAt, new Date().toISOString());
+    `).run(id, email, code, expiresAt, createdAt);
   }
 
   /**
@@ -57,19 +57,16 @@ export class PasswordResetRepository extends BaseRepository {
   }
 
   /**
-   * Mark a specific reset code record as used by email and code
-   * @param {string} email
-   * @param {string} code
-   * @param {Object} [targetDb]
-   * @returns {Promise<boolean>}
+   * Claim the verified reset within the same transaction as the credential update.
    */
-  async markUsedByEmailAndCode(email, code, targetDb = null) {
-    const conn = targetDb || this.db;
-    const result = await conn.prepare(`
+  async consumeActiveReset({ id, userId, email, now }, targetDb) {
+    const result = await targetDb.prepare(`
       UPDATE password_resets SET used = 1
-      WHERE email = ? COLLATE NOCASE AND code = ?
-    `).run(email, code);
-    return result.changes > 0;
+      WHERE id = ? AND email = ? COLLATE NOCASE AND used = 0
+        AND julianday(expires_at) > julianday(?)
+        AND EXISTS (SELECT 1 FROM users WHERE id = ? AND email = ? COLLATE NOCASE)
+    `).run(id, email, now, userId, email);
+    return result.changes === 1;
   }
 
   /**

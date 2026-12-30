@@ -22,7 +22,19 @@ import { StatusBanner } from '@/components/ui/status-banner';
 import { FormField } from '@/components/ui/form-field';
 import { VoicePickerModal } from '@/components/characters/voice-picker-modal';
 import { getFieldA11yProps, getFormErrorId } from '@/lib/form-a11y';
+import { getAuthToken, TOKEN_STORAGE_KEY } from '@/lib/auth';
 import { characterChatHref } from '@/lib/routes';
+import {
+  CHARACTER_CREATE_DEFAULTS,
+  CHARACTER_GREETING_MAX_LENGTH,
+  doesLiveRouteMatchStudioDraft,
+  isCreateDraftDirty,
+  isLiveCreateSceneSparkRoute,
+  resolveLiveStudioRoute,
+  resolveStudioQuery,
+  validateSceneSparkSeed,
+  type ResolvedStudioQuery,
+} from '@/lib/scene-spark-draft';
 import {
   RELATIONSHIP_STAGE_PRESETS,
   PRESET_AVATAR_SEEDS,
@@ -32,39 +44,91 @@ import { SynthesisAccelerators } from './studio/synthesis-accelerators';
 import { ExpressionPackPanel } from './studio/expression-pack-panel';
 import { CharacterDeepFields } from './studio/character-form-fields';
 import { CharacterLivePreview } from './studio/character-live-preview';
+import { SceneSparkGuide } from './studio/scene-spark-guide';
 
 const STUDIO_ERROR_ID = getFormErrorId('character-studio');
+const PENDING_STUDIO_QUERY: ResolvedStudioQuery = resolveStudioQuery(null);
 
-function EditParamSync({ onSync }: { onSync: (editId: string | null) => void }) {
+function StudioQuerySync({ onSync }: { onSync: (next: ResolvedStudioQuery) => void }) {
   const searchParams = useSearchParams();
-  const editId = searchParams.get('edit');
+  const queryText = searchParams.toString();
 
   useEffect(() => {
-    onSync(editId);
-  }, [editId, onSync]);
+    onSync(resolveStudioQuery(queryText));
+  }, [queryText, onSync]);
 
   return null;
 }
 
 export function CharacterStudio() {
   const router = useRouter();
-  const { user } = useAuth();
+  const { user, token, loading: authLoading, isAuthenticated } = useAuth();
 
   const [hydrated, setHydrated] = useState(false);
-  const [editId, setEditId] = useState<string | null>(null);
+  const [queryState, setQueryState] = useState<ResolvedStudioQuery>(PENDING_STUDIO_QUERY);
+  const queryStateRef = React.useRef<ResolvedStudioQuery>(PENDING_STUDIO_QUERY);
+  queryStateRef.current = queryState;
+
+  const editId = queryState.editId;
   const [loadingInitial, setLoadingInitial] = useState(false);
+  const loadRequestRef = React.useRef(0);
+  const loadedEditIdRef = React.useRef<string | null>(null);
+  const draftInstanceIdRef = React.useRef(1);
+  const prevModeRef = React.useRef<ResolvedStudioQuery['mode']>('pending');
+  const prevQueryKeyRef = React.useRef<string>('pending');
+  const prevEditIdRef = React.useRef<string | null>(null);
+  const prevAuthScopeRevRef = React.useRef<number>(0);
+  const greetingTextareaRef = React.useRef<HTMLTextAreaElement>(null);
+
+  const isAuthPending = Boolean(authLoading);
+  const signedInUserId =
+    !isAuthPending &&
+    Boolean(user?.id) &&
+    (typeof isAuthenticated === 'boolean' ? isAuthenticated : true) &&
+    (token !== undefined ? Boolean(token) : true)
+      ? String(user!.id)
+      : null;
+  const signedInToken = signedInUserId && typeof token === 'string' ? token : '';
+  const authFingerprint = isAuthPending
+    ? 'pending'
+    : signedInUserId
+      ? `signed:${signedInUserId}:${signedInToken}`
+      : 'guest';
+
+  const authFingerprintRef = React.useRef<string>(authFingerprint);
+  const authGenerationRef = React.useRef(1);
+  const sparkGreetingOwnerRef = React.useRef<{
+    authGeneration: number;
+    userId: string;
+    draftInstanceId: number;
+  } | null>(null);
+  const sparkAppliedInDraftRef = React.useRef(false);
+
+  const [sparkResetNonce, setSparkResetNonce] = useState(0);
+  const [authScopeRevision, setAuthScopeRevision] = useState(0);
+  const [sparkDismissed, setSparkDismissed] = useState(false);
+  const [sparkAppliedInDraft, setSparkAppliedInDraft] = useState(false);
+  const [sparkAppliedNotice, setSparkAppliedNotice] = useState(false);
 
   useEffect(() => {
     setHydrated(true);
   }, []);
 
-  const handleSyncEditId = useCallback((nextEditId: string | null) => {
-    setEditId((prev) => (prev === nextEditId ? prev : nextEditId));
+  const handleSyncQuery = useCallback((nextQuery: ResolvedStudioQuery) => {
+    setQueryState((prev) =>
+      prev.mode === nextQuery.mode &&
+      prev.editId === nextQuery.editId &&
+      prev.hasEditParam === nextQuery.hasEditParam &&
+      prev.sceneSparkRequested === nextQuery.sceneSparkRequested &&
+      prev.queryKey === nextQuery.queryKey
+        ? prev
+        : nextQuery
+    );
   }, []);
   const [editLoadFailed, setEditLoadFailed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [statusMessage, setStatusMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
-  const [errorField, setErrorField] = useState<'name' | null>(null);
+  const [errorField, setErrorField] = useState<'name' | 'greeting' | null>(null);
 
   const [name, setName] = useState('');
   const [tagline, setTagline] = useState('');
@@ -98,11 +162,124 @@ export function CharacterStudio() {
   const [wikiInput, setWikiInput] = useState('');
   const [isExtractingWiki, setIsExtractingWiki] = useState(false);
 
+  const resetFormToCreateDefaults = useCallback(() => {
+    setName(CHARACTER_CREATE_DEFAULTS.name);
+    setTagline(CHARACTER_CREATE_DEFAULTS.tagline);
+    setCategories(CHARACTER_CREATE_DEFAULTS.categories);
+    setGreeting(CHARACTER_CREATE_DEFAULTS.greeting);
+    setAvatar(CHARACTER_CREATE_DEFAULTS.avatar);
+    setExpressions({});
+    setPreviewExpressionKey('');
+    setPersonality(CHARACTER_CREATE_DEFAULTS.personality);
+    setAppearance(CHARACTER_CREATE_DEFAULTS.appearance);
+    setAbilities(CHARACTER_CREATE_DEFAULTS.abilities);
+    setBackground(CHARACTER_CREATE_DEFAULTS.background);
+    setSpeakingStyle(CHARACTER_CREATE_DEFAULTS.speakingStyle);
+    setExampleDialogues(CHARACTER_CREATE_DEFAULTS.exampleDialogues);
+    setInitialMemory(CHARACTER_CREATE_DEFAULTS.initialMemory);
+    setInitialAffinity(CHARACTER_CREATE_DEFAULTS.initialAffinity);
+    setInitialRelationshipStage(CHARACTER_CREATE_DEFAULTS.initialRelationshipStage);
+    setRelationshipDynamic(CHARACTER_CREATE_DEFAULTS.relationshipDynamic);
+    setWikiUrl(CHARACTER_CREATE_DEFAULTS.wikiUrl);
+    setVoiceId(CHARACTER_CREATE_DEFAULTS.voiceId);
+    setVoiceName(CHARACTER_CREATE_DEFAULTS.voiceName);
+    setAiConcept(CHARACTER_CREATE_DEFAULTS.aiConcept);
+    setWikiInput(CHARACTER_CREATE_DEFAULTS.wikiInput);
+    setStatusMessage(null);
+    setErrorField(null);
+    setIsVoicePickerOpen(false);
+  }, []);
+
+  const invalidateSparkAuthBoundary = useCallback((options?: { wipeDraft?: boolean }) => {
+    authGenerationRef.current += 1;
+    loadRequestRef.current += 1;
+    loadedEditIdRef.current = null;
+    setSubmitting(false);
+    setSparkResetNonce((n) => n + 1);
+    setAuthScopeRevision((n) => n + 1);
+    if (options?.wipeDraft) {
+      sparkGreetingOwnerRef.current = null;
+      sparkAppliedInDraftRef.current = false;
+      setSparkAppliedInDraft(false);
+      setSparkAppliedNotice(false);
+      setSparkDismissed(false);
+      resetFormToCreateDefaults();
+      return;
+    }
+    if (sparkGreetingOwnerRef.current !== null) {
+      sparkGreetingOwnerRef.current = null;
+      sparkAppliedInDraftRef.current = false;
+      setSparkAppliedInDraft(false);
+      setSparkAppliedNotice(false);
+      setSparkDismissed(false);
+      setGreeting(CHARACTER_CREATE_DEFAULTS.greeting);
+      setStatusMessage(null);
+    }
+  }, [resetFormToCreateDefaults]);
+
+  const isLiveAuthTokenConsistent = useCallback((): boolean => {
+    if (typeof token === 'string' && token.length > 0) {
+      const liveToken = getAuthToken();
+      return Boolean(liveToken) && liveToken === token;
+    }
+    return true;
+  }, [token]);
+
+  useEffect(() => {
+    const prevFingerprint = authFingerprintRef.current;
+    if (prevFingerprint === authFingerprint) return;
+    authFingerprintRef.current = authFingerprint;
+    invalidateSparkAuthBoundary({ wipeDraft: prevFingerprint.startsWith('signed:') });
+    if (!signedInUserId) {
+      setStatusMessage(null);
+    }
+  }, [authFingerprint, signedInUserId, invalidateSparkAuthBoundary]);
+
+  useEffect(() => {
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key === TOKEN_STORAGE_KEY || event.key === null) {
+        invalidateSparkAuthBoundary({ wipeDraft: authFingerprintRef.current.startsWith('signed:') });
+      }
+    };
+    const handleHistoryRestore = (event: Event) => {
+      if (event.type === 'pageshow' && !(event as PageTransitionEvent).persisted) {
+        return;
+      }
+      setSparkResetNonce((n) => n + 1);
+      if (typeof window !== 'undefined' && window.location) {
+        const liveQuery = resolveStudioQuery(window.location.search || '');
+        handleSyncQuery(liveQuery);
+        if (liveQuery.mode === 'create' && liveQuery.sceneSparkRequested && !sparkAppliedInDraftRef.current) {
+          setSparkDismissed(false);
+        }
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+    window.addEventListener('pageshow', handleHistoryRestore);
+    window.addEventListener('popstate', handleHistoryRestore);
+    return () => {
+      window.removeEventListener('storage', handleStorage);
+      window.removeEventListener('pageshow', handleHistoryRestore);
+      window.removeEventListener('popstate', handleHistoryRestore);
+    };
+  }, [invalidateSparkAuthBoundary, handleSyncQuery]);
+
   const loadForEdit = useCallback(async (id: string) => {
+    const reqId = ++loadRequestRef.current;
+    const reqAuthGen = authGenerationRef.current;
+    loadedEditIdRef.current = null;
+    sparkGreetingOwnerRef.current = null;
+    sparkAppliedInDraftRef.current = false;
+    setSparkAppliedInDraft(false);
+    setSparkAppliedNotice(false);
+    setSubmitting(false);
     try {
       setLoadingInitial(true);
       setEditLoadFailed(false);
+      setStatusMessage(null);
       const char = await api.getCharacter(id);
+      if (loadRequestRef.current !== reqId || authGenerationRef.current !== reqAuthGen) return;
+      loadedEditIdRef.current = char.id || id;
       setName(char.name || '');
       setTagline(char.tagline || '');
       setCategories(
@@ -130,16 +307,170 @@ export function CharacterStudio() {
       setRelationshipDynamic(char.relationshipDynamic || char.relationship_dynamic || '');
       setWikiUrl(char.wiki || char.wikiUrl || char.wiki_url || '');
     } catch (err: unknown) {
+      if (loadRequestRef.current !== reqId || authGenerationRef.current !== reqAuthGen) return;
       setEditLoadFailed(true);
       setStatusMessage({ type: 'error', text: err instanceof Error ? err.message : 'Failed to load character data' });
     } finally {
-      setLoadingInitial(false);
+      if (loadRequestRef.current === reqId && authGenerationRef.current === reqAuthGen) {
+        setLoadingInitial(false);
+      }
     }
   }, []);
 
   useEffect(() => {
-    if (editId) loadForEdit(editId);
-  }, [editId, loadForEdit]);
+    const prevMode = prevModeRef.current;
+    const prevQueryKey = prevQueryKeyRef.current;
+    const prevEditId = prevEditIdRef.current;
+    const prevAuthScopeRev = prevAuthScopeRevRef.current;
+    prevModeRef.current = queryState.mode;
+    prevQueryKeyRef.current = queryState.queryKey;
+    prevEditIdRef.current = queryState.editId;
+    prevAuthScopeRevRef.current = authScopeRevision;
+
+    if (queryState.mode === 'pending') {
+      return;
+    }
+
+    setSubmitting(false);
+
+    if (prevQueryKey !== queryState.queryKey) {
+      setSparkResetNonce((n) => n + 1);
+    }
+
+    if (queryState.mode === 'edit') {
+      sparkGreetingOwnerRef.current = null;
+      sparkAppliedInDraftRef.current = false;
+      setSparkAppliedInDraft(false);
+      setSparkAppliedNotice(false);
+      if (queryState.editId) {
+        if (isAuthPending) {
+          loadRequestRef.current += 1;
+          loadedEditIdRef.current = null;
+          setEditLoadFailed(false);
+          setLoadingInitial(true);
+          return;
+        }
+        const needsReload =
+          loadedEditIdRef.current !== queryState.editId ||
+          prevEditId !== queryState.editId ||
+          prevAuthScopeRev !== authScopeRevision;
+        if (needsReload) {
+          resetFormToCreateDefaults();
+          loadForEdit(queryState.editId);
+          return () => {
+            loadRequestRef.current += 1;
+          };
+        }
+        return;
+      }
+      loadRequestRef.current += 1;
+      loadedEditIdRef.current = null;
+      resetFormToCreateDefaults();
+      setEditLoadFailed(false);
+      setLoadingInitial(false);
+      return;
+    }
+
+    loadRequestRef.current += 1;
+    loadedEditIdRef.current = null;
+    setEditLoadFailed(false);
+    setLoadingInitial(false);
+
+    if (prevMode === 'edit') {
+      draftInstanceIdRef.current += 1;
+      sparkGreetingOwnerRef.current = null;
+      sparkAppliedInDraftRef.current = false;
+      setSparkAppliedInDraft(false);
+      setSparkAppliedNotice(false);
+      setSparkDismissed(false);
+      resetFormToCreateDefaults();
+    } else if (prevQueryKey !== queryState.queryKey && queryState.sceneSparkRequested && !sparkAppliedInDraftRef.current) {
+      setSparkDismissed(false);
+    }
+  }, [queryState, isAuthPending, authScopeRevision, loadForEdit, resetFormToCreateDefaults]);
+
+  const isCreateDirty = isCreateDraftDirty({
+    name,
+    tagline,
+    categories,
+    greeting,
+    avatar,
+    expressions,
+    personality,
+    appearance,
+    abilities,
+    background,
+    speakingStyle,
+    exampleDialogues,
+    initialMemory,
+    initialAffinity,
+    initialRelationshipStage,
+    relationshipDynamic,
+    wikiUrl,
+    voiceId,
+    voiceName,
+    aiConcept,
+    wikiInput,
+  });
+
+  const handleApplySceneSpark = useCallback(
+    (candidateSeed: string): boolean => {
+      const currentQuery = queryStateRef.current;
+      if (
+        currentQuery.mode !== 'create' ||
+        !currentQuery.sceneSparkRequested ||
+        currentQuery.hasEditParam
+      ) {
+        return false;
+      }
+      if (typeof window !== 'undefined' && !isLiveCreateSceneSparkRoute(window.location)) {
+        return false;
+      }
+      if (isAuthPending || !signedInUserId) {
+        return false;
+      }
+      if (!isLiveAuthTokenConsistent()) {
+        invalidateSparkAuthBoundary({ wipeDraft: true });
+        return false;
+      }
+      if (isCreateDirty || sparkAppliedInDraftRef.current) {
+        return false;
+      }
+      const checked = validateSceneSparkSeed(candidateSeed);
+      if (!checked.ok) {
+        return false;
+      }
+
+      sparkAppliedInDraftRef.current = true;
+      sparkGreetingOwnerRef.current = {
+        authGeneration: authGenerationRef.current,
+        userId: signedInUserId,
+        draftInstanceId: draftInstanceIdRef.current,
+      };
+      setGreeting(checked.value);
+      setSparkAppliedInDraft(true);
+      setSparkAppliedNotice(true);
+      setSparkDismissed(true);
+      setSparkResetNonce((n) => n + 1);
+      greetingTextareaRef.current?.focus();
+      return true;
+    },
+    [isAuthPending, signedInUserId, isCreateDirty, isLiveAuthTokenConsistent, invalidateSparkAuthBoundary]
+  );
+
+  const handleCancelSceneSpark = useCallback(() => {
+    setSparkDismissed(true);
+    setSparkResetNonce((n) => n + 1);
+    greetingTextareaRef.current?.focus();
+  }, []);
+
+  const showSceneSparkGuide =
+    !isAuthPending &&
+    queryState.mode === 'create' &&
+    queryState.sceneSparkRequested &&
+    !queryState.hasEditParam &&
+    !sparkDismissed &&
+    !sparkAppliedInDraft;
 
   const handleGenerateAI = async () => {
     if (!aiConcept.trim()) {
@@ -321,11 +652,89 @@ export function CharacterStudio() {
     if (matched) setInitialAffinity(matched.affinity);
   };
 
+  const handleFormKeyDown = useCallback((e: React.KeyboardEvent<HTMLFormElement>) => {
+    if (e.key !== 'Enter') return;
+    if (e.nativeEvent?.isComposing) return;
+    const target = e.target as HTMLElement | null;
+    if (!target) return;
+    if (target.tagName?.toUpperCase() === 'INPUT') {
+      const inputType = ((target as HTMLInputElement).type || 'text').toLowerCase();
+      if (
+        inputType !== 'submit' &&
+        inputType !== 'button' &&
+        inputType !== 'image' &&
+        inputType !== 'reset'
+      ) {
+        e.preventDefault();
+      }
+    }
+  }, []);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const syncedQuery = queryStateRef.current;
+    if (syncedQuery.mode === 'pending') {
+      setStatusMessage({ type: 'error', text: 'Studio route is still loading. Please try again in a moment.' });
+      return;
+    }
+
+    const liveRoute = typeof window !== 'undefined' ? resolveLiveStudioRoute(window.location) : null;
+    const routeCheck = doesLiveRouteMatchStudioDraft(liveRoute, syncedQuery, loadedEditIdRef.current);
+    if (!routeCheck.ok) {
+      if (routeCheck.nextQuery) {
+        handleSyncQuery(routeCheck.nextQuery);
+      }
+      setStatusMessage({ type: 'error', text: routeCheck.message });
+      return;
+    }
+
+    if (syncedQuery.hasEditParam && !syncedQuery.editId) {
+      setStatusMessage({ type: 'error', text: 'Invalid edit target in URL. Open a valid character or start a new character draft.' });
+      return;
+    }
+    if (isAuthPending) {
+      setStatusMessage({ type: 'error', text: 'Session is still loading. Please wait a moment before saving.' });
+      return;
+    }
+    if (!signedInUserId) {
+      setStatusMessage({ type: 'error', text: 'Sign in before saving a character.' });
+      return;
+    }
+    if (!isLiveAuthTokenConsistent()) {
+      invalidateSparkAuthBoundary({ wipeDraft: true });
+      setStatusMessage({ type: 'error', text: 'Your account session changed. Sign in and review your draft before saving.' });
+      return;
+    }
+    const sparkOwner = sparkGreetingOwnerRef.current;
+    if (
+      sparkOwner !== null &&
+      (syncedQuery.mode !== 'create' ||
+        sparkOwner.authGeneration !== authGenerationRef.current ||
+        sparkOwner.userId !== signedInUserId ||
+        sparkOwner.draftInstanceId !== draftInstanceIdRef.current)
+    ) {
+      invalidateSparkAuthBoundary({ wipeDraft: true });
+      setStatusMessage({ type: 'error', text: 'Draft scope changed before saving. Review your draft and try again.' });
+      return;
+    }
+
     if (!name.trim()) {
       setErrorField('name');
       setStatusMessage({ type: 'error', text: 'Character name is required.' });
+      return;
+    }
+    if (greeting.trim().length > CHARACTER_GREETING_MAX_LENGTH) {
+      setErrorField('greeting');
+      setStatusMessage({ type: 'error', text: 'Greeting message too long (max 3,000 characters).' });
+      greetingTextareaRef.current?.focus();
+      return;
+    }
+
+    const targetEditId = syncedQuery.editId;
+    const submitEpoch = loadRequestRef.current;
+    const submitAuthGen = authGenerationRef.current;
+    if (targetEditId && (loadedEditIdRef.current !== targetEditId || loadingInitial || editLoadFailed)) {
+      setStatusMessage({ type: 'error', text: 'Character data is not loaded for this target yet.' });
       return;
     }
 
@@ -360,18 +769,22 @@ export function CharacterStudio() {
     };
 
     try {
-      const savedCharacter = editId
-        ? await api.updateCharacter(editId, payload)
+      const savedCharacter = targetEditId
+        ? await api.updateCharacter(targetEditId, payload)
         : await api.createCharacter(payload);
+      if (loadRequestRef.current !== submitEpoch || authGenerationRef.current !== submitAuthGen) return;
 
       setStatusMessage({
         type: 'success',
-        text: `Successfully ${editId ? 'updated' : 'created'} "${savedCharacter.name}". Launching scene...`,
+        text: `Successfully ${targetEditId ? 'updated' : 'created'} "${savedCharacter.name}". Launching scene...`,
       });
       setTimeout(() => {
-        router.push(characterChatHref(savedCharacter.id));
+        if (loadRequestRef.current === submitEpoch && authGenerationRef.current === submitAuthGen) {
+          router.push(characterChatHref(savedCharacter.id));
+        }
       }, 700);
     } catch (err: unknown) {
+      if (loadRequestRef.current !== submitEpoch || authGenerationRef.current !== submitAuthGen) return;
       setStatusMessage({ type: 'error', text: err instanceof Error ? err.message : 'Failed to save character' });
       setSubmitting(false);
     }
@@ -382,7 +795,7 @@ export function CharacterStudio() {
       <>
         {hydrated && (
           <Suspense fallback={null}>
-            <EditParamSync onSync={handleSyncEditId} />
+            <StudioQuerySync onSync={handleSyncQuery} />
           </Suspense>
         )}
         <div role="alert" className="space-y-3">
@@ -399,7 +812,7 @@ export function CharacterStudio() {
       <>
         {hydrated && (
           <Suspense fallback={null}>
-            <EditParamSync onSync={handleSyncEditId} />
+            <StudioQuerySync onSync={handleSyncQuery} />
           </Suspense>
         )}
         <EditorSkeleton label="Loading character editor" />
@@ -411,7 +824,7 @@ export function CharacterStudio() {
     <div className="space-y-8">
       {hydrated && (
         <Suspense fallback={null}>
-          <EditParamSync onSync={handleSyncEditId} />
+          <StudioQuerySync onSync={handleSyncQuery} />
         </Suspense>
       )}
       {editId && (
@@ -456,7 +869,7 @@ export function CharacterStudio() {
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 items-start">
-        <form id="studio-fields" onSubmit={handleSubmit} className="lg:col-span-2 space-y-6">
+        <form id="studio-fields" onKeyDown={handleFormKeyDown} onSubmit={handleSubmit} className="lg:col-span-2 space-y-6">
           <DoubleBezel coreClassName="p-6 space-y-4">
             <h2 className="font-display text-base font-bold text-text-primary border-b border-border-hairline pb-2">
               Identity
@@ -630,20 +1043,48 @@ export function CharacterStudio() {
               </div>
             </div>
 
+            {showSceneSparkGuide && (
+              <SceneSparkGuide
+                mode={signedInUserId ? 'active' : 'guest'}
+                isDirtyDraft={isCreateDirty}
+                resetNonce={sparkResetNonce}
+                onApply={handleApplySceneSpark}
+                onCancel={handleCancelSceneSpark}
+              />
+            )}
+
+            {sparkAppliedNotice && queryState.mode === 'create' && (
+              <p
+                role="status"
+                className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300"
+              >
+                Opening scene applied to greeting. Edit freely and use Save and start scene when ready.
+              </p>
+            )}
+
             <FormField
               label="Opening Scene / Greeting"
+              id="character-greeting"
               required
               hint="Tip: Use *asterisks* for narration/actions and standard quotes for dialogue."
             >
               {({ id, describedBy }) => (
                 <textarea
+                  ref={greetingTextareaRef}
                   id={id}
-                  aria-describedby={describedBy}
                   rows={3}
                   required
                   value={greeting}
-                  onChange={(e) => setGreeting(e.target.value)}
+                  onChange={(e) => {
+                    setGreeting(e.target.value);
+                    if (errorField === 'greeting') setErrorField(null);
+                  }}
                   placeholder="*Adjusts lab coat and glares suspiciously at your phone.* Who are you, and how did you find this laboratory?"
+                  {...getFieldA11yProps({
+                    invalid: Boolean(statusMessage?.type === 'error' && errorField === 'greeting'),
+                    errorId: STUDIO_ERROR_ID,
+                    describedBy,
+                  })}
                   className="w-full rounded-lg border border-border-hairline bg-input p-3 text-sm text-text-primary focus:border-accent"
                 />
               )}

@@ -1,4 +1,5 @@
 import { UniverseClient, type UniverseRequestOptions } from '../../shared/client/universe-client.js';
+import { getAuthTokenVersion } from '../../shared/client/auth-token.js';
 import { getAuthToken, setAuthToken, removeAuthToken } from './auth';
 import type {
   HealthResponse,
@@ -65,6 +66,8 @@ import type {
   CreateStorySessionPayload,
   Story,
   StoryAssistPayload,
+  StoryCheckpoints,
+  StoryLedger,
   StoryListParams,
   StoryMemoryItem,
   StorySessionConfig,
@@ -78,24 +81,25 @@ import type {
   WikiDiscoverResponse,
 } from '@/types/story';
 
-export type { UniverseRequestOptions as RequestOptions } from '../../shared/client/universe-client.js';
+export type { AuthMutationOptions, UniverseRequestOptions as RequestOptions } from '../../shared/client/universe-client.js';
+import type { AuthMutationOptions } from '../../shared/client/universe-client.js';
 
 export interface FrontendApiClient extends AdminOperationsClient {
   request<T>(endpoint: string, options?: UniverseRequestOptions): Promise<T>;
 
   // Authentication & Profile
-  register(payload: RegisterPayload): Promise<AuthResponse>;
-  login(payload: LoginCredentials): Promise<AuthResponse>;
-  socialAuth(payload: SocialAuthPayload): Promise<AuthResponse>;
+  register(payload: RegisterPayload, options?: AuthMutationOptions): Promise<AuthResponse>;
+  login(payload: LoginCredentials, options?: AuthMutationOptions): Promise<AuthResponse>;
+  socialAuth(payload: SocialAuthPayload, options?: AuthMutationOptions): Promise<AuthResponse>;
   getAuthConfig(): Promise<AuthConfigResponse>;
   getMe(token?: string): Promise<AuthMeResponse>;
-  updateProfile(payload: UpdateProfilePayload): Promise<{ user: User; message: string }>;
-  updatePreferences(preferences: AccountPreferencesPatch): Promise<{ user: User; preferences: AccountPreferences; message: string }>;
+  updateProfile(payload: UpdateProfilePayload, options?: AuthMutationOptions): Promise<{ user: User; message: string }>;
+  updatePreferences(preferences: AccountPreferencesPatch, options?: AuthMutationOptions): Promise<{ user: User; preferences: AccountPreferences; message: string }>;
   uploadAvatar(base64Image: string): Promise<UploadAvatarResponse>;
   forgotPassword(payload: ForgotPasswordPayload): Promise<ForgotPasswordResponse>;
   verifyResetCode(payload: VerifyResetCodePayload): Promise<VerifyResetCodeResponse>;
   resetPassword(payload: ResetPasswordPayload): Promise<ResetPasswordResponse>;
-  logout(): Promise<LogoutResponse>;
+  logout(options?: AuthMutationOptions): Promise<LogoutResponse>;
 
   // Characters
   getCharacters(params?: CharacterListParams): Promise<Character[]>;
@@ -120,6 +124,8 @@ export interface FrontendApiClient extends AdminOperationsClient {
   getChatSessions(characterId?: string): Promise<ChatSessionSummary[]>;
   createChatSession(payload: CreateChatSessionPayload): Promise<ChatSession>;
   getChatSession(sessionId: string, options?: { signal?: AbortSignal }): Promise<ChatSession>;
+  getStoryLedger(sessionId: string, options?: { signal?: AbortSignal }): Promise<StoryLedger>;
+  getStoryCheckpoints(sessionId: string, options?: { signal?: AbortSignal }): Promise<StoryCheckpoints>;
   deleteChatSession(sessionId: string): Promise<{ success: boolean; deletedId: string }>;
   updateSessionRelationship(
     sessionId: string,
@@ -258,6 +264,8 @@ export interface FrontendApiClient extends AdminOperationsClient {
 export const api: FrontendApiClient = new UniverseClient({
   baseUrl: process.env.NEXT_PUBLIC_API_BASE_URL || '',
   getToken: getAuthToken,
+  getAuthTokenVersion,
+  bindChatRequestIds: true,
   setToken: (token) => (token ? setAuthToken(token) : removeAuthToken()),
   removeToken: removeAuthToken,
 }) as FrontendApiClient;

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import type { Story, WikiDiscoverResponse } from '@/types/story';
@@ -33,7 +33,10 @@ export function StoryStudio() {
     if (queryMode === 'original') return 'original-wizard';
     return 'landing';
   });
-  const [editStoryId, setEditStoryId] = useState<string | null>(editId);
+  const [editStoryId, setEditStoryId] = useState<string | null>(null);
+  const [editLoadFailed, setEditLoadFailed] = useState(false);
+  const [confirmSwitchMode, setConfirmSwitchMode] = useState(false);
+  const loadRequestRef = useRef(0);
   const [draft, setDraft] = useState<StoryDraftState>(() =>
     createEmptyDraft(queryMode === 'original' ? 'original' : 'wiki', '@you')
   );
@@ -71,40 +74,64 @@ export function StoryStudio() {
     }
   }, [user]);
 
-  useEffect(() => {
-    if (!editId || authLoading || !user) return;
-    let active = true;
+  const loadStoryForEdit = useCallback(async (targetId: string) => {
+    const reqId = ++loadRequestRef.current;
     setLoadingStory(true);
-    api
-      .getStory(editId)
-      .then((res) => {
-        if (!active || !res?.story) return;
-        const loaded = normalizeDraft(res.story, res.story.originType || 'wiki', `@${user.username}`);
-        setEditStoryId(res.story.id);
-        setDraft(loaded);
-        if (loaded.originType === 'wiki') {
-          setStage('wiki-alter');
-        } else {
-          setStage('original-wizard');
-          setOriginalStep(0);
-          setMaxUnlockedStep(3);
-        }
-      })
-      .catch((err: unknown) => {
-        if (active) {
-          setBannerMsg({
-            kind: 'error',
-            text: err instanceof Error ? err.message : 'Could not load story for editing.',
-          });
-        }
-      })
-      .finally(() => {
-        if (active) setLoadingStory(false);
+    setIsSaving(false);
+    setConfirmSwitchMode(false);
+    setEditLoadFailed(false);
+    setEditStoryId(null);
+    setBannerMsg(null);
+    try {
+      const res = await api.getStory(targetId);
+      if (loadRequestRef.current !== reqId) return;
+      if (!res?.story) {
+        throw new Error('Could not load story for editing.');
+      }
+      const loaded = normalizeDraft(
+        res.story,
+        res.story.originType || 'wiki',
+        user?.username ? `@${user.username}` : '@you'
+      );
+      setEditStoryId(res.story.id);
+      setDraft(loaded);
+      if (loaded.originType === 'wiki') {
+        setStage('wiki-alter');
+      } else {
+        setStage('original-wizard');
+        setOriginalStep(0);
+        setMaxUnlockedStep(3);
+      }
+    } catch (err: unknown) {
+      if (loadRequestRef.current !== reqId) return;
+      setEditLoadFailed(true);
+      setBannerMsg({
+        kind: 'error',
+        text: err instanceof Error ? err.message : 'Could not load story for editing.',
       });
+    } finally {
+      if (loadRequestRef.current === reqId) {
+        setLoadingStory(false);
+      }
+    }
+  }, [user?.username]);
+
+  useEffect(() => {
+    if (!editId) {
+      loadRequestRef.current += 1;
+      setEditStoryId(null);
+      setEditLoadFailed(false);
+      setIsSaving(false);
+      setConfirmSwitchMode(false);
+      setLoadingStory(false);
+      return;
+    }
+    if (authLoading || !user) return;
+    loadStoryForEdit(editId);
     return () => {
-      active = false;
+      loadRequestRef.current += 1;
     };
-  }, [editId, authLoading, user]);
+  }, [editId, authLoading, user, loadStoryForEdit]);
 
   useEffect(() => {
     return () => {
@@ -112,7 +139,7 @@ export function StoryStudio() {
     };
   }, []);
 
-  if (authLoading || loadingStory) {
+  if (authLoading) {
     return (
       <div className="content-container story-studio-page atlas-workspace">
         <div className="double-bezel-shell">
@@ -125,7 +152,11 @@ export function StoryStudio() {
   }
 
   if (!user) {
-    const ret = `/stories/create${queryMode ? `?mode=${encodeURIComponent(queryMode)}` : ''}`;
+    const params = new URLSearchParams();
+    if (editId) params.set('id', editId);
+    if (queryMode) params.set('mode', queryMode);
+    const qs = params.toString();
+    const ret = `/stories/create${qs ? `?${qs}` : ''}`;
     return (
       <div className="content-container story-studio-page atlas-workspace">
         <div className="orbit-state">
@@ -319,6 +350,7 @@ export function StoryStudio() {
       return;
     }
 
+    const saveEpoch = loadRequestRef.current;
     setIsSaving(true);
     setBannerMsg(null);
     try {
@@ -341,13 +373,19 @@ export function StoryStudio() {
           content: l.content.slice(0, 800),
         })),
       };
-      const res = editStoryId
-        ? await api.updateStory(editStoryId, payload)
+      const targetEditId = editId ? editStoryId : null;
+      if (editId && (!targetEditId || targetEditId !== editId)) {
+        throw new Error('Story is not loaded for editing yet.');
+      }
+      const res = targetEditId
+        ? await api.updateStory(targetEditId, payload)
         : await api.createStory(payload);
+      if (loadRequestRef.current !== saveEpoch) return;
       const savedId = res?.story?.id;
       if (!savedId) throw new Error('Story could not be saved.');
       router.push(storyLobbyHref(savedId));
     } catch (err: unknown) {
+      if (loadRequestRef.current !== saveEpoch) return;
       setBannerMsg({
         kind: 'error',
         text: err instanceof Error ? err.message : 'Failed to save story.',
@@ -357,6 +395,80 @@ export function StoryStudio() {
   };
 
   const safeCover = safeStoryImgSrc(draft.coverImage, '/favicon.svg');
+
+  if (loadingStory) {
+    return (
+      <div className="content-container story-studio-page atlas-workspace">
+        <div className="double-bezel-shell">
+          <div className="double-bezel-core studio-card">
+            <p className="hint" role="status">Loading Story Studio...</p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (editId && editLoadFailed) {
+    return (
+      <div className="content-container story-studio-page atlas-workspace">
+        <div className="orbit-state" role="alert">
+          <h2>Could not load Story for editing</h2>
+          <p>{bannerMsg?.text || 'The requested story could not be loaded.'}</p>
+          <div className="story-studio-header-actions" style={{ justifyContent: 'center' }}>
+            <button type="button" className="btn-island" onClick={() => loadStoryForEdit(editId)}>
+              Try again
+            </button>
+            <Link
+              href="/stories/create"
+              className="btn-secondary"
+              onClick={() => {
+                setEditStoryId(null);
+                setEditLoadFailed(false);
+                setBannerMsg(null);
+                setStage('landing');
+              }}
+            >
+              New Story
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const hasUnsavedDraft = Boolean(
+    editStoryId ||
+    draft.title.trim() ||
+    draft.tagline.trim() ||
+    draft.coverImage.trim() ||
+    draft.wikiSourceUrl.trim() ||
+    draft.genreTags.length > 0 ||
+    draft.worldPremise.trim() ||
+    draft.worldRules.trim() ||
+    (draft.toneStyle.trim() && draft.toneStyle.trim() !== 'Cinematic ensemble drama') ||
+    draft.arcs.length > 0 ||
+    draft.eventDeck.length > 0 ||
+    draft.canonOverrides.length > 0 ||
+    draft.cast.length > 0 ||
+    draft.lorebooks.length > 0 ||
+    (draft.originType === 'original' && draft.startingHooks.length > 1) ||
+    draft.startingHooks.some((h) =>
+      Boolean(
+        h.summary.trim() ||
+        h.openingScene.trim() ||
+        (h.activeCastNames?.length ?? 0) > 0 ||
+        (draft.originType === 'wiki' ? h.title.trim() : h.title.trim() && h.title.trim() !== 'Opening Scene')
+      )
+    )
+  );
+
+  const handleRequestSwitchMode = () => {
+    if (hasUnsavedDraft) {
+      setConfirmSwitchMode(true);
+      return;
+    }
+    setStage('landing');
+  };
 
   return (
     <div className="content-container story-studio-page atlas-workspace">
@@ -380,12 +492,33 @@ export function StoryStudio() {
             <span>Back to Stories</span>
           </Link>
           {!editStoryId && stage !== 'landing' && (
-            <button type="button" className="btn-secondary btn-sm" onClick={() => setStage('landing')}>
+            <button type="button" className="btn-secondary btn-sm" onClick={handleRequestSwitchMode}>
               Switch Mode
             </button>
           )}
         </div>
       </div>
+
+      {confirmSwitchMode && (
+        <div className="story-inline-alert" role="alertdialog" aria-label="Confirm switch mode" style={{ marginBottom: '1rem' }}>
+          <span>Switching modes will discard your current draft. Continue?</span>
+          <div className="story-studio-header-actions">
+            <button type="button" className="btn-ghost btn-sm" onClick={() => setConfirmSwitchMode(false)}>
+              Keep Editing
+            </button>
+            <button
+              type="button"
+              className="btn-secondary btn-sm"
+              onClick={() => {
+                setConfirmSwitchMode(false);
+                setStage('landing');
+              }}
+            >
+              Discard &amp; Switch
+            </button>
+          </div>
+        </div>
+      )}
 
       {bannerMsg && (
         <div

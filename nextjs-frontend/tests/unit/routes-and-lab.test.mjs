@@ -26,6 +26,15 @@ test('route helpers trim blank ids instead of throwing', async () => {
   assert.equal(characterChatHref(undefined, null, 'static'), '/chat?id=');
 });
 
+test('Scene Spark create route helper emits canonical fixed marker in web and static modes', async () => {
+  const { SCENE_SPARK_FROM, sceneSparkCreateHref, sceneSparkAuthHref } = await import('../../lib/routes.ts');
+  assert.equal(SCENE_SPARK_FROM, 'scene-spark');
+  assert.equal(sceneSparkCreateHref(), '/create?from=scene-spark');
+  assert.equal(sceneSparkCreateHref('web'), '/create?from=scene-spark');
+  assert.equal(sceneSparkCreateHref('static'), '/create?from=scene-spark');
+  assert.equal(sceneSparkAuthHref(), '/auth?mode=signin&return=%2Fcreate%3Ffrom%3Dscene-spark');
+});
+
 test('response lab shared client exposes controller factory and option labels', async () => {
   const lab = await import('../../../shared/client/response-lab-client.js');
   assert.equal(typeof lab.createResponseLabController, 'function');

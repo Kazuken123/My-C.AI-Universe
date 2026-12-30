@@ -307,6 +307,29 @@ describe('Pre-LLM SQL wave parallelization and concurrency', () => {
     }
   });
 
+  test('A10 story turn rejects an explicit foreign persona before opening an SSE stream', async () => {
+    resetLimiters();
+    const foreign = await jsonReq('/api/personas', {
+      method: 'POST', token: otherUser.token, body: { name: 'Other user persona' }
+    });
+    assert.equal(foreign.status, 201);
+    const callsBefore = capturedCalls.length;
+    const before = await jsonReq(`/api/chats/${storySessionId}`, { token: owner.token });
+    assert.equal(before.status, 200);
+
+    const res = await jsonReq('/api/chat?stream=true', {
+      method: 'POST',
+      token: owner.token,
+      body: { storyId, sessionId: storySessionId, personaId: foreign.data.id, message: 'I greet Kana.' }
+    });
+
+    assert.equal(res.status, 404);
+    assert.deepEqual(res.data, { error: { message: 'Persona not found', code: 404 } });
+    assert.equal(capturedCalls.length, callsBefore);
+    const afterTurn = await jsonReq(`/api/chats/${storySessionId}`, { token: owner.token });
+    assert.deepEqual(afterTurn, before);
+  });
+
   test('prepareResponseContext starts response_lab_trials concurrently with 100ms mock appraiser.appraise', async () => {
     let appraiseStart = 0;
     let appraiseEnd = 0;
