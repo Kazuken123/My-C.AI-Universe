@@ -187,7 +187,7 @@ class MemoryServiceTests(unittest.TestCase):
             self.assertIn('error', res.get_json())
 
     def test_case_insensitive_story_summary_exclusion(self):
-        """STORY_SUMMARY (any casing) must be excluded by add, retrieve, and get_all."""
+        """STORY_SUMMARY (any casing) must be excluded by add and retrieve."""
         # Pre-populate disk with mixed-case story_summary entries and a normal memory
         normal_emb = self.encoder.encode('Loves stargazing at night').tolist()
         summary_emb = self.encoder.encode('Stargazing summary recap').tolist()
@@ -238,15 +238,10 @@ class MemoryServiceTests(unittest.TestCase):
         self.assertEqual(add_res.get_json()['memory_id'], '')
         self.assertEqual(service.get_memories_count(), 3)
 
-        # GET /memories excludes all story_summary variants and strips embeddings
-        get_res = client.get('/memories?character_id=char-1')
-        self.assertEqual(get_res.status_code, 200)
-        body = get_res.get_json()
-        self.assertEqual(body['count'], 1)
-        self.assertEqual(body['memories'][0]['id'], 'mem-normal')
-        self.assertNotIn('embedding', body['memories'][0])
+        # GET /memories is removed and returns 405 Method Not Allowed
+        self.assertEqual(client.get('/memories?character_id=char-1').status_code, 405)
 
-        # POST /memories/retrieve excludes all story_summary variants
+        # POST /memories/retrieve excludes all story_summary variants and omits embeddings
         ret_res = client.post(
             '/memories/retrieve',
             json={
@@ -257,8 +252,9 @@ class MemoryServiceTests(unittest.TestCase):
             },
         )
         self.assertEqual(ret_res.status_code, 200)
-        ret_ids = [m['id'] for m in ret_res.get_json()['memories']]
-        self.assertEqual(ret_ids, ['mem-normal'])
+        ret_memories = ret_res.get_json()['memories']
+        self.assertEqual([m['id'] for m in ret_memories], ['mem-normal'])
+        self.assertNotIn('embedding', ret_memories[0])
 
     def test_corrupt_and_non_list_memory_files_are_backed_up(self):
         """Loading {} or invalid JSON must back up the file, start empty, and allow add_memory."""
@@ -300,8 +296,10 @@ class MemoryServiceTests(unittest.TestCase):
         """Session boundaries must isolate per-session memories while sharing global (None) lore."""
         _, client = self._make_service_and_client()
 
-        # Missing character_id on GET /memories returns 400
-        self.assertEqual(client.get('/memories').status_code, 400)
+        # GET /memories is removed; missing character_id on POST endpoints returns 400
+        self.assertEqual(client.get('/memories').status_code, 405)
+        self.assertEqual(client.post('/memories', json={'content': 'No character'}).status_code, 400)
+        self.assertEqual(client.post('/memories/retrieve', json={'query': 'sword'}).status_code, 400)
 
         # Add global memory, session A memory, and session B memory
         client.post('/memories', json={'content': 'Global canon sword', 'character_id': 'char-1'})
@@ -315,17 +313,18 @@ class MemoryServiceTests(unittest.TestCase):
         )
 
         # No session -> only global
-        no_sess = client.get('/memories?character_id=char-1').get_json()['memories']
+        no_sess = client.post(
+            '/memories/retrieve',
+            json={
+                'query': 'sword',
+                'character_id': 'char-1',
+                'threshold': 0.0,
+                'top_k': 10,
+            },
+        ).get_json()['memories']
         self.assertEqual([m['content'] for m in no_sess], ['Global canon sword'])
 
-        # Session A -> global + Session A (never Session B)
-        sess_a = client.get('/memories?character_id=char-1&session_id=sess-A').get_json()['memories']
-        self.assertEqual(
-            {m['content'] for m in sess_a},
-            {'Global canon sword', 'Session A secret sword'},
-        )
-
-        # Retrieve for Session A -> never returns Session B
+        # Retrieve for Session A -> global + Session A (never Session B)
         ret_a = client.post(
             '/memories/retrieve',
             json={
