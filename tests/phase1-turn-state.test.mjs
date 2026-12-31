@@ -181,7 +181,8 @@ test('rewind restores state and clears future memories; editing persists the cho
     assert.equal((saved.narrativeState.memories || []).length, 0);
 });
 test('regeneration and continuation never award extra relationship points', async () => {
-    const f = await fixture(), c = controller(f, { chat: async () => 'A complete reply.' }), res = response();
+    let replySeq = 0;
+    const f = await fixture(), c = controller(f, { chat: async () => `A complete reply ${++replySeq}.` }), res = response();
     await c.sendChatMessage(request(f), res);
     const before = await repo.findById(f.session.id, f.user);
     const regen = response();
@@ -340,7 +341,8 @@ test('frontend rejects missing completion and server error events without swallo
 });
 
 test('selecting another take retains the same user-action appraisal', async () => {
- const f = await fixture(), c = controller(f,{chat:async()=> 'Another complete take.'}), turn = response();
+ let takeSeq = 0;
+ const f = await fixture(), c = controller(f,{chat:async()=> `Another complete take ${++takeSeq}.`}), turn = response();
  await c.sendChatMessage(request(f),turn);
  const regen = response();await c.sendChatMessage(request(f,{regenerate:true,messageId:turn.body.aiMessage.id}),regen);
  const before = await repo.findById(f.session.id,f.user), selected = response();
@@ -411,7 +413,7 @@ test('Slice 2: ChatTurnPipeline fixes pre-LLM rating leak, lost initial event, a
   });
 
   // 1. Implicit new session preserves BOTH initial (pos 0) and turn (pos 2) events
-  const pOk = makePipeline({ chat: async () => 'Nice to meet you.' });
+  const pOk = makePipeline({ chat: async (_ch, _msg, _hist, opts) => opts?.isRegenerate ? 'Glad you brought the notes.' : 'Nice to meet you.' });
   const created = await pOk.executeTurn({ userId: f.user, charId: f.char, message: 'I brought the notes' });
   const evs = await repo.listStateEvents(created.sessionId);
   assert.deepEqual(evs.map(e => [e.kind, e.position]), [['initial', 0], ['turn', 2]]);
@@ -428,7 +430,8 @@ test('Slice 2: ChatTurnPipeline fixes pre-LLM rating leak, lost initial event, a
   assert.equal(swiped.message.selectedVariantIndex, 0);
   const afterSwipe = await repo.findById(created.sessionId, f.user);
   assert.equal(afterSwipe.messages.at(-1).variants.length, 2);
-  assert.equal(afterSwipe.messages.at(-1).variants[1].text, 'Nice to meet you.');
+  assert.equal(afterSwipe.messages.at(-1).variants[0].text, 'Nice to meet you.');
+  assert.equal(afterSwipe.messages.at(-1).variants[1].text, 'Glad you brought the notes.');
   assert.equal((await repo.listStateEvents(created.sessionId)).length, 2);
 
   // 4. Next successful turn commits auto-agree rating=4 atomically

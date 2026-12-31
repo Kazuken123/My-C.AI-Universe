@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { BUILTIN_CHARACTER_KEYS, resolveBuiltinCharacterKey } from './manyShotExemplars.js';
 import {
   DynamicLorebookResolver,
   dynamicLorebookResolver,
@@ -34,44 +35,19 @@ const robinEntries = loadLorebookFile(path.join(__dirname, 'lorebooks', 'robinLo
 const gokuEntries = loadLorebookFile(path.join(__dirname, 'lorebooks', 'gokuLorebook.json'));
 const mathTeacherEntries = loadLorebookFile(path.join(__dirname, 'lorebooks', 'mathTeacherLorebook.json'));
 
-export const LOREBOOK_REGISTRY = {
-  // Kana Arima (1766394139616)
-  'kana arima': kanaEntries,
-  'kana': kanaEntries,
-  '1766394139616': kanaEntries,
-
-  // Satoru Gojo (1766160797313)
-  'satoru gojo': gojoEntries,
-  'gojo': gojoEntries,
-  'satoru': gojoEntries,
-  '1766160797313': gojoEntries,
-
-  // Frieren (1767000000001)
-  'frieren': frierenEntries,
-  '1767000000001': frierenEntries,
-
-  // Sherlock Holmes (1767000000002)
-  'sherlock holmes': holmesEntries,
-  'sherlock': holmesEntries,
-  'holmes': holmesEntries,
-  '1767000000002': holmesEntries,
-
-  // Robin (1790729561529)
-  'robin': robinEntries,
-  '1790729561529': robinEntries,
-
-  // Son Goku (1791615352319 / 1767000000003)
-  'son goku': gokuEntries,
-  'goku': gokuEntries,
-  '1791615352319': gokuEntries,
-  '1767000000003': gokuEntries,
-
-  // Math Teacher (1766395759555)
-  'math teacher': mathTeacherEntries,
-  'professor lin': mathTeacherEntries,
-  'math': mathTeacherEntries,
-  '1766395759555': mathTeacherEntries
+const entriesByKey = {
+  kana: kanaEntries,
+  gojo: gojoEntries,
+  frieren: frierenEntries,
+  holmes: holmesEntries,
+  robin: robinEntries,
+  goku: gokuEntries,
+  math_teacher: mathTeacherEntries
 };
+
+export const LOREBOOK_REGISTRY = Object.fromEntries(
+  Object.entries(BUILTIN_CHARACTER_KEYS).map(([alias, key]) => [alias, entriesByKey[key]])
+);
 
 /**
  * Scan incoming user text and recent conversation context for triggered lorebook keywords.
@@ -84,23 +60,7 @@ export const LOREBOOK_REGISTRY = {
 export function resolveLorebookEntries(characterIdentifier = '', textToScan = '') {
   if (!characterIdentifier || !textToScan) return '';
 
-  let charName;
-  let charId;
-
-  if (typeof characterIdentifier === 'object' && characterIdentifier !== null) {
-    charName = String(characterIdentifier.name || '').toLowerCase().trim();
-    charId = String(characterIdentifier.id || characterIdentifier._id || '').trim();
-  } else {
-    charName = String(characterIdentifier).toLowerCase().trim();
-    charId = String(characterIdentifier).trim();
-  }
-
-  // Look up by ID first, then by exact name, then by partial name match
-  let loreEntries = (charId && LOREBOOK_REGISTRY[charId]) ||
-    (charName && LOREBOOK_REGISTRY[charName]) ||
-    Object.entries(LOREBOOK_REGISTRY).find(([key]) => charName && charName.includes(key))?.[1] ||
-    [];
-
+  const loreEntries = entriesByKey[resolveBuiltinCharacterKey(characterIdentifier)];
   if (!loreEntries || loreEntries.length === 0) return '';
 
   const lowerText = String(textToScan).toLowerCase();

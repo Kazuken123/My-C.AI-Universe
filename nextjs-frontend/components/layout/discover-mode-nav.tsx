@@ -9,6 +9,14 @@ import {
   type DiscoverMode,
 } from '@/lib/discover-transition';
 
+function isDiscoverMotionAllowed(): boolean {
+  if (typeof document === 'undefined') return true;
+  const mode = document.documentElement?.dataset?.orbitMotion;
+  if (mode === 'paused') return false;
+  if (mode === 'running') return true;
+  return !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+}
+
 interface ThumbMetrics {
   x: number;
   width: number;
@@ -62,8 +70,9 @@ export function DiscoverModeNav({ active }: { active: DiscoverMode }) {
 
     if (!hasMountedRef.current) {
       hasMountedRef.current = true;
+      const allowMotion = isDiscoverMotionAllowed();
       const { from } = peekDiscoverTransition(active);
-      const startMetrics = from && from !== active ? measureMode(from) : null;
+      const startMetrics = allowMotion && from && from !== active ? measureMode(from) : null;
       if (startMetrics) {
         setThumb({
           x: startMetrics.x,
@@ -102,7 +111,7 @@ export function DiscoverModeNav({ active }: { active: DiscoverMode }) {
     setThumb({
       x: targetMetrics.x,
       width: targetMetrics.width,
-      animate: true,
+      animate: isDiscoverMotionAllowed(),
       ready: true,
     });
   }, [active, displayMode, measureMode]);
@@ -167,6 +176,10 @@ export function DiscoverModeNav({ active }: { active: DiscoverMode }) {
     }
 
     event.preventDefault();
+    if (!isDiscoverMotionAllowed()) {
+      router.push(href);
+      return;
+    }
     const container = navRef.current?.closest('.content-container');
     if (container) {
       container.setAttribute('data-leave-dir', target === 'stories' ? 'to-left' : 'to-right');

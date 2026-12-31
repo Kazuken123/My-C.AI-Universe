@@ -272,7 +272,7 @@ export const ChatMessageRow = React.memo(function ChatMessageRow({
               type="button"
               disabled={variantIndex <= 0}
               onClick={() => onSelectVariant(msg.id, variantIndex - 1)}
-              className="icon-btn h-5 w-5 disabled:opacity-30"
+              className="icon-btn h-6 w-6 disabled:opacity-30"
               title="Previous Take"
               aria-label="Previous take"
             >
@@ -285,7 +285,7 @@ export const ChatMessageRow = React.memo(function ChatMessageRow({
               type="button"
               disabled={variantIndex >= variants.length - 1}
               onClick={() => onSelectVariant(msg.id, variantIndex + 1)}
-              className="icon-btn h-5 w-5 disabled:opacity-30"
+              className="icon-btn h-6 w-6 disabled:opacity-30"
               title="Next Take"
               aria-label="Next take"
             >

@@ -1,6 +1,7 @@
 import { config } from '../../config/index.js';
 import { AIError, ValidationError } from '../../core/errors.js';
 import { createStreamSanitizer, extractAndStripStateTag } from '../../core/llm-state-tags.js';
+import { textFingerprint } from '../../models/ChatSession.js';
 
 export const NON_RETRYABLE_STREAM_STATUSES = new Set([400, 401, 403, 429, 499]);
 
@@ -150,6 +151,14 @@ export async function persistRegeneratedVariant({
   const { cleanText } = extractFn(rawReply);
   if (!cleanText.trim()) {
     throw new AIError(`${emptyErrorMessage}. Please try swiping again.`, 502, null, {
+      exposeMessage: true
+    });
+  }
+
+  // Compare against every saved take, including ones outside the prompt's short exclusion list.
+  const fingerprint = textFingerprint(cleanText);
+  if (targetModelMsg.variants.some(variant => textFingerprint(variant.text) === fingerprint)) {
+    throw new AIError('The reply repeated a previous take. Please try swiping again.', 502, null, {
       exposeMessage: true
     });
   }

@@ -56,7 +56,8 @@ function harness({ withIsland = false, withRail = false, withCapsule = false } =
     matches(selector) { return selector === ':hover' ? Boolean(this.hovered) : Boolean(this.focusVisible); }
     closest() { return null; }
     focus() { document.activeElement = this; }
-    scrollTo({ left }) {
+    scrollTo({ left, behavior }) {
+      if (behavior !== undefined) this.lastScrollBehavior = behavior;
       this.scrollLeft = Math.max(0, Math.min(left, this.scrollWidth - this.clientWidth));
       this.fire('scroll');
     }
@@ -195,9 +196,19 @@ test('carousel advances by visible cards and hides arrows at its boundaries', ()
   assert.equal(h.previous.hidden, true);
 });
 
-test('carousel keeps motion on despite legacy pause state and handles loading, resize and cleanup', () => {
+test('carousel respects orbitMotion pause state, jumps immediately on End/Home, and handles loading, resize and cleanup', () => {
   const h = harness({ withRail: true });
   h.document.documentElement.dataset.orbitMotion = 'paused';
+  h.next.fire('click');
+  assert.equal(h.track.lastScrollBehavior, 'instant');
+  assert.equal(h.rail.classList.contains('is-swiping'), false);
+  h.track.fire('keydown', { key: 'End' });
+  assert.equal(h.track.lastScrollBehavior, 'instant');
+  assert.equal(h.track.scrollLeft, 830);
+  h.track.fire('keydown', { key: 'Home' });
+  assert.equal(h.track.lastScrollBehavior, 'instant');
+  assert.equal(h.track.scrollLeft, 0);
+  h.document.documentElement.dataset.orbitMotion = 'running';
   h.next.fire('click');
   assert.equal(h.track.lastScrollBehavior, 'smooth');
   h.track.setAttribute('aria-busy', 'true');
@@ -345,7 +356,7 @@ test('pointer return during the closing morph cancels the hide timer', () => {
 });
 
 test('shared Orbit styles use single-source shims and no Next public/js mirrors remain', () => {
-  for (const name of ['orbit', 'atlas', 'atlas-chat', 'atlas-scene']) {
+  for (const name of ['orbit', 'atlas', 'atlas-chat', 'atlas-scene', 'atlas-motion']) {
     const nextCss = fs.readFileSync(new URL(`../nextjs-frontend/app/${name}.css`, import.meta.url), 'utf8').trim();
     assert.equal(nextCss, `@import '../styles/${name}.css';`);
     assert.equal(fs.existsSync(new URL(`../nextjs-frontend/styles/${name}.css`, import.meta.url)), true);

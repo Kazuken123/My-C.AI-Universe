@@ -1,52 +1,49 @@
-@import url('https://api.fontshare.com/v2/css?f[]=general-sans@500,600,700&f[]=cabinet-grotesk@500,700,800&f[]=satoshi@400,500,700&display=swap');
-@import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500;600&family=Onest:wght@400;500;600;700&display=swap');
-
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 :root,
 [data-theme="higgsfield"] {
-  --font-display: 'General Sans', 'Cabinet Grotesk', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-  --font-sans: 'Onest', 'Satoshi', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-display: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --font-sans: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   --font-mono: 'JetBrains Mono', monospace;
-  --font-serif: 'Instrument Serif', Georgia, serif;
+  --font-serif: 'Newsreader', Georgia, serif;
 
   --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-glow: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-tactile: cubic-bezier(0.22, 1, 0.36, 1);
-  --tw-rim: inset 0 1px 1px 0 rgba(255, 255, 255, 0.22);
+  --tw-rim: inset 0 1px 1px 0 rgba(255, 255, 255, 0.18);
 
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
 
-  /* GetLayers Cinema Defaults */
-  --bg-canvas: #060606;
-  --bg-canvas-mesh: radial-gradient(circle at 20% -10%, rgba(255, 165, 130, 0.12), transparent 52%),
-                    radial-gradient(circle at 82% 18%, rgba(162, 183, 245, 0.08), transparent 45%),
-                    #060606;
-  --bg-shell: rgba(255, 255, 255, 0.025);
-  --bg-core: #0d0d0d;
-  --bg-core-elevated: #141414;
-  --bg-input: #111113;
-  --bg-input-focus: #17171a;
-  --bg-rail: rgba(9, 9, 10, 0.92);
+  /* Space Atlas Ink-Blue & Warm Ivory Defaults */
+  --bg-canvas: #0a101b;
+  --bg-canvas-mesh: radial-gradient(ellipse at 86% 0%, rgba(121, 201, 239, 0.08), transparent 52%),
+                    radial-gradient(ellipse at 18% 12%, rgba(200, 181, 239, 0.07), transparent 48%),
+                    #0a101b;
+  --bg-shell: rgba(217, 228, 245, 0.035);
+  --bg-core: #111b29;
+  --bg-core-elevated: #172334;
+  --bg-input: #0d1523;
+  --bg-input-focus: #152133;
+  --bg-rail: rgba(10, 16, 27, 0.92);
 
-  --accent: #ffa582;
-  --accent-hover: #ffbea2;
-  --accent-soft: rgba(255, 165, 130, 0.14);
-  --accent-border: rgba(255, 165, 130, 0.42);
+  --accent: #c8b5ef;
+  --accent-hover: #dfd3f8;
+  --accent-soft: rgba(200, 181, 239, 0.13);
+  --accent-border: rgba(200, 181, 239, 0.38);
   --accent-glow: none;
-  --text-on-accent: #0d0d0d;
+  --text-on-accent: #141021;
 
-  --focus-ring-inner: #090b18;
-  --focus-ring-outer: #fdba74;
-  --focus-ring-glow: rgba(253, 186, 116, 0.35);
+  --focus-ring-inner: #0a101b;
+  --focus-ring-outer: #f4efe4;
+  --focus-ring-glow: rgba(244, 239, 228, 0.30);
 
-  --text-primary: #f5f5f7;
-  --text-secondary: #b4b4be;
-  --text-muted: #9494a0;
-  --text-faint: #787884;
+  --text-primary: #f4efe4;
+  --text-secondary: #b7c2d6;
+  --text-muted: #8f9cb5;
+  --text-faint: #6f7e99;
 
   --radius-shell: 22px;
   --radius-core: 16px;
@@ -55,18 +52,18 @@
   --radius-sm: 8px;
   --radius-pill: 9999px;
 
-  --shadow-card: 0 8px 14px -4px rgba(0, 0, 0, 0.72);
-  --shadow-card-hover: 0 10px 14px -4px rgba(0, 0, 0, 0.85);
+  --shadow-card: 0 8px 18px -4px rgba(4, 8, 16, 0.65);
+  --shadow-card-hover: 0 12px 24px -4px rgba(4, 8, 16, 0.78);
   --inner-highlight: var(--tw-rim);
 
-  --border-hairline: rgba(255, 255, 255, 0.08);
-  --border-subtle: rgba(255, 255, 255, 0.14);
-  --border-strong: rgba(255, 255, 255, 0.28);
+  --border-hairline: rgba(217, 228, 245, 0.10);
+  --border-subtle: rgba(217, 228, 245, 0.18);
+  --border-strong: rgba(217, 228, 245, 0.32);
 
-  --user-bubble: #181617;
-  --user-bubble-border: rgba(255, 165, 130, 0.32);
-  --ai-bubble: #111113;
-  --ai-bubble-border: rgba(255, 255, 255, 0.09);
+  --user-bubble: #1b2236;
+  --user-bubble-border: rgba(200, 181, 239, 0.30);
+  --ai-bubble: #101928;
+  --ai-bubble-border: rgba(217, 228, 245, 0.10);
   --sidebar-backdrop: blur(28px);
 }
 

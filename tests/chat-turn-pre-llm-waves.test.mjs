@@ -39,9 +39,11 @@ const deterministicProvider = {
     onLlmStart?.();
     capturedCalls.push({ subject, userMsg, options, isStream: false });
     if (options?.storyMode || subject?.mode === 'story') {
-      return `**Kana**: "Scene continues."\n[[STORY_STATE:{"location":"Hall","time":"Morning","presentCast":["Kana"],"npcDeltas":{},"eventUpdate":"Rehearsal","divergenceDelta":1,"tensionDelta":1}]]`;
+      return options?.isRegenerate
+        ? `**Kana**: "Fresh scene angle."\n[[STORY_STATE:{"location":"Hall","time":"Morning","presentCast":["Kana"],"npcDeltas":{},"eventUpdate":"Rehearsal","divergenceDelta":1,"tensionDelta":1}]]`
+        : `**Kana**: "Scene continues."\n[[STORY_STATE:{"location":"Hall","time":"Morning","presentCast":["Kana"],"npcDeltas":{},"eventUpdate":"Rehearsal","divergenceDelta":1,"tensionDelta":1}]]`;
     }
-    return `${subject.name}: Hello there!`;
+    return options?.isRegenerate ? `${subject.name}: Fresh alternative take!` : `${subject.name}: Hello there!`;
   },
   async *generateChatStream(subject, userMsg, memory, options) {
     onLlmStart?.();

@@ -12,9 +12,15 @@ import {
 } from '../backend/ai/prompt/ensemble-prompt.js';
 import {
   buildNormalizedTurns,
-  buildFullPrompt
+  buildFullPrompt,
+  buildSystemInstruction
 } from '../backend/ai/ai-gateway.js';
+import { Character } from '../backend/models/Character.js';
 import { buildWritingPreferencesNote } from '../backend/ai/prompt/responseLabPromptCodec.js';
+import { resolveLorebookEntries } from '../backend/ai/prompt/lorebook.js';
+import {
+  getCharacterManyShotExemplars, UNIVERSAL_ROLEPLAY_EXEMPLARS, MATH_TEACHER_MANY_SHOT_EXEMPLARS
+} from '../backend/ai/prompt/manyShotExemplars.js';
 import { ResponsePreferencesService } from '../backend/services/response-preferences.service.js';
 import { executeStoryTurn } from '../backend/services/chat-turn/story-turn-executor.js';
 import { RELATIONSHIP_PRESETS } from '../shared/domain/relationship-contract.js';
@@ -45,6 +51,65 @@ const sampleStory = {
     { id: 'c_akane', name: 'Akane Kurokawa', roleTier: 'lead', personality: 'Method actress', motivation: 'Outperform expectations' }
   ]
 };
+
+test('lore and voice use the same exact legacy aliases and prioritize known IDs over renamed characters', () => {
+  for (const name of ['Mathilde Nacre', 'Professor Linden', 'Math', 'Robinson', 'Kanae', 'Holmeswood']) {
+    const custom = { id: 'char_quay', name };
+    assert.equal(getCharacterManyShotExemplars(custom) === UNIVERSAL_ROLEPLAY_EXEMPLARS, true, name);
+    assert.equal(resolveLorebookEntries(custom, 'calculus, Penacony, Aqua, violin'), '', name);
+  }
+  for (const identity of ['  PROFESSOR   Lin ', 'math teacher', { id: '1766395759555', name: 'Robin' }]) {
+    assert.equal(getCharacterManyShotExemplars(identity), MATH_TEACHER_MANY_SHOT_EXEMPLARS);
+    const lore = resolveLorebookEntries(identity, 'calculus, Penacony');
+    assert.match(lore, /Calculus/);
+    assert.doesNotMatch(lore, /Penacony/);
+  }
+});
+
+test('custom authored dialogue appears once without imported voices, including legacy stored profiles', () => {
+  const character = {
+    id: 'char_nacre', name: 'Mathilde Nacre', speaking_style: 'Crisp triplets.',
+    example_dialogues: 'Mathilde Nacre: "Glass. Wire. Sand."'
+  };
+  for (const systemPrompt of ['', compileCharacterSystemPrompt(character), 'Keeper of the old foundry.']) {
+    const prompt = generateCharacterPrompt({ ...character, systemPrompt }, { userMsg: 'Explain calculus.' });
+    assert.equal(prompt.split(character.example_dialogues).length - 1, 1);
+    assert.doesNotMatch(prompt, /MANY-SHOT EXEMPLARS|ACTIVE UNIVERSE LOREBOOK/);
+    if (systemPrompt) assert.ok(prompt.includes(systemPrompt));
+  }
+  const noExamples = { ...character, example_dialogues: '' };
+  assert.ok(generateCharacterPrompt(noExamples).includes(UNIVERSAL_ROLEPLAY_EXEMPLARS));
+  assert.doesNotMatch(generateCharacterPrompt(noExamples, { skipExemplars: true }), /MANY-SHOT EXEMPLARS/);
+  const overflow = { ...character, example_dialogues: character.example_dialogues + '\n\n' + 'oversized'.repeat(650) };
+  const bounded = generateCharacterPrompt(overflow);
+  assert.ok(bounded.includes(character.example_dialogues));
+  assert.doesNotMatch(bounded, /oversized|MANY-SHOT EXEMPLARS/);
+});
+
+test('legacy database profiles use universal examples only when no whole authored dialogue survives', () => {
+  const ordinary = 'Evi Solace: "The tide left a silver line."';
+  const atLimit = ordinary.padEnd(5000, 'a');
+  const overLimit = ordinary.padEnd(5120, 'b');
+  for (const [label, fields, surviving] of [
+    ['missing', {}, ''],
+    ['empty', { example_dialogues: '' }, ''],
+    ['ordinary', { example_dialogues: ordinary }, ordinary],
+    ['5000', { example_dialogues: atLimit }, atLimit],
+    ['5120', { example_dialogues: overLimit }, ''],
+    ['whole prefix', { example_dialogues: ordinary + '\n\n' + 'z'.repeat(5120) }, ordinary]
+  ]) {
+    const row = { id: 'char_evi', name: 'Evi Solace', ...fields };
+    const character = Character.fromDatabaseRow(row).toJSON();
+    for (const skipExemplars of [false, true]) {
+      const prompt = buildSystemInstruction(character, { skipExemplars });
+      const context = `${label}, skipExemplars=${skipExemplars}`;
+      assert.equal(prompt.includes(UNIVERSAL_ROLEPLAY_EXEMPLARS), !surviving && !skipExemplars, context);
+      assert.equal(prompt.split(ordinary).length - 1, surviving ? 1 : 0, context);
+      if (surviving) assert.ok(prompt.includes(surviving), context);
+      assert.doesNotMatch(prompt, /b{32}|z{32}/, context);
+    }
+  }
+});
 
 test('appraisalManaged generateCharacterPrompt emits only one consolidated relationship block alongside base profile demeanor rule', () => {
   const prompt = generateCharacterPrompt(sampleCharacter, {
