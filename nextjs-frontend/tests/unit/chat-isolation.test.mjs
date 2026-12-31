@@ -40,6 +40,8 @@ function installDomShim(initialUrl = 'http://localhost/chat/char_1?session=sess_
       const idx = this.parentNode.childNodes.indexOf(this);
       return idx >= 0 ? (this.parentNode.childNodes[idx + 1] || null) : null;
     }
+    showModal() { this.open = true; }
+    close() { this.open = false; }
     appendChild(child) {
       if (child.parentNode) child.parentNode.removeChild(child);
       child.parentNode = this;
@@ -85,6 +87,7 @@ function installDomShim(initialUrl = 'http://localhost/chat/char_1?session=sess_
       n.ownerDocument = doc;
       return n;
     },
+    createElementNS: (_namespace, tag) => doc.createElement(tag),
     createTextNode: (text) => {
       const n = new NodeShim(3);
       n.ownerDocument = doc;
@@ -136,7 +139,8 @@ function installDomShim(initialUrl = 'http://localhost/chat/char_1?session=sess_
   return { win, doc };
 }
 
-function loadChatModules({ apiMock, onRenderMessages, onRenderMemories, inputApiRef, authRef }) {
+function loadChatModules({ apiMock, onRenderMessages, onRenderMemories, inputApiRef, authRef,
+  renderHistory = false, defaultProvider = 'gemini' }) {
   const inputPath = path.join(frontendRoot, 'components', 'chat', 'chat-input.tsx');
   const viewPath = path.join(frontendRoot, 'components', 'chat', 'chat-view.tsx');
 
@@ -186,7 +190,7 @@ function loadChatModules({ apiMock, onRenderMessages, onRenderMemories, inputApi
       return {
         useUserPreferences: () => ({
           accountPreferences: {
-            storyDefaults: { defaultProvider: 'gemini' },
+            storyDefaults: { defaultProvider },
             audio: { autoTTS: false, soundEffects: false, voiceVolume: 0.5 },
           },
         }),
@@ -200,7 +204,12 @@ function loadChatModules({ apiMock, onRenderMessages, onRenderMemories, inputApi
     if (id === '@/lib/active-session') return { setActiveSessionForCharacter() {} };
     if (id === '@/lib/voice-utils') return { sanitizeTextForSpeech: (t) => t };
     if (id === '../../shared/client/chat-session-model.js') return chatSessionModelMod;
-    if (id === './chat-header') return { ChatHeader: () => null };
+    if (id === './chat-header') {
+      return { ChatHeader: (props) => {
+        inputApiRef.headerProps = props;
+        return null;
+      } };
+    }
     if (id === './chat-messages') {
       return {
         ChatMessages: (props) => {
@@ -219,6 +228,25 @@ function loadChatModules({ apiMock, onRenderMessages, onRenderMemories, inputApi
       };
     }
     if (id === './chat-drawer-history') {
+      if (renderHistory) {
+        const drawerPath = path.join(frontendRoot, 'components', 'chat', 'chat-drawer-history.tsx');
+        const drawerCode = ts.transpileModule(fs.readFileSync(drawerPath, 'utf8'), {
+          fileName: drawerPath,
+          compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.React, esModuleInterop: true },
+        }).outputText;
+        const drawerMod = { exports: {} };
+        new Function('require', 'module', 'exports', drawerCode)((dependency) => {
+          if (dependency === 'react') return React;
+          if (dependency === '@/lib/api') return { api: apiMock };
+          if (dependency === '@/lib/chat-utils') return chatUtilsMod;
+          if (dependency === '@/lib/utils') return { cn: (...classes) => classes.filter(Boolean).join(' ') };
+          if (dependency === '@/components/ui/accent-button') {
+            return { AccentButton: (props) => React.createElement('button', props) };
+          }
+          return require(dependency);
+        }, drawerMod, drawerMod.exports);
+        return drawerMod.exports;
+      }
       return {
         ChatDrawerHistory: (props) => {
           inputApiRef.historyProps = props;
@@ -236,6 +264,48 @@ function loadChatModules({ apiMock, onRenderMessages, onRenderMemories, inputApi
 
   return { ChatView: viewMod.exports.ChatView };
 }
+
+test('Start Fresh Storyline uses the account default instead of the active session model', async () => {
+  const glm = 'z-ai/glm-5.3:free';
+  for (const [activeProvider, defaultProvider] of [[glm, 'gemini'], ['gemini', glm]]) {
+    const { doc } = installDomShim('http://localhost/chat/char_1?session=sess_a');
+    const session = { id: 'sess_a', characterId: 'char_1', personaId: 'p1', provider: activeProvider, messages: [] };
+    const requests = [];
+    const apiMock = {
+      getCharacter: async () => ({ id: 'char_1', name: 'Fixture', avatar: '' }),
+      getPersonas: async () => [{ id: 'p1', name: 'Fixture persona', isDefault: true }],
+      getChatSession: async () => session,
+      getChatSessions: async () => [],
+      createChatSession: async (body) => {
+        requests.push(body);
+        return { ...session, id: 'fresh', provider: body.provider };
+      }
+    };
+    const inputApiRef = {};
+    const { ChatView } = loadChatModules({
+      apiMock, inputApiRef, renderHistory: true, defaultProvider,
+      onRenderMessages() {}, onRenderMemories() {}
+    });
+    const container = doc.createElement('div');
+    const root = createRoot(container);
+    const allNodes = node => [node, ...node.childNodes.flatMap(allNodes)];
+    try {
+      await act(async () => root.render(React.createElement(ChatView, { characterId: 'char_1', initialSessionId: session.id })));
+      await act(async () => new Promise(resolve => setTimeout(resolve, 30)));
+      assert.equal(inputApiRef.headerProps.aiProvider, activeProvider);
+      await act(async () => inputApiRef.headerProps.onOpenHistoryDrawer());
+      const label = allNodes(container).find(node => node.tagName === 'SPAN' && node.textContent === 'Start Fresh Storyline');
+      assert.equal(label?.parentNode?.tagName, 'BUTTON');
+      const button = label.parentNode;
+      const propsKey = Object.keys(button).find(key => key.startsWith('__reactProps$'));
+      await act(async () => button[propsKey].onClick());
+      assert.deepEqual(requests, [{ characterId: 'char_1', provider: defaultProvider, personaId: 'p1' }]);
+      assert.equal(inputApiRef.headerProps.aiProvider, defaultProvider);
+    } finally {
+      await act(async () => root.unmount());
+    }
+  }
+});
 
 test('ChatView isolates A->B->A sessions, distinct sibling keys, drafts, committed vs uncommitted stream drops, and stale callbacks', async () => {
   const { win, doc } = installDomShim();

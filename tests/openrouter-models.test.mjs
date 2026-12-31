@@ -231,21 +231,37 @@ test('HTTP and midstream errors are visible and neither persist nor retry failed
   assert.equal(res.status, 404);
   assert.match(await res.text(), /no eligible endpoint/);
 
-  for (const events of [
+  const partial = { choices: [{ delta: { content: 'Partial' } }] };
+  const stop = { choices: [{ finish_reason: 'stop' }] };
+  const invalidStreams = [
     [{ error: { message: 'private upstream details' } }],
-    [{ choices: [{ delta: { content: 'Partial' } }] }, { error: { message: 'private upstream details' } }],
-    [{ choices: [{ delta: { content: 'Partial' } }] }]
-  ]) {
+    [partial, { error: { message: 'private upstream details' } }],
+    [partial],
+    [partial, '[DONE]'],
+    [partial, stop],
+    [partial, { choices: [{ finish_reason: 'length' }] }, '[DONE]'],
+    [partial, stop, { error: { message: 'private upstream details' } }, '[DONE]']
+  ].map(events => () => sse(...events));
+  invalidStreams.push(() => new Response(new ReadableStream({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(partial)}\n\n`));
+    },
+    pull(controller) {
+      controller.error(new DOMException('Fixture upstream aborted', 'AbortError'));
+    }
+  }, { highWaterMark: 0 })));
+  const initial = await (await request(`/chats/${session.id}`)).json();
+  for (const invalidStream of invalidStreams) {
     calls.length = 0;
-    reply = incoming => incoming.response_format ? jsonChoice('{}') : sse(...events);
+    reply = incoming => incoming.response_format ? jsonChoice('{}') : invalidStream();
     res = await request('/chat?stream=true', body);
     const transcript = await res.text();
-    assert.match(transcript, /"error":"OpenRouter stream/);
+    assert.match(transcript, /"error":"OpenRouter (stream|request failed)/);
     assert.doesNotMatch(transcript, /private upstream details|"done":true/);
     assert.equal(posts().filter(entry => !entry.response_format).length, 1);
+    const stored = await (await request(`/chats/${session.id}`)).json();
+    assert.deepEqual(stored.messages, initial.messages);
   }
-  const stored = await (await request(`/chats/${session.id}`)).json();
-  assert.equal(stored.messages.length, 1);
 });
 
 test('key alone cannot trigger fallback, and an unrelated configured Cloud OSS provider still works', async () => {

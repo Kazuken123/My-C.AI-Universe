@@ -251,6 +251,7 @@ export class OpenAICompatiblePort {
     const res = await fetchWithTimeout(buildChatCompletionsUrl(runtime.baseUrl), {
       method: 'POST',
       headers: this.#buildHeaders(runtime),
+      redirect: 'error',
       body: JSON.stringify(payload),
       signal,
       timeout
@@ -351,6 +352,7 @@ export class OpenAICompatiblePort {
     let removeCallerListener = null;
     let apiKey = '';
     let hasYielded = false;
+    let sawStop = false;
 
     try {
       if (options?.signal?.aborted) {
@@ -416,6 +418,9 @@ export class OpenAICompatiblePort {
           const dataStr = trimmed.slice(5).trim();
           if (!dataStr && isOpenRouter) continue;
           if (!dataStr || dataStr === '[DONE]') {
+            if (isOpenRouter && !sawStop) {
+              throw new AIError('OpenRouter stream ended without a stop finish reason', 503);
+            }
             if (!hasYielded) {
               throw new AIError('Empty stream response from Cloud OSS', 503);
             }
@@ -433,6 +438,7 @@ export class OpenAICompatiblePort {
           if (isOpenRouter && (parsed?.error || choice?.finish_reason && choice.finish_reason !== 'stop')) {
             throw new AIError('OpenRouter stream did not complete', 503);
           }
+          if (choice?.finish_reason === 'stop') sawStop = true;
           const token = choice?.delta?.content;
           if (token) {
             if (!hasYielded && firstTokenTimer) {

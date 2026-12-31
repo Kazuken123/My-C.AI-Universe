@@ -455,7 +455,7 @@ export function ChatView({
         : await api.createChatSession({
             characterId,
             provider: resolveSupportedProvider(
-              aiProvider || accountPreferencesRef.current.storyDefaults.defaultProvider,
+              accountPreferencesRef.current.storyDefaults.defaultProvider,
               isAdmin
             ),
             personaId: activePersonaId,
