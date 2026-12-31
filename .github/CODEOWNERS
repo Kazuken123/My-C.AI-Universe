@@ -1,0 +1,16 @@
+# Default code owner for the repository
+* @Kazuken123
+
+# Core runtime and services
+/backend/ @Kazuken123
+/shared/ @Kazuken123
+/server.js @Kazuken123
+/nextjs-frontend/ @Kazuken123
+/gemini-relay/ @Kazuken123
+/memory-service/ @Kazuken123
+
+# CI/CD, tooling, and documentation
+/.github/ @Kazuken123
+/scripts/ @Kazuken123
+/tests/ @Kazuken123
+/docs/ @Kazuken123

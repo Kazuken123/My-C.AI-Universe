@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: CI & Local Verification Guide
+    url: https://github.com/Kazuken123/My-C.AI-Universe/blob/main/docs/CI.md
+    about: How path-scoped CI checks, gemini-relay verification, and Render deploy gating work.
+  - name: Contributing Guide
+    url: https://github.com/Kazuken123/My-C.AI-Universe/blob/main/CONTRIBUTING.md
+    about: Setup instructions, architecture rules, and pull request guidelines.
