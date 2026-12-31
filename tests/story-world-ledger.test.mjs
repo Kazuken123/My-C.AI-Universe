@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createClient } from '@libsql/client';
+import express from 'express';
 
 import {
   STORY_DIRECTOR_SCHEMA,
@@ -22,6 +23,8 @@ import { ALLOWED_MEMORY_KINDS, Story } from '../backend/models/Story.js';
 import { ChatSession, snapshot } from '../backend/models/ChatSession.js';
 import { SemanticMemoryService } from '../backend/services/memory.service.js';
 import { executeStoryTurn } from '../backend/services/chat-turn/story-turn-executor.js';
+import { ChatTurnPipeline } from '../backend/services/chat-turn.pipeline.js';
+import { ChatController } from '../backend/controllers/chat.controller.js';
 import { StoryRepository } from '../backend/repositories/StoryRepository.js';
 import { ChatSessionRepository } from '../backend/repositories/ChatSessionRepository.js';
 import { getDatabase, closeDatabase } from '../backend/db/database.js';
@@ -437,6 +440,120 @@ describe('Director offscreen_pov beats, Tier-1 eligibility, and /meanwhile', () 
     assert.ok(bren.content.includes('Known Facts: Eastern gate is compromised'));
     assert.equal(bren.content.includes('STATIC_BLURB_BREN_SHOULD_NOT_SHOW'), false);
   });
+});
+
+it('JSON and SSE recap append messages without changing canonical state or writing memories', async t => {
+  const db = getDatabase();
+  const sessionsRepo = new ChatSessionRepository();
+  const storiesRepo = new StoryRepository();
+  const userId = 'recap_fixture';
+  const story = new Story({ ...SAMPLE_STORY, id: 'story_recap_fixture' });
+  await storiesRepo.save(story);
+  await db.prepare("INSERT INTO users (id,username,password_hash,display_name,created_at,updated_at) VALUES (?,?,'fixture','Fixture','now','now')").run(userId, userId);
+
+  const storyConfig = { directorEffort: 'low' };
+  const state = {
+    ...initStoryState(story.toJSON(), storyConfig),
+    location: 'Guild hall', timeLabel: 'Morning', turnIndex: 12, turnsSinceLastBeat: 3,
+    loreCooldowns: { lore_f1: 2 }, npcCooldowns: { npc_bren: 2 },
+    activeEvents: [{ title: 'Rope drill', ttlTurns: 2 }], lastSuggestedActions: ['Check the roster']
+  };
+  const preplan = { beatType: 'npc_interjection', turnIndex: 13, activatedCastIds: ['npc_lyra'] };
+  state.preplannedBeat = preplan;
+  state.worldLedger.npcs.npc_bren.knownFacts = ['The duty roster lists Bren at the gate this evening.'];
+  state.npcRelations.npc_lyra.trust = 8;
+  const narrativeState = { story: state, directorPreplan: preplan, lastChange: 'Rope drill began.' };
+
+  const recap = 'The morning rope drill started at the guild hall.';
+  const scene = 'Captain Lyra uncoils the rope at the ferry dock.';
+  const tag = `\n[[STORY_STATE:${JSON.stringify({
+    location: 'Ferry dock', time: 'Evening', presentCast: ['Marshal Bren'],
+    npcDeltas: { 'Captain Lyra': { trust: -5, note: 'Lyra disputes the duty roster.' } },
+    offscreenDeltas: { 'Marshal Bren': { location: 'Ferry dock', knownFacts: ['The gate watch was canceled.'] } },
+    eventUpdate: 'Ferry watch began', divergenceDelta: 8, tensionDelta: 6, suggestedActions: ['Board the ferry']
+  })}]]`;
+  let backgroundMemoryWrites = 0;
+  const backgroundMemoryWrite = async () => { backgroundMemoryWrites++; };
+  const rawReply = message => (message.startsWith('/recap') ? recap : scene) + tag;
+  const director = new StoryDirectorService();
+  director.planNextStoryBeat = async () => null;
+  const controller = new ChatController();
+  controller.pipeline = new ChatTurnPipeline({
+    sessionsRepo, storiesRepo, storyDirector: director,
+    personasRepo: { findById: async () => null, findDefault: async () => null },
+    preferencesService: { forUser: async () => null },
+    memoryService: {
+      getSessionStorySummary: async () => '', updateRollingStorySummary: backgroundMemoryWrite,
+      updateRollingStoryChronicle: backgroundMemoryWrite
+    },
+    scheduleBackground: fn => fn(),
+    ai: {
+      chat: async (_subject, message) => rawReply(message),
+      async *chatStream(_subject, message) {
+        const reply = rawReply(message);
+        for (let i = 0; i < reply.length; i += 11) yield reply.slice(i, i + 11);
+      }
+    }
+  });
+  const app = express();
+  app.post('/chat', express.json(), (req, res) => {
+    req.user = { id: userId, role: 'user' };
+    return controller.sendChatMessage(req, res);
+  });
+  const server = await new Promise(resolve => {
+    const listener = app.listen(0, '127.0.0.1', () => resolve(listener));
+  });
+  t.after(() => new Promise(resolve => server.close(resolve)));
+
+  for (const stream of [false, true]) {
+    const session = new ChatSession({
+      userId, mode: 'story', storyId: story.id, storyConfig, title: story.title,
+      narrativeState: structuredClone(narrativeState), provider: 'gemini'
+    });
+    for (let i = 0; i < 23; i++) {
+      session.addMessage({ role: i % 2 ? 'user' : 'model', content: `Fixture message ${i}` });
+    }
+    await sessionsRepo.save(session);
+    await storiesRepo.addStoryMemory({ sessionId: session.id, storyId: story.id, kind: 'fact', content: 'Bren is on the roster.' });
+    const memories = () => db.prepare('SELECT * FROM story_memories WHERE session_id = ?').all(session.id);
+    const beforeMemories = await memories();
+    const send = async message => {
+      const response = await fetch(`http://127.0.0.1:${server.address().port}/chat?stream=${stream}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sessionId: session.id, storyId: story.id, message })
+      });
+      assert.equal(response.status, 200);
+      if (!stream) return response.json();
+      assert.match(response.headers.get('content-type'), /^text\/event-stream/);
+      const frames = (await response.text()).split('\n').filter(line => line.startsWith('data: '))
+        .map(line => JSON.parse(line.slice(6)));
+      const final = frames.at(-1);
+      assert.equal(final.done, true);
+      assert.equal(frames.map(frame => frame.token).join('').trim(), final.response);
+      return final;
+    };
+
+    const priorBackgroundWrites = backgroundMemoryWrites;
+    const result = await send('/recap');
+    const saved = await sessionsRepo.findById(session.id, userId);
+    assert.equal(result.response, recap);
+    assert.equal(saved.messages.length, 25);
+    assert.equal(saved.messages.at(-2).getSelectedText(), '/recap');
+    assert.equal(saved.messages.at(-1).getSelectedText(), recap);
+    assert.deepEqual(result.storyState, state);
+    assert.deepEqual(saved.narrativeState, narrativeState);
+    assert.deepEqual(await memories(), beforeMemories);
+    assert.equal(backgroundMemoryWrites, priorBackgroundWrites);
+
+    const ordinary = await send('Follow Captain Lyra.');
+    const advanced = await sessionsRepo.findById(session.id, userId);
+    assert.equal(ordinary.response, scene);
+    assert.equal(advanced.narrativeState.story.location, 'Ferry dock');
+    assert.equal(advanced.narrativeState.story.timeLabel, 'Evening');
+    assert.equal(advanced.narrativeState.story.turnIndex, 13);
+    assert.ok((await memories()).length > beforeMemories.length);
+    assert.equal(backgroundMemoryWrites, priorBackgroundWrites + 2);
+  }
 });
 
 describe('Chronicle migration, rolling chronicle summarizer, and hybrid memory retrieval', () => {

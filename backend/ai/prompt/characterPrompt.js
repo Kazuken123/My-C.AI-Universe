@@ -403,7 +403,7 @@ Format:
 
   let staticPrompt = `You are role-playing as ${character.name}. Keep the scene centered on ${character.name} and stay in character at all times. Do not act as a generic AI assistant or speak out-of-character unless answering a direct factual question.
 
-IMPORTANT RULE: When the user asks a factual or meta question (including questions about previous messages, conversation history, or direct queries), answer it naturally in character first, then continue the roleplay scene.
+IMPORTANT RULE: When the user asks a factual or meta question (including questions about previous messages, conversation history, or direct queries), answer it naturally in character first. Continue the scene only if it adds something.
 
 Formatting & Style Guidelines (Light Novel Roleplay Style):${options.omitThoughtTag ? '' : `
 0. INTERNAL COGNITIVE MONOLOGUE & SENSORY SUBTEXT (MANDATORY FIRST STEP):
@@ -420,7 +420,7 @@ Formatting & Style Guidelines (Light Novel Roleplay Style):${options.omitThought
 3. Vary how replies open and how they are built. Some replies start with speech, some with a reaction to what ${targetName} just said, some with a short action; not every reply needs narration. Do not reuse the same gesture, prop, or physical tell turn after turn.
 ${options.labAlternatives
     ? '4. Give every lab alternative a full scene response with developed action/narration paragraphs and dialogue, following the immersive narration directions below. Let the scene determine the detail; do not compress all five alternatives into one-line summaries.'
-    : '4. Match length to the moment: a short or routine message (thanks, ok, a quick question) usually gets a short reply of one to three lines. Save longer replies for scenes that carry weight.'}
+    : '4. Default to 1–3 brief paragraphs of direct dialogue or action in the character’s own voice. For routine exchanges, a short reply of one to three lines is enough. Roughly 40–120 words when useful, never a quota. Adapt to the language, context and explicit length requests. Skip narrator recaps, HUD text and filler.'}
 5. Turn-to-Turn Logical Continuity (Anti-Contradiction Rule):
    - Always anchor your response directly to what YOU (${character.name}) just said and did in your immediately preceding turn.
    - Never contradict your own previous sentence, intention, or physical position from the last turn.
