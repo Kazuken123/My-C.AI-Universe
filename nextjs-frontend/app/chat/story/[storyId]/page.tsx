@@ -4,17 +4,18 @@ import { DynamicStoryChatClient } from './client-entry';
 import { buildPageMetadata } from '@/lib/seo';
 
 interface StoryChatPageProps {
-  params: {
+  params: Promise<{
     storyId: string;
-  };
+  }>;
 }
 
 export function generateStaticParams() {
   return [{ storyId: '_shell' }];
 }
 
-export function generateMetadata({ params }: StoryChatPageProps): Metadata {
-  const storyId = decodeURIComponent(params.storyId);
+export async function generateMetadata({ params }: StoryChatPageProps): Promise<Metadata> {
+  const { storyId: rawStoryId } = await params;
+  const storyId = decodeURIComponent(rawStoryId);
   const canonical =
     storyId === '_shell' ? '/chat/story' : `/chat/story/${encodeURIComponent(storyId)}`;
 
@@ -32,7 +33,8 @@ export function generateMetadata({ params }: StoryChatPageProps): Metadata {
   };
 }
 
-export default function StoryChatPage({ params }: StoryChatPageProps) {
+export default async function StoryChatPage({ params }: StoryChatPageProps) {
+  const { storyId } = await params;
   return (
     <Suspense
       fallback={
@@ -41,7 +43,7 @@ export default function StoryChatPage({ params }: StoryChatPageProps) {
         </div>
       }
     >
-      <DynamicStoryChatClient storyId={params.storyId} />
+      <DynamicStoryChatClient storyId={storyId} />
     </Suspense>
   );
 }

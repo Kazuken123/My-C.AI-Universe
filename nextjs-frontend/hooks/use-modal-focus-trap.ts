@@ -60,11 +60,11 @@ export function restoreFocusTarget(
 
 export interface UseModalFocusTrapOptions {
   isActive: boolean;
-  containerRef: RefObject<HTMLElement>;
+  containerRef: RefObject<HTMLElement | null>;
   onEscape?: () => void;
-  initialFocusRef?: RefObject<HTMLElement>;
-  fallbackFocusRef?: RefObject<HTMLElement>;
-  inertRefs?: Array<RefObject<HTMLElement>>;
+  initialFocusRef?: RefObject<HTMLElement | null>;
+  fallbackFocusRef?: RefObject<HTMLElement | null>;
+  inertRefs?: Array<RefObject<HTMLElement | null>>;
 }
 
 /**

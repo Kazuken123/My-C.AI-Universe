@@ -52,8 +52,8 @@ function matchesRouteSegment(normalizedPath: string, prefix: string, targetId?: 
 interface SidebarProps {
   isMobileOpen: boolean;
   isMobileModal?: boolean;
-  sidebarRef?: React.RefObject<HTMLElement>;
-  closeButtonRef?: React.RefObject<HTMLButtonElement>;
+  sidebarRef?: React.RefObject<HTMLElement | null>;
+  closeButtonRef?: React.RefObject<HTMLButtonElement | null>;
   onMobileClose: () => void;
   isCollapsed: boolean;
   onToggleCollapse: () => void;

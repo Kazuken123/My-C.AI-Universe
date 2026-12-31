@@ -4,17 +4,18 @@ import { StoryLobby } from '@/components/story/story-lobby';
 import { buildPageMetadata } from '@/lib/seo';
 
 interface StoryLobbyPageProps {
-  params: {
+  params: Promise<{
     storyId: string;
-  };
+  }>;
 }
 
 export function generateStaticParams() {
   return [{ storyId: '_shell' }];
 }
 
-export function generateMetadata({ params }: StoryLobbyPageProps): Metadata {
-  const storyId = decodeURIComponent(params.storyId);
+export async function generateMetadata({ params }: StoryLobbyPageProps): Promise<Metadata> {
+  const { storyId: rawStoryId } = await params;
+  const storyId = decodeURIComponent(rawStoryId);
   const canonical =
     storyId === '_shell' ? '/stories' : `/stories/${encodeURIComponent(storyId)}`;
 
@@ -32,6 +33,7 @@ export function generateMetadata({ params }: StoryLobbyPageProps): Metadata {
   };
 }
 
-export default function StoryLobbyPage({ params }: StoryLobbyPageProps) {
-  return <StoryLobby storyId={decodeURIComponent(params.storyId)} />;
+export default async function StoryLobbyPage({ params }: StoryLobbyPageProps) {
+  const { storyId } = await params;
+  return <StoryLobby storyId={decodeURIComponent(storyId)} />;
 }

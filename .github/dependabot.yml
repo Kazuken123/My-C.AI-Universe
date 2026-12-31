@@ -1,0 +1,61 @@
+version: 2
+updates:
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    groups:
+      npm-root-updates:
+        applies-to: "version-updates"
+        patterns:
+          - "*"
+      npm-root-security:
+        applies-to: "security-updates"
+        patterns:
+          - "*"
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: "npm"
+    directory: "/nextjs-frontend"
+    schedule:
+      interval: "weekly"
+    groups:
+      npm-frontend-updates:
+        applies-to: "version-updates"
+        patterns:
+          - "*"
+      npm-frontend-security:
+        applies-to: "security-updates"
+        patterns:
+          - "*"
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: "pip"
+    directory: "/memory-service"
+    schedule:
+      interval: "weekly"
+    groups:
+      python-memory-service-updates:
+        applies-to: "version-updates"
+        patterns:
+          - "*"
+      python-memory-service-security:
+        applies-to: "security-updates"
+        patterns:
+          - "*"
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    groups:
+      github-actions-updates:
+        applies-to: "version-updates"
+        patterns:
+          - "*"
+      github-actions-security:
+        applies-to: "security-updates"
+        patterns:
+          - "*"
+    open-pull-requests-limit: 5

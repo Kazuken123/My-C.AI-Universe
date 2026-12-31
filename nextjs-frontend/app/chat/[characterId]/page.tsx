@@ -5,17 +5,18 @@ import ChatLoading from './loading';
 import { buildPageMetadata } from '@/lib/seo';
 
 interface ChatPageProps {
-  params: {
+  params: Promise<{
     characterId: string;
-  };
+  }>;
 }
 
 export function generateStaticParams() {
   return [{ characterId: '_shell' }];
 }
 
-export function generateMetadata({ params }: ChatPageProps): Metadata {
-  const characterId = decodeURIComponent(params.characterId);
+export async function generateMetadata({ params }: ChatPageProps): Promise<Metadata> {
+  const { characterId: rawCharacterId } = await params;
+  const characterId = decodeURIComponent(rawCharacterId);
   const canonical =
     characterId === '_shell' ? '/chat' : `/chat/${encodeURIComponent(characterId)}`;
 
@@ -33,10 +34,11 @@ export function generateMetadata({ params }: ChatPageProps): Metadata {
   };
 }
 
-export default function ChatPage({ params }: ChatPageProps) {
+export default async function ChatPage({ params }: ChatPageProps) {
+  const { characterId } = await params;
   return (
     <Suspense fallback={<ChatLoading />}>
-      <DynamicChatClient characterId={decodeURIComponent(params.characterId)} />
+      <DynamicChatClient characterId={decodeURIComponent(characterId)} />
     </Suspense>
   );
 }
