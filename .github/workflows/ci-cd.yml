@@ -64,6 +64,7 @@ jobs:
       - name: Run all discovered regressions and isolated HTTP/SQLite tests
         run: npm test
         env:
+          TEST_CONCURRENCY: '2'
           TEST_REPORT_PATH: ${{ runner.temp }}/backend-results.json
       - name: Preserve test-file results
         if: always()

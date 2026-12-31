@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createTestEnvironment, discoverTests, parseArgs, runTestFile, runTests, selectTests } from '../scripts/run-tests.js';
@@ -30,58 +31,120 @@ test('discovers JS and MJS regressions while excluding manual/live scripts', t =
 test('replaces developer credentials, dotenv paths, and database paths', () => {
   const env = createTestEnvironment('/isolated-test', {
     NODE_ENV: 'production', SQLITE_PATH: '/important.sqlite',
-    TURSO_DATABASE_URL: 'libsql://real', GEMINI_API_KEY: 'real-key',
+    TURSO_DATABASE_URL: 'libsql://real', GEMINI_API_KEY: 'real-key', OPENROUTER_API_KEY: 'router-key',
+    OpenRouter_Base_Url: 'https://live.example', CLOUD_OSS_API_KEY: 'cloud-key',
     SMTP_PASS: 'real-password', DOTENV_CONFIG_PATH: '/real.env',
-    TEST_BASE_URL: 'https://live.example', NODE_OPTIONS: '--import=real.js'
+    TEST_BASE_URL: 'https://live.example', NODE_OPTIONS: '--import=real.js',
+    Path: 'system-path', NEXT_PUBLIC_SITE_URL: 'https://preview.example'
   });
   assert.equal(env.NODE_ENV, 'test');
   assert.equal(env.PORT, '0');
-  for (const key of ['TURSO_DATABASE_URL', 'GEMINI_API_KEY', 'SMTP_PASS', 'TEST_BASE_URL', 'NODE_OPTIONS']) {
+  for (const key of ['TURSO_DATABASE_URL', 'GEMINI_API_KEY', 'OPENROUTER_API_KEY',
+    'SMTP_PASS', 'TEST_BASE_URL', 'NODE_OPTIONS']) {
     assert.equal(env[key], '');
   }
+  for (const key of ['OpenRouter_Base_Url', 'CLOUD_OSS_API_KEY']) {
+    assert.equal(env[key], undefined);
+  }
+  assert.equal(env.PATH, 'system-path');
+  assert.equal(env.TEST_STATIC_SITE_ORIGIN, 'https://preview.example');
   assert.equal(env.SQLITE_PATH, path.join('/isolated-test', 'universe.sqlite'));
   assert.equal(env.DOTENV_CONFIG_PATH, path.join('/isolated-test', 'unused.env'));
 });
 
-test('gives each child a separate directory and removes it after execution', t => {
+test('gives concurrent children separate database paths and removes their directories', async t => {
   const root = fixture(t);
   const file = path.join('tests', 'environment.test.mjs');
-  writeFileSync(path.join(root, file), 'console.log(process.env.DATA_DIR);');
-  const first = runTestFile(file, { root });
-  const second = runTestFile(file, { root });
+  writeFileSync(path.join(root, file), `
+    import { writeFileSync } from 'node:fs';
+    writeFileSync(process.env.SQLITE_PATH, 'isolated', { flag: 'wx' });
+    console.log(process.env.SQLITE_PATH);
+  `);
+  const [first, second] = await Promise.all([runTestFile(file, { root }), runTestFile(file, { root })]);
   assert.equal(first.passed, true);
   assert.equal(second.passed, true);
   assert.notEqual(first.stdout.trim(), second.stdout.trim());
-  assert.equal(existsSync(first.stdout.trim()), false);
-  assert.equal(existsSync(second.stdout.trim()), false);
+  assert.equal(existsSync(path.dirname(first.stdout.trim())), false);
+  assert.equal(existsSync(path.dirname(second.stdout.trim())), false);
 });
 
-test('reports a nonzero child exit as a failure and continues the suite', t => {
+test('CI runner exits nonzero, runs each file once within the worker limit, and reports in selection order', t => {
   const root = fixture(t);
-  writeFileSync(path.join(root, 'tests', 'a.test.mjs'), 'process.exitCode = 7;');
-  writeFileSync(path.join(root, 'tests', 'b.test.mjs'), 'console.log("ran after failure");');
+  for (const source of ['scripts/run-tests.js', 'shared/site-origin.js']) {
+    mkdirSync(path.join(root, path.dirname(source)));
+    copyFileSync(new URL('../' + source, import.meta.url), path.join(root, source));
+  }
+  writeFileSync(path.join(root, 'package.json'), '{"type":"module"}');
+  const fixtureCode = `
+    import { existsSync, writeFileSync } from 'node:fs';
+    import { setTimeout } from 'node:timers/promises';
+    import assert from 'node:assert/strict';
+    assert.equal(process.env.OPENROUTER_API_KEY, '');
+    assert.equal(process.env.OPENROUTER_BASE_URL, '');
+    assert.equal(process.env.CI_SYNTHETIC_SECRET, undefined);
+    const name = process.argv[1].split(/[\\\\/]/).pop()[0];
+    const waitFor = async file => {
+      for (let attempt = 0; attempt < 100 && !existsSync(file); attempt++) await setTimeout(25);
+      assert.ok(existsSync(file), 'Timed out waiting for ' + file);
+    };
+    writeFileSync(name + '.started', '', { flag: 'wx' });
+    if (name === 'a') {
+      await waitFor('c.started');
+    } else if (name === 'b') {
+      await waitFor('a.started');
+      assert.equal(existsSync('c.started'), false);
+      writeFileSync('b.finished', '');
+      process.exitCode = 7;
+    } else {
+      assert.ok(existsSync('b.finished'));
+    }
+    console.log('child output ' + name);
+  `;
+  for (const name of ['a', 'b', 'c']) {
+    writeFileSync(path.join(root, 'tests', name + '.test.mjs'), fixtureCode);
+  }
   const reportPath = path.join('reports', 'results.json');
-  const result = runTests({ root, reportPath, quiet: true });
-  assert.equal(result.total, 2);
-  assert.equal(result.failed, 1);
-  assert.equal(result.passed, 1);
-  assert.equal(result.results[0].status, 7);
+  const run = spawnSync(process.execPath, ['scripts/run-tests.js'], {
+    cwd: root, encoding: 'utf8', timeout: 10_000, windowsHide: true,
+    env: {
+      ...process.env, TEST_REPORT_PATH: reportPath, TEST_CONCURRENCY: '2',
+      OPENROUTER_API_KEY: 'synthetic-router-key', OPENROUTER_BASE_URL: 'https://synthetic-router.example',
+      CI_SYNTHETIC_SECRET: 'synthetic-unrecognized-key'
+    }
+  });
+  assert.equal(run.status, 1, run.error?.message);
+  assert.match(run.stdout, /child output a[\s\S]*child output b[\s\S]*child output c/);
   const report = JSON.parse(readFileSync(path.join(root, reportPath), 'utf8'));
+  assert.equal(report.total, 3);
   assert.equal(report.failed, 1);
-  assert.equal(report.results[1].passed, true);
-  assert.equal(report.results[0].stdout, undefined);
+  assert.equal(report.passed, 2);
+  assert.equal(report.results[1].status, 7);
+  assert.deepEqual(report.results.map(item => item.file), discoverTests(root));
+  assert.doesNotMatch(JSON.stringify(report), /stdout|stderr|child output/);
+  assert.doesNotMatch(run.stdout + run.stderr + JSON.stringify(report), /synthetic-(router|unrecognized)/);
 });
 
-test('a stalled test is terminated and reported as failed', t => {
+test('a stalled test that ignores SIGTERM is killed, reported, and cleaned up', async t => {
   const root = fixture(t);
-  writeFileSync(path.join(root, 'tests', 'hang.test.mjs'), 'setInterval(() => {}, 1000);');
-  const result = runTestFile(path.join('tests', 'hang.test.mjs'), { root, timeout: 500 });
+  writeFileSync(path.join(root, 'tests', 'hang.test.mjs'), `
+    import { writeFileSync } from 'node:fs';
+    process.on('SIGTERM', () => {});
+    writeFileSync('temp-path.txt', process.env.DATA_DIR);
+    setInterval(() => {}, 1000);
+  `);
+  const result = await runTestFile(path.join('tests', 'hang.test.mjs'), { root, timeout: 1000 });
   assert.equal(result.passed, false);
-  assert.match(result.error, /ETIMEDOUT/);
+  assert.equal(result.error, 'ETIMEDOUT');
+  assert.equal(result.signal, 'SIGKILL');
+  assert.equal(existsSync(readFileSync(path.join(root, 'temp-path.txt'), 'utf8')), false);
 });
 
-test('an empty suite cannot produce a passing report', t => {
-  assert.throws(() => runTests({ root: fixture(t) }), /No tests found/);
+test('an empty suite or invalid worker limit cannot produce a passing report', async t => {
+  const root = fixture(t);
+  await assert.rejects(runTests({ root }), /No tests found/);
+  for (const concurrency of [0, 1.5, 5, NaN]) {
+    await assert.rejects(runTests({ root, concurrency }), /Test concurrency/);
+  }
 });
 
 test('EBAP-03: scripts/check-syntax.js includes all packages while skipping gitignored scripts/eval/results artifacts', async t => {
@@ -131,7 +194,7 @@ test('EBAP-03: scripts/check-syntax.js includes all packages while skipping giti
   );
 });
 
-test('targeted test runner parses file paths and --filter options and validates against discoverTests', t => {
+test('targeted test runner parses file paths and --filter options and validates against discoverTests', async t => {
   const root = fixture(t);
   for (const name of ['alpha.test.mjs', 'beta-lab.test.mjs', 'gamma-lab.test.js', 'api.test.js']) {
     writeFileSync(path.join(root, 'tests', name), 'console.log("ok");');
@@ -172,7 +235,9 @@ test('targeted test runner parses file paths and --filter options and validates 
     /Unknown or undiscovered test file/
   );
 
-  const summary = runTests({ root, files: ['tests/alpha.test.mjs'], quiet: true });
+  const summary = await runTests({
+    root, files: ['tests/alpha.test.mjs', './tests/alpha.test.mjs'], quiet: true, concurrency: 2
+  });
   assert.equal(summary.total, 1);
   assert.equal(summary.passed, 1);
   assert.equal(summary.failed, 0);
