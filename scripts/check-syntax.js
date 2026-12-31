@@ -1,12 +1,30 @@
 import { existsSync, readdirSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 
 const defaultRoot = fileURLToPath(new URL('../', import.meta.url));
+const DEFAULT_TIMEOUT_MS = 15_000;
 const IGNORED_RELATIVE_DIRS = new Set([
   path.normalize('scripts/eval/results')
 ]);
+
+function resolveSyntaxConcurrency(explicit, envValue = process.env.SYNTAX_CONCURRENCY) {
+  const raw = explicit !== undefined && explicit !== null && explicit !== '' ? explicit : envValue;
+  if (raw === undefined || raw === null || raw === '') {
+    return Math.max(1, Math.min(availableParallelism(), 4));
+  }
+  if (typeof raw === 'number') {
+    if (Number.isInteger(raw) && raw >= 1) return raw;
+    throw new Error('Invalid syntax concurrency: ' + raw);
+  }
+  const text = String(raw).trim();
+  if (!/^[1-9]\d*$/.test(text)) {
+    throw new Error('Invalid syntax concurrency: ' + raw);
+  }
+  return Number.parseInt(text, 10);
+}
 
 export function collectSyntaxFiles(root = defaultRoot) {
   function collect(directory) {
@@ -35,7 +53,7 @@ export function runSyntaxCheck(root = process.env.SYNTAX_CHECK_ROOT || defaultRo
   let failures = 0;
   for (const file of files) {
     const result = spawnSync(process.execPath, ['--check', file], {
-      cwd: root, encoding: 'utf8', timeout: 15_000, windowsHide: true
+      cwd: root, encoding: 'utf8', timeout: DEFAULT_TIMEOUT_MS, windowsHide: true
     });
     if (result.status !== 0 || result.error) {
       failures++;
@@ -46,7 +64,97 @@ export function runSyntaxCheck(root = process.env.SYNTAX_CHECK_ROOT || defaultRo
   return { checked: files.length, failures };
 }
 
+function checkSingleFileAsync(file, { root, timeout }) {
+  return new Promise(resolve => {
+    let settled = false;
+    let timedOut = false;
+    let spawnError = null;
+    let killTimer = null;
+    const stderrChunks = [];
+
+    const finish = (code, signal) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeoutTimer);
+      if (killTimer) clearTimeout(killTimer);
+      const stderr = Buffer.concat(stderrChunks).toString('utf8');
+      const passed = !timedOut && !spawnError && code === 0;
+      const detail = timedOut
+        ? `spawn ETIMEDOUT: ${file} timed out after ${timeout}ms`
+        : (stderr || spawnError?.message || signal || `Exit code ${code}`);
+      resolve({ file, passed, detail });
+    };
+
+    const child = spawn(process.execPath, ['--check', file], {
+      cwd: root,
+      stdio: ['ignore', 'ignore', 'pipe'],
+      windowsHide: true
+    });
+
+    child.stderr.on('data', chunk => {
+      stderrChunks.push(chunk);
+    });
+
+    const timeoutTimer = setTimeout(() => {
+      timedOut = true;
+      child.kill('SIGTERM');
+      killTimer = setTimeout(() => {
+        if (!settled) child.kill('SIGKILL');
+      }, 500);
+      killTimer.unref();
+    }, timeout);
+    timeoutTimer.unref();
+
+    child.on('error', err => {
+      spawnError = err;
+      finish(null, null);
+    });
+
+    child.on('close', (code, signal) => {
+      finish(code, signal);
+    });
+  });
+}
+
+export async function runSyntaxCheckAsync(
+  root = process.env.SYNTAX_CHECK_ROOT || defaultRoot,
+  { concurrency, timeout = DEFAULT_TIMEOUT_MS, quiet = false } = {}
+) {
+  const files = collectSyntaxFiles(root);
+  const workerCount = Math.min(resolveSyntaxConcurrency(concurrency), files.length);
+  const results = new Array(files.length);
+  let nextIndex = 0;
+
+  async function worker() {
+    while (nextIndex < files.length) {
+      const index = nextIndex++;
+      results[index] = await checkSingleFileAsync(files[index], { root, timeout });
+    }
+  }
+
+  await Promise.all(Array.from({ length: workerCount }, () => worker()));
+
+  let failures = 0;
+  for (const result of results) {
+    if (!result.passed) {
+      failures++;
+      if (!quiet) {
+        console.error('Syntax check failed: ' + result.file + '\n' + result.detail);
+      }
+    }
+  }
+  if (!quiet) {
+    console.log('Checked ' + files.length + ' JavaScript files; ' + failures + ' failed.');
+  }
+  return { checked: files.length, failures };
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const { failures } = runSyntaxCheck();
-  process.exitCode = failures ? 1 : 0;
+  try {
+    const { failures } = await runSyntaxCheckAsync();
+    process.exitCode = failures ? 1 : 0;
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
 }
