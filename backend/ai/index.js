@@ -1,11 +1,13 @@
 import {
   geminiProvider,
   cloudOssProvider,
+  OpenAICompatiblePort,
   ollamaProvider,
   modalGemmaProvider,
   colabGlmProvider
 } from './providers/index.js';
 import { AIGateway } from './ai-gateway.js';
+import { OPENROUTER_CHAT_MODEL } from '../../shared/domain/provider-policy.js';
 
 export {
   AIGateway,
@@ -49,6 +51,7 @@ export const aiGateway = new AIGateway({
   ports: {
     gemini: geminiProvider,
     cloud_oss: cloudOssProvider,
+    [OPENROUTER_CHAT_MODEL]: new OpenAICompatiblePort(OPENROUTER_CHAT_MODEL),
     ollama: ollamaProvider,
     modal_gemma: modalGemmaProvider,
     colab_glm: colabGlmProvider

@@ -1,7 +1,7 @@
 import { config, CLOUD_OSS_PRESETS } from '../config/index.js';
 import { ValidationError } from './errors.js';
 import {
-  ALLOWED_PROVIDERS,
+  ALLOWED_PROVIDERS, OPENROUTER_CHAT_MODEL, getOpenRouterModel,
   normalizeProvider as normalizeSharedProvider
 } from '../../shared/domain/provider-policy.js';
 
@@ -52,7 +52,6 @@ export function resolveCloudOssConfig(env = process.env) {
   const explicitApiKey = isRealSecret(safeEnv.CLOUD_OSS_API_KEY) ? safeEnv.CLOUD_OSS_API_KEY.trim() : '';
   const groqKey = isRealSecret(safeEnv.GROQ_API_KEY) ? safeEnv.GROQ_API_KEY.trim() : '';
   const cerebrasKey = isRealSecret(safeEnv.CEREBRAS_API_KEY) ? safeEnv.CEREBRAS_API_KEY.trim() : '';
-  const openrouterKey = isRealSecret(safeEnv.OPENROUTER_API_KEY) ? safeEnv.OPENROUTER_API_KEY.trim() : '';
   const hfToken = isRealSecret(safeEnv.HF_TOKEN) ? safeEnv.HF_TOKEN.trim() : '';
 
   let presetId = explicitPreset;
@@ -63,8 +62,6 @@ export function resolveCloudOssConfig(env = process.env) {
       presetId = 'groq';
     } else if (cerebrasKey) {
       presetId = 'cerebras';
-    } else if (openrouterKey) {
-      presetId = 'openrouter';
     } else if (explicitApiKey) {
       presetId = 'groq';
     } else if (hfToken) {
@@ -85,6 +82,9 @@ export function resolveCloudOssConfig(env = process.env) {
   }
 
   const baseUrl = explicitBaseUrl || preset?.baseUrl || '';
+  // The generic lane must never become an alternate OpenRouter entry point.
+  const hostname = URL.canParse(baseUrl) ? new URL(baseUrl).hostname.toLowerCase().replace(/\.$/, '') : '';
+  const isOpenRouter = presetId === 'openrouter' || hostname === 'openrouter.ai' || hostname?.endsWith('.openrouter.ai');
   const proseModel = (typeof safeEnv.CLOUD_OSS_MODEL === 'string' && safeEnv.CLOUD_OSS_MODEL.trim())
     || preset?.proseModel
     || CLOUD_OSS_PRESETS.groq.proseModel;
@@ -118,7 +118,22 @@ export function resolveCloudOssConfig(env = process.env) {
     responseFormat,
     proseTimeout,
     jsonTimeout,
-    configured: Boolean(baseUrl && apiKey)
+    configured: Boolean(baseUrl && apiKey && !isOpenRouter)
+  };
+}
+
+export const OPENROUTER_TIMEOUT_MS = 25000;
+
+export function resolveOpenRouterConfig(env = process.env) {
+  const apiKey = isRealSecret(env.OPENROUTER_API_KEY) ? env.OPENROUTER_API_KEY.trim() : '';
+  return {
+    preset: 'openrouter',
+    baseUrl: CLOUD_OSS_PRESETS.openrouter.baseUrl,
+    apiKey,
+    configured: Boolean(apiKey),
+    proseModel: OPENROUTER_CHAT_MODEL,
+    jsonModel: OPENROUTER_CHAT_MODEL,
+    responseFormat: 'json_schema'
   };
 }
 
@@ -142,10 +157,11 @@ export function normalizeProvider(provider = config.AI_PROVIDER || 'gemini', all
 }
 
 export function resolveStoredProvider(storedProvider, fallback = config.AI_PROVIDER || 'gemini', allowed = ALLOWED_PROVIDERS) {
+  if (getOpenRouterModel(storedProvider)) return storedProvider;
   if (typeof storedProvider === 'string' && allowed.includes(storedProvider.trim().toLowerCase())) {
     return storedProvider.trim().toLowerCase();
   }
-  if (typeof fallback === 'string' && allowed.includes(fallback.trim().toLowerCase())) {
+  if (typeof fallback === 'string' && !getOpenRouterModel(fallback.trim().toLowerCase()) && allowed.includes(fallback.trim().toLowerCase())) {
     return fallback.trim().toLowerCase();
   }
   return allowed[0];
@@ -246,20 +262,34 @@ export function resolveStageRoute(
   const rawEnvProvider = typeof safeEnv[envKeys.provider] === 'string' ? safeEnv[envKeys.provider].trim() : '';
   const rawEnvModel = typeof safeEnv[envKeys.model] === 'string' ? safeEnv[envKeys.model].trim() : '';
   const isJsonStage = stage === 'director_json' || stage === 'appraisal_json';
+  const explicitSelection = requestedProvider ?? sessionProvider;
+  const openRouterModel = getOpenRouterModel(explicitSelection);
+  if (openRouterModel) {
+    if (!isJsonStage) normalizeProvider(explicitSelection, allowed);
+    return {
+      stage,
+      provider: explicitSelection,
+      model: explicitSelection,
+      modelOverride: undefined,
+      timeout: openRouterModel.disabledReason ? 0 : OPENROUTER_TIMEOUT_MS
+    };
+  }
+  const configuredProvider = getOpenRouterModel(rawEnvProvider.toLowerCase()) ? '' : rawEnvProvider;
+  const defaultProvider = safeEnv.AI_PROVIDER || config.AI_PROVIDER || 'gemini';
 
   let provider;
   if (isJsonStage) {
     const jsonAllowed = allowed.filter(p => JSON_CAPABLE_PROVIDERS.has(p));
     const effectiveAllowed = jsonAllowed.length > 0 ? jsonAllowed : ['gemini'];
-    const candidate = rawEnvProvider || requestedProvider || sessionProvider || safeEnv.AI_PROVIDER || config.AI_PROVIDER || 'gemini';
+    const candidate = configuredProvider || requestedProvider || sessionProvider || defaultProvider;
     const normalizedCandidate = typeof candidate === 'string' ? candidate.trim().toLowerCase() : '';
     provider = effectiveAllowed.includes(normalizedCandidate) ? normalizedCandidate : 'gemini';
   } else {
-    const candidate = requestedProvider ?? (rawEnvProvider || sessionProvider || undefined);
+    const candidate = requestedProvider ?? (configuredProvider || sessionProvider || undefined);
     const resolved = stage === 'story_prose'
       ? (candidate !== undefined
         ? normalizeProvider(candidate, allowed)
-        : resolveStoredProvider(safeEnv.AI_PROVIDER || config.AI_PROVIDER || 'gemini', 'gemini', allowed))
+        : resolveStoredProvider(undefined, defaultProvider, allowed))
       : resolveProviderForCharacter(character, candidate, allowed);
     provider = enforceProviderAccess(resolved, user);
   }

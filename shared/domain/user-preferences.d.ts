@@ -1,3 +1,4 @@
+import type { OPENROUTER_CHAT_MODEL } from './provider-policy.js';
 import type {
   StoryOutputLengthId,
   StoryThinkingDepthId,
@@ -19,7 +20,7 @@ export type ReadingWidthPref = 'auto' | ReadingWidthTier;
 export type ChatTextSizeId = 'sm' | 'md' | 'lg' | 'xl';
 export type ProseFontId = 'sans' | 'serif';
 export type DirectorEffortId = 'off' | 'low' | 'medium' | 'high';
-export type DefaultProviderId = 'gemini' | 'modal_gemma' | 'colab_glm' | 'ollama';
+export type DefaultProviderId = 'gemini' | 'modal_gemma' | 'colab_glm' | 'ollama' | typeof OPENROUTER_CHAT_MODEL;
 export type GpuTier = 'high' | 'mid' | 'low' | 'unknown';
 export type ResolutionClass = 'mobile' | 'compact' | 'hd' | 'qhd' | 'uhd';
 

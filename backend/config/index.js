@@ -2,6 +2,7 @@ import 'dotenv/config';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { resolveBackendGoogleClientId } from '../../shared/domain/oauth-config.js';
+import { getOpenRouterModel } from '../../shared/domain/provider-policy.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -86,7 +87,7 @@ export const config = {
   ROOT_DIR: PROJECT_ROOT,
 
   // AI Providers
-  AI_PROVIDER: process.env.AI_PROVIDER || 'gemini',
+  AI_PROVIDER: getOpenRouterModel(process.env.AI_PROVIDER?.trim().toLowerCase()) ? 'gemini' : (process.env.AI_PROVIDER || 'gemini'),
   GEMINI_MODEL: process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
   GEMINI_FALLBACK_MODEL: process.env.GEMINI_FALLBACK_MODEL || 'gemini-3.1-flash-lite',
   GEMINI_APPRAISAL_MODEL: process.env.GEMINI_APPRAISAL_MODEL || 'gemini-3.1-flash-lite',

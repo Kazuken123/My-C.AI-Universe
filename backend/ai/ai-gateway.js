@@ -1,9 +1,11 @@
 import { config } from '../config/index.js';
+import { OPENROUTER_CHAT_MODEL } from '../../shared/domain/provider-policy.js';
 import { AIError, ServiceUnavailableError } from '../core/errors.js';
 import { logger } from '../core/logger.js';
 import { recordProviderFallback, startProviderCall, trackProviderCall } from '../core/ops-telemetry.js';
 import {
   ALLOWED_PROVIDERS,
+  OPENROUTER_TIMEOUT_MS,
   STAGE_NAMES,
   resolveCloudOssConfig,
   isCloudOssConfigured,
@@ -97,6 +99,7 @@ export function stripThoughtAndRelTags(content) {
 export const stripThoughtAndStateTags = stripThoughtAndRelTags;
 
 export function resolveModel({ provider = 'gemini', task = 'chat', modelOverride } = {}) {
+  if (provider === OPENROUTER_CHAT_MODEL) return OPENROUTER_CHAT_MODEL;
   if (modelOverride && typeof modelOverride === 'string') {
     return modelOverride;
   }
@@ -124,6 +127,11 @@ export function resolveModel({ provider = 'gemini', task = 'chat', modelOverride
 }
 
 export function defaultTimeoutFor(provider, opts = {}) {
+  if (provider === OPENROUTER_CHAT_MODEL) {
+    return typeof opts.timeout === 'number' && opts.timeout > 0
+      ? Math.min(opts.timeout, OPENROUTER_TIMEOUT_MS)
+      : OPENROUTER_TIMEOUT_MS;
+  }
   if (typeof opts?.timeout === 'number' && opts.timeout > 0) {
     return opts.timeout;
   }
@@ -703,6 +711,7 @@ export class AIGateway {
   }
 
   #fallbackProviderFor(preferredName) {
+    if (preferredName === OPENROUTER_CHAT_MODEL) return null;
     if (
       preferredName === 'cloud_oss' ||
       preferredName === 'modal_gemma' ||
@@ -1180,6 +1189,10 @@ export class AIGateway {
     if (!port || typeof port.generateRaw !== 'function') {
       throw new AIError(`Provider '${targetProvider}' does not support ${capabilityLabel}`, 500);
     }
+    if (targetProvider === OPENROUTER_CHAT_MODEL &&
+        [model, modelOverride].some(value => value && value !== OPENROUTER_CHAT_MODEL)) {
+      throw new AIError('OpenRouter requires the exact selected free model', 400);
+    }
     const targetModel = model || resolveModel({ provider: targetProvider, task, modelOverride });
     const timeoutMs = timeout || defaultTimeoutFor(targetProvider, { task, schema });
     const resolvedSampling = resolveRawSamplingOptions({
@@ -1442,6 +1455,7 @@ export class AIGateway {
           () => invokeChat(primaryProvider, character, userMsg, memory, options));
       } catch (primaryErr) {
         if (job.settled) return;
+        if (preferredName === OPENROUTER_CHAT_MODEL) throw primaryErr;
         if (shouldSkipFailover(primaryErr, {
           callerSignal: job.callerSignal,
           signal: options?.signal,

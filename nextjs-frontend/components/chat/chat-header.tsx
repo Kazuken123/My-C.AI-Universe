@@ -238,7 +238,7 @@ export const ChatHeader = React.memo(function ChatHeader({
                   className="rounded bg-transparent text-xs text-text-primary cursor-pointer text-right font-medium max-w-[160px] truncate"
                 >
                   {getAvailableProviders(isAdmin).map((prov) => (
-                    <option key={prov.id} value={prov.id} className="bg-core text-text-primary">
+                    <option key={prov.id} value={prov.id} disabled={prov.disabled} className="bg-core text-text-primary">
                       {prov.id === 'colab_glm'
                         ? `${prov.label} (${glmStatus?.online ? `● Online ${glmStatus.quantTier || '3.05'} bpw` : '○ Offline'})`
                         : prov.label}
