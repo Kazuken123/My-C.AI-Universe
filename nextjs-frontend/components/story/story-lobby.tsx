@@ -24,6 +24,7 @@ import {
 } from '@/lib/chat-utils';
 import type { GlmEndpointStatus } from '@/types/api';
 import { useAuth } from '@/context/auth-context';
+import { useDocumentTitle } from '@/hooks/use-document-title';
 import { useUserPreferences } from '@/context/user-preferences-context';
 import { FormField } from '@/components/ui/form-field';
 
@@ -66,6 +67,7 @@ export function StoryLobby({ storyId }: { storyId: string }) {
   const appliedDefaultsRef = useRef(false);
 
   const [story, setStory] = useState<StoryWithLike | null>(null);
+  useDocumentTitle(story?.title ? `${story.title} · Story Lobby` : null, 'Story Lobby');
   const [personas, setPersonas] = useState<UserPersona[]>([]);
   const [existingSessions, setExistingSessions] = useState<ChatSessionSummary[]>([]);
   const [loading, setLoading] = useState(true);

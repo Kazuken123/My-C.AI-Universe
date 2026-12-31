@@ -3,7 +3,7 @@ import Link from 'next/link';
 import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
-  title: 'Page Not Found · My C.AI Universe',
+  title: 'Page Not Found',
   description: 'The requested character, story world, or page could not be found in My C.AI Universe.',
   robots: { index: false, follow: false },
 };

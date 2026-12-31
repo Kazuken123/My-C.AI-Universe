@@ -10,6 +10,7 @@ export const metadata: Metadata = {
     path: '/profile-setup',
     noIndex: true,
   }),
+  title: 'Profile & Persona Setup',
   alternates: { canonical: '/profile-setup' },
 };
 

@@ -20,12 +20,13 @@ export function generateMetadata({ params }: StoryChatPageProps): Metadata {
 
   return {
     ...buildPageMetadata({
-      title: 'Interactive Story Scene',
+      title: 'Ensemble Story Scene',
       description:
         'Play through a real-time multi-character interactive story where your choices shape the unfolding scene.',
       path: canonical,
       noIndex: true,
     }),
+    title: 'Ensemble Story Scene',
     alternates: {
       canonical,
     },

@@ -9,6 +9,7 @@ export const metadata: Metadata = {
     path: '/personas',
     noIndex: true,
   }),
+  title: 'Roleplay Personas',
   alternates: { canonical: '/personas' },
 };
 

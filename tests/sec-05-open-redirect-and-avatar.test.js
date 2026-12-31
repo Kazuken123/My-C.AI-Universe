@@ -3,11 +3,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const authPageSource = fs.readFileSync(
-  path.resolve(process.cwd(), 'nextjs-frontend/app/auth/page.tsx'),
+  path.resolve(process.cwd(), 'nextjs-frontend/app/auth/client-entry.tsx'),
   'utf8'
 );
 const profilePageSource = fs.readFileSync(
-  path.resolve(process.cwd(), 'nextjs-frontend/app/profile/page.tsx'),
+  path.resolve(process.cwd(), 'nextjs-frontend/app/profile/client-entry.tsx'),
   'utf8'
 );
 

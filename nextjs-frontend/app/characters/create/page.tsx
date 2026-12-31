@@ -10,6 +10,7 @@ export const metadata: Metadata = {
       'Design custom AI characters with unique personalities, backstories, and opening greetings for interactive roleplay.',
     path: '/create',
   }),
+  title: 'Create an AI Character',
   alternates: {
     canonical: '/create',
   },

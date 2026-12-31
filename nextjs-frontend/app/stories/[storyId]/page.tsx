@@ -26,6 +26,7 @@ export function generateMetadata({ params }: StoryLobbyPageProps): Metadata {
       path: canonical,
       noIndex: true,
     }),
+    title: 'Story Lobby',
     alternates: {
       canonical,
     },

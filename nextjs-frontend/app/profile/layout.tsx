@@ -8,6 +8,7 @@ export const metadata: Metadata = {
     path: '/profile',
     noIndex: true,
   }),
+  title: 'Your Profile',
   alternates: { canonical: '/profile' },
 };
 

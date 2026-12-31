@@ -311,6 +311,9 @@ function loadTsxModule(relPath, customMocks = {}) {
     if (specifier === '@/context/live-announcer-context') {
       return { useLiveAnnouncer: () => stableLiveAnnouncerMock };
     }
+    if (specifier === '@/hooks/use-document-title') {
+      return { useDocumentTitle: () => {} };
+    }
     if (specifier === '@/context/user-preferences-context') {
       return { useUserPreferences: () => stableUserPreferencesMock };
     }

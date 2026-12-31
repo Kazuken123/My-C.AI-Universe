@@ -12,6 +12,7 @@ export const metadata: Metadata = {
     path: '/chats',
     noIndex: true,
   }),
+  title: 'Saved Chats',
   alternates: { canonical: '/chats' },
 };
 
