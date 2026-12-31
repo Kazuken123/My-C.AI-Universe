@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import '@/app/admin.css';
+import '@/styles/admin.css';
 import { api } from '@/lib/api';
 import { useAuth } from '@/context/auth-context';
 import type { AdminOperations, AdminProbes } from '@/types/api';
