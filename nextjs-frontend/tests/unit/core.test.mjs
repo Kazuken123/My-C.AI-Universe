@@ -340,6 +340,26 @@ test('VOICE-01: ApiError re-export identity and UniverseClient.synthesizeMessage
       return true;
     }
   );
+
+  const networkFailClient = new UniverseClient({
+    baseUrl: 'http://localhost:3000',
+    getToken: () => 'jwt_voice_test',
+    fetchImpl: async () => {
+      throw new TypeError('Failed to fetch');
+    },
+  });
+
+  await assert.rejects(
+    () => networkFailClient.synthesizeMessageVoice({ sessionId: 'sess_1', messageId: 'msg_3' }),
+    (err) => {
+      assert.equal(err instanceof ApiError, false);
+      const wrapped = ApiError.fromResponse(err, 500, 'Voice synthesis failed');
+      assert.ok(wrapped instanceof ApiError);
+      assert.equal(wrapped.status, 500);
+      assert.equal(wrapped.message, 'Voice synthesis failed');
+      return true;
+    }
+  );
 });
 
 test('VOICE-02: CharacterStudio renders VoicePickerModal and ChatView autoTTS forwards messageId & variantIndex', async () => {
