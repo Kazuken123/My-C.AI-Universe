@@ -9,7 +9,8 @@ import { AvatarUploader } from '@/components/profile/avatar-uploader';
 import { getFieldA11yProps, getFormErrorId } from '@/lib/form-a11y';
 import { ApiError } from '@/types/api';
 import { cn } from '@/lib/utils';
-import { USERNAME_MAX_LENGTH, validateUsername } from '../../../shared/domain/username.js';
+import { validateProfileFields } from '@/lib/auth-validation';
+import { USERNAME_MAX_LENGTH } from '../../../shared/domain/username.js';
 import type { User } from '@/types/auth';
 
 export interface ProfileEditorProps {
@@ -17,22 +18,7 @@ export interface ProfileEditorProps {
   onProfileUpdated?: (user: User) => void;
 }
 
-const RESERVED_HANDLES = new Set([
-  'community',
-  'system',
-  'admin',
-  'administrator',
-  'moderator',
-  'root',
-  'support',
-  'universe',
-  'kazuken',
-  'guest',
-  'you'
-]);
-
 const PROFILE_ERROR_ID = getFormErrorId('profile-editor');
-
 export function ProfileEditor({ user, onProfileUpdated }: ProfileEditorProps) {
   const { updateProfile, refreshUser } = useAuth();
 
@@ -77,28 +63,14 @@ export function ProfileEditor({ user, onProfileUpdated }: ProfileEditorProps) {
     const cleanUsername = username.trim().toLowerCase();
     const cleanAvatar = avatar.trim() || '👤';
 
-    // 1. Validate Display Name
-    if (!cleanDisplayName) {
-      setErrorMessage('Display name is required (between 1 and 50 characters).');
-      setErrorField('displayName');
-      return;
-    }
-    if (cleanDisplayName.length > 50) {
-      setErrorMessage('Display name must not exceed 50 characters.');
-      setErrorField('displayName');
-      return;
-    }
-
-    // 2. Validate Username
-    const usernameCheck = validateUsername(cleanUsername);
-    if (!usernameCheck.valid) {
-      setErrorMessage(`${usernameCheck.message}.`);
-      setErrorField('username');
-      return;
-    }
-    if (RESERVED_HANDLES.has(cleanUsername) && user.role !== 'admin') {
-      setErrorMessage(`Username handle "${cleanUsername}" is reserved.`);
-      setErrorField('username');
+    const validationError = validateProfileFields({
+      displayName,
+      username,
+      role: user.role,
+    });
+    if (validationError) {
+      setErrorMessage(validationError.message);
+      setErrorField(validationError.field);
       return;
     }
 

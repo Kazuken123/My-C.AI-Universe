@@ -8,6 +8,7 @@ import { PasswordInput } from './password-input';
 import { StatusBanner } from '@/components/ui/status-banner';
 import { getFieldA11yProps, getFormErrorId } from '@/lib/form-a11y';
 import { ApiError } from '@/types/api';
+import { validateLoginFields } from '@/lib/auth-validation';
 import { ArrowRight, AlertCircle, Loader2 } from 'lucide-react';
 
 export interface LoginFormProps {
@@ -39,18 +40,14 @@ export function LoginForm({
     setError(null);
     setErrorField(null);
 
-    const trimmedUsername = username.trim();
-    if (!trimmedUsername) {
-      setError('Please enter your username.');
-      setErrorField('username');
+    const validationError = validateLoginFields({ username, password });
+    if (validationError) {
+      setError(validationError.message);
+      setErrorField(validationError.field);
       return;
     }
 
-    if (!password) {
-      setError('Please enter your password.');
-      setErrorField('password');
-      return;
-    }
+    const trimmedUsername = username.trim();
 
     setLoading(true);
     onSubmittingChange?.(true);

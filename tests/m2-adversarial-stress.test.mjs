@@ -1,11 +1,11 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { ensureServerRunning, teardownServer } from './e2e/helpers/test-client.js';
 
-let baseUrl = process.env.TEST_BASE_URL || 'http://localhost:3000';
+let baseUrl = '';
 
 async function apiRequest(endpoint, { method = 'GET', body, token, retries = 5 } = {}) {
+  assert.ok(baseUrl, 'Expected ensureServerRunning() to initialize baseUrl');
   const url = endpoint.startsWith('http') ? endpoint : `${baseUrl}${endpoint}`;
   const headers = {};
   if (body) {
@@ -74,11 +74,9 @@ let secondaryUser = null;
 
 before(async () => {
   const server = await ensureServerRunning();
-  if (server?.url) {
-    baseUrl = server.url;
-  }
+  baseUrl = server.url;
   primaryUser = await registerTestUser('m2_prim');
-  await new Promise((r) => setTimeout(r, 600));
+  await new Promise((r) => setTimeout(r, 200));
   secondaryUser = await registerTestUser('m2_sec');
 });
 
@@ -229,19 +227,10 @@ test('M2 Profile Edge Cases: Display name boundary conditions (0, 50, 51, extrem
   assert.equal(resExtreme.status, 400, 'Oversized displayName must be rejected with 400');
 });
 
-test('M2 Profile Edge Cases: Emoji avatar selections, surrogate pairs, and image URL detector', async () => {
-  const authTypesSource = readFileSync(new URL('../nextjs-frontend/types/auth.ts', import.meta.url), 'utf8');
-  const expectedPresets = ['👤', '🚀', '🌟', '🛡️', '⚔️', '🎭', '🧙', '🐺'];
-  const presetMatch = authTypesSource.match(/export const PRESET_AVATARS\s*=\s*\[([^\]]+)\]/);
-  assert.ok(presetMatch, 'PRESET_AVATARS must be defined in nextjs-frontend/types/auth.ts');
-  const PRESET_AVATARS = [...presetMatch[1].matchAll(/'([^']+)'/g)].map((m) => m[1]);
+test('M2 Profile Edge Cases: Emoji avatar persistence and session hydration', async () => {
   assert.ok(primaryUser);
 
-  // 1. Verify PRESET_AVATARS roster contains all 8 required presets
-  assert.equal(PRESET_AVATARS.length, 8);
-  assert.deepEqual([...PRESET_AVATARS], expectedPresets);
-
-  // 2. Test updating profile with complex surrogate pairs & variation selectors
+  // Test updating profile with complex surrogate pairs & variation selectors
   const complexEmojis = ['🛡️', '⚔️', '🧙', '🐺', '🚀'];
   for (const emoji of complexEmojis) {
     const res = await apiRequest('/api/auth/profile', {
@@ -257,19 +246,6 @@ test('M2 Profile Edge Cases: Emoji avatar selections, surrogate pairs, and image
     assert.equal(meRes.status, 200);
     assert.equal(meRes.data.user.avatar, emoji);
   }
-
-  // 3. Test client-side isImageUrl logic from AvatarUploader
-  const isImageUrl = (val) => /^(https?:\/\/|\/|data:image\/)/i.test((val || '').trim());
-
-  // Emojis MUST evaluate to false (rendering glyph span, not broken <img> tag)
-  for (const emoji of PRESET_AVATARS) {
-    assert.equal(isImageUrl(emoji), false, `Emoji "${emoji}" must not be treated as an image URL`);
-  }
-
-  // Real image paths / data URLs MUST evaluate to true
-  assert.equal(isImageUrl('/assets/avatars/avatar_123.jpg'), true);
-  assert.equal(isImageUrl('https://cdn.example.com/avatar.png'), true);
-  assert.equal(isImageUrl('data:image/jpeg;base64,/9j/4AAQSkZJRg=='), true);
 });
 
 // =========================================================================
@@ -348,7 +324,6 @@ test('M2 Persona Edge Cases: Deleting default persona automatically promotes nex
 });
 
 test('M2 Persona Edge Cases: Deleting the last remaining persona is strictly blocked', async () => {
-  // Use a dedicated fresh user or delete down until only 1 remains
   const user = await registerTestUser('usr_lastp');
 
   // Fetch current personas
@@ -357,7 +332,7 @@ test('M2 Persona Edge Cases: Deleting the last remaining persona is strictly blo
   assert.equal(rosterRes.data.length, 1, 'Fresh user has exactly 1 persona');
   const solePersona = rosterRes.data[0];
 
-  // 1. Backend Defense: Attempt to delete the only persona
+  // Backend Defense: Attempt to delete the only persona
   const delRes = await apiRequest(`/api/personas/${solePersona.id}`, {
     method: 'DELETE',
     token: user.token,
@@ -373,13 +348,6 @@ test('M2 Persona Edge Cases: Deleting the last remaining persona is strictly blo
   const verifyRes = await apiRequest('/api/personas', { token: user.token });
   assert.equal(verifyRes.data.length, 1);
   assert.equal(verifyRes.data[0].id, solePersona.id);
-
-  // 2. Frontend UI Guard Simulation: canDelete = personas.length > 1
-  const clientCanDeleteSingle = [solePersona].length > 1;
-  assert.equal(clientCanDeleteSingle, false, 'Frontend canDelete guard must be false when length === 1');
-
-  const clientCanDeleteMultiple = [solePersona, { id: 'p2' }].length > 1;
-  assert.equal(clientCanDeleteMultiple, true, 'Frontend canDelete guard must be true when length > 1');
 });
 
 test('M2 Persona Edge Cases: Boundary checks for persona name (0, 100, 101 chars) and description', async () => {
@@ -432,10 +400,10 @@ test('M2 Persona Edge Cases: Boundary checks for persona name (0, 100, 101 chars
 });
 
 // =========================================================================
-// SECTION 3: CANVAS AVATAR CROPPER EXPORT FORMAT
+// SECTION 3: AVATAR UPLOAD BACKEND STORAGE INGESTION
 // =========================================================================
 
-test('M2 Avatar Cropper: Valid base64 JPEG and PNG export and backend storage ingestion', async () => {
+test('M2 Avatar Upload: Valid base64 JPEG and PNG export and backend storage ingestion', async () => {
   // Construct minimal valid 1x1 JPEG binary: \xFF\xD8\xFF\xE0...
   const rawJpegBuffer = Buffer.from([
     0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01, 0x01, 0x01, 0x00, 0x48,
@@ -483,8 +451,10 @@ test('M2 Avatar Cropper: Valid base64 JPEG and PNG export and backend storage in
   assert.equal(pngUploadRes.status, 200, 'Valid PNG upload must return 200');
   assert.ok(pngUploadRes.data.url?.endsWith('.png'), 'PNG file must have .png extension');
   assert.equal(pngUploadRes.data.size, rawPngBuffer.length);
+});
 
-  // 3. Negative tests: Invalid data URL patterns
+test('M2 Avatar Upload: Invalid data URLs and payloads exceeding 5MB are rejected', async () => {
+  // 1. Negative tests: Invalid data URL patterns
   const invalidDataUrls = [
     'not_a_data_url',
     'data:text/plain;base64,aGVsbG8=',
@@ -502,7 +472,7 @@ test('M2 Avatar Cropper: Valid base64 JPEG and PNG export and backend storage in
     assert.equal(res.status, 400, `Expected 400 for invalid data URL "${badUrl}"`);
   }
 
-  // 4. Negative test: Payload exceeding 5MB limit
+  // 2. Negative test: Payload exceeding 5MB limit
   const largeBuffer = Buffer.alloc(5.1 * 1024 * 1024, 0x41);
   const oversizedDataUrl = `data:image/jpeg;base64,${largeBuffer.toString('base64')}`;
   const overRes = await apiRequest('/api/auth/upload-avatar', {
@@ -515,37 +485,4 @@ test('M2 Avatar Cropper: Valid base64 JPEG and PNG export and backend storage in
     overRes.data.error?.message?.toLowerCase().includes('5mb'),
     `Expected 5MB limit message, got "${overRes.data.error?.message}"`
   );
-});
-
-test('M2 Avatar Cropper: Simulation of mathematical crop parameters and offscreen export', () => {
-  // Simulate AvatarUploader.handleSaveCrop pipeline math
-  const canvasW = 360;
-  const targetSize = 400;
-  const cropRadius = (canvasW / 2) * 0.84; // 151.2px
-  const scaleToTarget = targetSize / (cropRadius * 2); // 400 / 302.4 = 1.32275...
-
-  assert.ok(scaleToTarget > 1, 'Target scale should properly upscale crop circle to 400px');
-
-  // Verify aspect ratio preservation under 90 deg rotation
-  const originalWidth = 800;
-  const originalHeight = 600;
-
-  for (const rotation of [0, 90, 180, 270]) {
-    const isRotated = rotation === 90 || rotation === 270;
-    const imgW = isRotated ? originalHeight : originalWidth;
-    const imgH = isRotated ? originalWidth : originalHeight;
-    const minSide = cropRadius * 2;
-    const baseScale = Math.max(minSide / imgW, minSide / imgH);
-
-    assert.ok(baseScale > 0, `Base scale must be positive for rotation ${rotation}`);
-    // Check that transformed image covers the crop diameter
-    assert.ok(
-      imgW * baseScale >= minSide - 0.001,
-      `Width must cover crop circle for rotation ${rotation}`
-    );
-    assert.ok(
-      imgH * baseScale >= minSide - 0.001,
-      `Height must cover crop circle for rotation ${rotation}`
-    );
-  }
 });

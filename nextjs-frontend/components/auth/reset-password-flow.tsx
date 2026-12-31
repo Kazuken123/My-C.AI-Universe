@@ -9,6 +9,14 @@ import { StatusBanner } from '@/components/ui/status-banner';
 import { getFieldA11yProps, getFormErrorId } from '@/lib/form-a11y';
 import { ApiError } from '@/types/api';
 import {
+  type ResetErrorField,
+  type ResetStep,
+  getInitialResetStep,
+  sanitizeResetCode,
+  validateResetCodeRequest,
+  validateResetPasswordSubmission,
+} from '@/lib/reset-password-state';
+import {
   Send,
   ArrowRight,
   AlertCircle,
@@ -17,9 +25,7 @@ import {
   Mail,
 } from 'lucide-react';
 
-export type ResetStep = 'request' | 'reset' | 'success';
-
-type ResetErrorField = 'email' | 'code' | 'email-code' | 'newPassword' | 'confirmPassword';
+export type { ResetStep };
 
 const RESET_ERROR_ID = getFormErrorId('reset-password-flow');
 
@@ -30,10 +36,9 @@ export function ResetPasswordFlow() {
   const paramCode = searchParams.get('code') || '';
 
   // Determine initial step based on query parameters (deep-link support)
-  const [step, setStep] = useState<ResetStep>(() => {
-    if (paramEmail && paramCode) return 'reset';
-    return 'request';
-  });
+  const [step, setStep] = useState<ResetStep>(() =>
+    getInitialResetStep({ email: paramEmail, code: paramCode })
+  );
 
   const [email, setEmail] = useState(paramEmail);
   const [code, setCode] = useState(paramCode);
@@ -64,18 +69,14 @@ export function ResetPasswordFlow() {
     setErrorField(null);
     setInfo(null);
 
-    const trimmedEmail = email.trim();
-    if (!trimmedEmail) {
-      setError('Please enter your email address.');
+    const requestError = validateResetCodeRequest(email);
+    if (requestError) {
+      setError(requestError);
       setErrorField('email');
       return;
     }
 
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
-      setError('Please enter a valid email address.');
-      setErrorField('email');
-      return;
-    }
+    const trimmedEmail = email.trim();
 
     setLoading(true);
 
@@ -110,33 +111,20 @@ export function ResetPasswordFlow() {
     setErrorField(null);
     setInfo(null);
 
+    const resetError = validateResetPasswordSubmission({
+      email,
+      code,
+      newPassword,
+      confirmPassword,
+    });
+    if (resetError) {
+      setError(resetError.message);
+      setErrorField(resetError.field);
+      return;
+    }
+
     const trimmedEmail = email.trim();
     const trimmedCode = code.trim();
-
-    if (!trimmedEmail || !trimmedCode) {
-      setError('Please enter both your email and the 6-digit verification code.');
-      setErrorField(!trimmedEmail && !trimmedCode ? 'email-code' : !trimmedEmail ? 'email' : 'code');
-      return;
-    }
-
-    if (!/^\d{6}$/.test(trimmedCode)) {
-      setError('Verification code must be exactly 6 digits.');
-      setErrorField('code');
-      return;
-    }
-
-    if (!newPassword || newPassword.length < 6) {
-      setError('New password must contain at least 6 characters.');
-      setErrorField('newPassword');
-      return;
-    }
-
-    if (newPassword !== confirmPassword) {
-      setError('Passwords do not match. Please verify.');
-      setErrorField('confirmPassword');
-      return;
-    }
-
     setLoading(true);
 
     try {
@@ -276,7 +264,7 @@ export function ResetPasswordFlow() {
               type="text"
               value={code}
               onChange={(e) => {
-                setCode(e.target.value.replace(/\D/g, '').slice(0, 6));
+                setCode(sanitizeResetCode(e.target.value));
                 if (errorField === 'code' || errorField === 'email-code') setErrorField(null);
               }}
               placeholder="123456"
