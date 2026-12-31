@@ -1,9 +1,11 @@
 import { config } from '../config/index.js';
+import { OPENROUTER_CHAT_MODEL } from '../../shared/domain/provider-policy.js';
 import { AIError, ServiceUnavailableError } from '../core/errors.js';
 import { logger } from '../core/logger.js';
 import { recordProviderFallback, startProviderCall, trackProviderCall } from '../core/ops-telemetry.js';
 import {
   ALLOWED_PROVIDERS,
+  OPENROUTER_TIMEOUT_MS,
   STAGE_NAMES,
   resolveCloudOssConfig,
   isCloudOssConfigured,
@@ -19,6 +21,7 @@ import {
   generateCharacterPrompt,
   generateConversationHistory,
   buildRecencyStageNote,
+  buildDirectRegenerationNote,
   buildVariationNote
 } from './prompt/characterPrompt.js';
 import {
@@ -97,6 +100,7 @@ export function stripThoughtAndRelTags(content) {
 export const stripThoughtAndStateTags = stripThoughtAndRelTags;
 
 export function resolveModel({ provider = 'gemini', task = 'chat', modelOverride } = {}) {
+  if (provider === OPENROUTER_CHAT_MODEL) return OPENROUTER_CHAT_MODEL;
   if (modelOverride && typeof modelOverride === 'string') {
     return modelOverride;
   }
@@ -124,6 +128,11 @@ export function resolveModel({ provider = 'gemini', task = 'chat', modelOverride
 }
 
 export function defaultTimeoutFor(provider, opts = {}) {
+  if (provider === OPENROUTER_CHAT_MODEL) {
+    return typeof opts.timeout === 'number' && opts.timeout > 0
+      ? Math.min(opts.timeout, OPENROUTER_TIMEOUT_MS)
+      : OPENROUTER_TIMEOUT_MS;
+  }
   if (typeof opts?.timeout === 'number' && opts.timeout > 0) {
     return opts.timeout;
   }
@@ -278,6 +287,46 @@ function extractStoryCastNames(storyObj = {}, storyStateObj = {}) {
   return [...names];
 }
 
+function storyRecencyNotes(character, memory, options) {
+  const story = options.story || character;
+  const session = options.session || { storyConfig: options.storyConfig || {} };
+  const state = options.storyState || session.narrativeState?.story || {};
+  return [
+    options.storyDepth0Anchor || buildStoryDepth0Anchor(
+      story, state, options.directorBeat || null, options.slashCommand || null, session
+    ),
+    buildStoryRecencyDirectives({
+      storyConfig: session.storyConfig || options.storyConfig || {},
+      regenerationInstruction: options.regenerationInstruction,
+      excludeVariants: options.excludeVariants,
+      isRegenerate: Boolean(options.isRegenerate)
+    }),
+    buildVariationNote(memory, extractStoryCastNames(story, state), { maxChars: 350 })
+  ];
+}
+
+function directRecencyNotes(character, memory, options) {
+  return [
+    options.relationship && options.labPromptVersion !== 'character-v1'
+      ? buildRecencyStageNote(
+          options.relationship,
+          character,
+          options.persona?.name || 'User',
+          options.appraisalManaged,
+          {
+            characterAgenda: options.appraisal?.characterAgenda || options.narrativeContext?.characterAgenda || null,
+            nextBeat: options.appraisal?.nextBeat || null,
+            turningPoint: options.appraisal?.turningPoint || null
+          }
+        )
+      : '',
+    formatDirectDirectorNote(options.directorBeat),
+    buildVariationNote(memory, character?.name),
+    buildResponseAlternativesNote(options),
+    buildDirectRegenerationNote(options)
+  ].filter(Boolean);
+}
+
 /**
  * Single canonical turn-normalization pipeline for multi-turn chat providers (Gemini & ModalGemma).
  * Strips historical <thought>/<subtext>/[[REL_STATE:...]]/[[STORY_STATE:...]], merges consecutive same-role turns,
@@ -328,53 +377,11 @@ export function buildNormalizedTurns({ character = {}, userMsg = '', memory = nu
   }
 
   if (mergedTurns.length > 0) {
-    let stageNote;
-    if (isStory) {
-      const storyObj = safeOptions.story || character;
-      const storyStateObj = safeOptions.storyState || safeOptions.session?.narrativeState?.story || {};
-      const sessionObj = safeOptions.session || { storyConfig: safeOptions.storyConfig || {} };
-      const storyAnchor = safeOptions.storyDepth0Anchor || buildStoryDepth0Anchor(
-        storyObj,
-        storyStateObj,
-        safeOptions.directorBeat || null,
-        safeOptions.slashCommand || null,
-        sessionObj
-      );
-      const storyVariation = buildVariationNote(memory, extractStoryCastNames(storyObj, storyStateObj), { maxChars: 350 });
-      const storyRecency = buildStoryRecencyDirectives({
-        storyConfig: sessionObj?.storyConfig || safeOptions.storyConfig || {},
-        regenerationInstruction: safeOptions.regenerationInstruction || '',
-        isRegenerate: Boolean(safeOptions.isRegenerate)
-      });
-      stageNote = [
-        storyAnchor,
-        storyRecency,
-        storyVariation,
-        safeOptions.labAlternatives ? buildResponseAlternativesNote(safeOptions) : ''
-      ]
-        .filter(Boolean)
-        .join('\n');
-    } else {
-      const targetName = safeOptions.persona?.name || 'User';
-      stageNote = [
-        safeOptions.relationship && safeOptions.labPromptVersion !== 'character-v1'
-          ? buildRecencyStageNote(
-            safeOptions.relationship,
-            character,
-            targetName,
-            safeOptions.appraisalManaged,
-            {
-              characterAgenda: safeOptions.appraisal?.characterAgenda || safeOptions.narrativeContext?.characterAgenda || null,
-              nextBeat: safeOptions.appraisal?.nextBeat || null,
-              turningPoint: safeOptions.appraisal?.turningPoint || null
-            }
-          )
-          : '',
-        formatDirectDirectorNote(safeOptions.directorBeat),
-        buildVariationNote(memory, character?.name),
-        buildResponseAlternativesNote(safeOptions)
-      ].filter(Boolean).join('\n');
-    }
+    const notes = isStory
+      ? storyRecencyNotes(character, memory, safeOptions)
+      : directRecencyNotes(character, memory, safeOptions);
+    if (isStory && safeOptions.labAlternatives) notes.push(buildResponseAlternativesNote(safeOptions));
+    const stageNote = notes.filter(Boolean).join('\n');
 
     if (stageNote) {
       const noteText = sanitize(stageNote);
@@ -441,41 +448,24 @@ export function buildFullPrompt(character, userMsg, memory = null, options = {})
       .filter(Boolean)
       .join('\n');
 
-    const storyObj = safeOptions.story || character;
-    const storyStateObj = safeOptions.storyState || safeOptions.session?.narrativeState?.story || {};
-    const sessionObj = safeOptions.session || { storyConfig: safeOptions.storyConfig || {} };
-    const storyAnchor = safeOptions.storyDepth0Anchor || buildStoryDepth0Anchor(
-      storyObj,
-      storyStateObj,
-      safeOptions.directorBeat || null,
-      safeOptions.slashCommand || null,
-      sessionObj
-    );
-    const storyVariation = buildVariationNote(memory, extractStoryCastNames(storyObj, storyStateObj), { maxChars: 350 });
-    const storyRecency = buildStoryRecencyDirectives({
-      storyConfig: sessionObj?.storyConfig || safeOptions.storyConfig || {},
-      regenerationInstruction: safeOptions.regenerationInstruction || '',
-      isRegenerate: Boolean(safeOptions.isRegenerate)
-    });
     const trimmedUserMsg = userMsg ? String(userMsg).trim() : '';
 
     return [
       systemPrompt,
       storyHistory,
       trimmedUserMsg ? `${userName}: ${trimmedUserMsg}` : '',
-      storyAnchor,
-      storyRecency,
-      storyVariation,
+      ...storyRecencyNotes(character, memory, safeOptions),
       'Narrator / Cast:'
     ].filter(Boolean).join('\n\n');
   }
 
   const conversationHistory = generateConversationHistory(memory, charName, userName);
-  const directDirectorNote = formatDirectDirectorNote(safeOptions.directorBeat);
-  const variationNote = buildVariationNote(memory, charName);
-  const approachNote = buildResponseAlternativesNote(safeOptions);
-
-  return `${systemPrompt}\n\n${conversationHistory}${userName}: ${userMsg}\n\n${directDirectorNote ? directDirectorNote + '\n\n' : ''}${variationNote ? variationNote + '\n\n' : ''}${approachNote ? approachNote + '\n\n' : ''}${charName}:`;
+  return [
+    systemPrompt,
+    `${conversationHistory}${userName}: ${userMsg}`,
+    ...directRecencyNotes(character, memory, safeOptions),
+    `${charName}:`
+  ].join('\n\n');
 }
 
 export const normalizeProviderName = normalizeProvider;
@@ -703,6 +693,7 @@ export class AIGateway {
   }
 
   #fallbackProviderFor(preferredName) {
+    if (preferredName === OPENROUTER_CHAT_MODEL) return null;
     if (
       preferredName === 'cloud_oss' ||
       preferredName === 'modal_gemma' ||
@@ -1180,6 +1171,10 @@ export class AIGateway {
     if (!port || typeof port.generateRaw !== 'function') {
       throw new AIError(`Provider '${targetProvider}' does not support ${capabilityLabel}`, 500);
     }
+    if (targetProvider === OPENROUTER_CHAT_MODEL &&
+        [model, modelOverride].some(value => value && value !== OPENROUTER_CHAT_MODEL)) {
+      throw new AIError('OpenRouter requires the exact selected free model', 400);
+    }
     const targetModel = model || resolveModel({ provider: targetProvider, task, modelOverride });
     const timeoutMs = timeout || defaultTimeoutFor(targetProvider, { task, schema });
     const resolvedSampling = resolveRawSamplingOptions({
@@ -1442,6 +1437,7 @@ export class AIGateway {
           () => invokeChat(primaryProvider, character, userMsg, memory, options));
       } catch (primaryErr) {
         if (job.settled) return;
+        if (preferredName === OPENROUTER_CHAT_MODEL) throw primaryErr;
         if (shouldSkipFailover(primaryErr, {
           callerSignal: job.callerSignal,
           signal: options?.signal,

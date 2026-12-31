@@ -62,12 +62,12 @@ export function CharacterLivePreview({
           <div className="min-w-0 flex-1 space-y-1">
             <h3 className="font-display text-lg font-bold text-text-primary truncate">{name || 'New Character'}</h3>
             <p className="font-mono text-[11px] text-text-muted truncate">{username ? `@${username}` : '@you'}</p>
-            <p className="text-xs text-text-secondary line-clamp-2">{tagline || 'AI Roleplay Persona'}</p>
+            <p className="text-xs text-text-secondary line-clamp-2">{tagline || 'Roleplay character'}</p>
           </div>
         </div>
 
-        <div className="rounded-xl border border-border-hairline bg-white/[0.02] p-3 text-xs italic text-text-muted">
-          &ldquo;{greeting || '*Scene awaits first line...*'}&rdquo;
+        <div className="rounded-xl border border-border-hairline bg-white/[0.02] p-3 text-xs italic text-text-secondary">
+          {greeting.trim() ? <>&ldquo;{greeting}&rdquo;</> : <span className="text-text-muted">Scene awaits its opening line…</span>}
         </div>
 
         <div className="flex flex-wrap gap-1.5">

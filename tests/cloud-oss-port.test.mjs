@@ -232,6 +232,52 @@ describe('Cloud OSS Port — HTTP Chat, SSE Streaming, Structured JSON & Secret 
     }
   });
 
+  it('rejects cross-origin redirects on all Cloud OSS requests and accepts direct responses', async () => {
+    let unexpectedRequests = 0;
+    const destination = await startMockServer((req, res) => {
+      unexpectedRequests++;
+      req.resume();
+      res.end(JSON.stringify({ choices: [{ message: { content: 'Fixture reply' } }] }));
+    });
+    let redirect = true;
+    const direct = await startMockServer((req, res) => {
+      req.resume();
+      if (redirect) {
+        res.writeHead(307, { Location: `${destination.baseUrl}/chat/completions` });
+        res.end();
+        return;
+      }
+      res.end(JSON.stringify({ choices: [{ message: { content: 'Fixture reply' } }] }));
+    });
+    try {
+      process.env.CLOUD_OSS_PRESET = 'groq';
+      process.env.CLOUD_OSS_BASE_URL = direct.baseUrl;
+      process.env.CLOUD_OSS_API_KEY = 'fixture-key';
+      const port = new OpenAICompatiblePort();
+      const character = { name: 'Fixture' };
+      const results = await Promise.allSettled([
+        port.generateChat(character, 'Fixture prompt'),
+        port.generateRaw({ prompt: 'Fixture prompt', schema: { type: 'object' } }),
+        (async () => {
+          for await (const token of port.generateChatStream(character, 'Fixture prompt')) {
+            assert.fail(`Unexpected stream token: ${token}`);
+          }
+        })()
+      ]);
+      assert.equal(unexpectedRequests, 0);
+      for (const result of results) {
+        assert.equal(result.status, 'rejected');
+        assert.equal(result.reason.status, 503);
+      }
+      redirect = false;
+      assert.equal(await port.generateChat(character, 'Fixture prompt'), 'Fixture reply');
+      assert.equal(unexpectedRequests, 0);
+    } finally {
+      await direct.close();
+      await destination.close();
+    }
+  });
+
   it('redacts API keys and HF_TOKEN from upstream error messages', async () => {
     const secret = 'hf_live_secret_do_not_log_999';
     const mock = await startMockServer((req, res) => {

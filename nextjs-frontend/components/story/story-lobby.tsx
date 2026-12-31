@@ -59,6 +59,11 @@ function makeLobbyOverrideId(): string {
 }
 
 export function StoryLobby({ storyId }: { storyId: string }) {
+  const { user } = useAuth();
+  return <StoryLobbyWorkspace key={JSON.stringify([user?.id, storyId])} storyId={storyId} />;
+}
+
+function StoryLobbyWorkspace({ storyId }: { storyId: string }) {
   const router = useRouter();
   const { user, loading: authLoading } = useAuth();
   const { accountPreferences, hydrated: prefsHydrated } = useUserPreferences();
@@ -836,7 +841,7 @@ export function StoryLobby({ storyId }: { storyId: string }) {
                     onChange={(e) => setProvider(resolveSupportedProvider(e.target.value, isAdmin))}
                   >
                     {getAvailableProviders(isAdmin).map((p) => (
-                      <option key={p.id} value={p.id}>
+                      <option key={p.id} value={p.id} disabled={p.disabled}>
                         {p.id === 'colab_glm'
                           ? `${p.label} · ${glmStatus?.online ? `● Online (${glmStatus.quantTier || '3.05'} bpw)` : '○ Offline'}`
                           : p.label}

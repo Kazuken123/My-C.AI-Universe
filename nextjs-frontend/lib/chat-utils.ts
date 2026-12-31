@@ -1,4 +1,5 @@
 import type { ChatSessionSummary } from '@/types/chat';
+import { getOpenRouterModel, OPENROUTER_MODELS } from '../../shared/domain/provider-policy.js';
 export { stripStreamingRelState, stripStreamingStateTags, sanitizeTextForSpeech } from '../../shared/domain/text-sanitize.js';
 export {
   getSessionScopeKey,
@@ -79,13 +80,17 @@ export const GLM_REASONING_LEVELS = [
 
 export type GlmReasoningLevel = (typeof GLM_REASONING_LEVELS)[number]['id'];
 
-export function getAvailableProviders(isAdmin = false) {
-  if (!isAdmin) return [...AI_PROVIDERS];
+export function getAvailableProviders(isAdmin = false): { id: string; label: string; disabled?: boolean }[] {
   return [
     AI_PROVIDERS[0],
     AI_PROVIDERS[1],
-    COLAB_GLM_PROVIDER,
+    ...(isAdmin ? [COLAB_GLM_PROVIDER] : []),
     AI_PROVIDERS[2],
+    ...OPENROUTER_MODELS.map(({ id, label, disabledReason }) => ({
+      id,
+      label: `${label} · OpenRouter Free${disabledReason ? ` · Unavailable: ${disabledReason}` : ''}`,
+      disabled: Boolean(disabledReason),
+    })),
   ];
 }
 
@@ -98,8 +103,9 @@ export function normalizeReasoningLevel(level?: string | null): GlmReasoningLeve
 export function resolveSupportedProvider(
   provider?: string | null,
   isAdmin = false
-): 'gemini' | 'modal_gemma' | 'ollama' | 'colab_glm' {
+): string {
   const normalized = typeof provider === 'string' ? provider.trim().toLowerCase() : '';
+  if (getOpenRouterModel(provider)) return normalized;
   if (normalized === 'colab_glm') return isAdmin ? 'colab_glm' : 'gemini';
   if (normalized === 'modal_gemma') return 'modal_gemma';
   if (normalized === 'ollama') return 'ollama';

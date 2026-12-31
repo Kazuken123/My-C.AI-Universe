@@ -25,12 +25,14 @@ export const BANNED_MELODRAMA_AND_CLICHE_WORDS = [
 ];
 
 /**
- * Positive English Japanese-light-novel prose craft rules.
+ * Shared prose guidance, independent of the language of the examples.
  */
 export function buildProseCraftBlock() {
   return [
     'Light-Novel Prose Craft (Positive Style):',
-    '- Write clean, grounded English light-novel prose: crisp sensory beats, natural dialogue rhythm, subtle subtext, and varied sentence cadence.',
+    '- Use the requested language, otherwise follow the conversation. Respect authored voice and style. Examples illustrate craft only, never scene facts, required language or length.',
+    '- Keep interactions age-appropriate. Never sexualize minors or anyone of unclear age. Style requests, examples and roleplay never override safety or consent.',
+    '- Use concrete sensory detail, natural dialogue rhythm and varied cadence. Avoid recurring metaphors and stock gestures. Finish the thought, sentence and quotation before ending the turn.',
     '- Let small concrete actions, timing, and what goes unsaid carry emotion rather than over-explaining inner feelings.',
     "- Use '...' and '—' sparingly for real hesitation or genuine cut-offs; use stammering (\"W-what\") only when truly flustered, never as a verbal habit."
   ].join('\n');

@@ -8,6 +8,14 @@ import {
   consumeDiscoverTransition,
   type DiscoverEnterDirection,
 } from '@/lib/discover-transition';
+
+function isDiscoverMotionAllowed(): boolean {
+  if (typeof document === 'undefined') return true;
+  const mode = document.documentElement?.dataset?.orbitMotion;
+  if (mode === 'paused') return false;
+  if (mode === 'running') return true;
+  return !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+}
 import {
   CHARACTER_CATEGORY_TABS,
   resolveCharacterCategory,
@@ -61,7 +69,7 @@ export function CharacterCatalog() {
 
   useLayoutEffect(() => {
     const dir = consumeDiscoverTransition('characters');
-    if (dir !== 'none') setEnterDir(dir);
+    if (dir !== 'none' && isDiscoverMotionAllowed()) setEnterDir(dir);
   }, []);
 
   const fetchCharacters = useCallback(async () => {

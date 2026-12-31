@@ -1,6 +1,8 @@
 import { config } from '../../config/index.js';
+import { OPENROUTER_CHAT_MODEL } from '../../../shared/domain/provider-policy.js';
 import { AIError, ValidationError } from '../../core/errors.js';
 import { createStreamSanitizer, extractAndStripStateTag } from '../../core/llm-state-tags.js';
+import { textFingerprint } from '../../models/ChatSession.js';
 
 export const NON_RETRYABLE_STREAM_STATUSES = new Set([400, 401, 403, 429, 499]);
 
@@ -69,7 +71,7 @@ export async function streamOrChatReply({
       sanitizer.flush();
     } catch (streamErr) {
       console.warn(logLabel, streamErr?.message || streamErr);
-      if (fullReply) throw streamErr;
+      if (fullReply || aiOptions?.provider === OPENROUTER_CHAT_MODEL) throw streamErr;
       if (
         signal?.aborted ||
         streamErr?.name === 'AbortError' ||
@@ -150,6 +152,14 @@ export async function persistRegeneratedVariant({
   const { cleanText } = extractFn(rawReply);
   if (!cleanText.trim()) {
     throw new AIError(`${emptyErrorMessage}. Please try swiping again.`, 502, null, {
+      exposeMessage: true
+    });
+  }
+
+  // Compare against every saved take, including ones outside the prompt's short exclusion list.
+  const fingerprint = textFingerprint(cleanText);
+  if (targetModelMsg.variants.some(variant => textFingerprint(variant.text) === fingerprint)) {
+    throw new AIError('The reply repeated a previous take. Please try swiping again.', 502, null, {
       exposeMessage: true
     });
   }

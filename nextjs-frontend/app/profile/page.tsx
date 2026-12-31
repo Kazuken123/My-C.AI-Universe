@@ -65,28 +65,28 @@ export default function ProfilePage() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Link
             href="/settings"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-border-hairline bg-core px-3.5 py-2 text-xs font-semibold text-text-primary hover:border-accent/60 hover:bg-white/5 active:scale-[0.98] transition-all"
+            className="inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-border-hairline bg-core px-3.5 py-2 text-xs font-semibold text-text-primary hover:border-accent/60 hover:bg-white/5 active:scale-[0.98] transition-colors"
           >
-            <SlidersHorizontal className="h-3.5 w-3.5 text-accent" />
+            <SlidersHorizontal className="h-3.5 w-3.5 text-accent shrink-0" />
             <span>Workspace Settings</span>
           </Link>
           <Link
             href="/personas"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-border-hairline bg-core px-3.5 py-2 text-xs font-semibold text-text-primary hover:border-accent/60 hover:bg-white/5 active:scale-[0.98] transition-all"
+            className="inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-border-hairline bg-core px-3.5 py-2 text-xs font-semibold text-text-primary hover:border-accent/60 hover:bg-white/5 active:scale-[0.98] transition-colors"
           >
-            <Contact2 className="h-3.5 w-3.5 text-accent" />
+            <Contact2 className="h-3.5 w-3.5 text-accent shrink-0" />
             <span>Manage Personas</span>
           </Link>
           <button
             type="button"
             onClick={() => logout()}
-            className="icon-btn h-9 px-3 text-xs gap-1.5 text-rose-400 hover:text-rose-300 hover:border-rose-500/40 cursor-pointer"
+            className="inline-flex min-h-[36px] items-center justify-center gap-1.5 whitespace-nowrap shrink-0 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3.5 py-2 text-xs font-semibold text-rose-300 hover:text-rose-200 hover:border-rose-400/55 hover:bg-rose-500/20 transition-colors cursor-pointer"
             title="Sign out of active session"
           >
-            <LogOut className="h-3.5 w-3.5" />
+            <LogOut className="h-3.5 w-3.5 shrink-0" />
             <span>Sign Out</span>
           </button>
         </div>

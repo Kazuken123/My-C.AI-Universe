@@ -121,7 +121,7 @@ export function createUniverseControls(env = globalThis) {
   } = env;
   const islands = new Map();
   const rails = new Map();
-  const motionAllowed = () => true;
+  const motionAllowed = () => orbitMotionAllowed(env);
 
   function bindIsland(island) {
     const trigger = island.querySelector('.island-trigger');
@@ -226,17 +226,21 @@ export function createUniverseControls(env = globalThis) {
         cancelAnimationFrame(scrollAnimFrame);
         scrollAnimFrame = 0;
       }
+      if (scrollAnimTarget !== null && track.style) {
+        track.style.scrollSnapType = '';
+      }
       scrollAnimTarget = null;
     }
 
     function animateScrollTo(targetLeft, durationMs = 460) {
       const maxLeft = Math.max(0, track.scrollWidth - track.clientWidth);
       const clampedTarget = Math.max(0, Math.min(maxLeft, targetLeft));
+      cancelScrollAnim();
       if (!isRealBrowser || !motionAllowed()) {
         track.scrollTo({ left: clampedTarget, behavior: motionAllowed() ? 'smooth' : 'instant' });
+        queueUpdate();
         return;
       }
-      cancelScrollAnim();
       const startLeft = track.scrollLeft;
       const distance = clampedTarget - startLeft;
       if (Math.abs(distance) < 1) {
@@ -245,17 +249,26 @@ export function createUniverseControls(env = globalThis) {
         return;
       }
       scrollAnimTarget = clampedTarget;
+      if (track.style) track.style.scrollSnapType = 'none';
       const startTime = performance.now();
       const step = (now) => {
+        if (!motionAllowed()) {
+          track.scrollLeft = clampedTarget;
+          if (track.style) track.style.scrollSnapType = '';
+          scrollAnimFrame = 0;
+          scrollAnimTarget = null;
+          queueUpdate();
+          return;
+        }
         const elapsed = Math.max(0, now - startTime);
         const t = Math.min(1, elapsed / durationMs);
-        // Smooth ease-out quartic curve that always animates regardless of OS reduced-motion overrides
         const eased = 1 - Math.pow(1 - t, 4);
         track.scrollLeft = startLeft + distance * eased;
         if (t < 1) {
           scrollAnimFrame = requestAnimationFrame(step);
         } else {
           track.scrollLeft = clampedTarget;
+          if (track.style) track.style.scrollSnapType = '';
           scrollAnimFrame = 0;
           scrollAnimTarget = null;
           queueUpdate();
@@ -421,10 +434,17 @@ export function initOrbitMotion(env = globalThis) {
       const source = getComputedStyle(scroller).overflowY === 'visible' ? document.scrollingElement : scroller;
       if (!source) return;
       const bar = scroller.querySelector('.discover-topbar');
-      document.querySelector('[data-universe-island]')?.classList.toggle('is-scrolled', source.scrollTop > 24);
-      bar?.classList.toggle('is-scrolled', source.scrollTop > 24);
+      const isScrolled = source.scrollTop > 24;
+      document.querySelector('[data-universe-island]')?.classList.toggle('is-scrolled', isScrolled);
+      bar?.classList.toggle('is-scrolled', isScrolled);
       const max = source.scrollHeight - source.clientHeight;
-      bar?.style.setProperty('--scroll-progress', String(max > 0 ? source.scrollTop / max : 0));
+      if (bar) {
+        if (source.scrollTop > 0) {
+          bar.style.setProperty('--scroll-progress', String(max > 0 ? source.scrollTop / max : 0));
+        } else if (bar.style.getPropertyValue('--scroll-progress')) {
+          bar.style.removeProperty('--scroll-progress');
+        }
+      }
       const art = scroller.querySelector('.orbit-art');
       if (art && !art.classList?.contains('universe-art')) {
         art.style.setProperty('--orbit-parallax', `${Math.min(source.scrollTop * .08, 36)}px`);
@@ -436,7 +456,7 @@ export function initOrbitMotion(env = globalThis) {
   }
   window.addEventListener('scroll', queueScrollUpdate, { ...passiveListenerOpts, capture: true });
   window.addEventListener('resize', queueScrollUpdate, passiveListenerOpts);
-  const baseRevealSelector = '.orbit-hero-copy, .orbit-art, .orbit-strip, .orbit-section-heading, .orbit-continue, .orbit-footer, .studio-card, .persona-card';
+  const baseRevealSelector = '.orbit-hero:not(.universe-hero) .orbit-hero-copy, .orbit-art:not(.universe-art), .orbit-strip:not(.universe-strip), .orbit-section-heading, .orbit-continue, .orbit-footer, .studio-card, .persona-card';
   const revealSelector = () => orbitScrollTimelinesSupported() ? baseRevealSelector : `${baseRevealSelector}, .bento-cell`;
   let observer = null;
   function refreshRevealObserver() {
@@ -456,13 +476,21 @@ export function initOrbitMotion(env = globalThis) {
 
   function scan() {
     scanUniverseControls();
+    const allowMotion = orbitMotionAllowed(env);
+    document.querySelectorAll('.orbit-art.universe-art').forEach((art) => {
+      if (observed.has(art)) return;
+      observed.add(art);
+      observer?.observe(art);
+    });
     document.querySelectorAll(revealSelector()).forEach((el, index) => {
       if (observed.has(el)) return;
       observed.add(el);
       el.classList.add('orbit-reveal');
-      el.style.transitionDelay = `${Math.min(index % 4, 3) * 55}ms`;
-      // Content remains visible if this enhancement cannot run.
-      el.dataset.reveal = observer ? 'waiting' : 'visible';
+      if (allowMotion) {
+        el.style.transitionDelay = `${Math.min(index % 4, 3) * 55}ms`;
+      }
+      // Content remains visible if this enhancement cannot run or motion is paused.
+      el.dataset.reveal = observer && allowMotion ? 'waiting' : 'visible';
       observer?.observe(el);
     });
     queueScrollUpdate();
@@ -497,7 +525,7 @@ export function initOrbitMotion(env = globalThis) {
     }
   }
   document.addEventListener('pointermove', event => {
-    if (event.pointerType !== 'mouse') return;
+    if (event.pointerType !== 'mouse' || !orbitMotionAllowed(env)) return;
     const card = event.target.closest?.('.orbit-discover .card-shell');
     if (!card) return;
     const rect = card.getBoundingClientRect();
@@ -518,7 +546,12 @@ export function initOrbitMotion(env = globalThis) {
     if (activeCard === card) activeCard = null;
   }, passiveListenerOpts);
   document.addEventListener('visibilitychange', () => root.classList.toggle('orbit-page-hidden', document.hidden), listenerOpts);
-  scan();
+  scanUniverseControls();
+  if (typeof requestAnimationFrame === 'function') {
+    scanFrame = requestAnimationFrame(() => { scanFrame = 0; scan(); });
+  } else {
+    scan();
+  }
   const handle = {
     scan,
     destroy() {

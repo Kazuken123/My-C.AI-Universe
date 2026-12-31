@@ -38,6 +38,11 @@ export const StoryHud = React.memo(function StoryHud({
   const timeText = st.timeLabel || `Turn ${st.turnIndex ?? 0}`;
   const arcText =
     st.arcTitle || activeArc?.title || activeHook?.title || (story.originType === 'wiki' ? 'Canon Timeline' : 'Sandbox');
+  const contextParts = [locationText, timeText];
+  if (arcText && arcText.trim().toLowerCase() !== locationText.trim().toLowerCase()) {
+    contextParts.push(arcText);
+  }
+  const contextSummary = contextParts.join(' · ');
 
   const isWiki = story.originType === 'wiki';
   const meterVal = Math.max(
@@ -69,11 +74,9 @@ export const StoryHud = React.memo(function StoryHud({
 
   return (
     <div className="story-hud-bar" role="region" aria-label="Live Story HUD">
-      <div className="story-hud-context" title={`${locationText} · ${timeText} · ${arcText}`}>
+      <div className="story-hud-context" title={contextSummary}>
         <i className="ph-light ph-map-pin" aria-hidden="true" />
-        <span>
-          {locationText} · {timeText} · {arcText}
-        </span>
+        <span>{contextSummary}</span>
       </div>
 
       <div className="story-hud-cast" role="list" aria-label="Cast in Scene">

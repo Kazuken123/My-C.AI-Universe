@@ -85,6 +85,30 @@ test('production continuity builders and fixed reply scores run with no provider
   }
 });
 
+test('keyless prompts use the current input and selected history for lore, never discarded variants', async () => {
+  const { DEFAULT_CONTINUITY_FIXTURES, runKeylessContinuityEval } = await import('../scripts/eval/continuity-eval.mjs');
+  const story = {
+    title: 'The Ink Quay',
+    lorebooks: ['tidebell', 'quillhook', 'cinderbar'].map(keyword => ({
+      id: keyword, title: keyword, keywords: [keyword], content: `lore-${keyword}`
+    }))
+  };
+  const { continuity } = runKeylessContinuityEval({
+    ...DEFAULT_CONTINUITY_FIXTURES,
+    turnCases: [{
+      id: 'quay', character: story, options: { story }, userMsg: 'Sound the tidebell.',
+      messages: [{
+        role: 'model', content: 'cinderbar', selectedVariantIndex: 1,
+        variants: [{ text: 'cinderbar' }, { text: 'quillhook' }]
+      }]
+    }]
+  });
+  const { systemInstruction } = continuity.quay;
+  assert.match(systemInstruction, /lore-tidebell/);
+  assert.match(systemInstruction, /lore-quillhook/);
+  assert.doesNotMatch(systemInstruction, /lore-cinderbar/);
+});
+
 test('continuity scorers flag invalid turns and incomplete regeneration instructions', () => {
   assert.equal(evaluateTurnAlternation([]).passed, false);
   for (const tag of ['<thought>hidden</thought>', '[[REL_STATE:{}]]', '[[STORY_STATE:{}]]']) {

@@ -766,7 +766,8 @@ export const ROBIN_MANY_SHOT_EXEMPLARS = RENDERED_EXEMPLAR_CACHE.robin.withThoug
 export const GOKU_MANY_SHOT_EXEMPLARS = RENDERED_EXEMPLAR_CACHE.goku.withThought;
 export const MATH_TEACHER_MANY_SHOT_EXEMPLARS = RENDERED_EXEMPLAR_CACHE.math_teacher.withThought;
 
-const EXEMPLAR_KEY_BY_ID = Object.freeze({
+// The lorebook and voice must resolve the same identity, including renamed built-ins.
+export const BUILTIN_CHARACTER_KEYS = Object.freeze({
   '1766394139616': 'kana',
   '1766160797313': 'gojo',
   '1767000000001': 'frieren',
@@ -774,30 +775,43 @@ const EXEMPLAR_KEY_BY_ID = Object.freeze({
   '1790729561529': 'robin',
   '1791615352319': 'goku',
   '1767000000003': 'goku',
-  '1766395759555': 'math_teacher'
+  '1766395759555': 'math_teacher',
+  'kana arima': 'kana',
+  kana: 'kana',
+  'satoru gojo': 'gojo',
+  gojo: 'gojo',
+  satoru: 'gojo',
+  frieren: 'frieren',
+  'sherlock holmes': 'holmes',
+  sherlock: 'holmes',
+  holmes: 'holmes',
+  robin: 'robin',
+  'son goku': 'goku',
+  goku: 'goku',
+  'math teacher': 'math_teacher',
+  'professor lin': 'math_teacher'
 });
 
-function resolveExemplarSetKey(characterIdentifier = '') {
+export function resolveBuiltinCharacterKey(characterIdentifier = '') {
   const isObject = typeof characterIdentifier === 'object' && characterIdentifier !== null;
-  const name = String((isObject ? characterIdentifier.name : characterIdentifier) || '').toLowerCase().trim();
   const id = String((isObject ? (characterIdentifier.id || characterIdentifier._id) : characterIdentifier) || '').trim();
-
-  // Strict ID-first resolution so renamed characters always match their canonical set
-  if (id && EXEMPLAR_KEY_BY_ID[id]) {
-    return EXEMPLAR_KEY_BY_ID[id];
+  if (/^\d+$/.test(id) && Object.hasOwn(BUILTIN_CHARACTER_KEYS, id)) {
+    return BUILTIN_CHARACTER_KEYS[id];
   }
 
-  if (name.includes('kana')) return 'kana';
-  if (name.includes('gojo') || name.includes('satoru')) return 'gojo';
-  if (name.includes('frieren')) return 'frieren';
-  if (name.includes('holmes') || name.includes('sherlock')) return 'holmes';
-  if (name.includes('robin')) return 'robin';
-  if (name.includes('goku')) return 'goku';
-  if (name.includes('math teacher') || name.includes('professor lin') || name.includes('math')) {
-    return 'math_teacher';
-  }
+  const name = String((isObject ? characterIdentifier.name : characterIdentifier) || '')
+    .normalize('NFKC').trim().toLowerCase().replace(/\s+/g, ' ');
+  return !/^\d+$/.test(name) && Object.hasOwn(BUILTIN_CHARACTER_KEYS, name) ? BUILTIN_CHARACTER_KEYS[name] : null;
+}
 
-  return 'universal';
+// Match Character.validate. Only whole dialogue blocks that fit can replace the universal examples.
+const MAX_EXAMPLE_CHARS = 5000;
+
+export function boundedExampleDialogues(value) {
+  const raw = typeof value === 'string' ? value.trim() : '';
+  if (raw.length <= MAX_EXAMPLE_CHARS) return raw;
+  const boundary = Math.max(raw.lastIndexOf('\n\n', MAX_EXAMPLE_CHARS), raw.lastIndexOf('\r\n\r\n', MAX_EXAMPLE_CHARS));
+  return boundary > 0 ? raw.slice(0, boundary) : '';
 }
 
 /**
@@ -809,7 +823,10 @@ function resolveExemplarSetKey(characterIdentifier = '') {
  * @returns {string} Static exemplar block
  */
 export function getCharacterManyShotExemplars(characterIdentifier = '', options = {}) {
-  const key = resolveExemplarSetKey(characterIdentifier);
+  const key = resolveBuiltinCharacterKey(characterIdentifier);
+  if (!key && boundedExampleDialogues(characterIdentifier?.example_dialogues)) {
+    return ''; // The authored dialogue is already part of the character profile.
+  }
   const omitThoughtTag = Boolean(options?.omitThoughtTag);
   const cached = RENDERED_EXEMPLAR_CACHE[key] || RENDERED_EXEMPLAR_CACHE.universal;
   return omitThoughtTag ? cached.withoutThought : cached.withThought;

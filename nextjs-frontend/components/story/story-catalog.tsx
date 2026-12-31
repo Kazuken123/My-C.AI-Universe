@@ -9,6 +9,14 @@ import {
   consumeDiscoverTransition,
   type DiscoverEnterDirection,
 } from '@/lib/discover-transition';
+
+function isDiscoverMotionAllowed(): boolean {
+  if (typeof document === 'undefined') return true;
+  const mode = document.documentElement?.dataset?.orbitMotion;
+  if (mode === 'paused') return false;
+  if (mode === 'running') return true;
+  return !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+}
 import {
   STORY_ORIGIN_TABS,
   resolveStoryOriginFilter,
@@ -71,7 +79,7 @@ export function StoryCatalog() {
 
   useLayoutEffect(() => {
     const dir = consumeDiscoverTransition('stories');
-    if (dir !== 'none') setEnterDir(dir);
+    if (dir !== 'none' && isDiscoverMotionAllowed()) setEnterDir(dir);
   }, []);
 
   const fetchStories = useCallback(async () => {
@@ -195,16 +203,18 @@ export function StoryCatalog() {
             <kbd className="search-kbd">/</kbd>
           </div>
 
-          <Link href="/stories/create?mode=wiki" className="btn-secondary btn-sm">
-            <i className="ph-light ph-globe-hemisphere-west" aria-hidden="true" />
-            <span>Import Wiki</span>
-          </Link>
-          <Link href="/stories/create?mode=original" className="btn-island btn-sm">
-            <span>Create Story</span>
-            <span className="btn-island-icon" aria-hidden="true">
-              <i className="ph-light ph-plus" />
-            </span>
-          </Link>
+          <div className="stories-topbar-actions">
+            <Link href="/stories/create?mode=wiki" className="btn-secondary btn-sm">
+              <i className="ph-light ph-globe-hemisphere-west" aria-hidden="true" />
+              <span>Import Wiki</span>
+            </Link>
+            <Link href="/stories/create?mode=original" className="btn-island btn-sm">
+              <span>Create Story</span>
+              <span className="btn-island-icon" aria-hidden="true">
+                <i className="ph-light ph-plus" />
+              </span>
+            </Link>
+          </div>
         </div>
       </header>
 
@@ -414,7 +424,8 @@ export function StoryCatalog() {
                               {isWiki ? 'Wiki Universe' : 'Original'}
                             </span>
                             <span className="story-card-arc-badge">
-                              {arcOrHookCount} {unitLabel} · {castCount} cast
+                              {arcOrHookCount} {unitLabel}
+                              {visibleCast.length === 0 ? ` · ${castCount} cast` : ''}
                             </span>
                             {overrideCount > 0 && (
                               <span className="lobby-arc-override-tag">{overrideCount} AU edits</span>

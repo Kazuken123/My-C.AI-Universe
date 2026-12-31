@@ -121,6 +121,7 @@ export class AppraisalService {
     }
     async appraise({ character, session, userText, history = [], memories = [], persona = null, pinnedMessages = [], storySummary = '', retrievedMemories = [] }) {
         const appraisalRoute = resolveStageRoute('appraisal_json', { sessionProvider: session?.provider });
+        if (appraisalRoute.timeout === 0) return null;
         if (!this.generate) {
             if (appraisalRoute.provider === 'gemini' && !process.env.GEMINI_API_KEY && !isCloudOssConfigured()) {
                 return null;

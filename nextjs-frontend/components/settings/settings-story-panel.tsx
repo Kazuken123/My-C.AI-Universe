@@ -88,6 +88,7 @@ export function SettingsStoryPanel({
               type="button"
               className="settings-option-card"
               aria-pressed={storyDefaults.defaultProvider === prov.id}
+              disabled={prov.disabled}
               onClick={() =>
                 updateAccountPreferences({
                   storyDefaults: { defaultProvider: prov.id as DefaultProviderId },
@@ -95,7 +96,7 @@ export function SettingsStoryPanel({
               }
             >
               <span>{prov.label}</span>
-              <span className="settings-option-sub">Used when launching new scenes</span>
+              {!prov.disabled && <span className="settings-option-sub">Used when launching new scenes</span>}
             </button>
           ))}
         </div>

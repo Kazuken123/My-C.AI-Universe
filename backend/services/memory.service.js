@@ -3,6 +3,30 @@ import { CharacterMemory } from '../models/CharacterMemory.js';
 import { memoryClient } from '../ai/memory/memoryClient.js';
 import { aiGateway } from '../ai/index.js';
 import { config } from '../config/index.js';
+import { getOpenRouterModel } from '../../shared/domain/provider-policy.js';
+
+async function generateRollingSummary(prompt, provider, generate) {
+  const choice = getOpenRouterModel(provider);
+  if (choice?.disabledReason) return '';
+  const models = choice ? [choice.id] : [...new Set([
+    config.GEMINI_MODEL,
+    config.GEMINI_FALLBACK_MODEL,
+    'gemini-2.5-flash',
+    'gemini-2.0-flash'
+  ].filter(Boolean))];
+  for (const model of models) {
+    try {
+      const result = generate
+        ? await generate(prompt)
+        : await aiGateway.generateText({ provider: choice?.id || 'gemini', model, prompt, requireComplete: Boolean(choice) });
+      const text = (typeof result === 'string' ? result : result?.text || '').trim();
+      if (text) return text;
+    } catch {
+      // Try the next model only for the legacy Gemini summary lane.
+    }
+  }
+  return '';
+}
 
 /**
  * SemanticMemoryService Class (OOP Service Layer)
@@ -414,7 +438,7 @@ export class SemanticMemoryService {
         return `${speaker}: ${text.slice(0, 300)}`;
       }).join('\n');
 
-      if (!apiKey && !generate) return null;
+      if (!apiKey && !generate && !getOpenRouterModel(session.provider)) return null;
 
       const summaryPrompt = isStoryMode
         ? `You are a story chronicler for an ongoing multi-cast interactive story ("${subjectName}"). Summarize the following earlier events into a cohesive narrative chronicle (3-5 sentences).
@@ -442,25 +466,7 @@ ${existingSummary ? `Previous Story Arc Summary:\n${existingSummary}\n` : ''}
 
 Output ONLY the distilled narrative summary text:`;
 
-      const modelsToTry = [...new Set([
-        config.GEMINI_MODEL,
-        config.GEMINI_FALLBACK_MODEL,
-        'gemini-2.5-flash',
-        'gemini-2.0-flash'
-      ].filter(Boolean))];
-
-      let summaryText = '';
-      for (const modelName of modelsToTry) {
-        try {
-          const res = generate
-            ? await generate(summaryPrompt)
-            : await aiGateway.generateText({ provider: 'gemini', model: modelName, prompt: summaryPrompt });
-          summaryText = (typeof res === 'string' ? res : res?.text || '').trim();
-          if (summaryText) break;
-        } catch {
-          // Continue to next fallback model
-        }
-      }
+      const summaryText = await generateRollingSummary(summaryPrompt, session.provider, generate);
 
       if (!summaryText) return null;
       const saved = await this.sessionRepo.commitSummaryCheckpoint(
@@ -517,7 +523,7 @@ Output ONLY the distilled narrative summary text:`;
 
   /**
    * Hybrid Story Mode memory retrieval: combines the 4 newest episodic story_memories rows
-   * with the top 6 semantically relevant older rows scored via computeSimilarity + optional memoryClient.
+   * with up to 6 older rows that meet the relevance floor using lexical and optional sidecar scores.
    */
   async retrieveHybridStoryMemories({
     query = '',
@@ -532,20 +538,31 @@ Output ONLY the distilled narrative summary text:`;
     const safeRecent = Math.max(0, Number(recentLimit) || 4);
     const safeSemantic = Math.max(0, Number(semanticLimit) || 6);
 
-    let allRows = [];
+    let rawRows = [];
     if (Array.isArray(preloadedMemories)) {
-      allRows = preloadedMemories.filter(m => String(m?.kind || '') !== 'chronicle');
+      rawRows = preloadedMemories;
     } else if (typeof storyRepo.getStoryMemories === 'function') {
-      allRows = await storyRepo.getStoryMemories(sessionId, {
+      rawRows = await storyRepo.getStoryMemories(sessionId, {
         excludeKinds: ['chronicle'],
         limit: 200
       });
     } else if (typeof storyRepo.findMemoriesBySession === 'function') {
-      allRows = await storyRepo.findMemoriesBySession(sessionId, 200);
-      allRows = allRows.filter(m => String(m?.kind || '') !== 'chronicle');
+      rawRows = await storyRepo.findMemoriesBySession(sessionId, 200);
     }
 
-    if (!Array.isArray(allRows) || allRows.length === 0) return [];
+    if (!Array.isArray(rawRows) || rawRows.length === 0) return [];
+
+    const allRows = rawRows.filter((mem) => {
+      if (!mem || typeof mem !== 'object' || mem.kind === 'chronicle') return false;
+      if (mem.sessionId != null && mem.sessionId !== sessionId) return false;
+      if (mem.session_id != null && mem.session_id !== sessionId) return false;
+      return storyId == null || (
+        (mem.storyId == null || mem.storyId === storyId) &&
+        (mem.story_id == null || mem.story_id === storyId)
+      );
+    });
+
+    if (allRows.length === 0) return [];
 
     const recent = allRows.slice(0, safeRecent);
     const older = allRows.slice(safeRecent);
@@ -554,10 +571,10 @@ Output ONLY the distilled narrative summary text:`;
     }
 
     const cleanQuery = String(query || '').trim();
-    if (!cleanQuery) {
-      return [...recent, ...older.slice(0, safeSemantic)];
-    }
+    const preparedQuery = this.prepareQuery(cleanQuery);
+    if (!cleanQuery) return recent;
 
+    const minSimilarity = 0.2;
     const pyScoreById = new Map();
     if (storyId && this.pyClient && typeof this.pyClient.retrieveMemories === 'function') {
       try {
@@ -565,13 +582,14 @@ Output ONLY the distilled narrative summary text:`;
           cleanQuery,
           `story:${storyId}`,
           Math.min(20, safeSemantic * 2),
-          0.2,
+          minSimilarity,
           sessionId
         );
         if (Array.isArray(pyResults)) {
           for (const item of pyResults) {
-            if (item?.id && Number.isFinite(Number(item.similarity))) {
-              pyScoreById.set(String(item.id), Number(item.similarity));
+            const sim = Number(item?.similarity);
+            if (item?.id && Number.isFinite(sim) && sim >= minSimilarity) {
+              pyScoreById.set(String(item.id), sim);
             }
           }
         }
@@ -580,14 +598,18 @@ Output ONLY the distilled narrative summary text:`;
       }
     }
 
-    const scoredOlder = older.map((mem, idx) => {
-      const lexicalSim = this.computeSimilarity(cleanQuery, mem.content || '');
+    if (preparedQuery.empty && pyScoreById.size === 0) return recent;
+
+    const scoredOlder = [];
+    for (let idx = 0; idx < older.length; idx++) {
+      const mem = older[idx];
+      const lexicalSim = this.computeSimilarityPrepared(preparedQuery, mem.content || '');
       const pySim = pyScoreById.get(String(mem.id));
       const combinedScore = Number.isFinite(pySim)
         ? Math.max(lexicalSim, (0.65 * pySim) + (0.35 * lexicalSim))
         : lexicalSim;
-      return { mem, score: combinedScore, idx };
-    });
+      if (combinedScore >= minSimilarity) scoredOlder.push({ mem, score: combinedScore, idx });
+    }
 
     scoredOlder.sort((a, b) => {
       if (b.score !== a.score) return b.score - a.score;
@@ -614,7 +636,7 @@ Output ONLY the distilled narrative summary text:`;
       maxBatchMessages = 24
     } = {}
   ) {
-    if (!session || !story?.id || !Array.isArray(session.messages) || (!apiKey && !generate)) return null;
+    if (!session || !story?.id || !Array.isArray(session.messages) || (!apiKey && !generate && !getOpenRouterModel(session.provider))) return null;
     if (typeof storyRepo?.upsertChronicleSummary !== 'function') return null;
 
     const lockKey = `story_chronicle:${session.id}`;
@@ -664,25 +686,7 @@ ${conversationSnippet}
 ${factionSnap ? `Active Factions:\n${factionSnap}\n` : ''}${existingChronicle ? `Previous Chronicle:\n${existingChronicle}\n` : ''}
 Output ONLY the distilled rolling chronicle text:`;
 
-      const modelsToTry = [...new Set([
-        config.GEMINI_MODEL,
-        config.GEMINI_FALLBACK_MODEL,
-        'gemini-2.5-flash',
-        'gemini-2.0-flash'
-      ].filter(Boolean))];
-
-      let summaryText = '';
-      for (const modelName of modelsToTry) {
-        try {
-          const res = generate
-            ? await generate(chroniclePrompt)
-            : await aiGateway.generateText({ provider: 'gemini', model: modelName, prompt: chroniclePrompt });
-          summaryText = (typeof res === 'string' ? res : res?.text || '').trim();
-          if (summaryText) break;
-        } catch {
-          // Continue to next fallback model
-        }
-      }
+      const summaryText = await generateRollingSummary(chroniclePrompt, session.provider, generate);
 
       if (!summaryText) return null;
       const saved = await this.sessionRepo.commitChronicleCheckpoint(

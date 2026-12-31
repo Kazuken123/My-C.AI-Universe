@@ -3,6 +3,7 @@ import { ValidationError } from '../core/errors.js';
 import { extractAndStripStateTag } from '../core/llm-state-tags.js';
 import { mergeCanonOverrides, formatCanonOverrideLine } from '../ai/prompt/ensemble-prompt.js';
 import { sanitizeSuggestedActions } from '../../shared/domain/story-style.js';
+import { getOpenRouterModel } from '../../shared/domain/provider-policy.js';
 import { withSpan, OpenInferenceSpanKind, SemanticConventions } from '../core/tracing.js';
 
 export const DIRECTOR_EFFORT_TIERS = ['off', 'low', 'medium', 'high'];
@@ -13,6 +14,14 @@ export const DIRECTOR_TIMEOUT_MS = Object.freeze({
   medium: 1200,
   high: 2200
 });
+
+function directorProviderOptions(provider, timeoutMs) {
+  if (getOpenRouterModel(provider)) {
+    const route = resolveStageRoute('director_json', { sessionProvider: provider });
+    return { provider: route.provider, model: route.model, timeoutMs: route.timeout };
+  }
+  return { provider: provider === 'ollama' ? 'ollama' : 'gemini', timeoutMs };
+}
 
 export function defaultDirectorEffortForMode(mode = 'story') {
   return mode === 'story' ? 'medium' : 'low';
@@ -1687,7 +1696,7 @@ export class StoryDirectorService {
       .filter(m => m && isMilestoneErased(m, mergedOverrides));
 
     const directorRoute = resolveStageRoute('director_json', { sessionProvider: provider });
-    const effectiveTimeout = timeoutMs !== undefined
+    const effectiveTimeout = getOpenRouterModel(provider) ? directorRoute.timeout : timeoutMs !== undefined
       ? Number(timeoutMs)
       : (directorRoute.provider === 'cloud_oss' ? directorRoute.timeout : DIRECTOR_TIMEOUT_MS[effort]);
     const usedLlm = typeof this.ai?.generateStructured === 'function';
@@ -1813,14 +1822,12 @@ export class StoryDirectorService {
       lookahead: true
     });
 
-    const directorProvider = provider === 'ollama' ? 'ollama' : 'gemini';
     const rawBeat = await this.#runBoundedStructuredCall({
-      provider: directorProvider,
+      ...directorProviderOptions(provider, timeoutMs),
       task: 'appraisal',
       prompt,
       schema: STORY_DIRECTOR_SCHEMA,
-      temperature: 0.3,
-      timeoutMs
+      temperature: 0.3
     });
 
     if (!rawBeat || typeof rawBeat !== 'object' || rawBeat.beatType === 'none') {
@@ -1978,7 +1985,6 @@ export class StoryDirectorService {
       };
     }
 
-    const directorProvider = provider === 'ollama' ? 'ollama' : 'gemini';
     const effectiveTimeout = timeoutMs !== undefined ? Number(timeoutMs) : DIRECTOR_TIMEOUT_MS[effort];
     const prompt = this.#buildDirectDirectorPrompt({
       character,
@@ -1991,12 +1997,11 @@ export class StoryDirectorService {
     });
 
     let rawBeat = await this.#runBoundedStructuredCall({
-      provider: directorProvider,
+      ...directorProviderOptions(provider, effectiveTimeout),
       task: 'appraisal',
       prompt,
       schema: DIRECT_DIRECTOR_SCHEMA,
-      temperature: effort === 'high' ? 0.35 : 0.3,
-      timeoutMs: effectiveTimeout
+      temperature: effort === 'high' ? 0.35 : 0.3
     });
 
     let fellBack = false;
@@ -2043,14 +2048,12 @@ export class StoryDirectorService {
       lookahead: true
     });
 
-    const directorProvider = provider === 'ollama' ? 'ollama' : 'gemini';
     const rawBeat = await this.#runBoundedStructuredCall({
-      provider: directorProvider,
+      ...directorProviderOptions(provider, timeoutMs),
       task: 'appraisal',
       prompt,
       schema: DIRECT_DIRECTOR_SCHEMA,
-      temperature: 0.3,
-      timeoutMs
+      temperature: 0.3
     });
 
     const validated = this.#normalizeDirectBeat(rawBeat);
@@ -2083,11 +2086,50 @@ export class StoryDirectorService {
     const storyConfig = session?.storyConfig || {};
     const nextState = cloneState(storyState ?? session?.narrativeState?.story ?? initStoryState(story, storyConfig));
     const npcRoster = getNpcRoster(story, storyConfig);
+    const { cleanText, storyState: rawParsedState, thought } = extractAndStripStateTag(rawReply);
+    const speakers = extractValidatedSpeakers(cleanText, npcRoster);
+
+    function buildResult(parsedState, suggestedActions, memoriesToRecord) {
+      const messageMetadata = {
+        ...(thought ? { internalThought: thought } : {}),
+        speakers,
+        ...(suggestedActions.length > 0 ? { suggestedActions } : {}),
+        directorBeat: directorBeat && directorBeat.beatType !== 'none'
+          ? {
+              beatType: directorBeat.beatType,
+              label: directorBeat.label || directorBeat.beatType,
+              eventHook: directorBeat.eventHook || null,
+              ...(directorBeat.directorDirective
+                ? { directorDirective: String(directorBeat.directorDirective).trim().slice(0, 220) }
+                : {}),
+              ...(Array.isArray(directorBeat.characterAgendas) && directorBeat.characterAgendas.length > 0
+                ? { characterAgendas: directorBeat.characterAgendas.slice(0, 3) }
+                : {})
+            }
+          : null,
+        ...(slashCommand ? { slashCommand: slashCommand.command } : {}),
+        storySnapshot: {
+          location: nextState.location,
+          timeLabel: nextState.timeLabel,
+          arcTitle: nextState.arcTitle,
+          presentCastNames: [...(nextState.presentCastNames || [])],
+          canonDivergence: nextState.canonDivergence,
+          tensionLevel: nextState.tensionLevel
+        }
+      };
+
+      return { nextState, cleanText, thought, parsedState, speakers, messageMetadata, memoriesToRecord };
+    }
+
+    // Recaps preserve the prior state without applying tags, syncing ledgers or deriving memories.
+    if (slashCommand?.command === 'recap' || directorBeat?.beatType === 'recap') {
+      return buildResult(null, [], []);
+    }
+
     const rosterById = new Map(npcRoster.map(c => [String(c.id), c]));
     const rosterByName = new Map(npcRoster.map(c => [String(c.name).toLowerCase().trim(), c]));
     const loreById = new Map((Array.isArray(story?.lorebooks) ? story.lorebooks : []).map(l => [String(l.id), l]));
 
-    const { cleanText, storyState: rawParsedState, thought } = extractAndStripStateTag(rawReply);
     const parsedState = isPlainObject(rawParsedState) ? rawParsedState : null;
     const prevNotesById = new Map();
     const appliedNpcDeltas = new Map();
@@ -2301,7 +2343,6 @@ export class StoryDirectorService {
       }
     }
 
-    const speakers = extractValidatedSpeakers(cleanText, npcRoster);
     const suggestedActions = sanitizeSuggestedActions(parsedState?.suggestedActions);
     if (suggestedActions.length > 0) {
       nextState.lastSuggestedActions = suggestedActions;
@@ -2418,43 +2459,7 @@ export class StoryDirectorService {
       }
     }
 
-    const messageMetadata = {
-      ...(thought ? { internalThought: thought } : {}),
-      speakers,
-      ...(suggestedActions.length > 0 ? { suggestedActions } : {}),
-      directorBeat: directorBeat && directorBeat.beatType !== 'none'
-        ? {
-            beatType: directorBeat.beatType,
-            label: directorBeat.label || directorBeat.beatType,
-            eventHook: directorBeat.eventHook || null,
-            ...(directorBeat.directorDirective
-              ? { directorDirective: String(directorBeat.directorDirective).trim().slice(0, 220) }
-              : {}),
-            ...(Array.isArray(directorBeat.characterAgendas) && directorBeat.characterAgendas.length > 0
-              ? { characterAgendas: directorBeat.characterAgendas.slice(0, 3) }
-              : {})
-          }
-        : null,
-      ...(slashCommand ? { slashCommand: slashCommand.command } : {}),
-      storySnapshot: {
-        location: nextState.location,
-        timeLabel: nextState.timeLabel,
-        arcTitle: nextState.arcTitle,
-        presentCastNames: [...(nextState.presentCastNames || [])],
-        canonDivergence: nextState.canonDivergence,
-        tensionLevel: nextState.tensionLevel
-      }
-    };
-
-    return {
-      nextState,
-      cleanText,
-      thought,
-      parsedState,
-      speakers,
-      messageMetadata,
-      memoriesToRecord
-    };
+    return buildResult(parsedState, suggestedActions, memoriesToRecord);
   }
 }
 

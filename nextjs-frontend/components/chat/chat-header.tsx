@@ -103,19 +103,20 @@ export const ChatHeader = React.memo(function ChatHeader({
   const portraitSrc = resolveAvatarUrl(resolveCharacterExpressionAvatar(character, mood) || character.avatar, character.name);
 
   return (
-    <header className="atlas-chat-header shrink-0 sticky top-0 z-30 border-b border-border-hairline backdrop-blur-xl px-4 py-2.5">
-      <div className="flex items-center justify-between gap-3">
+    <header className="atlas-chat-header shrink-0 sticky top-0 z-30 border-b border-border-hairline backdrop-blur-xl px-3 sm:px-4 py-2.5">
+      <div className="flex items-center justify-between gap-2 sm:gap-3">
         {/* Left: Back & Avatar & Info */}
-        <div className="flex items-center gap-3 min-w-0">
+        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
           <Link
             href="/"
             className="icon-btn h-8 w-8 text-text-muted hover:text-text-primary shrink-0"
             title="Return to Directory"
+            aria-label="Return to Directory"
           >
             <ChevronLeft className="h-5 w-5" />
           </Link>
 
-          <div className="relative h-10 w-10 shrink-0 rounded-xl overflow-hidden border border-border-subtle bg-core-elevated">
+          <div className="relative h-9 w-9 sm:h-10 sm:w-10 shrink-0 rounded-xl overflow-hidden border border-border-subtle bg-core-elevated">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={portraitSrc}
@@ -133,38 +134,39 @@ export const ChatHeader = React.memo(function ChatHeader({
             />
           </div>
 
-          <div className="min-w-0 flex flex-col">
-            <div className="flex items-center gap-2">
+          <div className="min-w-0 flex-1 flex flex-col">
+            <div className="flex items-center gap-2 min-w-0">
               <h1 className="font-display text-sm font-bold text-text-primary truncate">
                 {character.name}
               </h1>
-
             </div>
-            <p className="text-[11px] text-text-muted truncate max-w-xs sm:max-w-md">
+            <p className="text-[11px] text-text-muted truncate max-w-full sm:max-w-md">
               {character.tagline || (character.creator ? `By ${character.creator}` : '')}
             </p>
           </div>
         </div>
 
         {/* Right: Relationship Bar Pill + Narration + ... More Options */}
-        <div className="flex items-center gap-2 shrink-0 relative" ref={optionsRef}>
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 relative" ref={optionsRef}>
           {/* Relationship Dynamics Bar Pill */}
           <button
             type="button"
             onClick={onOpenRelationshipModal}
-            className="group flex items-center gap-2 rounded-full border border-border-subtle bg-white/[0.04] px-3 py-1.5 text-xs transition-colors hover:border-accent/40 hover:bg-white/[0.08] cursor-pointer"
+            className="group flex items-center gap-1.5 sm:gap-2 rounded-full border border-border-subtle bg-white/[0.04] px-2.5 sm:px-3 py-1.5 text-xs transition-colors hover:border-accent/40 hover:bg-white/[0.08] cursor-pointer"
+            aria-label={`Relationship dynamics: ${stage}, affinity ${affinityVal >= 0 ? `+${affinityVal}` : affinityVal}, mood ${mood}`}
             title="Psychological Relationship Dynamics (Click to Direct / Inspect)"
           >
-            <span className="font-mono font-bold text-accent text-[11px]">
+            <Sparkles className="h-3.5 w-3.5 text-accent sm:hidden shrink-0" aria-hidden="true" />
+            <span className="max-sm:hidden inline font-mono font-bold text-accent text-[11px]">
               {stage}
             </span>
             <span className="rounded-full bg-accent/15 px-1.5 py-0.5 font-mono text-[10px] text-accent">
               {affinityVal >= 0 ? `+${affinityVal}` : affinityVal}
             </span>
-            <span className="hidden sm:inline text-text-secondary italic text-[11px]">
+            <span className="max-md:hidden inline text-text-secondary italic text-[11px]">
               {mood}
             </span>
-            <div className="hidden sm:block w-12 h-1 rounded-full bg-white/10 overflow-hidden">
+            <div className="max-md:hidden block w-12 h-1 rounded-full bg-white/10 overflow-hidden">
               <div
                 className={cn("h-full transition-all duration-500 rounded-full", affinityVal < 0 ? "bg-rose-400" : "bg-emerald-400")}
                 style={{ width: `${Math.max(5, percent)}%` }}
@@ -238,7 +240,7 @@ export const ChatHeader = React.memo(function ChatHeader({
                   className="rounded bg-transparent text-xs text-text-primary cursor-pointer text-right font-medium max-w-[160px] truncate"
                 >
                   {getAvailableProviders(isAdmin).map((prov) => (
-                    <option key={prov.id} value={prov.id} className="bg-core text-text-primary">
+                    <option key={prov.id} value={prov.id} disabled={prov.disabled} className="bg-core text-text-primary">
                       {prov.id === 'colab_glm'
                         ? `${prov.label} (${glmStatus?.online ? `● Online ${glmStatus.quantTier || '3.05'} bpw` : '○ Offline'})`
                         : prov.label}

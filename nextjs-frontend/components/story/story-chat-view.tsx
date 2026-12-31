@@ -851,7 +851,7 @@ function StoryWorkspace({ storyId, initialSessionId }: StoryChatViewProps) {
             style={{ minHeight: '34px', fontSize: '.76rem', width: 'auto' }}
           >
             {getAvailableProviders(isAdmin).map((p) => (
-              <option key={p.id} value={p.id}>
+              <option key={p.id} value={p.id} disabled={p.disabled}>
                 {p.id === 'colab_glm'
                   ? `${p.label} (${glmStatus?.online ? `● Online ${glmStatus.quantTier || '3.05'} bpw` : '○ Offline'})`
                   : p.label}

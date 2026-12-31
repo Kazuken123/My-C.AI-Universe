@@ -11,6 +11,7 @@ import './atlas.css';
 import './atlas-scene.css';
 import './atlas-chat.css';
 import './story-studio.css';
+import './atlas-motion.css';
 import '../public/assets/vendor/phosphor/2.1.1/style.css';
 import { AuthProvider } from '@/context/auth-context';
 import { UserPreferencesProvider } from '@/context/user-preferences-context';
@@ -40,12 +41,14 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: '#090b18',
+  themeColor: '#0a101b',
   width: 'device-width',
   initialScale: 1,
   maximumScale: 5,
   viewportFit: 'cover',
 };
+
+const MOTION_BOOTSTRAP_SCRIPT = `(function(){try{var k='ambient_motion_disabled',r=localStorage.getItem(k),o=r==='true'||r==='1'?'paused':r==='false'||r==='0'?'running':null,m=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;document.documentElement.dataset.orbitMotion=o||(m?'paused':'running');}catch(e){}})();`;
 
 export default function RootLayout({
   children,
@@ -53,8 +56,9 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" data-theme="higgsfield">
+    <html lang="en" data-theme="higgsfield" suppressHydrationWarning>
       <head>
+        <script dangerouslySetInnerHTML={{ __html: MOTION_BOOTSTRAP_SCRIPT }} />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <JsonLd data={buildWebSiteJsonLd(siteOrigin)} />
@@ -62,13 +66,13 @@ export default function RootLayout({
       </head>
       <body>
         <MotionPreferenceProvider>
-          <UniverseRuntime />
           <LiveAnnouncerProvider>
             <AuthProvider>
               <UserPreferencesProvider>
                 <AmbientCanvas />
                 <div className="ambient-grain" aria-hidden="true" />
                 <ShellLayout>{children}</ShellLayout>
+                <UniverseRuntime />
               </UserPreferencesProvider>
             </AuthProvider>
           </LiveAnnouncerProvider>

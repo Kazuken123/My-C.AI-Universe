@@ -101,6 +101,14 @@
   opacity: 1;
 }
 
+.atlas-turn-actions button {
+  min-height: 24px;
+  min-width: 24px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  justify-content: center;
+}
+
 .atlas-chat-load-header,
 .atlas-chat-load-composer,
 .atlas-chat-load-turn {
@@ -255,12 +263,12 @@
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 1rem;
-  min-height: 7rem;
-  padding: .9rem 1rem;
-  border: 1px solid rgba(255, 255, 255, 0.09);
+  min-height: 6.4rem;
+  padding: .95rem 1.1rem;
+  border: 1px solid rgba(217, 228, 245, 0.12);
   border-radius: .95rem;
-  background: linear-gradient(180deg, rgba(20, 23, 42, 0.86) 0%, rgba(11, 13, 26, 0.92) 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 10px 26px rgba(0, 0, 0, 0.28);
+  background: linear-gradient(180deg, rgba(17, 27, 41, 0.90) 0%, rgba(11, 18, 30, 0.94) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 10px 26px rgba(4, 8, 16, 0.30);
   transition: transform 280ms cubic-bezier(0.16, 1, 0.3, 1), border-color 220ms ease, box-shadow 280ms ease;
 }
 
@@ -290,6 +298,9 @@
 }
 
 .atlas-saved-text h2 a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
   color: var(--text-primary);
 }
 
@@ -408,8 +419,8 @@
 }
 
 .atlas-composer-pill {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.045) 0%, rgba(16, 18, 37, 0.88) 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 10px 28px rgba(0, 0, 0, 0.32);
+  background: linear-gradient(180deg, rgba(217, 228, 245, 0.05) 0%, rgba(13, 21, 35, 0.92) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), 0 10px 28px rgba(4, 8, 16, 0.35);
   transition: border-color 220ms cubic-bezier(0.22, 1, 0.36, 1),
               box-shadow 260ms cubic-bezier(0.22, 1, 0.36, 1),
               background-color 220ms ease;
@@ -514,8 +525,8 @@
 }
 
 .atlas-chat-header {
-  background: linear-gradient(180deg, rgba(14, 16, 32, 0.9) 0%, rgba(11, 13, 26, 0.82) 100%);
-  box-shadow: inset 0 -1px 0 rgba(255, 255, 255, 0.06), 0 8px 24px rgba(0, 0, 0, 0.26);
+  background: linear-gradient(180deg, rgba(13, 21, 35, 0.92) 0%, rgba(10, 16, 27, 0.86) 100%);
+  box-shadow: inset 0 -1px 0 rgba(217, 228, 245, 0.08), 0 8px 24px rgba(4, 8, 16, 0.30);
 }
 
 .main-workspace:has(> .atlas-chat-reader) {
@@ -616,7 +627,7 @@
   flex-wrap: wrap;
   gap: .5rem 1rem;
   padding: .55rem 1.25rem;
-  background: linear-gradient(180deg, rgba(14, 16, 32, 0.84) 0%, rgba(10, 12, 24, 0.76) 100%);
+  background: linear-gradient(180deg, rgba(13, 21, 35, 0.88) 0%, rgba(10, 16, 27, 0.82) 100%);
   backdrop-filter: blur(16px) saturate(140%);
   -webkit-backdrop-filter: blur(16px) saturate(140%);
   border-bottom: 1px solid var(--border-hairline);
@@ -1470,6 +1481,17 @@
 }
 
 @media (max-width: 580px) {
+  .story-hud-context {
+    flex: 1 1 0;
+    min-width: 0;
+    font-size: .7rem;
+  }
+
+  .story-hud-metrics {
+    order: 2;
+    flex-shrink: 0;
+  }
+
   .story-hud-cast {
     order: 3;
     flex-basis: 100%;
@@ -1491,10 +1513,6 @@
   .story-composer .atlas-composer-submit {
     margin-inline-start: auto;
   }
-
-  .story-hud-context {
-    font-size: .7rem;
-  }
 }
 
 @media (max-width: 359px) {
@@ -1504,25 +1522,25 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .story-cast-pill,
-  .story-meter-pill,
-  .story-slash-item,
-  .story-drawer-tab,
-  .story-director-banner,
-  .story-speaker-block,
-  .story-hud-bar,
-  .atlas-turn-row,
-  .atlas-stream-bubble,
-  .atlas-stream-caret,
-  .atlas-saved-entry,
-  .atlas-composer-submit {
+  :root:not([data-orbit-motion="running"]) .story-cast-pill,
+  :root:not([data-orbit-motion="running"]) .story-meter-pill,
+  :root:not([data-orbit-motion="running"]) .story-slash-item,
+  :root:not([data-orbit-motion="running"]) .story-drawer-tab,
+  :root:not([data-orbit-motion="running"]) .story-director-banner,
+  :root:not([data-orbit-motion="running"]) .story-speaker-block,
+  :root:not([data-orbit-motion="running"]) .story-hud-bar,
+  :root:not([data-orbit-motion="running"]) .atlas-turn-row,
+  :root:not([data-orbit-motion="running"]) .atlas-stream-bubble,
+  :root:not([data-orbit-motion="running"]) .atlas-stream-caret,
+  :root:not([data-orbit-motion="running"]) .atlas-saved-entry,
+  :root:not([data-orbit-motion="running"]) .atlas-composer-submit {
     transition: none;
     animation: none;
   }
 
-  .atlas-saved-entry:hover,
-  .atlas-composer-submit:hover:not(:disabled),
-  .atlas-composer-submit:active:not(:disabled) {
+  :root:not([data-orbit-motion="running"]) .atlas-saved-entry:hover,
+  :root:not([data-orbit-motion="running"]) .atlas-composer-submit:hover:not(:disabled),
+  :root:not([data-orbit-motion="running"]) .atlas-composer-submit:active:not(:disabled) {
     transform: none;
   }
 }
