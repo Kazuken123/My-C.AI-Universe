@@ -263,7 +263,10 @@ CREATE TABLE IF NOT EXISTS chat_state_events (
 CREATE TABLE IF NOT EXISTS chat_summary_checkpoints (
     session_id TEXT PRIMARY KEY REFERENCES chat_sessions(id) ON DELETE CASCADE,
     message_count INTEGER NOT NULL,
-    revision INTEGER NOT NULL
+    summarized_count INTEGER NOT NULL DEFAULT 0,
+    revision INTEGER NOT NULL,
+    summary_text TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS story_chronicle_checkpoints (

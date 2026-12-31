@@ -9,6 +9,7 @@ import {
   buildSpeakerTagBlock
 } from './proseCraftFoundation.js';
 import { compileCharacterSystemPrompt, generateDefaultGreeting } from '../../core/character-defaults.js';
+import { capPinnedMessages, capSummaryText } from './context-budget.js';
 export { compileCharacterSystemPrompt, generateDefaultGreeting };
 
 /**
@@ -291,13 +292,15 @@ export function generateCharacterPrompt(character, options = {}) {
     }
   }
 
-  if (storySummary && storySummary.trim()) {
-    contextBlocks += `\n\n[STORYLINE CHRONICLE / PREVIOUS STORY ARCS - FALLIBLE RECAP]\n${storySummary.trim()}\nMaintain continuity with these earlier story events and established relationship dynamics.`;
+  const cappedSummary = capSummaryText(storySummary, options.summaryTokenBudget);
+  if (cappedSummary) {
+    contextBlocks += `\n\n[STORYLINE CHRONICLE / PREVIOUS STORY ARCS - FALLIBLE RECAP]\n${cappedSummary}\nMaintain continuity with these earlier story events and established relationship dynamics.`;
   }
 
-  if (pinnedMessages && pinnedMessages.length > 0) {
+  const cappedPinnedMessages = capPinnedMessages(pinnedMessages, options.pinBudget || {});
+  if (cappedPinnedMessages.length > 0) {
     contextBlocks += `\n\n[PINNED CONVERSATION EVENTS - ALWAYS REMEMBER]\n`;
-    contextBlocks += pinnedMessages
+    contextBlocks += cappedPinnedMessages
       .map(m => `- ${m.role === 'user' ? targetName : character.name}: ${m.content}`)
       .join('\n');
   }
