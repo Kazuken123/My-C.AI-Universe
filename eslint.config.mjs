@@ -1,6 +1,22 @@
 import js from '@eslint/js';
 import globals from 'globals';
 
+const sharedRules = {
+  'no-unused-vars': ['error', {
+    argsIgnorePattern: '^_',
+    varsIgnorePattern: '^_',
+    caughtErrorsIgnorePattern: '^_',
+    ignoreRestSiblings: true
+  }],
+  'no-constant-condition': ['error', { checkLoops: false }],
+  'no-empty': ['error', { allowEmptyCatch: true }],
+  'no-control-regex': 'off',
+  'no-useless-escape': 'off',
+  eqeqeq: ['error', 'smart'],
+  'no-unreachable': 'error',
+  'no-dupe-keys': 'error'
+};
+
 export default [
   {
     ignores: [
@@ -11,7 +27,9 @@ export default [
       'graphify-out/**',
       '.notebooklm-packs/**',
       'memory-service/**',
-      'scripts/eval/results/**'
+      'scripts/eval/results/**',
+      '.next/**',
+      'out/**'
     ]
   },
   js.configs.recommended,
@@ -19,7 +37,6 @@ export default [
     files: [
       'server.js',
       'backend/**/*.js',
-      'shared/**/*.js',
       'scripts/**/*.{js,mjs}',
       'gemini-relay/**/*.js',
       'cloud_training/**/*.js',
@@ -29,25 +46,21 @@ export default [
       ecmaVersion: 2024,
       sourceType: 'module',
       globals: {
-        ...globals.node,
+        ...globals.node
+      }
+    },
+    rules: sharedRules
+  },
+  {
+    files: ['shared/client/**/*.js'],
+    languageOptions: {
+      ecmaVersion: 2024,
+      sourceType: 'module',
+      globals: {
         ...globals.browser
       }
     },
-    rules: {
-      'no-unused-vars': ['error', {
-        argsIgnorePattern: '^_',
-        varsIgnorePattern: '^_',
-        caughtErrorsIgnorePattern: '^_',
-        ignoreRestSiblings: true
-      }],
-      'no-constant-condition': ['error', { checkLoops: false }],
-      'no-empty': ['error', { allowEmptyCatch: true }],
-      'no-control-regex': 'off',
-      'no-useless-escape': 'off',
-      eqeqeq: ['error', 'smart'],
-      'no-unreachable': 'error',
-      'no-dupe-keys': 'error'
-    }
+    rules: sharedRules
   },
   {
     files: ['shared/domain/**/*.js'],
@@ -57,6 +70,19 @@ export default [
       globals: {
         ...globals.es2024
       }
-    }
+    },
+    rules: sharedRules
+  },
+  {
+    files: ['shared/*.js'],
+    languageOptions: {
+      ecmaVersion: 2024,
+      sourceType: 'module',
+      globals: {
+        ...globals.es2024,
+        URL: 'readonly'
+      }
+    },
+    rules: sharedRules
   }
 ];

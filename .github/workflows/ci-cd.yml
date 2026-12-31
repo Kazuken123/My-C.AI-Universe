@@ -61,6 +61,10 @@ jobs:
           python3 -m venv "${{ runner.temp }}/memory-service-venv"
           "${{ runner.temp }}/memory-service-venv/bin/python" -m pip install --no-cache-dir flask numpy
           "${{ runner.temp }}/memory-service-venv/bin/python" -m unittest discover -s memory-service/tests -v
+      - name: Run Gemini relay tests
+        run: node --test tests/gemini-relay.test.mjs
+        env:
+          NODE_ENV: test
       - name: Run all discovered regressions and isolated HTTP/SQLite tests
         run: npm test
         env:

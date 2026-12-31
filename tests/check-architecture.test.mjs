@@ -217,13 +217,13 @@ test('baseline ratchet allows listed legacy violations, blocks unlisted violatio
   );
 });
 
-test('repository passes checkArchitecture with the checked-in 8-entry baseline', () => {
+test('repository passes checkArchitecture with the checked-in 7-entry baseline', () => {
   const report = checkArchitecture(repoRoot);
   assert.equal(report.ok, true, JSON.stringify(report, null, 2));
   assert.equal(report.cycles.length, 0);
   assert.equal(report.missingTargets.length, 0);
   assert.equal(report.layerViolations.length, 0);
   assert.equal(report.staleBaselineEntries.length, 0);
-  assert.equal(report.baselinedViolations.length, 8);
+  assert.equal(report.baselinedViolations.length, 7);
   assert.ok(report.moduleCount >= 240, `expected backend + shared + nextjs-frontend modules, got ${report.moduleCount}`);
 });

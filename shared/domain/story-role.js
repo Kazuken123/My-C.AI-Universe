@@ -12,7 +12,7 @@ export function playableStoryCast(cast) {
 
 /** @param {string} lobbyUrl @param {string | null} [selectedCastId] */
 export function storySignInUrl(lobbyUrl, selectedCastId = null) {
-  const target = new URL(String(lobbyUrl || '/stories'), 'https://app.local');
+  const target = new globalThis.URL(String(lobbyUrl || '/stories'), 'https://app.local');
   if (selectedCastId) target.searchParams.set('playAs', selectedCastId);
   return '/auth?mode=signin&return=' + encodeURIComponent(target.pathname + target.search);
 }

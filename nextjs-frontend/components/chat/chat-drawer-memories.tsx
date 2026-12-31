@@ -7,8 +7,6 @@ import {
   Pin,
   Plus,
   Trash2,
-  Sparkles,
-  Info,
   Loader2,
 } from 'lucide-react';
 import type { Character } from '@/types/character';
