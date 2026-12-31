@@ -58,7 +58,7 @@ test('compatible ports and local completion keep mode direction even without exe
       assert.equal(messages.at(-1).role, 'user');
       assert.ok(messages.at(-1).content.startsWith(question));
       if (ensemble) {
-        assert.match(messages.at(-1).content, /3–7 short paragraphs/);
+        assert.match(messages.at(-1).content, /only when none specifies length or format:.*190–270.*3–7 short paragraphs/);
         assert.equal(messages[0].content.includes('Daro'), !(port instanceof ModalGemmaPort));
       }
     }
@@ -70,12 +70,16 @@ test('compatible ports and local completion keep mode direction even without exe
 
 test('length presets and lab output structure stay independent of ordinary defaults', () => {
   for (const spec of STORY_OUTPUT_LENGTHS) {
-    const options = { mode: 'story', storyConfig: { outputLength: spec.id, writingStyle: 'hard_boiled', userNote: 'Viết bằng tiếng Việt.' } };
+    const options = { mode: 'story', storyConfig: { outputLength: spec.id, writingStyle: 'hard_boiled' } };
     const tail = buildNormalizedTurns({ userMsg: question, options }).at(-1).text;
     assert.ok(tail.includes(spec.pacingHint));
     assert.equal(tail.includes('3–7 short paragraphs'), spec.id === 'default');
-    assert.match(tail, /Viết bằng tiếng Việt\.[\s\S]*Hard-boiled/);
+    assert.match(tail, /Hard-boiled/);
   }
+  const languageOnly = buildNormalizedTurns({ userMsg: question, options: {
+    mode: 'story', storyConfig: { userNote: 'Viết bằng tiếng Việt.', writingStyle: 'hard_boiled' }
+  } }).at(-1).text;
+  assert.match(languageOnly, /Viết bằng tiếng Việt\.[\s\S]*Hard-boiled/);
   const lab = buildSystemInstruction(character.toJSON(), { labAlternatives: true });
   assert.match(lab, /every lab alternative a full scene/);
   assert.doesNotMatch(lab, /40–120/);
@@ -90,11 +94,15 @@ test('a requested recap keeps the player in control without forcing a new beat',
 });
 
 for (const ensemble of [true, false]) {
-  for (const route of ['stream', 'json', 'reroll']) {
+  for (const route of ['stream', 'json', 'reroll', ...(ensemble ? ['brief-json', 'brief-reroll'] : [])]) {
     test(`${ensemble ? 'Story' : 'Character'} ${route} carries style through the controller and returns a complete reply`, async () => {
       const stream = route === 'stream';
-      const reroll = route === 'reroll';
-      const storyConfig = { startingArcId: 'lesson', writingStyle: 'comic', outputLength: '2x' };
+      const reroll = route.endsWith('reroll');
+      const brief = route.startsWith('brief-');
+      const userNote = 'Write exactly one short sentence in Vietnamese';
+      const storyConfig = brief
+        ? { startingArcId: 'lesson', userNote }
+        : { startingArcId: 'lesson', writingStyle: 'comic', outputLength: '2x' };
       const state = { ...initStoryState(story, storyConfig), location: 'Guild hall', timeLabel: 'Morning' };
       const session = new ChatSession({
         id: 'session_guild', userId: 'user_guild', provider: 'gemini',
@@ -106,7 +114,7 @@ for (const ensemble of [true, false]) {
         session.addMessage({ role: 'user', content: question });
         session.addMessage({ role: 'model', content: 'Vere: "Try the docks."' });
       }
-      const visible = ensemble
+      const visible = brief ? 'Vere: "Sol đi nhận ca trực ở bến tàu."' : ensemble
         ? '*The paper rustles under Vere’s finger.*\nVere: "Sol’s listed for pier duty. I saw her leave, but I can’t say she got there."\n*Vere offers the practice line, one end still knotted.*'
         : 'Vere: "Pier duty, by the board. Haven’t seen her since breakfast."';
       const raw = ensemble ? visible + '\n[[STORY_STATE:{"location":"Guild hall","time":"Morning","presentCast":["Vere"],"suggestedActions":["Check the knot"]}]]' : visible;
@@ -164,9 +172,18 @@ for (const ensemble of [true, false]) {
       assert.doesNotMatch(system, /<thought>/);
       assert.ok(tail.startsWith(question));
       if (ensemble) {
-        assert.match(tail, /Guild hall.*Morning[\s\S]*Comic[\s\S]*420–600/);
+        assert.match(tail, /Guild hall.*Morning/);
+        if (brief) {
+          assert.ok(tail.includes(userNote));
+          assert.match(tail, /one-shot regeneration instruction, current player request, session note, then authored style/);
+          assert.doesNotMatch(system + tail, /190–270|3–7 short paragraphs/);
+          assert.equal(request.config.maxOutputTokens, 1600);
+        } else {
+          assert.match(tail, /Comic/);
+          assert.equal(tail.includes('420–600'), !reroll);
+          assert.equal(request.config.maxOutputTokens, 3400);
+        }
         assert.doesNotMatch(tail, /3–7 short paragraphs/);
-        assert.equal(request.config.maxOutputTokens, 3400);
         assert.match(system, /duty roster[\s\S]*ferry stairs[\s\S]*broken rope/);
       } else {
         assert.match(system, /Mind the tide/);

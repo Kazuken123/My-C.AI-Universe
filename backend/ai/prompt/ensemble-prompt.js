@@ -528,7 +528,16 @@ export function buildStoryRecencyDirectives({
     blocks.push(`<prose_style name="${stylePreset.name}">${stylePreset.promptRules}</prose_style>`);
   }
   const rhythm = outputLength === 'default' ? ' Use 3–7 short paragraphs when useful.' : '';
-  blocks.push(`[Scene Pacing]: For scenes only (not recaps). ${lengthSpec.pacingHint}${rhythm} Adapt to the language and moment. Never pad or count words. Finish the prose before the hidden state tag.`);
+  // Free-form directions can set length or format in any language. Keep their fallback qualitative.
+  const fallbackPacing = userNote || cleanRegen
+    ? `Match the language and moment, using the ${lengthSpec.label} output length as a flexible guide.`
+    : `${lengthSpec.pacingHint}${rhythm}`;
+  blocks.push(
+    '[Scene Pacing]: For scenes only (not recaps). Within the story rules, apply explicit prose length and format preferences in this order: ' +
+    'one-shot regeneration instruction, current player request, session note, then authored style. ' +
+    `Use the following pacing only when none specifies length or format: ${fallbackPacing} ` +
+    'Pacing estimates are optional. Never pad or count words. Finish the prose before the hidden state tag.'
+  );
   if (isRegenerate && Array.isArray(excludeVariants)) {
     const excerpts = excludeVariants.slice(-3)
       .filter(take => typeof take === 'string')

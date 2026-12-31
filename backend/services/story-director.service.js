@@ -2083,11 +2083,50 @@ export class StoryDirectorService {
     const storyConfig = session?.storyConfig || {};
     const nextState = cloneState(storyState ?? session?.narrativeState?.story ?? initStoryState(story, storyConfig));
     const npcRoster = getNpcRoster(story, storyConfig);
+    const { cleanText, storyState: rawParsedState, thought } = extractAndStripStateTag(rawReply);
+    const speakers = extractValidatedSpeakers(cleanText, npcRoster);
+
+    function buildResult(parsedState, suggestedActions, memoriesToRecord) {
+      const messageMetadata = {
+        ...(thought ? { internalThought: thought } : {}),
+        speakers,
+        ...(suggestedActions.length > 0 ? { suggestedActions } : {}),
+        directorBeat: directorBeat && directorBeat.beatType !== 'none'
+          ? {
+              beatType: directorBeat.beatType,
+              label: directorBeat.label || directorBeat.beatType,
+              eventHook: directorBeat.eventHook || null,
+              ...(directorBeat.directorDirective
+                ? { directorDirective: String(directorBeat.directorDirective).trim().slice(0, 220) }
+                : {}),
+              ...(Array.isArray(directorBeat.characterAgendas) && directorBeat.characterAgendas.length > 0
+                ? { characterAgendas: directorBeat.characterAgendas.slice(0, 3) }
+                : {})
+            }
+          : null,
+        ...(slashCommand ? { slashCommand: slashCommand.command } : {}),
+        storySnapshot: {
+          location: nextState.location,
+          timeLabel: nextState.timeLabel,
+          arcTitle: nextState.arcTitle,
+          presentCastNames: [...(nextState.presentCastNames || [])],
+          canonDivergence: nextState.canonDivergence,
+          tensionLevel: nextState.tensionLevel
+        }
+      };
+
+      return { nextState, cleanText, thought, parsedState, speakers, messageMetadata, memoriesToRecord };
+    }
+
+    // Recaps preserve the prior state without applying tags, syncing ledgers or deriving memories.
+    if (slashCommand?.command === 'recap' || directorBeat?.beatType === 'recap') {
+      return buildResult(null, [], []);
+    }
+
     const rosterById = new Map(npcRoster.map(c => [String(c.id), c]));
     const rosterByName = new Map(npcRoster.map(c => [String(c.name).toLowerCase().trim(), c]));
     const loreById = new Map((Array.isArray(story?.lorebooks) ? story.lorebooks : []).map(l => [String(l.id), l]));
 
-    const { cleanText, storyState: rawParsedState, thought } = extractAndStripStateTag(rawReply);
     const parsedState = isPlainObject(rawParsedState) ? rawParsedState : null;
     const prevNotesById = new Map();
     const appliedNpcDeltas = new Map();
@@ -2301,7 +2340,6 @@ export class StoryDirectorService {
       }
     }
 
-    const speakers = extractValidatedSpeakers(cleanText, npcRoster);
     const suggestedActions = sanitizeSuggestedActions(parsedState?.suggestedActions);
     if (suggestedActions.length > 0) {
       nextState.lastSuggestedActions = suggestedActions;
@@ -2418,43 +2456,7 @@ export class StoryDirectorService {
       }
     }
 
-    const messageMetadata = {
-      ...(thought ? { internalThought: thought } : {}),
-      speakers,
-      ...(suggestedActions.length > 0 ? { suggestedActions } : {}),
-      directorBeat: directorBeat && directorBeat.beatType !== 'none'
-        ? {
-            beatType: directorBeat.beatType,
-            label: directorBeat.label || directorBeat.beatType,
-            eventHook: directorBeat.eventHook || null,
-            ...(directorBeat.directorDirective
-              ? { directorDirective: String(directorBeat.directorDirective).trim().slice(0, 220) }
-              : {}),
-            ...(Array.isArray(directorBeat.characterAgendas) && directorBeat.characterAgendas.length > 0
-              ? { characterAgendas: directorBeat.characterAgendas.slice(0, 3) }
-              : {})
-          }
-        : null,
-      ...(slashCommand ? { slashCommand: slashCommand.command } : {}),
-      storySnapshot: {
-        location: nextState.location,
-        timeLabel: nextState.timeLabel,
-        arcTitle: nextState.arcTitle,
-        presentCastNames: [...(nextState.presentCastNames || [])],
-        canonDivergence: nextState.canonDivergence,
-        tensionLevel: nextState.tensionLevel
-      }
-    };
-
-    return {
-      nextState,
-      cleanText,
-      thought,
-      parsedState,
-      speakers,
-      messageMetadata,
-      memoriesToRecord
-    };
+    return buildResult(parsedState, suggestedActions, memoriesToRecord);
   }
 }
 
