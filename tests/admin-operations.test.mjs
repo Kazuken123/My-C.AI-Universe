@@ -100,7 +100,9 @@ try {
   assert.equal(ops.stageRoutes.find(r => r.stage === 'director_json').overridden, true);
   assert.equal(ops.integrations.arize.endpoint, 'trace.example');
   assert.equal(ops.providers.colab_glm.webhookConfigured, true);
-  assert.equal(Object.keys(ops.aiTelemetry).length, 5);
+  assert.deepEqual(Object.keys(ops.aiTelemetry).sort(), [
+    'cloud_oss', 'colab_glm', 'gemini', 'modal_gemma', 'ollama', 'z-ai/glm-5.3:free'
+  ]);
   const users = await client.getAdminUsers();
   assert.equal(users.find(u => u.id === id).sessionCount, 2);
   assert.doesNotMatch(JSON.stringify([ops, users, await client.getAdminOverview()]),

@@ -1,3 +1,4 @@
+import { OPENROUTER_CHAT_MODEL } from './provider-policy.js';
 import {
   MAX_STORY_USER_NOTE_CHARS,
   normalizeStoryWritingStyle,
@@ -138,7 +139,7 @@ export const PROSE_FONT_OPTIONS = Object.freeze([
 
 export const SPEECH_RATE_OPTIONS = Object.freeze([0.8, 0.9, 1.0, 1.1, 1.25]);
 export const DIRECTOR_EFFORT_VALUES = Object.freeze(['off', 'low', 'medium', 'high']);
-export const DEFAULT_PROVIDER_VALUES = Object.freeze(['gemini', 'modal_gemma', 'colab_glm', 'ollama']);
+export const DEFAULT_PROVIDER_VALUES = Object.freeze(['gemini', 'modal_gemma', 'colab_glm', 'ollama', OPENROUTER_CHAT_MODEL]);
 
 const ALLOWED_UI_SCALE_PREFS = new Set(['auto', '90', '100', '110', '120', '130']);
 const ALLOWED_VIEWPORT_LAYOUT_PREFS = new Set(['auto', 'standard', 'wide', 'ultrawide', 'full']);

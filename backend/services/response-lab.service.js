@@ -14,6 +14,7 @@ import { RESPONSE_LAB_APPROACHES } from '../ai/prompt/responseLabPromptCodec.js'
 import { config } from '../config/index.js';
 import { normalizeProviderName } from '../ai/providerSelection.js';
 import { RELATIONSHIP_PRESETS } from '../../shared/domain/relationship-contract.js';
+import { getOpenRouterModel } from '../../shared/domain/provider-policy.js';
 import { ValidationError, NotFoundError, ConflictError } from '../core/errors.js';
 import { aiGateway, resolveModel, defaultTimeoutFor, enforceProviderAccess } from '../ai/index.js';
 
@@ -59,6 +60,9 @@ export class ResponseLabService {
     ]);
     const characterData = character.toJSON();
     delete characterData.avatar; // Image data is unrelated to response generation.
+    if ([source?.provider, input.provider].some(getOpenRouterModel)) {
+      throw new ValidationError('OpenRouter selections are available in Chat and Story', 'provider');
+    }
     const rawProvider = normalizeProviderName(source?.provider || input.provider || config.AI_PROVIDER);
     const actor = user || (rawProvider === 'colab_glm' && userId ? await this.users?.findById?.(userId).catch(() => null) : null);
     const effectiveProvider = enforceProviderAccess(rawProvider, actor);

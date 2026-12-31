@@ -3,6 +3,30 @@ import { CharacterMemory } from '../models/CharacterMemory.js';
 import { memoryClient } from '../ai/memory/memoryClient.js';
 import { aiGateway } from '../ai/index.js';
 import { config } from '../config/index.js';
+import { getOpenRouterModel } from '../../shared/domain/provider-policy.js';
+
+async function generateRollingSummary(prompt, provider, generate) {
+  const choice = getOpenRouterModel(provider);
+  if (choice?.disabledReason) return '';
+  const models = choice ? [choice.id] : [...new Set([
+    config.GEMINI_MODEL,
+    config.GEMINI_FALLBACK_MODEL,
+    'gemini-2.5-flash',
+    'gemini-2.0-flash'
+  ].filter(Boolean))];
+  for (const model of models) {
+    try {
+      const result = generate
+        ? await generate(prompt)
+        : await aiGateway.generateText({ provider: choice?.id || 'gemini', model, prompt, requireComplete: Boolean(choice) });
+      const text = (typeof result === 'string' ? result : result?.text || '').trim();
+      if (text) return text;
+    } catch {
+      // Try the next model only for the legacy Gemini summary lane.
+    }
+  }
+  return '';
+}
 
 /**
  * SemanticMemoryService Class (OOP Service Layer)
@@ -414,7 +438,7 @@ export class SemanticMemoryService {
         return `${speaker}: ${text.slice(0, 300)}`;
       }).join('\n');
 
-      if (!apiKey && !generate) return null;
+      if (!apiKey && !generate && !getOpenRouterModel(session.provider)) return null;
 
       const summaryPrompt = isStoryMode
         ? `You are a story chronicler for an ongoing multi-cast interactive story ("${subjectName}"). Summarize the following earlier events into a cohesive narrative chronicle (3-5 sentences).
@@ -442,25 +466,7 @@ ${existingSummary ? `Previous Story Arc Summary:\n${existingSummary}\n` : ''}
 
 Output ONLY the distilled narrative summary text:`;
 
-      const modelsToTry = [...new Set([
-        config.GEMINI_MODEL,
-        config.GEMINI_FALLBACK_MODEL,
-        'gemini-2.5-flash',
-        'gemini-2.0-flash'
-      ].filter(Boolean))];
-
-      let summaryText = '';
-      for (const modelName of modelsToTry) {
-        try {
-          const res = generate
-            ? await generate(summaryPrompt)
-            : await aiGateway.generateText({ provider: 'gemini', model: modelName, prompt: summaryPrompt });
-          summaryText = (typeof res === 'string' ? res : res?.text || '').trim();
-          if (summaryText) break;
-        } catch {
-          // Continue to next fallback model
-        }
-      }
+      const summaryText = await generateRollingSummary(summaryPrompt, session.provider, generate);
 
       if (!summaryText) return null;
       const saved = await this.sessionRepo.commitSummaryCheckpoint(
@@ -630,7 +636,7 @@ Output ONLY the distilled narrative summary text:`;
       maxBatchMessages = 24
     } = {}
   ) {
-    if (!session || !story?.id || !Array.isArray(session.messages) || (!apiKey && !generate)) return null;
+    if (!session || !story?.id || !Array.isArray(session.messages) || (!apiKey && !generate && !getOpenRouterModel(session.provider))) return null;
     if (typeof storyRepo?.upsertChronicleSummary !== 'function') return null;
 
     const lockKey = `story_chronicle:${session.id}`;
@@ -680,25 +686,7 @@ ${conversationSnippet}
 ${factionSnap ? `Active Factions:\n${factionSnap}\n` : ''}${existingChronicle ? `Previous Chronicle:\n${existingChronicle}\n` : ''}
 Output ONLY the distilled rolling chronicle text:`;
 
-      const modelsToTry = [...new Set([
-        config.GEMINI_MODEL,
-        config.GEMINI_FALLBACK_MODEL,
-        'gemini-2.5-flash',
-        'gemini-2.0-flash'
-      ].filter(Boolean))];
-
-      let summaryText = '';
-      for (const modelName of modelsToTry) {
-        try {
-          const res = generate
-            ? await generate(chroniclePrompt)
-            : await aiGateway.generateText({ provider: 'gemini', model: modelName, prompt: chroniclePrompt });
-          summaryText = (typeof res === 'string' ? res : res?.text || '').trim();
-          if (summaryText) break;
-        } catch {
-          // Continue to next fallback model
-        }
-      }
+      const summaryText = await generateRollingSummary(chroniclePrompt, session.provider, generate);
 
       if (!summaryText) return null;
       const saved = await this.sessionRepo.commitChronicleCheckpoint(

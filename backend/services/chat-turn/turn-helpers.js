@@ -1,4 +1,5 @@
 import { config } from '../../config/index.js';
+import { OPENROUTER_CHAT_MODEL } from '../../../shared/domain/provider-policy.js';
 import { AIError, ValidationError } from '../../core/errors.js';
 import { createStreamSanitizer, extractAndStripStateTag } from '../../core/llm-state-tags.js';
 import { textFingerprint } from '../../models/ChatSession.js';
@@ -70,7 +71,7 @@ export async function streamOrChatReply({
       sanitizer.flush();
     } catch (streamErr) {
       console.warn(logLabel, streamErr?.message || streamErr);
-      if (fullReply) throw streamErr;
+      if (fullReply || aiOptions?.provider === OPENROUTER_CHAT_MODEL) throw streamErr;
       if (
         signal?.aborted ||
         streamErr?.name === 'AbortError' ||

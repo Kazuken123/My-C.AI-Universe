@@ -276,6 +276,32 @@ test('EBAP-02: every Next.js AI_PROVIDERS option is accepted by shared normalize
   assert.equal(resolveSupportedProvider(''), 'gemini');
 });
 
+test('Chat and Story picker contract lists all six free OpenRouter IDs and only enables GLM', async () => {
+  const { getAvailableProviders, resolveSupportedProvider } = await import('../../lib/chat-utils.ts');
+  const { normalizeProvider } = await import('../../../shared/domain/provider-policy.js');
+  const ids = [
+    'z-ai/glm-5.3:free',
+    'nvidia/nemotron-3-ultra-550b-a55b:free',
+    'nvidia/nemotron-3.5-super-vl:free',
+    'nvidia/nemotron-3.5-lightning:free',
+    'prime-intellect/intellect-4:free',
+    'cognitivecomputations/dolphin-mistral-24b-venice-edition:free'
+  ];
+  for (const isAdmin of [false, true]) {
+    const options = getAvailableProviders(isAdmin);
+    assert.equal(options[0].id, 'gemini');
+    const free = options.filter(option => option.label.includes('OpenRouter Free'));
+    assert.deepEqual(free.map(option => option.id), ids);
+    assert.equal(free[0].disabled, false);
+    assert.equal(resolveSupportedProvider(ids[0], isAdmin), ids[0]);
+    for (const option of free.slice(1)) {
+      assert.equal(option.disabled, true);
+      assert.match(option.label, /Unavailable/);
+      assert.throws(() => normalizeProvider(option.id), { status: 400 });
+    }
+  }
+});
+
 test('VOICE-01: ApiError re-export identity and UniverseClient.synthesizeMessageVoice preserve HTTP 400/429 errors at runtime', async () => {
   const { ApiError } = await import('../../types/api.ts');
   const { UniverseClient, ApiError: SharedApiError } = await import('../../../shared/client/universe-client.js');

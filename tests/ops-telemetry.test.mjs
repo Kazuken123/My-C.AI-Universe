@@ -114,7 +114,9 @@ test('background tasks track synchronous and asynchronous results without retain
 test('chat, text and structured generation record real attempts including parse failure and fallback', async t => {
   const lines = captureLogs(t);
   const before = getProviderStats();
-  assert.deepEqual(Object.keys(before).sort(), ['cloud_oss', 'colab_glm', 'gemini', 'modal_gemma', 'ollama']);
+  assert.deepEqual(Object.keys(before).sort(), [
+    'cloud_oss', 'colab_glm', 'gemini', 'modal_gemma', 'ollama', 'z-ai/glm-5.3:free'
+  ]);
   const gateway = new AIGateway({ ports: {
     cloud_oss: {
       generateChat: async () => { throw new Error('upstream token=exposed'); },
