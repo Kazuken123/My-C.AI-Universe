@@ -43,14 +43,16 @@ class MemoryService:
         model_name: str = 'all-MiniLM-L6-v2',
         memory_file: str = 'memories.json',
         model: Any = None,
+        eager_load: bool = False,
     ):
         """
-        Initialize the memory service with lazy sentence transformer loading.
+        Initialize the memory service with lazy sentence transformer loading or an injected encoder.
 
         Args:
             model_name: Sentence transformer model name
             memory_file: File to store memories
-            model: Optional pre-configured encoder instance (useful for testing)
+            model: Optional pre-configured encoder exposing `.encode(text, normalize_embeddings=True)`
+            eager_load: Whether to eagerly load SentenceTransformer during __init__
         """
         self.model_name = model_name
         self.memory_file = memory_file
@@ -60,6 +62,10 @@ class MemoryService:
 
         # Load memories from file
         self.load_memories()
+
+        # Initialize model eagerly only when requested and no encoder was injected
+        if eager_load and self.model is None:
+            self._load_model()
 
     def _load_model(self):
         """Lazy load the sentence transformer model."""
@@ -312,6 +318,17 @@ class MemoryService:
                 return True
             return False
 
+# Lazy global memory service singleton (avoids loading SentenceTransformer on import)
+_default_memory_service: Optional[MemoryService] = None
+
+
+def get_memory_service() -> MemoryService:
+    """Return the shared default MemoryService instance, initializing lazily on first use."""
+    global _default_memory_service
+    if _default_memory_service is None:
+        _default_memory_service = MemoryService(eager_load=False)
+    return _default_memory_service
+
 
 def create_app(
     service: Optional[MemoryService] = None,
@@ -457,7 +474,6 @@ def create_app(
             if success:
                 return jsonify({'success': True})
             return jsonify({'error': 'Memory not found'}), 404
-
         except Exception as e:
             logger.error(f"Error deleting memory: {e}")
             return jsonify({'error': 'Internal memory deletion error'}), 500

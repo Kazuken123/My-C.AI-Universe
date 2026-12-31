@@ -1,22 +1,51 @@
+import test from 'node:test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
+import { MemoryClient } from '../backend/ai/memory/memoryClient.js';
 
-const clientPath = path.resolve(process.cwd(), 'backend/ai/memory/memoryClient.js');
-const source = fs.readFileSync(clientPath, 'utf8');
+test('MemoryClient.startService checks Python runtime asynchronously without blocking the event loop', async () => {
+  let execFileCalledWith = null;
+  let spawnCalled = false;
+  let timerFiredWhileCheckingPython = false;
 
-// 1. Đảm bảo không còn gọi hàm đồng bộ execSync làm nghẽn Event Loop
-assert.equal(
-  source.includes('execSync('),
-  false,
-  'memoryClient.js không được phép sử dụng execSync gây chặn luồng xử lý chính'
-);
+  const client = new MemoryClient({
+    serviceUrl: 'http://127.0.0.1:59999',
+    fetchImpl: async () => {
+      throw new Error('service not running');
+    },
+    execFileImpl: (cmd, args, options, callback) => {
+      execFileCalledWith = { cmd, args, options };
+      // Resolve asynchronously after 40ms so an event-loop timer can fire in between
+      setTimeout(() => callback(new Error('python missing')), 40);
+    },
+    spawnImpl: () => {
+      spawnCalled = true;
+      throw new Error('spawn must not be called when Python is unavailable');
+    }
+  });
 
-// 2. Đảm bảo sử dụng execFile bất đồng bộ
-assert.equal(
-  source.includes('execFile('),
-  true,
-  'memoryClient.js phải kiểm tra phiên bản Python bất đồng bộ qua execFile'
-);
+  const startPromise = client.startService();
+  // Schedule a short timer that can only run if startService does not block synchronously
+  await new Promise((resolve) => {
+    setTimeout(() => {
+      timerFiredWhileCheckingPython = true;
+      resolve();
+    }, 5);
+  });
+  await startPromise;
 
-console.log('✅ [PASS] TASK-02: MemoryClient đã loại bỏ hoàn toàn execSync chặn Event Loop.');
+  assert.ok(execFileCalledWith, 'Expected async execFileImpl to be invoked');
+  assert.deepEqual(execFileCalledWith.args, ['--version']);
+  assert.equal(execFileCalledWith.options.timeout, 2500);
+  assert.equal(timerFiredWhileCheckingPython, true, 'Event loop must remain unblocked during Python runtime check');
+  assert.equal(spawnCalled, false);
+  assert.equal(client.isRunning, false);
+});
+
+test('MemoryClient rejects non-loopback service URLs and falls back to localhost', () => {
+  const client = new MemoryClient({ serviceUrl: 'https://evil.example:5001' });
+  assert.equal(client.serviceUrl, 'http://localhost:5001');
+  assert.equal(client.isAllowedServiceUrl('http://127.0.0.1:5001'), true);
+  assert.equal(client.isAllowedServiceUrl('http://localhost:5001'), true);
+  assert.equal(client.isAllowedServiceUrl('https://evil.example'), false);
+  assert.equal(client.isAllowedServiceUrl('file:///etc/passwd'), false);
+});
