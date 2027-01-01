@@ -1,12 +1,17 @@
-import { mkdtempSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
 import { resolveSiteOrigin } from '../shared/site-origin.js';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { spawnSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 
 const projectRoot = fileURLToPath(new URL('../', import.meta.url));
 const DEFAULT_TIMEOUT_MS = 120_000;
+const MAX_CONCURRENCY = 4;
+const SYSTEM_ENV = new Set([
+  'PATH', 'SYSTEMROOT', 'WINDIR', 'COMSPEC', 'PATHEXT', 'TEMP', 'TMP', 'TMPDIR'
+]);
 
 export function discoverTests(root = projectRoot, group = 'all') {
   if (!['all', 'unit', 'api'].includes(group)) throw new Error('Unknown test group: ' + group);
@@ -18,15 +23,20 @@ export function discoverTests(root = projectRoot, group = 'all') {
 }
 
 export function createTestEnvironment(directory, inherited = process.env) {
-  const env = { ...inherited };
-  // Never consume developer/cloud databases, email credentials, or paid AI keys.
+  // Only inherit OS settings. Developer credentials and provider endpoints stay in the parent.
+  const env = {};
+  for (const [key, value] of Object.entries(inherited)) {
+    const name = key.toUpperCase();
+    if (SYSTEM_ENV.has(name)) env[name] = value;
+  }
+  // In-process evaluation tools also use this helper to blank existing settings.
   for (const key of [
     'TURSO_DATABASE_URL', 'TURSO_AUTH_TOKEN', 'GEMINI_API_KEY', 'GOOGLE_CLIENT_ID',
     'FACEBOOK_APP_ID', 'FACEBOOK_APP_SECRET',
     'SMTP_HOST', 'SMTP_PORT', 'SMTP_USER', 'SMTP_PASS', 'GMAIL_USER', 'GMAIL_APP_PASS',
     'ADMIN_USERNAMES', 'ADMIN_EMAILS', 'TEST_BASE_URL', 'NODE_OPTIONS',
     'GLM_ENDPOINT_URL', 'GLM_API_KEY', 'GLM_WEBHOOK_SECRET', 'GLM_ALLOWED_HOSTS',
-    'GLM_ALLOW_LOCAL_HTTP', 'MODAL_GEMMA_ENDPOINT',
+    'GLM_ALLOW_LOCAL_HTTP', 'MODAL_GEMMA_ENDPOINT', 'OPENROUTER_API_KEY', 'OPENROUTER_BASE_URL',
     'ARIZE_SPACE_ID', 'ARIZE_API_KEY', 'ARIZE_PROJECT_NAME', 'ARIZE_OTLP_ENDPOINT'
   ]) env[key] = '';
   return {
@@ -42,36 +52,41 @@ export function createTestEnvironment(directory, inherited = process.env) {
     MEMORY_SERVICE_URL: 'http://127.0.0.1:1',
     OLLAMA_URL: 'http://127.0.0.1:1',
     // The static export uses the build environment, not the isolated HTTP server's origin.
-    TEST_STATIC_SITE_ORIGIN: resolveSiteOrigin(env.PUBLIC_BASE_URL, env.NEXT_PUBLIC_SITE_URL, env.RENDER_EXTERNAL_URL),
+    TEST_STATIC_SITE_ORIGIN: resolveSiteOrigin(inherited.PUBLIC_BASE_URL, inherited.NEXT_PUBLIC_SITE_URL, inherited.RENDER_EXTERNAL_URL),
     PUBLIC_BASE_URL: 'http://127.0.0.1',
     PORT: '0'
   };
 }
 
-export function runTestFile(file, { root = projectRoot, timeout = DEFAULT_TIMEOUT_MS } = {}) {
-  const directory = mkdtempSync(path.join(tmpdir(), 'cai-test-'));
-  const started = Date.now();
+export async function runTestFile(file, { root = projectRoot, timeout = DEFAULT_TIMEOUT_MS } = {}) {
+  const directory = await mkdtemp(path.join(tmpdir(), 'cai-test-'));
+  const started = performance.now();
   try {
-    const child = spawnSync(process.execPath, ['--unhandled-rejections=strict', file], {
-      cwd: root, env: createTestEnvironment(directory), encoding: 'utf8',
-      timeout, maxBuffer: 8 * 1024 * 1024, windowsHide: true
+    return await new Promise(resolve => {
+      execFile(process.execPath, ['--unhandled-rejections=strict', file], {
+        cwd: root, env: createTestEnvironment(directory), encoding: 'utf8',
+        timeout, killSignal: 'SIGKILL', maxBuffer: 8 * 1024 * 1024, windowsHide: true
+      }, (error, stdout, stderr) => {
+        const status = error ? (Number.isInteger(error.code) ? error.code : null) : 0;
+        const failure = typeof error?.code === 'string' ? error.code : null;
+        resolve({
+          file,
+          passed: !error,
+          status,
+          signal: error?.signal ?? null,
+          durationMs: Math.round(performance.now() - started),
+          error: failure ?? (error?.killed ? 'ETIMEDOUT' : null),
+          stdout,
+          stderr
+        });
+      });
     });
-    return {
-      file,
-      passed: child.status === 0 && !child.error,
-      status: child.status,
-      signal: child.signal,
-      durationMs: Date.now() - started,
-      error: child.error?.message || null,
-      stdout: child.stdout || '',
-      stderr: child.stderr || ''
-    };
   } finally {
     if (
       path.dirname(path.resolve(directory)) === path.resolve(tmpdir()) &&
       path.basename(directory).startsWith('cai-test-')
     ) {
-      rmSync(directory, { recursive: true, force: true, maxRetries: 3 });
+      await rm(directory, { recursive: true, force: true, maxRetries: 3 });
     } else {
       console.error('Refusing cleanup outside the test temporary directory:', directory);
     }
@@ -158,29 +173,48 @@ export function selectTests({ root = projectRoot, group = 'all', files = [], fil
   return selected;
 }
 
-export function runTests({ root = projectRoot, group = 'all', files = [], filter = '', reportPath = '', quiet = false } = {}) {
+export async function runTests({
+  root = projectRoot, group = 'all', files = [], filter = '', reportPath = '',
+  quiet = false, concurrency = 1
+} = {}) {
+  if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > MAX_CONCURRENCY) {
+    throw new Error(`Test concurrency must be an integer from 1 to ${MAX_CONCURRENCY}.`);
+  }
   const selectedFiles = selectTests({ root, group, files, filter });
   if (selectedFiles.length === 0) {
     const qualifier = filter ? ` matching filter "${filter}"` : '';
     throw new Error(`No tests found for group: ${group}${qualifier}`);
   }
   const results = [];
-  for (const file of selectedFiles) {
-    if (!quiet) console.log('\n--- ' + file + ' ---');
-    const result = runTestFile(file, { root });
-    results.push(result);
-    if (!quiet) {
-      if (result.stdout) process.stdout.write(result.stdout);
-      if (result.stderr) process.stderr.write(result.stderr);
-      if (result.error) console.error(result.error);
-      console.log((result.passed ? 'PASS ' : 'FAIL ') + file + ' (' + result.durationMs + 'ms)');
+  const pending = [];
+  let nextFile = 0;
+  async function runWorker() {
+    while (nextFile < selectedFiles.length) {
+      const index = nextFile++;
+      const file = selectedFiles[index];
+      pending[index] = await runTestFile(file, { root });
+
+      // Publish whole file blocks in selection order, even when workers finish out of order.
+      while (pending[results.length]) {
+        const { stdout, stderr, ...result } = pending[results.length];
+        pending[results.length] = undefined;
+        results.push(result);
+        if (!quiet) {
+          console.log('\n--- ' + result.file + ' ---');
+          if (stdout) process.stdout.write(stdout);
+          if (stderr) process.stderr.write(stderr);
+          if (result.error) console.error(result.error);
+          console.log((result.passed ? 'PASS ' : 'FAIL ') + result.file + ' (' + result.durationMs + 'ms)');
+        }
+      }
     }
   }
+  await Promise.all(Array.from({ length: Math.min(concurrency, selectedFiles.length) }, runWorker));
   const failed = results.filter(result => !result.passed).length;
   const summary = {
     node: process.version, group, total: results.length,
     passed: results.length - failed, failed,
-    results: results.map(({ stdout, stderr, ...result }) => result)
+    results
   };
   if (reportPath) {
     const destination = path.resolve(root, reportPath);
@@ -198,11 +232,12 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       const selected = selectTests({ group: parsed.group, files: parsed.files, filter: parsed.filter });
       console.log(selected.join('\n'));
     } else {
-      const summary = runTests({
+      const summary = await runTests({
         group: parsed.group,
         files: parsed.files,
         filter: parsed.filter,
-        reportPath: process.env.TEST_REPORT_PATH || ''
+        reportPath: process.env.TEST_REPORT_PATH || '',
+        concurrency: Number(process.env.TEST_CONCURRENCY || '1')
       });
       process.exitCode = summary.failed ? 1 : 0;
     }
