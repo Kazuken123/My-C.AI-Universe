@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { once } from 'node:events';
 import path from 'node:path';
+import { ChatSessionModel } from '../shared/client/chat-session-model.js';
+import { UniverseClient } from '../shared/client/universe-client.js';
 
 if (
   process.env.NODE_ENV !== 'test' ||
@@ -232,6 +234,67 @@ describe('Pre-LLM SQL wave parallelization and concurrency', () => {
     assert.equal(storySessionRes.status, 201);
     storySessionId = storySessionRes.data.session.id;
   });
+
+  for (const mode of ['character', 'story']) {
+    test(`first ${mode} send rejected by the application can be resent in the same session`, async () => {
+      const account = await registerUser(`first_${mode}`);
+      const isStory = mode === 'story';
+      const launch = await jsonReq(isStory ? `/api/stories/${storyId}/sessions` : '/api/chats', {
+        method: 'POST',
+        token: account.token,
+        body: isStory ? { provider: 'gemini' } : { characterId, provider: 'gemini' }
+      });
+      assert.equal(launch.status, 201);
+      const session = isStory ? launch.data.session : launch.data;
+      const requests = [];
+      const client = new UniverseClient({
+        baseUrl: BASE_URL,
+        getToken: () => account.token,
+        bindChatRequestIds: true,
+        fetchImpl: async (url, init) => {
+          requests.push(new URL(url).pathname);
+          return fetch(url, init);
+        }
+      });
+      const model = new ChatSessionModel({ client });
+      if (isStory) model.setStory({ id: storyId });
+      else model.setCharacter({ id: characterId });
+      model.setSession(session);
+      const message = 'This is my first message.';
+      const providerCallsBefore = capturedCalls.length;
+      const [ipKey] = globalRateLimiter.hits.keys();
+      const previousBucket = globalRateLimiter.hits.get(ipKey);
+      const fullBucket = { count: globalRateLimiter.maxRequests, resetTime: Date.now() + 30_000 };
+      globalRateLimiter.hits.set(ipKey, fullBucket);
+      try {
+        await assert.rejects(model.sendMessage(message), error => {
+          assert.equal(error.status, 429);
+          assert.equal(error.rejectedByAppRateLimit, true);
+          assert.ok(error.data.retryAfter > 0);
+          return true;
+        });
+        assert.deepEqual(requests, ['/api/chat']);
+        assert.equal(capturedCalls.length, providerCallsBefore);
+        assert.deepEqual(model.getState().session.messages, session.messages);
+
+        // Expire the disposable bucket so a user can resend without fetching or reloading the session.
+        fullBucket.resetTime = Date.now() - 1;
+        await model.sendMessage(message);
+        assert.deepEqual(requests, ['/api/chat', '/api/chat']);
+        assert.equal(capturedCalls.length, providerCallsBefore + 1);
+        assert.equal(capturedCalls.at(-1).isStream, true);
+
+        const persisted = await jsonReq(`/api/chats/${session.id}`, { token: account.token });
+        assert.equal(persisted.status, 200);
+        assert.deepEqual(persisted.data.messages.filter(item => item.role === 'user').map(item => item.content), [message]);
+        assert.equal((await jsonReq(`/api/chats/${session.id}`, { token: otherUser.token })).status, 404);
+      } finally {
+        globalRateLimiter.hits.set(ipKey, previousBucket);
+        model.destroy();
+      }
+    });
+  }
+
 
   test('authenticated character POST /api/chat with explicit sessionId runs in <= 3 sequential SQL waves', async () => {
     resetLimiters();

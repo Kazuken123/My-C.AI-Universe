@@ -191,6 +191,7 @@ export class MemoryRateLimiter {
       res.setHeader('Retry-After', retryAfterSeconds);
       return res.status(429).json({
         error: this.message,
+        rateLimited: true,
         retryAfter: retryAfterSeconds
       });
     }

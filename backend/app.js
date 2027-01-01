@@ -187,7 +187,8 @@ export class ApplicationServer {
       standardHeaders: 'draft-7',
       legacyHeaders: false,
       message: {
-        error: 'API rate limit exceeded. Please wait a moment before sending more requests.'
+        error: 'API rate limit exceeded. Please wait a moment before sending more requests.',
+        rateLimited: true
       }
     });
     this.app.use('/api', apiRateLimiter);

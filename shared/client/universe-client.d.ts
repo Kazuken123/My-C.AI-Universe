@@ -6,6 +6,7 @@ export class ApiError extends Error {
   code?: number;
   field?: string;
   data?: unknown;
+  readonly rejectedByAppRateLimit: boolean;
 
   constructor(message: string, status?: number, code?: number, field?: string, data?: unknown);
   static fromResponse(data: unknown, status?: number, fallbackMessage?: string): ApiError;

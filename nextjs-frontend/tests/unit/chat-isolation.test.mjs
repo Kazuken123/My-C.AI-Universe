@@ -8,6 +8,7 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import ts from 'typescript';
 import * as chatSessionModelMod from '../../../shared/client/chat-session-model.js';
+import { UniverseClient } from '../../../shared/client/universe-client.js';
 import * as resilienceMod from '../../lib/client-resilience.ts';
 import * as streamingStoreMod from '../../lib/streaming-buffer-store.ts';
 import * as chatUtilsMod from '../../lib/chat-utils.ts';
@@ -928,4 +929,81 @@ test('ChatView gates first new-account render, keeps drafts across route loading
   delete globalThis.Element;
   delete globalThis.HTMLElement;
   delete globalThis.SVGElement;
+});
+
+
+test('a fresh Character chat keeps its first draft after a pre-turn 429 and resends without reloading', async () => {
+  const { doc } = installDomShim('http://localhost/chat?id=char_1');
+  const session = { id: 'fresh', characterId: 'char_1', provider: 'gemini', messages: [] };
+  const requests = [];
+  let blocked = true;
+  let recoveryReads = 0;
+  const client = new UniverseClient({
+    baseUrl: 'http://localhost',
+    bindChatRequestIds: true,
+    fetchImpl: async (url, init) => {
+      assert.equal(url, 'http://localhost/api/chat?stream=true');
+      const payload = JSON.parse(init.body);
+      requests.push(payload);
+      if (blocked) {
+        return Response.json({
+          error: 'API rate limit exceeded.',
+          rateLimited: true,
+          retryAfter: 1,
+        }, { status: 429 });
+      }
+      const done = { requestId: payload.requestId, done: true, sessionId: session.id, response: 'Welcome.' };
+      return new Response(`data: ${JSON.stringify(done)}\n\n`, {
+        headers: { 'Content-Type': 'text/event-stream' },
+      });
+    },
+  });
+  const apiMock = {
+    getCharacter: async () => ({ id: 'char_1', name: 'Fixture', avatar: '' }),
+    getPersonas: async () => [],
+    getChatSessions: async () => [],
+    createChatSession: async () => session,
+    getChatSession: async () => {
+      recoveryReads++;
+      throw new Error('API rate limit exceeded.');
+    },
+    sendChatMessageStream: client.sendChatMessageStream.bind(client),
+  };
+  const renderedMessages = [];
+  const { ChatView } = loadChatModules({
+    apiMock,
+    onRenderMessages: props => renderedMessages.push(props.messages.map(message => message.content)),
+    onRenderMemories() {},
+    inputApiRef: {},
+  });
+  const container = doc.createElement('div');
+  const root = createRoot(container);
+  const allNodes = node => [node, ...node.childNodes.flatMap(allNodes)];
+  const props = node => node[Object.keys(node).find(key => key.startsWith('__reactProps$'))];
+  try {
+    await act(async () => root.render(React.createElement(ChatView, { characterId: 'char_1' })));
+    await act(async () => new Promise(resolve => setTimeout(resolve, 30)));
+    const composer = allNodes(container).find(node => node.tagName === 'TEXTAREA');
+    assert.ok(composer);
+    const send = () => props(composer).onKeyDown({
+      key: 'Enter', nativeEvent: {}, preventDefault() {},
+    });
+
+    await act(async () => props(composer).onChange({ target: { value: 'First message' } }));
+    await act(async () => send());
+    assert.equal(composer.value, 'First message');
+    assert.deepEqual(renderedMessages.at(-1), []);
+    assert.equal(recoveryReads, 0);
+    assert.equal(requests.length, 1);
+
+    blocked = false;
+    await act(async () => send());
+    assert.equal(composer.value, '');
+    assert.deepEqual(renderedMessages.at(-1), ['First message', 'Welcome.']);
+    assert.deepEqual(requests.map(({ sessionId, message }) => [sessionId, message]), [
+      [session.id, 'First message'], [session.id, 'First message'],
+    ]);
+  } finally {
+    await act(async () => root.unmount());
+  }
 });
