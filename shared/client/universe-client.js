@@ -17,6 +17,10 @@ export class ApiError extends Error {
     Object.setPrototypeOf(this, ApiError.prototype);
   }
 
+  get rejectedByAppRateLimit() {
+    return this.status === 429 && this.data?.rateLimited === true;
+  }
+
   static fromResponse(data, status = 500, fallbackMessage = `HTTP ${status}: Request failed`) {
     if (typeof data === 'object' && data !== null && 'error' in data) {
       const rawError = data.error;

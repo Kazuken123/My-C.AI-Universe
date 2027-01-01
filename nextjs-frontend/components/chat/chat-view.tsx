@@ -8,7 +8,7 @@ import type { ChatSession, ChatMessage, RelationshipMetrics } from '@/types/chat
 import type { UserPersona } from '@/types/persona';
 import { api } from '@/lib/api';
 import { getErrorMessage, isAbortError } from '@/lib/client-resilience';
-import { AccountScopeChangedError } from '../../../shared/client/universe-client.js';
+import { AccountScopeChangedError, ApiError } from '../../../shared/client/universe-client.js';
 import { getAuthTokenVersion } from '../../../shared/client/auth-token.js';
 import {
   resolveSupportedProvider,
@@ -671,14 +671,17 @@ export function ChatView({
         }
         return;
       }
-      // Reconcile persisted state even when aborted by A->B switch or stream drop.
+      const rejectedByAppRateLimit = streamErr instanceof ApiError && streamErr.rejectedByAppRateLimit;
       let refreshed: ChatSession | null = null;
       let readFailed = false;
-      try {
-        refreshed = await api.getChatSession(targetSessionId);
-      } catch (recoveryError) {
-        if (recoveryError instanceof AccountScopeChangedError) return;
-        readFailed = true;
+      // The app limiter rejects before the turn starts. Other failures can occur after a commit.
+      if (!rejectedByAppRateLimit) {
+        try {
+          refreshed = await api.getChatSession(targetSessionId);
+        } catch (recoveryError) {
+          if (recoveryError instanceof AccountScopeChangedError) return;
+          readFailed = true;
+        }
       }
       if ((userIdRef.current ?? null) !== capturedAccountId) {
         return;
@@ -726,10 +729,12 @@ export function ChatView({
       }
 
       // Truly uncommitted on server
-      if (isActiveScope && refreshed) {
+      if (isActiveScope && (refreshed || rejectedByAppRateLimit)) {
         pendingRecoveryRef.current.delete(scopeKey);
-        sessionModelRef.current?.setSession(refreshed, { defaultPersonaId: activePersonaIdRef.current });
-        setSession((current) => (current?.id === targetSessionId ? refreshed : current));
+        if (refreshed) sessionModelRef.current?.setSession(refreshed, { defaultPersonaId: activePersonaIdRef.current });
+        setSession((current) => current?.id === targetSessionId
+          ? refreshed ?? { ...current, messages: current.messages.filter(message => message.id !== tempUserMsgId) }
+          : current);
         setRecoveredDraft({ id: `${scopeKey}:${opId}`, scopeKey, text });
         if (!isAbortError(streamErr)) {
           setActionError(getErrorMessage(streamErr, 'Connection interrupted. Review the conversation before sending again.'));

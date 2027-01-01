@@ -3,7 +3,7 @@ import {
   clearActiveSessionForCharacter,
   getSessionScopeKey,
 } from './session-store.js';
-import { AccountScopeChangedError } from './universe-client.js';
+import { AccountScopeChangedError, ApiError } from './universe-client.js';
 
 /**
  * Framework-agnostic observable store for active chat sessions (both 1:1 Character and Story Mode).
@@ -418,7 +418,8 @@ export class ChatSessionModel {
       return finalized;
     } catch (err) {
       if (!isCurrentSession()) return null;
-      if (err instanceof AccountScopeChangedError) {
+      const accountChanged = err instanceof AccountScopeChangedError;
+      if (accountChanged || (err instanceof ApiError && err.rejectedByAppRateLimit)) {
         const current = this.state.session;
         if (current?.id === session.id && tempUserMsgId) {
           this.state = {
@@ -426,7 +427,8 @@ export class ChatSessionModel {
             session: { ...current, messages: current.messages.filter(message => message.id !== tempUserMsgId) },
           };
         }
-        return null;
+        if (accountChanged) return null;
+        throw err;
       }
       try {
         // Check whether the turn was committed, but never leave the composer
