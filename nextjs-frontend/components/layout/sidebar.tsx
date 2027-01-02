@@ -514,7 +514,11 @@ export function Sidebar({
         </div>
       </div>
     </aside>
-    {pathname === '/' && <div className="island-dock"><DynamicIsland /></div>}
+    {pathname === '/' && (
+      <div className="island-dock" ref={node => { if (node) node.inert = isMobileModal; }}>
+        <DynamicIsland />
+      </div>
+    )}
     </>
   );
 }

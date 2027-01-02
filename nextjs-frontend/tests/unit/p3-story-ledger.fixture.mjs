@@ -66,7 +66,7 @@ class Element {
 }
 
 const compiled = new Map();
-function load(file, mocks) {
+export function load(file, mocks) {
   const filename = fileURLToPath(new URL('../../' + file, import.meta.url));
   if (!compiled.has(file)) {
     const { outputText } = ts.transpileModule(readFileSync(filename, 'utf8'), {
@@ -84,7 +84,7 @@ function load(file, mocks) {
   return exports;
 }
 
-export function mount(t, { chat = false, initialTab = 'cast' } = {}) {
+export function mountRoot(t) {
   globalThis.document = {
     nodeType: 9, addEventListener() {}, removeEventListener() {},
     createElement: tag => new Element(tag),
@@ -101,6 +101,11 @@ export function mount(t, { chat = false, initialTab = 'cast' } = {}) {
   const host = body.appendChild(new Element('div'));
   const root = createRoot(host);
   t.after(() => act(async () => root.unmount()));
+  return { root, host, opener };
+}
+
+export function mount(t, { chat = false, initialTab = 'cast' } = {}) {
+  const { root, host, opener } = mountRoot(t);
   const auth = { user: { id: 'owner' }, loading: false, isAuthenticated: true };
   const story = { id: 'book', title: 'The lighthouse', cast: [] };
   const props = { open: false, initialTab, session: { id: 'A', storyId: story.id, messages: [] } };

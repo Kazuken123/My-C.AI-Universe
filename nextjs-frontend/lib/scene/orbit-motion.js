@@ -105,8 +105,99 @@ export function orbitViewTransition(update) {
   }
 }
 
+// The mode switch scrolls away beneath the sticky header. Cache that crossing
+// on layout changes, then use the workspace's existing scroll frame.
+function bindSparkDock(island, menu, signal, refresh) {
+  const doc = island.ownerDocument;
+  const view = doc?.defaultView;
+  if (!view) return;
+  const header = doc.querySelector('.mobile-header');
+  const nav = doc.querySelector('.orbit-discover[data-discover-mode="characters"] .atlas-discover-mode-toggle');
+  if (!header || !nav) return;
+
+  const mobile = view.matchMedia('(max-width: 768px)');
+  const viewport = view.visualViewport;
+  const pointers = new Set();
+  let composing = false;
+  let hovering = false;
+  let crossing = 0;
+  let locked = false;
+  let docked = false;
+  const blocked = () => hovering || pointers.size || composing ||
+    island.classList.contains('is-open') || island.contains(doc.activeElement) ||
+    doc.activeElement?.matches('input, textarea, select, [contenteditable="true"], .mobile-brand') ||
+    island.parentElement.inert || doc.querySelector('dialog[open], #mobileMenuBtn[aria-expanded="true"]');
+
+  function syncLock() {
+    const next = Boolean(blocked());
+    if (locked === next) return;
+    locked = next;
+    // A press can land during travel. Hold that exact frame until release.
+    for (const animation of island.getAnimations()) {
+      if (animation.transitionProperty !== 'translate') continue;
+      if (locked) animation.pause();
+      else animation.play();
+    }
+    if (!locked) refresh();
+  }
+
+  function measure() {
+    if (!mobile.matches) return;
+    crossing = nav.getBoundingClientRect().bottom + view.scrollY - header.getBoundingClientRect().bottom;
+    refresh();
+  }
+  function update(scrollTop) {
+    if (!mobile.matches || locked || !crossing) return;
+    const next = docked ? scrollTop > crossing - 16 : scrollTop >= crossing;
+    if (docked === next) return;
+    docked = next;
+    island.classList.toggle('is-docked', docked);
+  }
+
+  function fitPanel() {
+    if (!mobile.matches || menu.hidden) return;
+    const dock = island.parentElement.getBoundingClientRect();
+    const rect = island.getBoundingClientRect();
+    const bottom = viewport ? viewport.offsetTop + viewport.height : view.innerHeight;
+    island.style.setProperty('--panel-left', `${dock.left - rect.left}px`);
+    island.style.setProperty('--panel-space', `${bottom - rect.bottom - 16}px`);
+    const field = doc.activeElement;
+    if (menu.contains(field)) {
+      const bounds = menu.getBoundingClientRect();
+      const target = field.getBoundingClientRect();
+      if (target.bottom > bounds.bottom) menu.scrollTop += target.bottom - bounds.bottom + 4;
+      else if (target.top < bounds.top) menu.scrollTop -= bounds.top - target.top + 4;
+    }
+  }
+
+  const watch = (node, type, listener) => node?.addEventListener(type, listener, { signal });
+  watch(island, 'pointerenter', e => { hovering = e.pointerType === 'mouse'; syncLock(); });
+  watch(island, 'pointerleave', () => { hovering = false; syncLock(); });
+  watch(island, 'pointerdown', e => { pointers.add(e.pointerId); syncLock(); });
+  for (const type of ['pointerup', 'pointercancel']) {
+    watch(doc, type, e => { if (pointers.delete(e.pointerId)) syncLock(); });
+  }
+  watch(doc, 'compositionstart', () => { composing = true; syncLock(); });
+  watch(doc, 'compositionend', () => { composing = false; syncLock(); });
+  watch(doc, 'focusin', syncLock);
+  watch(doc, 'focusout', () => view.queueMicrotask(syncLock));
+  watch(viewport, 'resize', fitPanel);
+  watch(viewport, 'scroll', fitPanel);
+  watch(view, 'resize', measure);
+  const size = new view.ResizeObserver(measure);
+  size.observe(nav);
+  size.observe(header);
+  const overlays = new view.MutationObserver(syncLock);
+  overlays.observe(island.parentElement, { attributes: true, attributeFilter: ['inert'] });
+  overlays.observe(doc.body, { subtree: true, attributes: true, attributeFilter: ['open', 'aria-expanded'] });
+  signal.addEventListener('abort', () => { size.disconnect(); overlays.disconnect(); }, { once: true });
+  syncLock();
+  measure();
+  return { update, fitPanel, syncLock };
+}
+
 /** Dashboard controls shared by Express and Next. No duplicate API requests. */
-export function createUniverseControls(env = globalThis) {
+export function createUniverseControls(env = globalThis, refreshScroll = () => {}) {
   const {
     document = globalThis.document,
     AbortController = globalThis.AbortController,
@@ -120,6 +211,7 @@ export function createUniverseControls(env = globalThis) {
     queueMicrotask = globalThis.queueMicrotask,
   } = env;
   const islands = new Map();
+  const docks = new Map();
   const rails = new Map();
   const motionAllowed = () => orbitMotionAllowed(env);
 
@@ -135,9 +227,14 @@ export function createUniverseControls(env = globalThis) {
     let hideTimer;
     let resizeFrame = 0;
     let ignoreFocus = false;
+    const dock = island.hasAttribute('data-scene-spark')
+      ? bindSparkDock(island, menu, signal, refreshScroll)
+      : null;
+    if (dock) docks.set(island, dock);
     const resize = () => {
       const dockWidth = island.parentElement?.getBoundingClientRect?.().width || 440;
       island.style.setProperty('--island-panel-width', `${Math.max(0, Math.min(440, dockWidth) - 2)}px`);
+      dock?.fitPanel();
       if (open) island.style.setProperty('--island-height', `${Math.min(menu.scrollHeight, parseFloat(getComputedStyle(menu).maxHeight) || menu.scrollHeight) + trigger.offsetHeight + 2}px`);
     };
     const queueResize = () => {
@@ -156,6 +253,7 @@ export function createUniverseControls(env = globalThis) {
         // Commit the collapsed layout before changing geometry, including first hover.
         void island.offsetHeight;
         island.classList.add('is-open');
+        dock?.syncLock();
         resize();
       } else {
         pinned = false;
@@ -167,6 +265,7 @@ export function createUniverseControls(env = globalThis) {
           trigger.focus({ preventScroll: true });
           ignoreFocus = false;
         }
+        dock?.syncLock();
       }
     }
     island.addEventListener('pointerenter', event => {
@@ -202,7 +301,7 @@ export function createUniverseControls(env = globalThis) {
     const stopSpark = island.hasAttribute('data-scene-spark') ? bindSceneSpark(island, signal, env) : () => {};
     const dockObserver = island.parentElement ? new ResizeObserver(queueResize) : null;
     if (dockObserver) dockObserver.observe(island.parentElement);
-    return () => { controller.abort(); clearTimeout(closeTimer); clearTimeout(hideTimer); cancelAnimationFrame(resizeFrame); observer.disconnect(); dockObserver?.disconnect(); stopSpark(); };
+    return () => { docks.delete(island); controller.abort(); clearTimeout(closeTimer); clearTimeout(hideTimer); cancelAnimationFrame(resizeFrame); observer.disconnect(); dockObserver?.disconnect(); stopSpark(); };
   }
 
   function bindRail(rail) {
@@ -380,6 +479,7 @@ export function createUniverseControls(env = globalThis) {
     document.querySelectorAll('[data-universe-island]').forEach(el => { if (!islands.has(el)) islands.set(el, bindIsland(el)); });
     document.querySelectorAll('[data-character-rail]').forEach(el => { if (!rails.has(el)) rails.set(el, bindRail(el)); });
   };
+  scan.updateDock = (island, scrollTop) => docks.get(island)?.update(scrollTop);
   scan.destroy = () => {
     for (const collection of [islands, rails]) {
       for (const cleanup of collection.values()) cleanup();
@@ -408,7 +508,7 @@ export function initOrbitMotion(env = globalThis) {
   const listenerOpts = signal ? { signal } : {};
   const passiveListenerOpts = signal ? { passive: true, signal } : { passive: true };
   const root = document.documentElement;
-  const scanUniverseControls = createUniverseControls(env);
+  const scanUniverseControls = createUniverseControls(env, queueScrollUpdate);
   window.orbitViewTransition = orbitViewTransition;
   // Clear any legacy non-higgsfield theme override while honoring shared motion preference.
   try {
@@ -435,7 +535,9 @@ export function initOrbitMotion(env = globalThis) {
       if (!source) return;
       const bar = scroller.querySelector('.discover-topbar');
       const isScrolled = source.scrollTop > 24;
-      document.querySelector('[data-universe-island]')?.classList.toggle('is-scrolled', isScrolled);
+      const island = document.querySelector('[data-universe-island]');
+      scanUniverseControls.updateDock(island, source.scrollTop);
+      island?.classList.toggle('is-scrolled', isScrolled);
       bar?.classList.toggle('is-scrolled', isScrolled);
       const max = source.scrollHeight - source.clientHeight;
       if (bar) {

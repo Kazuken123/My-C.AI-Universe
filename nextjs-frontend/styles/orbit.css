@@ -1100,19 +1100,64 @@ body:has(.orbit-discover) .ambient-grain { opacity: .035; }
     left: 50%;
     width: min(440px, calc(100% - 40px));
     justify-content: flex-end;
+    container-type: inline-size;
   }
-  .island-dock:has(.universe-island.is-open) {
-    justify-content: center;
+  /* Keep Home beside the menu. Only the wordmark yields its space to Spark. */
+  .mobile-header:has(+ .app-shell .island-dock) .mobile-brand {
+    margin-right: auto;
+    min-height: 40px;
   }
-  .universe-island:not(.is-open) {
+  :root[data-orbit-motion="running"] .mobile-header:has(+ .app-shell .island-dock):not(:has(+ .app-shell .is-docked)) .brand-title {
+    transition: opacity 100ms 160ms;
+  }
+  .mobile-header:has(+ .app-shell .is-docked) .brand-title {
+    width: 0;
+    overflow: hidden;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .island-dock[inert] { visibility: hidden; }
+  .island-dock .universe-island {
+    position: relative;
     width: 158px;
     height: 42px;
+    overflow: visible;
+    border-radius: var(--radius-pill);
+    transition: none;
   }
-  .universe-island:not(.is-open) .island-trigger {
+  .island-dock .universe-island:hover:not(.is-open) { transform: none; }
+  .island-dock .universe-island.is-docked {
+    translate: calc(50% - 50cqw) -61px;
+    background: var(--bg-core-elevated);
+    border-color: var(--accent-border);
+  }
+  :root[data-orbit-motion="running"] .island-dock .universe-island {
+    transition: translate 260ms cubic-bezier(.25,.8,.25,1);
+  }
+  .island-dock .island-trigger {
     height: 40px;
     padding: 0 12px;
     gap: 8px;
     font-size: .74rem;
+    border-radius: inherit;
+  }
+  .island-dock .island-menu {
+    position: absolute;
+    top: calc(100% + 8px);
+    left: var(--panel-left, 0);
+    max-height: calc(var(--panel-space, 70dvh) - var(--mobile-bottom-nav-height));
+    background: var(--bg-core);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-card-hover);
+    filter: none;
+    transition: opacity 160ms ease, transform 180ms var(--ease-decel);
+  }
+  .island-dock .island-menu[inert] {
+    visibility: hidden;
+  }
+  .island-dock :is(.spark-prompt, .spark-character) {
+    font-size: 16px;
   }
   .orbit-discover nav.atlas-discover-mode-toggle {
     margin-bottom: 12px;
@@ -1165,11 +1210,33 @@ body:has(.orbit-discover) .ambient-grain { opacity: .035; }
   .universe-art .universe-fallback-horizon { left: 12%; top: 52%; width: 62px; height: 62px; }
   .universe-strip { gap: 12px; padding-block: 18px; font-size: .64rem; }
 }
+@media (min-width: 381px) and (max-width: 768px) {
+  /* Keep the full search field outside Spark's path until the mode row clears. */
+  .orbit-discover[data-discover-mode="characters"] .universe-searchbar {
+    reading-flow: flex-visual;
+  }
+  .orbit-discover[data-discover-mode="characters"] [data-discover-scene-spark] {
+    order: 0;
+    min-width: 170px;
+  }
+}
 @media (max-width: 380px) {
-  .orbit-discover { --discover-gutter: 16px; padding-inline: var(--discover-gutter); padding-top: 62px; }
+  .orbit-discover { --discover-gutter: 16px; padding-inline: var(--discover-gutter); }
+  .mobile-header:has(+ .app-shell .island-dock) {
+    padding-inline: 8px;
+    gap: 4px;
+  }
+  .mobile-header:has(+ .app-shell .island-dock) .brand-title { display: none; }
   .island-dock, .app-shell:has(> .sidebar.collapsed) .island-dock {
     justify-content: center;
     width: calc(100% - 28px);
+  }
+  .island-dock .universe-island,
+  .island-dock .universe-island.is-docked {
+    width: min(158px, calc(100vw - 168px));
+    translate: 0 -61px;
+    background: var(--bg-core-elevated);
+    border-color: var(--accent-border);
   }
   .orbit-discover .universe-strip,
   .orbit-discover .orbit-roster,

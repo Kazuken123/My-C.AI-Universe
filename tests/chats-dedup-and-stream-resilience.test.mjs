@@ -421,7 +421,8 @@ describe('UniverseClient SSE parsing & Next.js Chat UI regression checks', () =>
     const atlasChatStyles = readFileSync(new URL('../nextjs-frontend/styles/atlas-chat.css', import.meta.url), 'utf8');
     const atlasChatNext = readFileSync(new URL('../nextjs-frontend/app/atlas-chat.css', import.meta.url), 'utf8');
 
-    assert.match(savedChatsTsx, /<h2><Link href=\{href\}>\{session\.characterName \|\| session\.title \|\| 'Character'\}<\/Link><\/h2>/);
+    assert.match(savedChatsTsx, /const title = isStory\s*\? session\.storyTitle \|\| session\.title \|\| 'Story World'\s*: session\.characterName \|\| session\.title \|\| 'Character';/);
+    assert.match(savedChatsTsx, /<h2><Link href=\{href\}>\{title\}<\/Link><\/h2>/);
     assert.doesNotMatch(savedChatsTsx, /<h2><Link href=\{href\}>\{session\.title/);
 
     const avatarRule = atlasChatStyles.match(/\.atlas-saved-avatar\s*\{[^}]*\}/);

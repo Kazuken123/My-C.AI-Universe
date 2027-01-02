@@ -27,6 +27,7 @@ Use the [GitHub tracking issue](https://github.com/Kazuken123/My-C.AI-Universe/i
 
 | Owner | Code and handoff |
 | --- | --- |
+| Interaction designer | Read the [creative brief and review rubric](docs/design/creative-interactions.md) and [browser handoff](docs/design/atlas/README.md). Trace the writing task through Graphify, storyboard interruptions and hand both motion states to the route owner. |
 | Integration | Shared shell, tokens, motion policy, Studio, personas and account. Registers route styles and runs the final cross-client checks. |
 | Graphics | Renderer, posters, scene stylesheet and fixed-camera lens-on/off proof. Hands off focal placement and fallback selectors to Discover. |
 | Discover | Hero, roster, search, session resume and portrait loading states. Owns both route implementations and the Discover stylesheet. |
