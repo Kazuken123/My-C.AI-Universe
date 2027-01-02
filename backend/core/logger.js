@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { performance } from 'node:perf_hooks';
 
 const REDACTED = '[REDACTED]';
 const SENSITIVE_KEY = /password|passwd|passphrase|pass$|token|secret|authorization|credential|cookie|jwt|otp|reset[_ -]?code|(?:api|access|private|signing|r2)[_. -]?key|^key$|^auth$|^pwd$/i;
@@ -155,6 +156,65 @@ export function createLogger(defaultMeta = {}) {
 }
 
 export const logger = createLogger({ service: 'my-cai-universe' });
+
+// Closed server-only diagnostics. Never pass request objects, provider errors,
+// IDs, headers, URLs, or strings from upstream payloads into this event.
+const LIMITER_TAGS = new Set(['global_ip', 'sensitive_ai', 'auth']);
+const STORE_PAIRS = new Set([
+  'memory:memory', 'upstash:upstash', 'upstash:memory_fallback', 'upstash:unknown', 'unknown:unknown'
+]);
+const OPENROUTER_REJECTION_TAGS = new Set([
+  'registry_transport', 'registry_http', 'registry_invalid', 'registry_no_eligible',
+  'completion_transport', 'completion_http_429', 'completion_http_other',
+  'completion_incomplete', 'completion_empty', 'completion_invalid',
+  'stream_pre_output_failure', 'stream_post_output_failure',
+  'stream_pre_output_missing_stop', 'stream_post_output_missing_stop',
+  'stream_pre_output_missing_done', 'stream_post_output_missing_done'
+]);
+const DIAGNOSTIC_INTERVAL_MS = 60_000;
+const MAX_SUPPRESSED = 1_000_000;
+
+// The admitted key space is fixed (16 rate limit tuples, 16 provider reasons,
+// and one fallback notice). A flood never grows it or invokes the logger's
+// redactor/ring for suppressed events. No timer or background storage.
+export function createRateDiagnosticRecorder({
+  now = () => performance.now(),
+  warn = (message, fields) => logger.warn(message, fields)
+} = {}) {
+  const slots = new Map();
+  function emit(key, message, fields) {
+    const time = now();
+    if (!Number.isFinite(time)) return;
+    const last = slots.get(key);
+    if (last && time - last.time < DIAGNOSTIC_INTERVAL_MS) {
+      last.suppressed = Math.min(MAX_SUPPRESSED, last.suppressed + 1);
+      return;
+    }
+    slots.set(key, { time, suppressed: 0 });
+    const summary = last?.suppressed ? { ...fields, suppressedSinceLast: last.suppressed } : fields;
+    try { warn(message, summary); } catch { /* diagnostics cannot change request behavior */ }
+  }
+  return {
+    rateLimitRejection(gate, configuredStore, observedStore) {
+      if (typeof gate !== 'string' || typeof configuredStore !== 'string' || typeof observedStore !== 'string') return;
+      const pair = `${configuredStore}:${observedStore}`;
+      if (gate === 'express_api' ? pair !== 'memory:memory' : !LIMITER_TAGS.has(gate) || !STORE_PAIRS.has(pair)) return;
+      emit(`limit:${gate}:${pair}`, 'rate_limit.rejected', { gate, configuredStore, observedStore });
+    },
+    openRouterRejection(reason) {
+      if (!OPENROUTER_REJECTION_TAGS.has(reason)) return;
+      emit(`router:${reason}`, 'openrouter.rejected', { reason });
+    },
+    storeFallback() {
+      emit('upstash-fallback', 'rate_limit.store_fallback', { configuredStore: 'upstash', observedStore: 'memory_fallback' });
+    }
+  };
+}
+
+const rateDiagnostics = createRateDiagnosticRecorder();
+export const recordRateLimitRejection = rateDiagnostics.rateLimitRejection;
+export const recordOpenRouterRejection = rateDiagnostics.openRouterRejection;
+export const recordRateStoreFallback = rateDiagnostics.storeFallback;
 
 /**
  * Attach X-Request-Id header and emit structured access logs on response completion.
