@@ -172,6 +172,7 @@ function AuthContent() {
 
   return (
     <AuthStage>
+      {exiting && leavingForm && <span className="atlas-sr-only" role="status">Signed in. Opening workspace.</span>}
       {loading ? (
         <div className="auth-session-check" role="status">
           <Loader2 size={20} className="motion-safe:animate-spin" aria-hidden="true" />
@@ -206,7 +207,7 @@ function AuthContent() {
           </button>
         </div>
       ) : (
-        <Tabs value={activeTab} onValueChange={setActiveTab} idPrefix="auth-mode">
+        <Tabs value={activeTab} onValueChange={value => { if (!exiting) setActiveTab(value); }} idPrefix="auth-mode">
           <div className="auth-gateway" data-mode={activeTab}>
             <header>
               <h1>{signingIn ? 'Welcome back' : 'Create your account'}</h1>
@@ -219,7 +220,7 @@ function AuthContent() {
             </TabList>
             <div className="auth-social">
               <button
-                type="button" onClick={handleGoogleAuth} disabled={googleLoading}
+                type="button" onClick={handleGoogleAuth} disabled={googleLoading || exiting}
                 aria-label={googleLoading ? 'Connecting with Google' : 'Continue with Google'}
               >
                 {googleLoading ? (
@@ -246,7 +247,7 @@ function AuthContent() {
                 )}
                 {googleLoading ? 'Connecting…' : 'Google'}
               </button>
-              <button type="button" onClick={handleFacebookAuth} aria-label="Continue with Facebook">
+              <button type="button" onClick={handleFacebookAuth} disabled={exiting} aria-label="Continue with Facebook">
                 <svg aria-hidden="true" className="h-4 w-4 shrink-0 fill-[#1877F2]" viewBox="0 0 24 24">
                   <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z" />
                 </svg>

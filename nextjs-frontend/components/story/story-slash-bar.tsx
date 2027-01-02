@@ -117,8 +117,8 @@ export const StorySlashBar = React.memo(function StorySlashBar({
   };
 
   return (
-    <div className="atlas-chat-composer shrink-0 px-4 pt-3 pb-4 md:px-5 md:pt-3.5 md:pb-5 border-t border-border-hairline bg-gradient-to-t from-canvas via-canvas/90 to-transparent backdrop-blur-md">
-      <div className="chat-composer-inner" style={{ position: 'relative', maxWidth: 'var(--atlas-reading-width, 55rem)', margin: '0 auto' }}>
+    <div className="atlas-chat-composer shrink-0 pt-3 pb-3.5 md:pt-3.5 md:pb-4 border-t border-border-hairline bg-gradient-to-t from-canvas via-canvas/90 to-transparent backdrop-blur-md">
+      <div className="chat-composer-inner atlas-chat-composer-inner">
         {showPalette && (
           <div className="story-slash-palette">
             <div className="story-slash-palette-head" id="storySlashPaletteHead">

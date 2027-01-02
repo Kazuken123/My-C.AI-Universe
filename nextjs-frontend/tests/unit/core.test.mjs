@@ -111,15 +111,15 @@ test('M3: formatCount formats integers, thousands, millions, and edge cases', as
   assert.equal(formatCount(undefined), '0');
 });
 
-test('M3: resolveAvatarUrl handles relative avatars and Dicebear fallbacks', async () => {
-  const { resolveAvatarUrl } = await import('../../lib/character-utils.ts');
+test('M3: resolveAvatarUrl handles relative avatars and private local fallbacks', async () => {
+  const { resolveAvatarUrl, localAvatarFallback } = await import('../../lib/character-utils.ts');
   assert.equal(
     resolveAvatarUrl(null, 'Kurisu'),
-    'https://api.dicebear.com/9.x/adventurer/svg?seed=Kurisu'
+    localAvatarFallback('Kurisu')
   );
   assert.equal(
     resolveAvatarUrl('', 'Okabe Rintaro'),
-    'https://api.dicebear.com/9.x/adventurer/svg?seed=Okabe%20Rintaro'
+    localAvatarFallback('Okabe Rintaro')
   );
   assert.equal(
     resolveAvatarUrl('/assets/avatars/custom.png'),
@@ -135,19 +135,19 @@ test('M3: resolveAvatarUrl handles relative avatars and Dicebear fallbacks', asy
   );
   assert.equal(
     resolveAvatarUrl('javascript:alert(1)', 'Kurisu'),
-    'https://api.dicebear.com/9.x/adventurer/svg?seed=Kurisu'
+    localAvatarFallback('Kurisu')
   );
   assert.equal(
     resolveAvatarUrl('data:text/html,<script>alert(1)</script>', 'Kurisu'),
-    'https://api.dicebear.com/9.x/adventurer/svg?seed=Kurisu'
+    localAvatarFallback('Kurisu')
   );
   assert.equal(
     resolveAvatarUrl('data:image/svg+xml,<svg onload=alert(1)>', 'Kurisu'),
-    'https://api.dicebear.com/9.x/adventurer/svg?seed=Kurisu'
+    localAvatarFallback('Kurisu')
   );
   assert.equal(
     resolveAvatarUrl('//evil.example/avatar.png', 'Kurisu'),
-    'https://api.dicebear.com/9.x/adventurer/svg?seed=Kurisu'
+    localAvatarFallback('Kurisu')
   );
   assert.equal(
     resolveAvatarUrl('data:image/png;base64,iVBORw0KGgo=', 'Kurisu'),
@@ -155,7 +155,7 @@ test('M3: resolveAvatarUrl handles relative avatars and Dicebear fallbacks', asy
   );
   assert.equal(
     resolveAvatarUrl('data:image/png;base64,<script>alert(1)</script>', 'Kurisu'),
-    'https://api.dicebear.com/9.x/adventurer/svg?seed=Kurisu'
+    localAvatarFallback('Kurisu')
   );
   assert.equal(
     resolveAvatarUrl('/assets/avatars/custom.png?tag=<script>'),

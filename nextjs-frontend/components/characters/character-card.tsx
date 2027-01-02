@@ -4,7 +4,7 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import type { Character } from '@/types/character';
-import { formatCount, resolveAvatarUrl } from '@/lib/character-utils';
+import { formatCount, resolveAvatarUrl, localAvatarFallback } from '@/lib/character-utils';
 import { api } from '@/lib/api';
 import { ApiError } from '@/types/api';
 import { characterChatHref } from '@/lib/routes';
@@ -110,14 +110,14 @@ export function CharacterCard({
               <img
                 className="cai-avatar"
                 src={avatarSrc}
-                alt={character.name}
+                alt=""
                 width={104}
                 height={104}
                 loading="lazy"
                 decoding="async"
                 onError={() => {
                   setAvatarSrc(
-                    `https://api.dicebear.com/9.x/adventurer/svg?seed=${encodeURIComponent(character.name)}`
+                    localAvatarFallback(character.name)
                   );
                 }}
               />

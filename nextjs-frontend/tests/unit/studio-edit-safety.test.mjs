@@ -1,3 +1,4 @@
+import { characterStudioFrameModule, storyStudioFrameModule } from './workspace-header.fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -12,6 +13,7 @@ import * as routesMod from '../../lib/routes.ts';
 import * as resilienceMod from '../../lib/client-resilience.ts';
 import * as authMod from '../../lib/auth.ts';
 import * as sceneSparkDraftMod from '../../lib/scene-spark-draft.ts';
+import * as studioPreviewReturnMod from '../../lib/studio-preview-return.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const frontendRoot = path.resolve(__dirname, '../..');
@@ -206,6 +208,7 @@ function loadStoryStudio({ apiMock, authRef, searchRef }) {
         safeStoryImgSrc: (src, fb) => src || fb,
       };
     }
+    if (id === './studio/story-studio-frame') return storyStudioFrameModule;
     if (id === './studio/wiki-import-stage') {
       return {
         StoryOriginLanding: ({ onSelectOriginal }) =>
@@ -263,6 +266,7 @@ function loadCharacterStudio({ apiMock, searchRef }) {
     if (id === '@/lib/auth') return authMod;
     if (id === '@/lib/routes') return routesMod;
     if (id === '@/lib/scene-spark-draft') return sceneSparkDraftMod;
+    if (id === '@/lib/studio-preview-return') return studioPreviewReturnMod;
     if (id === '@/lib/form-a11y') return formA11yMod;
     if (id === '@/lib/client-resilience') return resilienceMod;
     if (id === '@/lib/character-utils') return { RELATIONSHIP_STAGE_PRESETS: ['Stranger / Neutral'], PRESET_AVATAR_SEEDS: ['seed1'] };
@@ -294,6 +298,7 @@ function loadCharacterStudio({ apiMock, searchRef }) {
           React.createElement('input', { value: name, onChange: (e) => onNameChange(e.target.value) }),
       };
     }
+    if (id === './studio/character-studio-frame') return characterStudioFrameModule;
     if (id === './studio/character-live-preview') return { CharacterLivePreview: () => null };
     if (id === './studio/character-preview-panel') return { CharacterPreviewPanel: () => null };
     if (id === './studio/scene-spark-guide') return { SceneSparkGuide: () => null };

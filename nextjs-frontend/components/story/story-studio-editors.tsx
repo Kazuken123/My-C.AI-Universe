@@ -6,6 +6,7 @@ import type { StoryCastMember, StoryLorebookEntry } from '@/types/story';
 import { api } from '@/lib/api';
 import { useAuth } from '@/context/auth-context';
 import { FormField } from '@/components/ui/form-field';
+import { resolveStoryArtworkUrl, applyAvatarFallback } from '@/lib/character-utils';
 
 export function safeStoryImgSrc(src?: string | null, fallback = '/favicon.svg'): string {
   const val = String(src || '').trim();
@@ -42,10 +43,8 @@ export function CastRosterEditor({
   return (
     <div className="story-cast-editor-list">
       {cast.map((m, idx) => {
-        const avatarSrc = safeStoryImgSrc(
-          m.avatar,
-          `https://api.dicebear.com/9.x/adventurer/svg?seed=${encodeURIComponent(m.name || `cast_${idx}`)}`
-        );
+        const avatarName = m.name || `Character ${idx + 1}`;
+        const avatarSrc = resolveStoryArtworkUrl(m.avatar, avatarName, 'character');
         return (
           <div className="story-editor-item" key={m.id || idx}>
             <div className="story-editor-item-head">
@@ -54,11 +53,8 @@ export function CastRosterEditor({
                 <img
                   className="story-cast-avatar-preview"
                   src={avatarSrc}
-                  alt={m.name || 'Cast'}
-                  onError={(e) => {
-                    e.currentTarget.onerror = null;
-                    e.currentTarget.src = '/favicon.svg';
-                  }}
+                  alt=""
+                  onError={(e) => applyAvatarFallback(e.currentTarget, avatarName)}
                 />
                 <div>
                   <strong style={{ color: 'var(--text-primary)' }}>
@@ -450,10 +446,8 @@ export function ImportCharactersModal({
             <div className="story-import-grid">
               {filtered.map((c) => {
                 const checked = selectedIds.has(c.id);
-                const avatarSrc = safeStoryImgSrc(
-                  c.avatar,
-                  `https://api.dicebear.com/9.x/adventurer/svg?seed=${encodeURIComponent(c.name || 'char')}`
-                );
+                const avatarName = c.name || 'Character';
+                const avatarSrc = resolveStoryArtworkUrl(c.avatar, avatarName, 'character');
                 return (
                   <label
                     key={c.id}
@@ -469,11 +463,8 @@ export function ImportCharactersModal({
                     <img
                       className="wiki-candidate-portrait"
                       src={avatarSrc}
-                      alt={c.name}
-                      onError={(e) => {
-                        e.currentTarget.onerror = null;
-                        e.currentTarget.src = '/favicon.svg';
-                      }}
+                      alt=""
+                      onError={(e) => applyAvatarFallback(e.currentTarget, avatarName)}
                     />
                     <div className="wiki-candidate-meta">
                       <div className="wiki-candidate-title">{c.name}</div>

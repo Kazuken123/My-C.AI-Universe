@@ -6,14 +6,22 @@ My C.AI Universe is a character-writing workspace. Discover puts the cast within
 
 | Role | Default |
 | --- | --- |
-| Canvas and reading surface | Ink blue `#0a101b` and `#111b29` |
-| Text and actions | Warm ivory `#f4efe4` and violet `#c8b5ef` |
+| Canvas and reading surface | Untinted graphite `#121212` and `#1b1b1b`, elevated `#242424` |
+| Text and actions | Neutral-white `#f0f0f0` and tidal jade `#8bd3c2` (on-accent `#102521`) |
 | Type | Manrope for controls, Newsreader for editorial headings, JetBrains Mono for metadata |
 | Accretion disk | Asymmetric amber-white emission around a dark central shadow |
 
-Discover pairs the search and portrait shelf with a guest entry point and an authenticated link to the latest conversation. Filtering moves the artwork out of the way. Scene Spark opens an editable draft. The shelf supports swipe, arrow keys, Home and End. A left-side legibility scrim separates Discover headline copy from the accretion arch, and atmospheric waypoints stay clear of foreground titles. Character Studio prioritizes core Identity, Opening Scene, and Live Preview before optional AI/Wiki quick-start generators.
+Missing or failed authored artwork uses a local, deterministic character, story or persona mark; user-selected images remain unchanged. The default theme uses a solid jade text selection with graphite foreground, not a translucent selection over arbitrary backgrounds.
+
+The single semantic color role table is [`atlas-palette.css`](nextjs-frontend/styles/atlas-palette.css). The jade accent belongs to primary actions, focus/selection and interactive status only, not page backgrounds; neutral surfaces provide elevation and preserve the artwork’s color. Decorative borders are low contrast, while necessary controls use `--border-control`. Keep semantic success/warning/danger distinct. The role-table contrast floor on hover surfaces is 4.83:1 for muted text, 8.00:1 for accent text, 3.94:1 for control boundaries and 9.32:1 for on-accent text. Validate actual composited controls separately. References: [Linear’s elevation model](https://linear.app/now/how-we-redesigned-the-linear-ui), [Apple’s dark-mode guidance](https://developer.apple.com/design/human-interface-guidelines/dark-mode), [WCAG 2.2](https://www.w3.org/TR/wcag/).
+
+Discover pairs the search and portrait shelf with a guest entry point and an authenticated link to the latest conversation. The compact Discover hero has the same geometry from first paint across guest, pending authentication and signed-in states; the layout never waits on account hydration to shrink. Filtering moves the artwork out of the way. Scene Spark opens an editable draft. The shelf supports swipe, arrow keys, Home and End. A left-side legibility scrim separates Discover headline copy from the accretion arch, and atmospheric waypoints stay clear of foreground titles. Character Studio prioritizes core Identity, Opening Scene, and Live Preview before optional AI/Wiki quick-start generators.
+
+Both Discover modes use `atlas-discovery-shell` for inherited full-available-width navigation, command/search/action slots and directory gutters. Story retains its own featured artwork and world grid; neither mode receives a second centered width cap. Changing mode, sidebar state, density or account state must not move the common command rail or the directory horizontal anchors. Verify both modes at 320, 390, 430, 768, 1280, 1440 and 2048px, with both desktop sidebar states; measure actual bounds and overflow, not screenshots alone. The Story Lobby inherits the same browse-detail gutters but retains the normal sidebar boundary. Allow nested grid tracks, inputs, authored captions and summary values to shrink and wrap rather than masking page overflow. At narrow widths, only the Play as shelf has its own horizontal scroll; the page remains readable at 320px and at 200% zoom. The mobile command order is mode switch, search, then actions to match keyboard order. The [editorial hierarchy reference](https://dribbble.com/shots/27249655-Minimal-Editorial-Landing-Page-UI-Dark-Modern-Web-Design) informs structure and legibility, not artwork copying.
 
 ## Runtime and states
+
+Login → Discover keeps the real outgoing account form readable until the router commits. The incoming warm hero is visible immediately, with a single short inherited panel settle and no cold-entry stagger restart. The retained decorative sky is never a workspace overlay; navigation does not wait for animation assets. The search rail stays stationary and hit-testable. Catalog hydration and filter changes use local state and roster/card motion, not a full-document native View Transition, because its snapshot freezes unrelated controls. Existing Pause/Reduce preferences bypass the handoff animation.
 
 The black hole fills the right side of Discover. An ivory sheet of gas crosses its shadow diagonally. Light from the far side rises into a broad upper arch and returns as a dimmer arc below. The supplied galaxy photograph sits at the far left, with gentle rotation around its main nucleus that keeps the companion in view. A cool crescent lights the foreground planet. See [the Discover comparison](docs/design/atlas/discover-comparison.webp) and [the film team's lensing reference](https://arxiv.org/pdf/1502.03808#page=28).
 
@@ -23,10 +31,13 @@ Run navigation, motion-policy, and renderer tests, and verify the real page in o
 
 ## Multi-agent implementation workflow
 
+The [multidisciplinary quality audit and release gate](docs/design/visual-quality-audit.md) records the visual, typography, layout, UX, accessibility, motion and performance lanes.
+
 Use the [GitHub tracking issue](https://github.com/Kazuken123/My-C.AI-Universe/issues/2) for dependencies and acceptance. Work from the same design and fixture data on both clients.
 
 | Owner | Code and handoff |
 | --- | --- |
+| Interaction designer | Read the [creative brief and review rubric](docs/design/creative-interactions.md) and [browser handoff](docs/design/atlas/README.md). Trace the writing task through Graphify, storyboard interruptions and hand both motion states to the route owner. |
 | Integration | Shared shell, tokens, motion policy, Studio, personas and account. Registers route styles and runs the final cross-client checks. |
 | Graphics | Renderer, posters, scene stylesheet and fixed-camera lens-on/off proof. Hands off focal placement and fallback selectors to Discover. |
 | Discover | Hero, roster, search, session resume and portrait loading states. Owns both route implementations and the Discover stylesheet. |

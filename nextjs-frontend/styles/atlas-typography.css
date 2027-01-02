@@ -1,0 +1,74 @@
+/* Readable type roles, independent of the selected Space Atlas color palette. */
+:root {
+  --atlas-type-meta: .8125rem;
+  --atlas-type-label: .875rem;
+  --atlas-type-body: 1rem;
+  --atlas-type-heading: 1.5rem;
+  --atlas-type-compact-line: 1.4;
+  --atlas-type-body-line: 1.65;
+  --atlas-type-reading-line: 1.75;
+  --atlas-type-reading-measure: 66ch;
+}
+
+/* Keep control geometry, the editorial headline and the existing font families. */
+.orbit-discover .universe-hero .orbit-description {
+  font-size: var(--atlas-type-body);
+  line-height: var(--atlas-type-body-line);
+  max-inline-size: 42ch;
+  overflow-wrap: anywhere;
+}
+.orbit-discover .orbit-section-heading h2 {
+  font-size: var(--atlas-type-heading);
+  line-height: 1.2;
+  letter-spacing: -.025em;
+}
+.orbit-discover .orbit-section-heading p {
+  font-size: var(--atlas-type-label);
+  line-height: var(--atlas-type-compact-line);
+}
+
+/* Larger metadata remains distinct from message text without extra decoration. */
+.atlas-saved-entry .atlas-saved-meta {
+  font-size: var(--atlas-type-meta);
+  line-height: var(--atlas-type-compact-line);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.atlas-saved-entry .atlas-saved-preview,
+.saved-storylines .storyline-excerpt {
+  font-size: var(--atlas-type-label);
+  line-height: var(--atlas-type-compact-line);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.saved-storylines .storyline-time {
+  font-size: var(--atlas-type-meta);
+  line-height: var(--atlas-type-compact-line);
+  overflow-wrap: anywhere;
+}
+.saved-storylines button {
+  font-size: var(--atlas-type-label);
+  line-height: var(--atlas-type-compact-line);
+}
+
+/* Respect account text size, line spacing and font. Only automatic reading
+   width gets an editorial measure; explicit focused/balanced/wide/full remains
+   the user-selected width, and the composer is never resized here. */
+.atlas-chat-reader .msg-bubble,
+.atlas-chat-transcript .atlas-turn-copy,
+.atlas-chat-reader .story-narration-block,
+.atlas-chat-reader .story-speaker-list {
+  font-size: var(--atlas-chat-font-size, var(--atlas-type-body));
+  line-height: var(--atlas-chat-line-height, var(--atlas-type-reading-line));
+}
+:root:is(:not([data-reading-width-mode]), [data-reading-width-mode="auto"]) .atlas-chat-reader .msg-bubble,
+:root:is(:not([data-reading-width-mode]), [data-reading-width-mode="auto"]) .atlas-chat-transcript .atlas-turn-copy {
+  max-inline-size: min(100%, var(--atlas-type-reading-measure));
+}
+.atlas-chat-transcript .atlas-turn-copy p + p,
+.atlas-chat-reader .msg-bubble p + p {
+  margin-block-start: 1em;
+}

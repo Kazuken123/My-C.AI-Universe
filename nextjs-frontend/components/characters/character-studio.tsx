@@ -44,6 +44,8 @@ import { SynthesisAccelerators } from './studio/synthesis-accelerators';
 import { ExpressionPackPanel } from './studio/expression-pack-panel';
 import { CharacterDeepFields } from './studio/character-form-fields';
 import { CharacterLivePreview } from './studio/character-live-preview';
+import { CharacterStudioFrame } from './studio/character-studio-frame';
+import { captureStudioReturnPoint, restoreStudioReturnPoint, isStudioTargetVisible, watchStudioReturnVisibility, type StudioReturnPoint } from '@/lib/studio-preview-return';
 import { SceneSparkGuide } from './studio/scene-spark-guide';
 
 const STUDIO_ERROR_ID = getFormErrorId('character-studio');
@@ -79,6 +81,9 @@ export function CharacterStudio() {
   const prevEditIdRef = React.useRef<string | null>(null);
   const prevAuthScopeRevRef = React.useRef<number>(0);
   const greetingTextareaRef = React.useRef<HTMLTextAreaElement>(null);
+  const editorFormRef = React.useRef<HTMLFormElement>(null);
+  const previewReturnRef = React.useRef<StudioReturnPoint | null>(null);
+  const stopPreviewVisibilityRef = React.useRef<(() => void) | null>(null);
 
   const isAuthPending = Boolean(authLoading);
   const signedInUserId =
@@ -114,7 +119,13 @@ export function CharacterStudio() {
     setHydrated(true);
   }, []);
 
+  useEffect(() => () => stopPreviewVisibilityRef.current?.(), []);
+
   const handleSyncQuery = useCallback((nextQuery: ResolvedStudioQuery) => {
+    if (queryStateRef.current.queryKey !== nextQuery.queryKey) {
+      stopPreviewVisibilityRef.current?.();
+      previewReturnRef.current = null;
+    }
     setQueryState((prev) =>
       prev.mode === nextQuery.mode &&
       prev.editId === nextQuery.editId &&
@@ -163,6 +174,8 @@ export function CharacterStudio() {
   const [isExtractingWiki, setIsExtractingWiki] = useState(false);
 
   const resetFormToCreateDefaults = useCallback(() => {
+    stopPreviewVisibilityRef.current?.();
+    previewReturnRef.current = null;
     setName(CHARACTER_CREATE_DEFAULTS.name);
     setTagline(CHARACTER_CREATE_DEFAULTS.tagline);
     setCategories(CHARACTER_CREATE_DEFAULTS.categories);
@@ -191,6 +204,8 @@ export function CharacterStudio() {
   }, []);
 
   const invalidateSparkAuthBoundary = useCallback((options?: { wipeDraft?: boolean }) => {
+    stopPreviewVisibilityRef.current?.();
+    previewReturnRef.current = null;
     authGenerationRef.current += 1;
     loadRequestRef.current += 1;
     loadedEditIdRef.current = null;
@@ -790,9 +805,49 @@ export function CharacterStudio() {
     }
   };
 
+  const rememberPreviewField = (event: React.SyntheticEvent<HTMLFormElement>) => {
+    previewReturnRef.current = captureStudioReturnPoint(event.currentTarget, event.target, previewReturnRef.current);
+  };
+  const goToPreview = (event: React.MouseEvent<HTMLAnchorElement>) => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+    const preview = document.getElementById('studio-preview');
+    const form = editorFormRef.current;
+    if (!preview || !form) return;
+    event.preventDefault();
+    stopPreviewVisibilityRef.current?.();
+    preview.focus({ preventScroll: true });
+    // Instant navigation is intentional in all motion settings: native smooth
+    // scroll could continue after Pause, unmount or a route/account change.
+    if (!isStudioTargetVisible(preview)) preview.scrollIntoView({ block: 'start', behavior: 'instant' });
+  };
+  const returnToEditor = (event: React.MouseEvent<HTMLAnchorElement>) => {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+    const form = editorFormRef.current;
+    if (!form) return;
+    event.preventDefault();
+    stopPreviewVisibilityRef.current?.();
+    const authGeneration = authGenerationRef.current;
+    const queryKey = queryStateRef.current.queryKey;
+    const scopeMatches = () => {
+      const liveRoute = resolveLiveStudioRoute(window.location);
+      return !isAuthPending && authGenerationRef.current === authGeneration &&
+        authFingerprintRef.current === authFingerprint && queryStateRef.current.queryKey === queryKey &&
+        liveRoute?.isCanonicalRoute === true && liveRoute.query.queryKey === queryKey &&
+        (signedInUserId ? isLiveAuthTokenConsistent() : !getAuthToken());
+    };
+    const point = scopeMatches() ? previewReturnRef.current : null;
+    previewReturnRef.current = null;
+    if (point && restoreStudioReturnPoint(form, point)) {
+      stopPreviewVisibilityRef.current = watchStudioReturnVisibility(form, point.field, scopeMatches);
+    } else {
+      form.focus({ preventScroll: true });
+      form.scrollIntoView({ block: 'start', behavior: 'instant' });
+    }
+  };
+
   if (editLoadFailed && editId && !loadingInitial) {
     return (
-      <>
+      <CharacterStudioFrame>
         {hydrated && (
           <Suspense fallback={null}>
             <StudioQuerySync onSync={handleSyncQuery} />
@@ -804,23 +859,32 @@ export function CharacterStudio() {
             Try again
           </button>
         </div>
-      </>
+      </CharacterStudioFrame>
     );
   }
   if (loadingInitial) {
     return (
-      <>
+      <CharacterStudioFrame>
         {hydrated && (
           <Suspense fallback={null}>
             <StudioQuerySync onSync={handleSyncQuery} />
           </Suspense>
         )}
         <EditorSkeleton label="Loading character editor" />
-      </>
+      </CharacterStudioFrame>
     );
   }
 
   return (
+    <CharacterStudioFrame actions={
+      <>
+        <a className="atlas-preview-link" href="#studio-preview" onClick={goToPreview}>Preview character ↓</a>
+        <a href="#studio-accelerators" className="btn-secondary btn-sm">
+          <Sparkles className="h-3 w-3 text-accent" aria-hidden="true" />
+          <span>Quick-start from concept or Wiki ↓</span>
+        </a>
+      </>
+    }>
     <div className="space-y-8">
       {hydrated && (
         <Suspense fallback={null}>
@@ -833,41 +897,30 @@ export function CharacterStudio() {
         </p>
       )}
 
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <a className="atlas-preview-link" href="#studio-preview">
-          Preview character ↓
-        </a>
-        <a
-          href="#studio-accelerators"
-          className="inline-flex min-h-[32px] items-center gap-1.5 rounded-full border border-border-hairline bg-core/80 px-3 py-1 font-mono text-[11px] text-text-secondary hover:border-border-strong hover:text-text-primary transition-colors"
-        >
-          <Sparkles className="h-3 w-3 text-accent" aria-hidden="true" />
-          <span>Quick-start from concept or Wiki ↓</span>
-        </a>
-      </div>
-
       {statusMessage && (
         <StatusBanner
           id={statusMessage.type === 'error' ? STUDIO_ERROR_ID : undefined}
           variant={statusMessage.type === 'success' ? 'success' : 'error'}
+          unstyled
           className={cn(
-            'rounded-xl p-4 font-medium',
-            statusMessage.type === 'success'
-              ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400'
-              : 'border-rose-500/30 bg-rose-500/10 text-rose-400'
+            'flex items-center gap-2.5 rounded-lg border bg-core-elevated p-3 text-sm text-text-primary',
+            statusMessage.type === 'success' ? 'border-success/30' : 'border-danger/30'
           )}
         >
           {statusMessage.type === 'success' ? (
-            <CheckCircle2 className="h-4 w-4 shrink-0" />
+            <CheckCircle2 className="h-4 w-4 shrink-0 text-success" aria-hidden="true" />
           ) : (
-            <AlertCircle className="h-4 w-4 shrink-0" />
+            <AlertCircle className="h-4 w-4 shrink-0 text-danger" aria-hidden="true" />
           )}
           <span>{statusMessage.text}</span>
         </StatusBanner>
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 items-start">
-        <form id="studio-fields" onKeyDown={handleFormKeyDown} onSubmit={handleSubmit} className="lg:col-span-2 space-y-6">
+        <form id="studio-fields" ref={editorFormRef} tabIndex={-1}
+          onFocusCapture={rememberPreviewField} onBlurCapture={rememberPreviewField}
+          onSelectCapture={rememberPreviewField} onInputCapture={rememberPreviewField}
+          onKeyDown={handleFormKeyDown} onSubmit={handleSubmit} className="lg:col-span-2 space-y-6">
           <DoubleBezel coreClassName="p-6 space-y-4">
             <h2 className="font-display text-base font-bold text-text-primary border-b border-border-hairline pb-2">
               Identity
@@ -918,7 +971,7 @@ export function CharacterStudio() {
                       type="button"
                       onClick={handleGenerateAvatarAI}
                       disabled={isGeneratingAvatarAI}
-                      className="inline-flex min-h-[28px] items-center gap-1 rounded px-1.5 py-1 font-mono text-[11px] text-accent hover:bg-accent/10 hover:underline disabled:opacity-50"
+                      className="atlas-action atlas-action--tertiary atlas-action--compact inline-flex min-h-[28px] items-center gap-1 rounded px-1.5 py-1 font-mono text-[11px] text-accent hover:bg-accent/10 hover:underline disabled:opacity-50"
                     >
                       {isGeneratingAvatarAI ? <Loader2 className="h-3 w-3 animate-spin" /> : <Sparkles className="h-3 w-3" />}
                       {isGeneratingAvatarAI ? 'Generating...' : 'AI Portrait'}
@@ -926,7 +979,7 @@ export function CharacterStudio() {
                     <button
                       type="button"
                       onClick={handleRandomAvatar}
-                      className="inline-flex min-h-[28px] items-center gap-1 rounded px-1.5 py-1 font-mono text-[11px] text-accent hover:bg-accent/10 hover:underline"
+                      className="atlas-action atlas-action--tertiary atlas-action--compact inline-flex min-h-[28px] items-center gap-1 rounded px-1.5 py-1 font-mono text-[11px] text-accent hover:bg-accent/10 hover:underline"
                     >
                       <Shuffle className="h-3 w-3" />
                       Procedural Seed
@@ -1022,7 +1075,7 @@ export function CharacterStudio() {
                         setVoiceId('');
                         setVoiceName('');
                       }}
-                      className="inline-flex items-center gap-1 rounded-lg border border-border-hairline bg-white/5 px-2.5 py-1.5 font-mono text-[11px] text-text-muted hover:text-text-primary transition-colors"
+                      className="atlas-action atlas-action--tertiary atlas-action--compact inline-flex items-center gap-1 rounded-lg border border-border-hairline bg-white/5 px-2.5 py-1.5 font-mono text-[11px] text-text-muted hover:text-text-primary transition-colors"
                       title="Reset to Default Browser Speech"
                     >
                       <X className="h-3 w-3" />
@@ -1032,7 +1085,7 @@ export function CharacterStudio() {
                   <button
                     type="button"
                     onClick={() => setIsVoicePickerOpen(true)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-accent/35 bg-accent/10 px-3 py-1.5 text-xs font-semibold text-accent hover:bg-accent/20 transition-colors"
+                    className="atlas-action atlas-action--secondary atlas-action--compact inline-flex items-center gap-1.5 rounded-lg border border-accent/35 bg-accent/10 px-3 py-1.5 text-xs font-semibold text-accent hover:bg-accent/20 transition-colors"
                   >
                     <Mic className="h-3.5 w-3.5" />
                     <span>{voiceId ? 'Change Default Voice' : 'Browse Default Voices'}</span>
@@ -1065,6 +1118,7 @@ export function CharacterStudio() {
               id="character-greeting"
               required
               hint="Tip: Use *asterisks* for narration/actions and standard quotes for dialogue."
+              labelExtra={<a className="atlas-preview-link" href="#studio-preview" onClick={goToPreview}>Preview ↓</a>}
             >
               {({ id, describedBy }) => (
                 <textarea
@@ -1116,7 +1170,7 @@ export function CharacterStudio() {
             <button
               type="button"
               onClick={() => router.back()}
-              className="rounded-lg border border-border-hairline bg-white/5 px-4 py-2.5 text-xs font-semibold text-text-secondary hover:text-text-primary"
+              className="atlas-action atlas-action--tertiary rounded-lg border border-border-hairline bg-white/5 px-4 py-2.5 text-xs font-semibold text-text-secondary hover:text-text-primary"
             >
               Cancel
             </button>
@@ -1131,6 +1185,7 @@ export function CharacterStudio() {
         </form>
 
         <CharacterLivePreview
+          onReturnToEditor={returnToEditor}
           name={name}
           username={user?.username}
           tagline={tagline}
@@ -1181,5 +1236,6 @@ export function CharacterStudio() {
         }}
       />
     </div>
+    </CharacterStudioFrame>
   );
 }

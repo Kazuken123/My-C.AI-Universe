@@ -1,0 +1,298 @@
+/* One action hierarchy for Space Atlas. Legacy class families are mapped here
+   while route markup retains ownership of action semantics and arrangement. */
+:root {
+  --atlas-action-radius: var(--radius-md);
+  --atlas-action-compact-radius: var(--radius-sm);
+  --atlas-action-font: var(--atlas-type-label);
+  --atlas-action-compact-font: var(--atlas-type-meta);
+  --atlas-action-gap: .5rem;
+}
+
+[data-theme="higgsfield"] :is(.atlas-action, .btn-island, .btn-secondary, .btn-ghost, .icon-btn,
+  .atlas-composer-submit, .story-lobby-enter, .settings-modal-close, .reader-fallback-return,
+  .auth-back-link, .auth-social button, .lab-page button:is(.primary, .quiet, .danger, .favorite, .continue-button),
+  .lab-page .action-buttons button, .ops-console button, .atlas-turn-actions button,
+  .story-suggested-chip-send, .story-suggested-chip-edit, .story-regen-chip) {
+  max-inline-size: 100%;
+  border-radius: var(--atlas-action-radius);
+  font-family: var(--font-sans);
+  font-size: var(--atlas-action-font);
+  font-weight: 600;
+  line-height: var(--atlas-type-compact-line);
+  letter-spacing: 0;
+  text-transform: none;
+  background-image: none;
+  box-shadow: none;
+  filter: none;
+  text-decoration: none;
+  transition: background-color var(--atlas-press) var(--atlas-ease), color var(--atlas-press) var(--atlas-ease), border-color var(--atlas-press) var(--atlas-ease);
+}
+
+[data-theme="higgsfield"] :is(.atlas-action, .btn-island, .btn-secondary, .btn-ghost, .atlas-composer-submit,
+  .story-lobby-enter, .auth-back-link, .auth-social button) {
+  block-size: auto;
+  min-inline-size: 0;
+  min-block-size: 40px;
+  gap: var(--atlas-action-gap);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+[data-theme="higgsfield"] :is(.btn-island, .story-lobby-enter, .auth-stage .btn-island),
+[data-theme="higgsfield"] .atlas-action--primary:not(.atlas-action--compact) {
+  min-block-size: 44px;
+}
+[data-theme="higgsfield"] :is(.btn-sm, .atlas-action--compact, .atlas-turn-actions button, .story-regen-chip):not([hidden]) {
+  font-size: var(--atlas-action-compact-font);
+  border-radius: var(--atlas-action-compact-radius);
+  min-block-size: 32px;
+}
+[data-theme="higgsfield"] :is(.btn-island, .btn-secondary, .btn-ghost, .atlas-action) > span {
+  min-inline-size: 0;
+}
+[data-theme="higgsfield"] :is(.btn-island, .btn-secondary, .btn-ghost, .atlas-action) > :is(i, svg, .btn-island-icon) {
+  flex-shrink: 0;
+}
+
+/* Primary: one present action, not a permanent decorative accent. */
+[data-theme="higgsfield"] :is(.atlas-action--primary, .btn-island, .story-lobby-enter,
+  .ops-console button.ops-primary, .lab-page button.primary, .lab-page .continue-button) {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--text-on-accent);
+}
+[data-theme="higgsfield"] .atlas-chat-reader .atlas-composer-submit[data-mode="send"] {
+  background: var(--accent) !important;
+  border-color: var(--accent) !important;
+  color: var(--text-on-accent) !important;
+  box-shadow: none !important;
+}
+[data-theme="higgsfield"] .atlas-chat-reader .atlas-composer-submit[data-mode="continue"] {
+  background: var(--bg-core-elevated) !important;
+  border-color: var(--border-control) !important;
+  color: var(--text-primary) !important;
+  box-shadow: none !important;
+}
+
+/* Preserve the stable submit slot in both compact readers when the label changes. */
+[data-theme="higgsfield"] .atlas-chat-reader .atlas-composer-submit:not([hidden]) {
+  min-inline-size: min(6.5rem, 100%);
+}
+[data-theme="higgsfield"] .story-lobby-page .story-lobby-enter {
+  min-block-size: 44px;
+}
+
+/* Secondary actions retain a meaningful control boundary. */
+[data-theme="higgsfield"] :is(.atlas-action--secondary, .btn-secondary, .auth-social button, .auth-back-link,
+  .lab-page .action-buttons button:not(.primary, .quiet, .danger),
+  .ops-console :is(.ops-actions,.ops-tools,.ops-subnav) button:not(.ops-primary,.ops-danger)) {
+  background: var(--bg-core-elevated);
+  color: var(--text-primary);
+  border: 1px solid var(--border-control);
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* Tertiary and small contextual tools: no second competing filled action. */
+[data-theme="higgsfield"] :is(.atlas-action--tertiary, .atlas-action--menu, .btn-ghost, .reader-fallback-return,
+  .atlas-turn-actions button, .lab-page button.quiet) {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-secondary);
+}
+[data-theme="higgsfield"] .atlas-action--menu {
+  min-block-size: 36px;
+  text-align: start;
+}
+:root[data-theme="higgsfield"] :is(.atlas-action--icon, .icon-btn, .settings-modal-close):not([hidden]) {
+  border-radius: var(--atlas-action-compact-radius);
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  box-shadow: none;
+}
+:root[data-theme="higgsfield"] .atlas-action--icon:is([aria-pressed="true"], [aria-expanded="true"]) {
+  background: var(--bg-core-elevated);
+  border-color: var(--border-control);
+  color: var(--accent);
+}
+/* Danger follows icon/tertiary rules with an explicit specificity floor.
+   Disabled declarations later remain authoritative. */
+:root[data-theme="higgsfield"] :is(button, a):is(.story-delete-btn, .auth-signout-btn, .atlas-action--danger, .text-danger):not([hidden]),
+:root[data-theme="higgsfield"] :is(.ops-console button.ops-danger, .lab-page button.danger):not([hidden]) {
+  color: var(--danger);
+  background: transparent;
+  border-color: transparent;
+}
+
+/* Only the second, explicit destructive-confirm command uses a danger fill. */
+[data-theme="higgsfield"] .atlas-action--danger-confirm {
+  background: var(--danger);
+  color: var(--bg-canvas);
+  border-color: var(--danger);
+}
+[data-theme="higgsfield"] :is(.atlas-action--secondary,.btn-secondary):is([aria-pressed="true"], [aria-expanded="true"]) {
+  background: var(--bg-card-hover);
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+/* Choice rails keep navigation/toggle semantics and the moving thumb. */
+[data-theme="higgsfield"] nav.atlas-discover-mode-toggle,
+[data-theme="higgsfield"] :is(.auth-tabs, .universe-island:not(.is-open)) {
+  border-radius: var(--atlas-action-radius);
+  background: var(--bg-core);
+  border-color: var(--border-control);
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+[data-theme="higgsfield"] :is(.discover-mode-thumb, .auth-tab-thumb) {
+  border-radius: var(--atlas-action-compact-radius);
+  background: var(--bg-core-elevated);
+  border-color: var(--border-subtle);
+  box-shadow: none;
+}
+[data-theme="higgsfield"] .atlas-discovery-shell > nav.atlas-discover-mode-toggle .discover-mode-btn,
+[data-theme="higgsfield"] :is(.auth-tab, .island-trigger, .ops-nav button) {
+  border-radius: var(--atlas-action-compact-radius);
+  font: 600 var(--atlas-action-font)/var(--atlas-type-compact-line) var(--font-sans);
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--text-secondary);
+  box-shadow: none;
+}
+[data-theme="higgsfield"] .atlas-discovery-shell > nav.atlas-discover-mode-toggle .discover-mode-btn.active {
+  background: var(--bg-core-elevated);
+  border-color: var(--border-subtle);
+  color: var(--accent);
+}
+[data-theme="higgsfield"] .atlas-discovery-shell > nav.atlas-discover-mode-toggle[data-thumb-ready="true"] .discover-mode-btn.active {
+  background: transparent;
+  border-color: transparent;
+}
+[data-theme="higgsfield"] :is(.auth-tab[aria-selected="true"], .ops-nav button[aria-pressed="true"]) {
+  color: var(--accent);
+}
+[data-theme="higgsfield"] .ops-nav button {
+  border-radius: 0;
+}
+
+/* Existing native and custom controls keep their actual disabled state;
+   visible pending labels remain readable rather than opacity-dimmed. */
+[data-theme="higgsfield"] :is(.atlas-action, .btn-island, .btn-secondary, .btn-ghost, .atlas-composer-submit,
+  .story-lobby-enter, .icon-btn, .auth-social button, .lab-page button, .ops-console button):disabled {
+  opacity: 1 !important;
+  background: var(--bg-core-elevated) !important;
+  color: var(--text-muted) !important;
+  border-color: var(--border-hairline) !important;
+  box-shadow: none !important;
+  transform: none !important;
+  filter: none !important;
+  cursor: not-allowed;
+}
+[data-theme="higgsfield"] .atlas-chat-reader .atlas-composer-submit:disabled {
+  background: var(--bg-core-elevated) !important;
+  border-color: var(--border-hairline) !important;
+  color: var(--text-muted) !important;
+}
+
+/* No scale/bounce; on a mouse, surface feedback is enough. */
+[data-theme="higgsfield"] :is(.atlas-action, .btn-island, .btn-secondary, .btn-ghost, .icon-btn,
+  .atlas-composer-submit, .story-lobby-enter, .auth-back-link, .auth-social button,
+  .discover-mode-btn, .auth-tab, .ops-console button, .lab-page button):active {
+  transform: none !important;
+  filter: none !important;
+}
+@media (hover: hover) {
+  [data-theme="higgsfield"] :is(.atlas-action--primary, .btn-island, .story-lobby-enter,
+    .ops-console button.ops-primary, .lab-page button.primary, .lab-page .continue-button):hover:not(:disabled) {
+    background: var(--accent-hover);
+    color: var(--text-on-accent);
+    border-color: var(--accent-hover);
+    box-shadow: none;
+    transform: none;
+  }
+  [data-theme="higgsfield"] .atlas-chat-reader .atlas-composer-submit[data-mode="send"]:hover:not(:disabled) {
+    background: var(--accent-hover) !important;
+    border-color: var(--accent-hover) !important;
+  }
+  [data-theme="higgsfield"] .atlas-chat-reader .atlas-composer-submit[data-mode="continue"]:hover:not(:disabled) {
+    background: var(--bg-card-hover) !important;
+  }
+  [data-theme="higgsfield"] :is(.atlas-action--secondary, .btn-secondary, .auth-social button, .auth-back-link,
+    .atlas-action--tertiary, .atlas-action--menu, .btn-ghost, .icon-btn, .atlas-action--icon,
+    .atlas-turn-actions button, .lab-page button.quiet):hover:not(:disabled) {
+    background: var(--bg-card-hover);
+    color: var(--text-primary);
+    box-shadow: none;
+    transform: none;
+    filter: none;
+  }
+  :root[data-theme="higgsfield"] :is(button, a):is(.story-delete-btn, .auth-signout-btn, .atlas-action--danger, .text-danger):not([hidden]):hover:not(:disabled),
+  :root[data-theme="higgsfield"] :is(.ops-console button.ops-danger, .lab-page button.danger):not([hidden]):hover:not(:disabled) {
+    background: color-mix(in srgb, var(--danger) 10%, transparent);
+    color: var(--danger);
+  }
+}
+
+[data-theme="higgsfield"] :is(.atlas-action, .btn-island, .btn-secondary, .btn-ghost, .icon-btn, .atlas-composer-submit,
+  .story-lobby-enter, .settings-modal-close, .reader-fallback-return, .auth-back-link, .auth-social button,
+  .discover-mode-btn, .auth-tab, .ops-console button, .lab-page button, .atlas-turn-actions button):focus-visible {
+  outline: 2px solid var(--focus-ring-outer);
+  outline-offset: 2px;
+}
+
+/* Embedded and segmented controls keep separate geometry and selected state. */
+[data-theme="higgsfield"] :is(.auth-password-toggle, .auth-link, .spark-moods button, .spark-draft-tools button,
+  .story-drawer-tab, .story-segmented-btn, .canon-seg-btn, .story-step-pill, .story-example-chip) {
+  font-family: var(--font-sans);
+  font-size: var(--atlas-action-compact-font);
+  font-weight: 600;
+  line-height: var(--atlas-type-compact-line);
+  text-transform: none;
+}
+[data-theme="higgsfield"] .auth-password-toggle {
+  border-radius: var(--atlas-action-compact-radius);
+  color: var(--text-secondary);
+}
+[data-theme="higgsfield"] .auth-password-toggle[aria-pressed="true"] {
+  color: var(--accent);
+  background: var(--bg-core-elevated);
+}
+[data-theme="higgsfield"] :is(.spark-moods button[aria-pressed="true"], .story-drawer-tab[aria-selected="true"],
+  .story-segmented-btn[aria-pressed="true"], .canon-seg-btn[aria-pressed="true"]) {
+  background: var(--bg-core-elevated);
+  color: var(--accent);
+  border-color: var(--accent);
+  box-shadow: none;
+}
+
+/* Compact desktop affordances expand on touch without forcing a fixed width.
+   Existing artwork and dedicated switches/ranges are intentionally excluded. */
+@media (max-width: 1024px) {
+  :root[data-theme="higgsfield"] .atlas-discovery-shell .discover-topbar-actions > :is(a,button):not([hidden]) {
+    min-block-size: 44px;
+  }
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  [data-theme="higgsfield"] :is(.atlas-action, .btn-island, .btn-secondary, .btn-ghost, .icon-btn, .atlas-composer-submit,
+    .story-lobby-enter, .settings-modal-close, .reader-fallback-return, .auth-back-link, .auth-social button,
+    .discover-mode-btn, .auth-tab, .ops-console button, .lab-page button, .atlas-turn-actions button,
+    .story-suggested-chip-send, .story-suggested-chip-edit, .story-regen-chip):not([hidden]) {
+    min-block-size: 44px;
+  }
+  :root[data-theme="higgsfield"] :is(.atlas-action--icon, .icon-btn, .settings-modal-close):not([hidden]) {
+    min-inline-size: 44px;
+  }
+}
+
+[data-orbit-motion="paused"] :is(.atlas-action,.btn-island,.btn-secondary,.btn-ghost,.icon-btn,.atlas-composer-submit) {
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-orbit-motion="running"]) :is(.atlas-action,.btn-island,.btn-secondary,.btn-ghost,.icon-btn,.atlas-composer-submit) {
+    transition: none;
+  }
+}

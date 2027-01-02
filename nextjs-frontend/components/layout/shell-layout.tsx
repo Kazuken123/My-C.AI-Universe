@@ -1,8 +1,8 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { Suspense, useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import { CosmosBackdrop } from '@/components/layout/cosmos-backdrop';
 import { Sidebar } from '@/components/layout/sidebar';
 import { SettingsModal } from '@/components/layout/settings-modal';
@@ -10,25 +10,46 @@ import { MotionToggleButton } from '@/components/layout/motion-toggle-button';
 import { useNavigationShortcuts } from '@/hooks/use-navigation-shortcuts';
 import { useModalFocusTrap } from '@/hooks/use-modal-focus-trap';
 import { cn } from '@/lib/utils';
+import { recordDiscoverTransition } from '@/lib/discover-transition';
+import { normalizeWorkspacePath, resolveWorkspaceRoute, workspaceAriaCurrent, type WorkspaceRoute } from '@/lib/routes';
+
+interface WorkspaceRouteParams {
+  pathname: string;
+  id: string | null;
+}
+
+function WorkspaceRouteParamSync({ pathname, onSync }: { pathname: string; onSync: (next: WorkspaceRouteParams) => void }) {
+  const params = useSearchParams();
+  const id = (params.get('id') || '').trim() || null;
+  useEffect(() => { onSync({ pathname, id }); }, [pathname, id, onSync]);
+  return null;
+}
 
 export function ShellLayout({ children }: { children: React.ReactNode }) {
-  const pathname = usePathname();
-  const isStandaloneAuth =
-    pathname?.startsWith('/auth') ||
-    pathname?.startsWith('/reset-password') ||
-    pathname?.startsWith('/profile-setup');
+  const pathname = normalizeWorkspacePath(usePathname());
+  const [routeParams, setRouteParams] = useState<WorkspaceRouteParams | null>(null);
+  const route = resolveWorkspaceRoute(pathname, routeParams?.pathname === pathname ? routeParams.id : null);
+  const isStandaloneAuth = route.role === 'auth';
+  useEffect(() => {
+    if (pathname !== '/stories') setRouteParams(null);
+  }, [pathname]);
   return (
     <CosmosBackdrop active={isStandaloneAuth}>
-      <ShellContent isStandaloneAuth={isStandaloneAuth}>{children}</ShellContent>
+      {pathname === '/stories' && (
+        <Suspense fallback={null}>
+          <WorkspaceRouteParamSync pathname={pathname} onSync={setRouteParams} />
+        </Suspense>
+      )}
+      <ShellContent route={route}>{children}</ShellContent>
     </CosmosBackdrop>
   );
 }
 
-function ShellContent({ isStandaloneAuth, children }: { isStandaloneAuth: boolean; children: React.ReactNode }) {
-  const pathname = usePathname();
-  const isStandaloneWorkspace = pathname?.startsWith('/response-lab');
-  const isChatWorkspace = Boolean(pathname?.startsWith('/chat') && !pathname?.startsWith('/chats'));
-  const isAdminWorkspace = Boolean(pathname?.startsWith('/admin'));
+function ShellContent({ route, children }: { route: WorkspaceRoute; children: React.ReactNode }) {
+  const isStandaloneAuth = route.role === 'auth';
+  const isStandaloneWorkspace = route.role === 'standalone';
+  const isChatWorkspace = route.role === 'reader';
+  const isAdminWorkspace = route.role === 'operations';
 
   const [isDesktop, setIsDesktop] = useState(true);
   const [isMobileOpen, setIsMobileOpen] = useState(false);
@@ -45,6 +66,10 @@ function ShellContent({ isStandaloneAuth, children }: { isStandaloneAuth: boolea
   const mobileMenuBtnRef = useRef<HTMLButtonElement>(null);
 
   const isMobileModalActive = !isDesktop && isMobileOpen;
+
+  useEffect(() => {
+    if (isChatWorkspace) setIsMobileOpen(false);
+  }, [isChatWorkspace]);
 
   useEffect(() => {
     let savedCollapsed = false;
@@ -164,8 +189,9 @@ function ShellContent({ isStandaloneAuth, children }: { isStandaloneAuth: boolea
       </header>
 
       {/* Main Two-Column App Shell */}
-      <div className="app-shell">
+      <div className="app-shell" data-workspace-role={route.role}>
         <Sidebar
+          route={route}
           isMobileOpen={isMobileOpen}
           isMobileModal={isMobileModalActive}
           sidebarRef={sidebarRef}
@@ -177,7 +203,13 @@ function ShellContent({ isStandaloneAuth, children }: { isStandaloneAuth: boolea
           profileVersion={profileVersion}
         />
 
-        <main ref={mainWorkspaceRef} className="main-workspace" id="main-workspace" tabIndex={-1}>
+        <main ref={mainWorkspaceRef} className="main-workspace" data-workspace-role={route.role} id="main-workspace" tabIndex={-1}>
+          {isChatWorkspace && (
+            <Link href={route.readerMode === 'story' ? '/stories' : '/'} className="reader-fallback-return">
+              <i className="ph-light ph-caret-left" aria-hidden="true" />
+              {route.readerMode === 'story' ? 'Back to Stories' : 'Back to Discover'}
+            </Link>
+          )}
           {children}
           {!isChatWorkspace && !isAdminWorkspace && <MotionToggleButton variant="display" />}
         </main>
@@ -199,23 +231,23 @@ function ShellContent({ isStandaloneAuth, children }: { isStandaloneAuth: boolea
 
       {/* Mobile Bottom Navigation Dock */}
       <nav ref={mobileBottomNavRef} className="mobile-bottom-nav" aria-label="Mobile Navigation">
-        <Link href="/" className={cn('mobile-nav-tab', pathname === '/' && 'active')} aria-current={pathname === '/' ? 'page' : undefined} data-page="discover">
+        <Link href="/" onClick={() => { if (route.discoverMode === 'stories') recordDiscoverTransition('stories', 'characters'); }} className={cn('mobile-nav-tab', route.section === 'discover' && 'active')} aria-current={workspaceAriaCurrent(route, 'discover')} data-page="discover">
           <i className="ph-light ph-compass" aria-hidden="true" />
           <span>Discover</span>
         </Link>
-        <Link href="/stories" className={cn('mobile-nav-tab', pathname.startsWith('/stories') && 'active')} aria-current={pathname.startsWith('/stories') ? 'page' : undefined} data-page="stories">
+        <Link href="/stories" onClick={() => { if (route.discoverMode === 'characters') recordDiscoverTransition('characters', 'stories'); }} className={cn('mobile-nav-tab', route.section === 'stories' && 'active')} aria-current={workspaceAriaCurrent(route, 'stories')} data-page="stories">
           <i className="ph-light ph-book-open-text" aria-hidden="true" />
           <span>Stories</span>
         </Link>
-        <Link href="/create" className={cn('mobile-nav-tab', pathname.startsWith('/create') && 'active')} aria-current={pathname.startsWith('/create') ? 'page' : undefined} data-page="create">
+        <Link href="/create" className={cn('mobile-nav-tab', route.section === 'create' && 'active')} aria-current={workspaceAriaCurrent(route, 'create')} data-page="create">
           <i className="ph-light ph-sparkle" aria-hidden="true" />
           <span>Studio</span>
         </Link>
-        <Link href="/chats" className={cn('mobile-nav-tab', pathname.startsWith('/chats') && 'active')} aria-current={pathname.startsWith('/chats') ? 'page' : undefined} data-page="chats">
+        <Link href="/chats" className={cn('mobile-nav-tab', route.section === 'chats' && 'active')} aria-current={workspaceAriaCurrent(route, 'chats')} data-page="chats">
           <i className="ph-light ph-chats-circle" aria-hidden="true" />
           <span>Chats</span>
         </Link>
-        <Link href="/personas" className={cn('mobile-nav-tab', pathname.startsWith('/personas') && 'active')} aria-current={pathname.startsWith('/personas') ? 'page' : undefined} data-page="personas">
+        <Link href="/personas" className={cn('mobile-nav-tab', route.section === 'personas' && 'active')} aria-current={workspaceAriaCurrent(route, 'personas')} data-page="personas">
           <i className="ph-light ph-identification-card" aria-hidden="true" />
           <span>Personas</span>
         </Link>

@@ -101,7 +101,7 @@ export function PersonaCard({
               type="button"
               onClick={() => onSetDefault(persona.id)}
               disabled={isUpdatingDefault || isDeleting}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-border-hairline bg-white/5 px-3 py-1.5 text-xs font-semibold text-text-secondary transition-all hover:border-accent/40 hover:bg-accent/15 hover:text-accent disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+              className="atlas-action atlas-action--secondary atlas-action--compact inline-flex items-center gap-1.5 rounded-lg border border-border-hairline bg-white/5 px-3 py-1.5 text-xs font-semibold text-text-secondary transition-all hover:border-accent/40 hover:bg-accent/15 hover:text-accent disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
               title="Set as active default identity"
             >
               {isUpdatingDefault ? (
@@ -118,7 +118,7 @@ export function PersonaCard({
             onClick={handleDeleteClick}
             disabled={!canDelete || isDeleting || isUpdatingDefault}
             className={cn(
-              'icon-btn h-8 w-8 text-text-muted transition-colors cursor-pointer',
+              'icon-btn atlas-action--danger h-8 w-8 text-text-muted transition-colors cursor-pointer',
               !canDelete
                 ? 'opacity-35 cursor-not-allowed hover:text-text-muted hover:bg-transparent'
                 : 'hover:text-red-400 hover:bg-red-500/10 hover:border-red-500/30'
@@ -161,14 +161,14 @@ export function PersonaCard({
             <button
               type="button"
               onClick={() => setConfirmDelete(false)}
-              className="rounded px-2.5 py-1 font-medium text-text-secondary hover:bg-white/10 cursor-pointer"
+              className="atlas-action atlas-action--tertiary atlas-action--compact rounded px-2.5 py-1 font-medium text-text-secondary hover:bg-white/10 cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="button"
               onClick={handleConfirmDelete}
-              className="rounded bg-red-600 px-3 py-1 font-semibold text-white hover:bg-red-500 shadow-sm transition-colors cursor-pointer"
+              className="atlas-action atlas-action--danger-confirm atlas-action--compact rounded bg-red-600 px-3 py-1 font-semibold text-white hover:bg-red-500 shadow-sm transition-colors cursor-pointer"
             >
               Confirm Delete
             </button>

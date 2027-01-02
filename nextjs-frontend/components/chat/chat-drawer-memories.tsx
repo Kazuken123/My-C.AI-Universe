@@ -20,12 +20,16 @@ import { cn } from '@/lib/utils';
 import { FormField } from '@/components/ui/form-field';
 import { AccentButton } from '@/components/ui/accent-button';
 
+type MutationLease = (() => void) & { isCurrent: () => boolean };
+
 export interface ChatDrawerMemoriesProps {
   isOpen: boolean;
   onClose: () => void;
   character: Character;
   session?: ChatSession | null;
-  onRefreshSession?: () => void;
+  onRefreshSession?: (lease?: MutationLease) => void | Promise<void>;
+  mutationsPaused?: boolean;
+  beginMutation?: () => MutationLease | null;
 }
 
 export function ChatDrawerMemories({
@@ -34,6 +38,8 @@ export function ChatDrawerMemories({
   character,
   session,
   onRefreshSession,
+  mutationsPaused = false,
+  beginMutation,
 }: ChatDrawerMemoriesProps) {
   const [activeTab, setActiveTab] = useState<'lore' | 'memories' | 'pins'>('memories');
   const [memories, setMemories] = useState<CharacterMemory[]>([]);
@@ -66,7 +72,9 @@ export function ChatDrawerMemories({
 
   const handleAddMemory = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newMemoryText.trim()) return;
+    if (!newMemoryText.trim() || mutationsPaused) return;
+    const finish = beginMutation ? beginMutation() : Object.assign(() => {}, { isCurrent: () => true });
+    if (!finish) return;
 
     setAddError('');
     setAddingMemory(true);
@@ -77,27 +85,33 @@ export function ChatDrawerMemories({
     } catch (err: unknown) {
       setAddError(getErrorMessage(err, 'Could not add memory. Please try again.'));
     } finally {
+      finish();
       setAddingMemory(false);
     }
   };
 
   const handleDeleteMemory = async (id: string) => {
+    if (mutationsPaused) return;
+    const finish = beginMutation ? beginMutation() : Object.assign(() => {}, { isCurrent: () => true });
+    if (!finish) return;
     try {
       await api.deleteMemory(id);
       setMemories((prev) => prev.filter((m) => m.id !== id));
     } catch {
       // ignore
-    }
+    } finally { finish(); }
   };
 
   const handleUnpin = async (messageId: string) => {
-    if (!session) return;
+    if (!session || mutationsPaused) return;
+    const finish = beginMutation ? beginMutation() : Object.assign(() => {}, { isCurrent: () => true });
+    if (!finish) return;
     try {
       await api.updateChatMessage(session.id, messageId, { isPinned: false });
-      if (onRefreshSession) onRefreshSession();
+      if (onRefreshSession && finish.isCurrent()) await onRefreshSession(finish);
     } catch {
       // ignore
-    }
+    } finally { finish(); }
   };
 
 
@@ -183,6 +197,7 @@ export function ChatDrawerMemories({
           </button>
         </div>
 
+        {mutationsPaused && <p className="px-4 pt-2 text-xs text-text-muted">Conversation changes are paused while a reply or recovery check is pending.</p>}
         {/* Content View */}
         <div className="flex-1 overflow-y-auto p-4 space-y-4">
           {/* TAB 1: MEMORIES */}
@@ -203,7 +218,7 @@ export function ChatDrawerMemories({
                       />
                       <AccentButton
                         type="submit"
-                        disabled={addingMemory || !newMemoryText.trim()}
+                        disabled={mutationsPaused || addingMemory || !newMemoryText.trim()}
                         className="gap-1 rounded-lg px-3 py-1.5 text-xs font-semibold shrink-0"
                       >
                         {addingMemory ? (
@@ -256,6 +271,7 @@ export function ChatDrawerMemories({
                       <button
                         type="button"
                         onClick={() => handleDeleteMemory(mem.id)}
+                        disabled={mutationsPaused}
                         className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus:opacity-100 focus-visible:opacity-100 text-text-muted hover:text-rose-400 p-1 rounded shrink-0 transition-opacity"
                         aria-label="Delete memory"
                         title="Delete memory"
@@ -290,6 +306,7 @@ export function ChatDrawerMemories({
                       <button
                         type="button"
                         onClick={() => handleUnpin(msg.id)}
+                        disabled={mutationsPaused}
                         className="font-mono text-[10px] text-text-muted hover:text-rose-400"
                         title="Unpin turn"
                       >

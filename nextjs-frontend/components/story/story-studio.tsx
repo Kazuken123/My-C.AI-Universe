@@ -19,6 +19,7 @@ import {
 import { StoryOriginLanding, WikiCompileStage, WikiDiscoverStage } from './studio/wiki-import-stage';
 import { WikiAlterStage } from './studio/wiki-alter-stage';
 import { OriginalWizardStage } from './studio/original-wizard-stage';
+import { StoryStudioFrame, storyStudioHeadingContext } from './studio/story-studio-frame';
 
 export function StoryStudio() {
   const router = useRouter();
@@ -141,13 +142,13 @@ export function StoryStudio() {
 
   if (authLoading) {
     return (
-      <div className="content-container story-studio-page atlas-workspace">
+      <StoryStudioFrame>
         <div className="double-bezel-shell">
           <div className="double-bezel-core studio-card">
             <p className="hint" role="status">Loading Story Studio...</p>
           </div>
         </div>
-      </div>
+      </StoryStudioFrame>
     );
   }
 
@@ -158,7 +159,7 @@ export function StoryStudio() {
     const qs = params.toString();
     const ret = `/stories/create${qs ? `?${qs}` : ''}`;
     return (
-      <div className="content-container story-studio-page atlas-workspace">
+      <StoryStudioFrame>
         <div className="orbit-state">
           <h2>Sign in to build Story Worlds</h2>
           <p>Create Wiki Universe alternate realities or Original multi-character worlds tied to your account.</p>
@@ -167,7 +168,7 @@ export function StoryStudio() {
             <span className="btn-island-icon" aria-hidden="true">↗</span>
           </Link>
         </div>
-      </div>
+      </StoryStudioFrame>
     );
   }
 
@@ -398,19 +399,19 @@ export function StoryStudio() {
 
   if (loadingStory) {
     return (
-      <div className="content-container story-studio-page atlas-workspace">
+      <StoryStudioFrame>
         <div className="double-bezel-shell">
           <div className="double-bezel-core studio-card">
             <p className="hint" role="status">Loading Story Studio...</p>
           </div>
         </div>
-      </div>
+      </StoryStudioFrame>
     );
   }
 
   if (editId && editLoadFailed) {
     return (
-      <div className="content-container story-studio-page atlas-workspace">
+      <StoryStudioFrame>
         <div className="orbit-state" role="alert">
           <h2>Could not load Story for editing</h2>
           <p>{bannerMsg?.text || 'The requested story could not be loaded.'}</p>
@@ -432,7 +433,7 @@ export function StoryStudio() {
             </Link>
           </div>
         </div>
-      </div>
+      </StoryStudioFrame>
     );
   }
 
@@ -471,34 +472,14 @@ export function StoryStudio() {
   };
 
   return (
-    <div className="content-container story-studio-page atlas-workspace">
-      <div className="discover-topbar universe-searchbar" style={{ marginBottom: '1.25rem' }}>
-        <div className="topbar-title-group">
-          <span className="topbar-index">
-            {editStoryId
-              ? 'EDIT STORY WORLD'
-              : stage === 'landing'
-                ? 'STORY STUDIO'
-                : draft.originType === 'wiki'
-                  ? 'PATH 1 · WIKI UNIVERSE'
-                  : 'PATH 2 · ORIGINAL STORY'}
-          </span>
-          <span className="topbar-heading">{editStoryId ? draft.title || 'Edit Story' : 'Create a Story World'}</span>
-        </div>
-
-        <div className="story-studio-header-actions">
-          <Link href="/stories" className="btn-ghost btn-sm">
-            <i className="ph-light ph-arrow-left" aria-hidden="true" />
-            <span>Back to Stories</span>
-          </Link>
-          {!editStoryId && stage !== 'landing' && (
-            <button type="button" className="btn-secondary btn-sm" onClick={handleRequestSwitchMode}>
-              Switch Mode
-            </button>
-          )}
-        </div>
-      </div>
-
+    <StoryStudioFrame
+      {...storyStudioHeadingContext(stage, draft.originType, Boolean(editId && editStoryId === editId), draft.title)}
+      actions={!editStoryId && stage !== 'landing' ? (
+        <button type="button" className="btn-secondary btn-sm" onClick={handleRequestSwitchMode}>
+          Switch Mode
+        </button>
+      ) : undefined}
+    >
       {confirmSwitchMode && (
         <div className="story-inline-alert" role="alertdialog" aria-label="Confirm switch mode" style={{ marginBottom: '1rem' }}>
           <span>Switching modes will discard your current draft. Continue?</span>
@@ -620,6 +601,6 @@ export function StoryStudio() {
           setIsImportOpen(false);
         }}
       />
-    </div>
+    </StoryStudioFrame>
   );
 }

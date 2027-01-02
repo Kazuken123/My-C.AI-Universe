@@ -77,7 +77,7 @@
   align-items: center;
   gap: 9px;
   background: var(--bg-core);
-  border: 1px solid var(--border-hairline);
+  border: 1px solid var(--border-control);
   border-radius: var(--radius-md);
   padding: 8px 12px;
   width: 310px;
@@ -85,11 +85,11 @@
 }
 
 .search-box:focus-within {
-  border-color: var(--focus-ring-outer, #f4efe4);
+  border-color: var(--focus-ring-outer);
   box-shadow:
-    0 0 0 2px var(--focus-ring-inner, #0a101b),
-    0 0 0 4.5px var(--focus-ring-outer, #f4efe4),
-    0 0 12px 2px var(--focus-ring-glow, rgba(244, 239, 228, 0.30));
+    0 0 0 2px var(--focus-ring-inner),
+    0 0 0 4.5px var(--focus-ring-outer),
+    0 0 12px 2px var(--focus-ring-glow, color-mix(in srgb, var(--text-primary) 30%, transparent));
 }
 
 .search-icon {
@@ -124,7 +124,6 @@
   border: 1px solid var(--border-hairline);
   color: var(--text-muted);
 }
-
 
 /* ============================================================================
    EDITORIAL SPLIT HERO (GetLayers Cinema & design-taste-frontend 4.7)
@@ -256,7 +255,7 @@
   isolation: isolate;
   -webkit-mask-image: -webkit-radial-gradient(white, black);
   mask-image: radial-gradient(white, black);
-  background: radial-gradient(circle at 50% 30%, rgba(200, 181, 239, 0.16) 0%, rgba(17, 27, 41, 0.98) 100%);
+  background: radial-gradient(circle at 50% 30%, color-mix(in srgb, var(--accent) 14%, transparent) 0%, rgba(17, 27, 41, 0.98) 100%);
   border: 1.5px solid var(--accent-border);
   box-shadow: 0 8px 14px -4px rgba(0, 0, 0, 0.65), var(--tw-rim);
   display: flex;

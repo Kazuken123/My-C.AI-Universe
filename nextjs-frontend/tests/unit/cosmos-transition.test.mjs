@@ -44,7 +44,12 @@ test('the shell retains the sky through navigation and waits for a warm, measure
   for (const variant of ['auth', 'display']) assert.ok(shell.includes('<MotionToggleButton variant="' + variant + '" />'));
   assert.match(sky, /active \|\| !!exit/);
   assert.match(sky, /router\.push\(exit\.url\)/);
-  assert.match(sky, /1100 : 280/);
+  assert.match(sky, /HERO_READY_LIMIT_MS = 1100/);
+  assert.match(sky, /ROUTE_FAILURE_LIMIT_MS = 5000/);
+  assert.match(sky, /navigating\.current === 'waiting'[\s\S]*?router\.push\(exit\.url\)/);
+  assert.doesNotMatch(sky, /EXIT_MS|data-overlay|data-dissolve/);
+  assert.match(sky, /data-retaining={!active}/);
+  assert.match(sky, /data-handoff={dashboard && !reduce}/);
   assert.match(sky, /const reduce = isPaused;/);
   assert.doesNotMatch(sky, /isPaused \|\| osReducedMotion/);
   assert.match(read('styles/atlas-scene.css'), /:root:not\(\[data-orbit-motion="running"\]\) :is\(\.auth-workspace \.auth-stage/);
@@ -84,4 +89,34 @@ test('all account screens share monochrome glass, form accessibility and the sam
       assert.match(form, /router\.push\(returnUrl/);
     }
   }
+});
+
+
+test('auth handoff keeps the outgoing form and incoming workspace visible, with one guarded navigation', () => {
+  const css = read('styles/atlas-scene.css');
+  const sky = read('components/layout/cosmos-backdrop.tsx');
+  const login = read('components/auth/login-form.tsx');
+  const hero = read('components/characters/orbit-hero.tsx');
+  assert.match(css, /\.cosmos-backdrop\[data-retaining="true"\] \{ opacity: 0; \}/);
+  assert.doesNotMatch(css, /data-overlay|data-dissolve|data-exiting="true"\] ~ \.auth-workspace/);
+  assert.match(css, /\[data-orbit-motion="running"\] \.cosmos-backdrop\[data-handoff="true"\] ~ \.app-shell/);
+  assert.match(hero, /const warmEntry = useRef\(dashboardHandoff\)/);
+  assert.match(hero, /data-auth-handoff=\{warmEntry\.current \|\| undefined\}/);
+  assert.match(css, /\.universe-hero\[data-auth-handoff="true"\] :is\([^)]*\.orbit-title[^)]*\.hero-actions[^)]*\) \{\s*animation: none;\s*opacity: 1/);
+  assert.doesNotMatch(css, /data-handoff="true"[^\n]*\.discover-topbar/);
+  assert.match(css, /from \{ opacity: \.92; translate: 0 4px; \}/);
+  assert.match(sky, /if \(navigating\.current \|\| !active\) return;/);
+  assert.match(sky, /if \(navigating\.current === 'arrived' \|\| pathname !== exit\.from\)/);
+  assert.match(sky, /if \(reduce \|\| !dashboard\) \{\s*releaseSky\(\)/);
+  assert.match(sky, /focus\(\{ preventScroll: true \}\)/);
+  assert.match(login, /if \(submittingRef\.current\) return;/);
+  assert.match(login, /if \(!succeeded\) \{\s*submittingRef\.current = false;/);
+});
+
+test('catalog hydration and filter changes cannot freeze the entire destination', () => {
+  const catalog = read('components/characters/character-catalog.tsx');
+  assert.doesNotMatch(catalog, /transitionCatalog|orbitViewTransition|startViewTransition|flushSync/);
+  assert.match(catalog, /const data = await api\.getCharacters\([^\n]+\);[\s\S]*?if \(currentRequest === requestId\.current\) \{\s*setCharacters\(Array\.isArray\(data\) \? data : \[\]\);\s*setLoading\(false\);/);
+  assert.match(catalog, /setSort\(value\);/);
+  assert.match(catalog, /onClick=\{\(\) => setActiveCategory\(tab\.label\)\}/);
 });

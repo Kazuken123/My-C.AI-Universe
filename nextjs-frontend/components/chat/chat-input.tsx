@@ -34,9 +34,12 @@ export const ChatInput = React.memo(function ChatInput({
   const activeScopeRef = useRef<string>(scopeKey);
   const openerConsumedRef = useRef<boolean>(false);
   const lastRecoveredIdRef = useRef<string | null>(null);
+  const conflictedRecoveredIdsRef = useRef(new Set<string>());
 
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
+  // React state may not have rendered between Enter and a click in the same task.
+  const sendingRef = useRef(false);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const { accountPreferences } = useUserPreferences();
   const enterToSend = accountPreferences.chat.enterToSend;
@@ -45,6 +48,8 @@ export const ChatInput = React.memo(function ChatInput({
     if (prevAccountRef.current !== accountId) {
       prevAccountRef.current = accountId;
       draftsByScopeRef.current.clear();
+      conflictedRecoveredIdsRef.current.clear();
+      lastRecoveredIdRef.current = null;
     }
     activeScopeRef.current = scopeKey;
     setText(draftsByScopeRef.current.get(scopeKey) || '');
@@ -53,6 +58,11 @@ export const ChatInput = React.memo(function ChatInput({
   useEffect(() => {
     if (!recoveredDraft || recoveredDraft.scopeKey !== scopeKey) return;
     if (lastRecoveredIdRef.current === recoveredDraft.id) return;
+    // A newer draft owns the composer. Keep the recovered text available until explicit acknowledgement.
+    if (draftsByScopeRef.current.get(scopeKey) || conflictedRecoveredIdsRef.current.has(recoveredDraft.id)) {
+      conflictedRecoveredIdsRef.current.add(recoveredDraft.id);
+      return;
+    }
     lastRecoveredIdRef.current = recoveredDraft.id;
     setText((current) => {
       const next = current || recoveredDraft.text;
@@ -60,7 +70,7 @@ export const ChatInput = React.memo(function ChatInput({
       return next;
     });
     onConsumeRecoveredDraft?.(recoveredDraft.id);
-  }, [recoveredDraft, scopeKey, draftsByScopeRef, onConsumeRecoveredDraft]);
+  }, [recoveredDraft, scopeKey, draftsByScopeRef, onConsumeRecoveredDraft, text]);
 
   useEffect(() => {
     if (openerConsumedRef.current || !sessionId) return;
@@ -97,20 +107,21 @@ export const ChatInput = React.memo(function ChatInput({
   }, [text]);
 
   const handleSend = async () => {
+    if (disabled || isStreaming || sendingRef.current || pendingRecovered) return;
+    sendingRef.current = true;
     const trimmed = text.trim();
     if (!trimmed) {
       // If empty, trigger scene continuation
-      if (disabled || isStreaming || sending) return;
       setSending(true);
       try {
         await onContinueScene();
       } finally {
+        sendingRef.current = false;
         setSending(false);
       }
       return;
     }
 
-    if (disabled || isStreaming || sending) return;
     const sendScopeKey = activeScopeRef.current;
     const sendAccountId = prevAccountRef.current;
     setSending(true);
@@ -123,12 +134,14 @@ export const ChatInput = React.memo(function ChatInput({
       await onSendMessage(trimmed);
     } catch {
       if (prevAccountRef.current === sendAccountId) {
-        draftsByScopeRef.current.set(sendScopeKey, trimmed);
+        const draft = draftsByScopeRef.current.get(sendScopeKey) || trimmed;
+        draftsByScopeRef.current.set(sendScopeKey, draft);
         if (activeScopeRef.current === sendScopeKey) {
-          setText(trimmed);
+          setText(draft);
         }
       }
     } finally {
+      sendingRef.current = false;
       setSending(false);
     }
   };
@@ -142,10 +155,30 @@ export const ChatInput = React.memo(function ChatInput({
   };
 
   const isContinueMode = !text.trim();
+  const pendingRecovered = recoveredDraft?.scopeKey === scopeKey && recoveredDraft.id !== lastRecoveredIdRef.current
+    && (Boolean(text) || conflictedRecoveredIdsRef.current.has(recoveredDraft.id)) ? recoveredDraft : null;
 
   return (
-    <div className="atlas-chat-composer shrink-0 border-t border-border-hairline bg-rail/85 backdrop-blur-xl px-3 pt-3 pb-3.5 md:px-4 md:pt-3.5 md:pb-4">
+    <div className="atlas-chat-composer shrink-0 border-t border-border-hairline bg-rail/85 backdrop-blur-xl pt-3 pb-3.5 md:pt-3.5 md:pb-4">
       <div className="atlas-chat-composer-inner mx-auto space-y-2">
+        {pendingRecovered && (
+          <div className="space-y-1 px-2 text-xs" role="group" aria-label="Recovered earlier message">
+            <p>Your newer draft is unchanged. Copy the earlier text if needed, then acknowledge it before sending again.</p>
+            <textarea aria-label="Earlier recovered message" readOnly value={pendingRecovered.text} rows={2}
+              className="w-full rounded-lg border border-border-hairline bg-input p-2 text-text-primary" />
+            <button type="button" className="btn-ghost btn-sm" disabled={Boolean(text.trim())} onClick={() => {
+              updateDraftText(pendingRecovered.text);
+              conflictedRecoveredIdsRef.current.delete(pendingRecovered.id);
+              lastRecoveredIdRef.current = pendingRecovered.id;
+              onConsumeRecoveredDraft?.(pendingRecovered.id);
+            }}>Use earlier text in empty composer</button>
+            <button type="button" className="btn-ghost btn-sm" onClick={() => {
+              conflictedRecoveredIdsRef.current.delete(pendingRecovered.id);
+              lastRecoveredIdRef.current = pendingRecovered.id;
+              onConsumeRecoveredDraft?.(pendingRecovered.id);
+            }}>Keep current draft and discard earlier text</button>
+          </div>
+        )}
         {/* Input Bar */}
         <div className="atlas-composer-pill relative flex items-end gap-2 rounded-2xl border border-border-subtle p-2">
           <textarea
@@ -169,7 +202,7 @@ export const ChatInput = React.memo(function ChatInput({
           <button
             type="button"
             onClick={handleSend}
-            disabled={disabled || isStreaming || sending}
+            disabled={disabled || isStreaming || sending || Boolean(pendingRecovered)}
             className="atlas-composer-submit inline-flex h-9 min-w-[6.5rem] shrink-0 items-center justify-center gap-1.5 rounded-xl border border-border-hairline px-3 text-xs font-semibold disabled:opacity-40"
             data-mode={isContinueMode ? 'continue' : 'send'}
             title={isContinueMode ? 'Advance the scene without dialogue' : 'Send message'}
@@ -181,7 +214,7 @@ export const ChatInput = React.memo(function ChatInput({
             ) : (
               <Send className="h-3.5 w-3.5" aria-hidden="true" />
             )}
-            <span>{isContinueMode ? 'Continue' : 'Send'}</span>
+            <span>{sending || isStreaming ? 'Working…' : isContinueMode ? 'Continue' : 'Send'}</span>
           </button>
         </div>
 

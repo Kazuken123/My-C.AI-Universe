@@ -8,6 +8,8 @@ import { UserPersona } from '@/types/persona';
 import { PersonaCard } from '@/components/personas/persona-card';
 import { PersonaForm } from '@/components/personas/persona-form';
 import { DoubleBezel } from '@/components/ui/double-bezel';
+import { WorkspaceHeader } from '@/components/ui/workspace-header';
+import { StatusBanner } from '@/components/ui/status-banner';
 import {
   Contact2,
   RefreshCw,
@@ -31,9 +33,9 @@ export default function PersonasPage() {
     setToast({ message, type });
   }, []);
 
-  // Auto-dismiss toast after 4s
+  // Successful feedback is temporary; errors remain available to act on.
   useEffect(() => {
-    if (!toast) return;
+    if (!toast || toast.type === 'error') return;
     const timer = setTimeout(() => setToast(null), 4000);
     return () => clearTimeout(timer);
   }, [toast]);
@@ -110,79 +112,59 @@ export default function PersonasPage() {
 
   return (
     <div className="content-container atlas-workspace space-y-8">
-      {/* Toast Notification Banner */}
+      <WorkspaceHeader
+        title="Your personas"
+        description="Choose who you are in a scene. Your active persona gives characters your name and backstory."
+        actions={
+          <>
+            <span className="font-mono text-text-secondary text-[length:var(--atlas-type-meta)]">
+              {personas.length} {personas.length === 1 ? 'persona' : 'personas'}
+            </span>
+            <button
+              type="button"
+              onClick={() => loadPersonas(personas.length > 0)}
+              disabled={loading || !isAuthenticated}
+              className="icon-btn"
+              title="Refresh Roster"
+              aria-label="Refresh Roster"
+            >
+              <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin text-accent' : ''}`} aria-hidden="true" />
+            </button>
+          </>
+        }
+      />
+
       {toast && (
-        <div
-          role="status"
-          className="fixed bottom-6 right-6 z-50 flex items-center gap-3 rounded-xl border border-border-hairline bg-core-elevated p-4 shadow-2xl backdrop-blur-xl transition-opacity duration-200"
+        <StatusBanner
+          variant={toast.type}
+          unstyled
+          className={`flex min-w-0 flex-wrap items-center gap-3 rounded-lg border bg-core-elevated p-3 text-text-primary ${toast.type === 'success' ? 'border-success/30' : 'border-danger/30'}`}
         >
           {toast.type === 'success' ? (
-            <CheckCircle2 className="h-5 w-5 text-emerald-400 shrink-0" />
+            <CheckCircle2 className="h-5 w-5 text-success shrink-0" aria-hidden="true" />
           ) : (
-            <AlertCircle className="h-5 w-5 text-red-400 shrink-0" />
+            <AlertCircle className="h-5 w-5 text-danger shrink-0" aria-hidden="true" />
           )}
-          <span className="text-sm font-medium text-text-primary pr-2">
-            {toast.message}
-          </span>
-          <button
-            type="button"
-            onClick={() => setToast(null)}
-            className="text-text-muted hover:text-text-primary transition-colors cursor-pointer"
-            aria-label="Close notification"
-          >
-            <X className="h-4 w-4" />
+          <span className="min-w-0 flex-1 break-words text-sm">{toast.message}</span>
+          <button type="button" onClick={() => setToast(null)} className="icon-btn min-h-[44px] min-w-[44px]" aria-label="Close notification">
+            <X className="h-4 w-4" aria-hidden="true" />
           </button>
-        </div>
+        </StatusBanner>
       )}
-
-      {/* Hero Page Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-2 border-b border-border-hairline">
-        <div className="space-y-1.5">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-accent/15 text-accent border border-accent/30">
-              <Contact2 className="h-5 w-5" />
-            </div>
-            <h1 className="font-display text-2xl md:text-3xl font-extrabold tracking-tight text-text-primary">
-              Your personas
-            </h1>
-          </div>
-          <p className="text-sm text-text-secondary max-w-2xl leading-relaxed">
-            Choose who you are in a scene. Your active persona gives characters your name and backstory.
-          </p>
-        </div>
-
-        {/* Telemetry Actions */}
-        <div className="flex items-center gap-3">
-          <div className="hidden sm:flex items-center gap-2 rounded-full border border-border-hairline bg-core px-3 py-1 font-mono text-xs text-text-muted">
-            <span>{personas.length} {personas.length === 1 ? 'persona' : 'personas'}</span>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => loadPersonas(personas.length > 0)}
-            disabled={loading || !isAuthenticated}
-            className="icon-btn h-9 w-9 text-text-muted hover:text-text-primary cursor-pointer"
-            title="Refresh Roster"
-            aria-label="Refresh Roster"
-          >
-            <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin text-accent' : ''}`} />
-          </button>
-        </div>
-      </div>
 
       {/* Guest Warning Banner if not authenticated */}
       {!authLoading && !isAuthenticated && (
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-xs text-amber-200">
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 rounded-xl border border-warning/30 bg-core-elevated p-4 text-sm text-text-primary">
           <div className="flex items-center gap-3">
-            <AlertCircle className="h-5 w-5 text-amber-400 shrink-0" />
+            <AlertCircle className="h-5 w-5 text-warning shrink-0" />
             <div>
-              <p className="font-semibold text-amber-300">You are browsing personas as a guest</p>
-              <p className="text-amber-200/80">Sign in to save custom identities permanently and bind them to your account storylines.</p>
+              <p className="font-semibold text-warning">You are browsing personas as a guest</p>
+              <p className="text-text-secondary">Sign in to save custom identities permanently and bind them to your account storylines.</p>
             </div>
           </div>
           <Link
             href="/auth?mode=signin&return=/personas"
-            className="inline-flex items-center gap-1.5 rounded-lg bg-amber-400 px-3.5 py-1.5 font-semibold text-black hover:bg-amber-300 transition-colors shadow-sm shrink-0"
+            className="btn-island shrink-0"
           >
             <UserCheck className="h-4 w-4" />
             <span>Sign In / Register</span>

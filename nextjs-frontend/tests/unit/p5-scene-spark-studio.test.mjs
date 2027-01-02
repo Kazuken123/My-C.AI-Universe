@@ -1,3 +1,4 @@
+import { characterStudioFrameModule } from './workspace-header.fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -263,7 +264,7 @@ function transpileCjs(filePath, customRequire) {
   return mod.exports;
 }
 
-function loadCharacterCatalog({ apiMock, searchRef }) {
+function loadCharacterCatalog({ apiMock, searchRef, authRef = { current: { user: null, loading: false } } }) {
   const catalogPath = path.join(frontendRoot, 'components', 'characters', 'character-catalog.tsx');
   const mod = transpileCjs(catalogPath, (id) => {
     if (id === 'react') return React;
@@ -297,12 +298,16 @@ function loadCharacterCatalog({ apiMock, searchRef }) {
     }
     if (id === './orbit-hero') {
       return {
-        OrbitHero: () => React.createElement('section', { 'data-orbit-hero': 'true' }, [
-          React.createElement('a', { key: 'create', href: '/create', id: 'hero-create-btn' }, 'Create a character'),
+        OrbitHero: () => React.createElement(React.Fragment, null, [
+          React.createElement('section', { key: 'hero', 'data-orbit-hero': 'true', className: 'orbit-hero universe-hero' }, [
+            React.createElement('a', { key: 'explore', href: '#character-roster' }, 'Explore characters'),
+            React.createElement('a', { key: 'create', href: '/create', id: 'hero-create-btn' }, 'Create a character'),
+          ]),
         ]),
       };
     }
     if (id === '@/lib/api') return { api: apiMock };
+    if (id === '@/context/auth-context') return { useAuth: () => { authRef.reads = (authRef.reads || 0) + 1; return authRef.current; } };
     if (id === '@/lib/routes') return routesMod;
     if (id === '@/lib/utils') return { cn: (...xs) => xs.filter(Boolean).join(' ') };
     if (id === '@/lib/keyboard-shortcuts') {
@@ -316,6 +321,7 @@ function loadCharacterCatalog({ apiMock, searchRef }) {
 async function loadCharacterStudioSuite({ apiMock, authRef, searchRef, routerPush }) {
   const sceneSparkPrompts = await import('../../lib/scene/scene-spark-prompts.js');
   const sceneSparkDraftMod = await import('../../lib/scene-spark-draft.ts');
+  const studioPreviewReturnMod = await import('../../lib/studio-preview-return.ts');
   const guidePath = path.join(frontendRoot, 'components', 'characters', 'studio', 'scene-spark-guide.tsx');
   const studioPath = path.join(frontendRoot, 'components', 'characters', 'character-studio.tsx');
 
@@ -354,6 +360,7 @@ async function loadCharacterStudioSuite({ apiMock, authRef, searchRef, routerPus
     if (id === '@/lib/client-resilience') return resilienceMod;
     if (id === '@/lib/scene/scene-spark-prompts' || id === '@/lib/scene/scene-spark-prompts.js') return sceneSparkPrompts;
     if (id === '@/lib/scene-spark-draft') return sceneSparkDraftMod;
+    if (id === '@/lib/studio-preview-return') return studioPreviewReturnMod;
     if (id === '@/lib/character-utils') {
       return {
         RELATIONSHIP_STAGE_PRESETS: [{ stage: 'Stranger / Neutral', affinity: 0 }],
@@ -386,6 +393,7 @@ async function loadCharacterStudioSuite({ apiMock, authRef, searchRef, routerPus
     if (id === './studio/synthesis-accelerators') return { SynthesisAccelerators: () => null };
     if (id === './studio/expression-pack-panel') return { ExpressionPackPanel: () => null };
     if (id === './studio/character-form-fields') return { CharacterDeepFields: () => null };
+    if (id === './studio/character-studio-frame') return characterStudioFrameModule;
     if (id === './studio/character-live-preview') {
       return {
         CharacterLivePreview: ({ name, greeting }) =>
@@ -411,7 +419,8 @@ test('CharacterCatalog shows visible "Start with a scene" action on both unfilte
   const apiMock = {
     getCharacters: async () => [{ id: 'c1', name: 'Kana Arima' }],
   };
-  const CharacterCatalog = loadCharacterCatalog({ apiMock, searchRef });
+  const authRef = { current: { user: null, loading: false } };
+  const CharacterCatalog = loadCharacterCatalog({ apiMock, searchRef, authRef });
   const container = dom.doc.createElement('div');
   const root = createRoot(container);
 
@@ -436,6 +445,33 @@ test('CharacterCatalog shows visible "Start with a scene" action on both unfilte
 
     // No mutable seed textarea on Discover
     assert.equal(findAll(container, (n) => n.tagName === 'TEXTAREA').length, 0);
+
+    // A parent auth hydration re-render must leave first-paint geometry and
+    // visible interaction targets unchanged. The catalog should not read auth
+    // merely to choose its hero size; account-specific actions stay elsewhere.
+    const journeyNode = () => findAll(container, (n) => n.getAttribute('data-discover-journey'))[0];
+    const heroNode = () => findAll(container, (n) => n.getAttribute('data-orbit-hero') === 'true')[0];
+    const initialHero = heroNode();
+    assert.ok(initialHero);
+    const initialClasses = [journeyNode().getAttribute('class'), initialHero.getAttribute('class')];
+    sparkLinks[0].focus();
+    for (const authState of [
+      { user: null, loading: true },
+      { user: { id: 'writer-1' }, loading: false },
+      { user: { id: 'writer-1' }, loading: true },
+      { user: null, loading: false },
+    ]) {
+      authRef.current = authState;
+      await act(async () => root.render(React.createElement(CharacterCatalog)));
+      assert.equal(journeyNode().getAttribute('data-discover-journey'), 'compact');
+      assert.deepEqual([journeyNode().getAttribute('class'), heroNode().getAttribute('class')], initialClasses);
+      assert.equal(heroNode(), initialHero);
+      assert.equal(dom.doc.activeElement, sparkLinks[0]);
+      assert.equal(findAll(container, (n) => n.tagName === 'A' && collectText(n).includes('Start with a scene')).length, 1);
+    }
+    assert.equal(authRef.reads || 0, 0);
+    const css = fs.readFileSync(path.join(frontendRoot, 'styles', 'orbit.css'), 'utf8');
+    assert.doesNotMatch(css, /data-discover-journey=["'](?:returning|guest)["']/);
 
     // Apply search filter (unmounts OrbitHero): Start with a scene must stay visible
     const searchInput = findAll(container, (n) => n.tagName === 'INPUT' && n.id === 'discoverSearch')[0];

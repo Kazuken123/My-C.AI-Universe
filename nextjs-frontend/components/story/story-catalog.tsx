@@ -24,7 +24,7 @@ import {
 } from '@/lib/catalog-filters';
 import type { StorySummaryWithLike } from '@/types/story';
 import { api } from '@/lib/api';
-import { formatCount } from '@/lib/character-utils';
+import { formatCount, resolveStoryArtworkUrl, applyAvatarFallback } from '@/lib/character-utils';
 import { storyLobbyHref } from '@/lib/routes';
 import { useAuth } from '@/context/auth-context';
 import { cn } from '@/lib/utils';
@@ -42,15 +42,6 @@ function OriginParamSync({ onSync }: { onSync: (origin: PublicStoryOriginFilter)
   }, [rawOrigin, onSync]);
 
   return null;
-}
-
-function safeImageSrc(src?: string | null, fallback = '/favicon.svg'): string {
-  const val = String(src || '').trim();
-  if (!val) return fallback;
-  if (/^(https?:\/\/|\/(?!\/)|data:image\/(png|jpeg|jpg|webp|gif);base64,)/i.test(val)) {
-    return val;
-  }
-  return fallback;
 }
 
 export function StoryCatalog() {
@@ -171,7 +162,7 @@ export function StoryCatalog() {
 
   return (
     <div
-      className="content-container atlas-workspace"
+      className="content-container atlas-discovery-shell atlas-workspace"
       data-discover-mode="stories"
       data-enter-dir={enterDir}
     >
@@ -183,11 +174,10 @@ export function StoryCatalog() {
       <DiscoverModeNav active="stories" />
       <header className="discover-topbar universe-searchbar">
         <div className="topbar-title-group">
-          <span className="topbar-index">STORY WORLDS</span>
           <span className="topbar-heading">Stories</span>
         </div>
 
-        <div className="search-controls" style={{ flexWrap: 'wrap', gap: '10px' }}>
+        <div className="search-controls">
           <div className="search-box">
             <i className="ph-light ph-magnifying-glass search-icon" aria-hidden="true" />
             <input
@@ -202,26 +192,26 @@ export function StoryCatalog() {
             />
             <kbd className="search-kbd">/</kbd>
           </div>
+        </div>
 
-          <div className="stories-topbar-actions">
-            <Link href="/stories/create?mode=wiki" className="btn-secondary btn-sm">
-              <i className="ph-light ph-globe-hemisphere-west" aria-hidden="true" />
-              <span>Import Wiki</span>
-            </Link>
-            <Link href="/stories/create?mode=original" className="btn-island btn-sm">
-              <span>Create Story</span>
-              <span className="btn-island-icon" aria-hidden="true">
-                <i className="ph-light ph-plus" />
-              </span>
-            </Link>
-          </div>
+        <div className="discover-topbar-actions stories-topbar-actions">
+          <Link href="/stories/create?mode=wiki" className="btn-secondary btn-sm">
+            <i className="ph-light ph-globe-hemisphere-west" aria-hidden="true" />
+            <span>Import Wiki</span>
+          </Link>
+          <Link href="/stories/create?mode=original" className="btn-island btn-sm">
+            <span>Create Story</span>
+            <span className="btn-island-icon" aria-hidden="true">
+              <i className="ph-light ph-plus" />
+            </span>
+          </Link>
         </div>
       </header>
 
       {featured && (
         <Link href={storyLobbyHref(featured.id)} className="story-feature">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img className="story-feature-cover" src={safeImageSrc(featured.coverImage)} alt="" />
+          <img className="story-feature-cover" src={resolveStoryArtworkUrl(featured.coverImage, featured.title, 'story')} alt="" onError={(e) => applyAvatarFallback(e.currentTarget, featured.title, 'story')} />
           <div className="story-feature-copy">
             <span className="story-feature-kicker">
               <span className="story-feature-kicker-dot" aria-hidden="true" />
@@ -241,8 +231,9 @@ export function StoryCatalog() {
                       <img
                         key={member.id || `featured_c_${idx}`}
                         className="story-card-cast-avatar"
-                        src={safeImageSrc(member?.avatar, '/favicon.svg')}
+                        src={resolveStoryArtworkUrl(member?.avatar, member?.name, 'character')}
                         alt=""
+                        onError={(e) => applyAvatarFallback(e.currentTarget, member?.name || 'Character')}
                       />
                     ))}
                   </span>
@@ -259,18 +250,18 @@ export function StoryCatalog() {
           </div>
         </Link>
       )}
-      <section className="section-block" aria-labelledby="stories-heading">
-        <div className="orbit-section-heading" style={{ marginBottom: '1rem' }}>
+      <section className="section-block atlas-discovery-directory" aria-labelledby="stories-heading">
+        <div className="orbit-section-heading">
           <div>
-            <h1 id="stories-heading" className="view-title" style={{ margin: '0 0 4px' }}>
-              Interactive Ensemble Story Worlds
+            <h1 id="stories-heading" className="view-title">
+              Discover stories
             </h1>
-            <p className="view-subtitle" role="status" style={{ margin: 0 }}>
+            <p className="view-subtitle" role="status">
               {loading
                 ? 'Loading story worlds...'
                 : error
                   ? 'Story directory temporarily unavailable.'
-                  : `${stories.length} ${stories.length === 1 ? 'world' : 'worlds'} · Rewrite wiki canon or architect an original ensemble.`}
+                  : `${stories.length} ${stories.length === 1 ? 'world' : 'worlds'} · Explore alternate universes or original worlds.`}
             </p>
           </div>
 
@@ -290,7 +281,7 @@ export function StoryCatalog() {
           </div>
         </div>
 
-        <div className="roster-filter-bar" style={{ marginBottom: '1.25rem' }}>
+        <div className="roster-filter-bar">
           <div className="category-pills" role="group" aria-label="Story Origin Filters">
             {STORY_ORIGIN_TABS.map((tab) => (
               <Link
@@ -377,7 +368,7 @@ export function StoryCatalog() {
           <div className="bento-character-grid">
             {gridStories.map((story) => {
               const isWiki = story.originType === 'wiki';
-              const safeCover = safeImageSrc(story.coverImage, '/favicon.svg');
+              const safeCover = resolveStoryArtworkUrl(story.coverImage, story.title, 'story');
               const castList = Array.isArray(story.cast) ? story.cast : [];
               const castCount = Number.isFinite(Number(story.castCount))
                 ? Number(story.castCount)
@@ -407,15 +398,12 @@ export function StoryCatalog() {
                           <img
                             className="story-card-cover"
                             src={safeCover}
-                            alt={story.title || 'Story cover'}
+                            alt=""
                             width={76}
                             height={96}
                             loading="lazy"
                             decoding="async"
-                            onError={(e) => {
-                              e.currentTarget.onerror = null;
-                              e.currentTarget.src = '/favicon.svg';
-                            }}
+                            onError={(e) => applyAvatarFallback(e.currentTarget, story.title, 'story')}
                           />
                         </div>
                         <div className="cai-card-info">
@@ -449,10 +437,7 @@ export function StoryCatalog() {
                           <div className="story-card-cast-stack" aria-label={`${castCount} cast members`}>
                             {visibleCast.map((member, idx) => {
                               const mName = member?.name || `Cast ${idx + 1}`;
-                              const mSrc = safeImageSrc(
-                                member?.avatar,
-                                `https://api.dicebear.com/9.x/adventurer/svg?seed=${encodeURIComponent(mName)}`
-                              );
+                              const mSrc = resolveStoryArtworkUrl(member?.avatar, mName, 'character');
                               return (
                                 // eslint-disable-next-line @next/next/no-img-element
                                 <img
@@ -462,10 +447,7 @@ export function StoryCatalog() {
                                   alt={mName}
                                   title={mName}
                                   loading="lazy"
-                                  onError={(e) => {
-                                    e.currentTarget.onerror = null;
-                                    e.currentTarget.src = '/favicon.svg';
-                                  }}
+                                  onError={(e) => applyAvatarFallback(e.currentTarget, mName)}
                                 />
                               );
                             })}

@@ -70,17 +70,37 @@ test('AccentButton enforces bg-accent text-text-on-accent hover:bg-accent-hover 
   assert.ok(!merged.includes('bg-black'));
 });
 
-test('Sidebar theme block in orbit.css does not override --text-muted', () => {
-  const orbitCss = fs.readFileSync(
-    path.join(FRONTEND_ROOT, 'styles/orbit.css'),
-    'utf8'
-  );
-  const sidebarBlockMatch = orbitCss.match(
-    /\[data-theme="higgsfield"\]\s+\.sidebar\s*\{[^}]*--text-primary[^}]*\}/
-  );
-  assert.ok(sidebarBlockMatch, 'Expected [data-theme="higgsfield"] .sidebar block in orbit.css');
-  assert.ok(
-    !/--text-muted\s*:/.test(sidebarBlockMatch[0]),
-    'Sidebar block in orbit.css must not override --text-muted'
-  );
+test('Sidebar style layers inherit canonical text roles without local overrides', () => {
+  const layers = [
+    'app/globals.css',
+    'styles/base.css',
+    'styles/dashboard.css',
+    'styles/studio.css',
+    'styles/personas.css',
+    'styles/chat.css',
+    'styles/auth.css',
+    'styles/orbit.css',
+    'styles/atlas.css',
+    'styles/atlas-scene.css',
+    'styles/atlas-chat.css',
+    'styles/story-studio.css',
+    'styles/atlas-typography.css',
+    'styles/atlas-discovery-layout.css',
+    'styles/atlas-chrome.css',
+    'styles/atlas-motion.css',
+  ];
+  let sidebarRuleCount = 0;
+  for (const layer of layers) {
+    const css = fs.readFileSync(path.join(FRONTEND_ROOT, layer), 'utf8');
+    for (const [, selector, declarations] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      if (!/\.sidebar(?![-\w])/.test(selector)) continue;
+      sidebarRuleCount += 1;
+      assert.doesNotMatch(declarations, /--text-(?:primary|muted)\s*:/, 'Sidebar rule in ' + layer + ' must inherit canonical text roles');
+    }
+  }
+  assert.ok(sidebarRuleCount > 0, 'Expected actual sidebar style rules');
+  const palette = fs.readFileSync(path.join(FRONTEND_ROOT, 'styles/atlas-palette.css'), 'utf8');
+  for (const role of ['primary', 'muted']) {
+    assert.equal([...palette.matchAll(new RegExp('--text-' + role + '\\s*:', 'g'))].length, 1, 'Expected one canonical --text-' + role + ' role');
+  }
 });

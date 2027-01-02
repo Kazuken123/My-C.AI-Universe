@@ -11,7 +11,7 @@ export const AccentButton = forwardRef<HTMLButtonElement, AccentButtonProps>(
       ref={ref}
       type={type}
       className={cn(
-        'inline-flex items-center justify-center transition-colors disabled:opacity-50',
+        'atlas-action atlas-action--primary inline-flex items-center justify-center transition-colors disabled:opacity-50',
         className,
         'bg-accent text-text-on-accent hover:bg-accent-hover'
       )}

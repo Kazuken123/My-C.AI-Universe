@@ -17,33 +17,7 @@
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
 
-  /* Space Atlas Ink-Blue & Warm Ivory Defaults */
-  --bg-canvas: #0a101b;
-  --bg-canvas-mesh: radial-gradient(ellipse at 86% 0%, rgba(121, 201, 239, 0.08), transparent 52%),
-                    radial-gradient(ellipse at 18% 12%, rgba(200, 181, 239, 0.07), transparent 48%),
-                    #0a101b;
-  --bg-shell: rgba(217, 228, 245, 0.035);
-  --bg-core: #111b29;
-  --bg-core-elevated: #172334;
-  --bg-input: #0d1523;
-  --bg-input-focus: #152133;
-  --bg-rail: rgba(10, 16, 27, 0.92);
-
-  --accent: #c8b5ef;
-  --accent-hover: #dfd3f8;
-  --accent-soft: rgba(200, 181, 239, 0.13);
-  --accent-border: rgba(200, 181, 239, 0.38);
-  --accent-glow: none;
-  --text-on-accent: #141021;
-
-  --focus-ring-inner: #0a101b;
-  --focus-ring-outer: #f4efe4;
-  --focus-ring-glow: rgba(244, 239, 228, 0.30);
-
-  --text-primary: #f4efe4;
-  --text-secondary: #b7c2d6;
-  --text-muted: #8f9cb5;
-  --text-faint: #6f7e99;
+  /* Space Atlas roles are defined in atlas-palette.css */
 
   --radius-shell: 22px;
   --radius-core: 16px;
@@ -52,19 +26,16 @@
   --radius-sm: 8px;
   --radius-pill: 9999px;
 
-  --shadow-card: 0 8px 18px -4px rgba(4, 8, 16, 0.65);
-  --shadow-card-hover: 0 12px 24px -4px rgba(4, 8, 16, 0.78);
+  --shadow-card: 0 8px 18px -4px color-mix(in srgb, var(--bg-canvas) 65%, transparent);
+  --shadow-card-hover: 0 12px 24px -4px color-mix(in srgb, var(--bg-canvas) 78%, transparent);
   --inner-highlight: var(--tw-rim);
 
-  --border-hairline: rgba(217, 228, 245, 0.10);
-  --border-subtle: rgba(217, 228, 245, 0.18);
-  --border-strong: rgba(217, 228, 245, 0.32);
-
-  --user-bubble: #1b2236;
-  --user-bubble-border: rgba(200, 181, 239, 0.30);
-  --ai-bubble: #101928;
-  --ai-bubble-border: rgba(217, 228, 245, 0.10);
   --sidebar-backdrop: blur(28px);
+}
+
+[data-theme="higgsfield"] ::selection {
+  background: var(--accent);
+  color: var(--text-on-accent);
 }
 
 body {

@@ -1,0 +1,41 @@
+/* Space Atlas — graphite with tidal jade. One role table, not route tints.
+   Art and story speaker identities remain content, not interface accents. */
+:root,
+[data-theme="higgsfield"] {
+  --bg-canvas: #121212;
+  --bg-canvas-mesh: none;
+  --bg-shell: #181818;
+  --bg-core: #1b1b1b;
+  --bg-core-elevated: #242424;
+  --bg-card-hover: #2d2d2d;
+  --bg-input: #151515;
+  --bg-input-focus: #202020;
+  --bg-secondary: #292929;
+  --bg-rail: #121212;
+  --text-primary: #f0f0f0;
+  --text-secondary: #c5c5c5;
+  --text-muted: #999999;
+  --text-faint: #999999;
+  --text-on-accent: #102521;
+  --accent: #8bd3c2;
+  --accent-hover: #a7e5d6;
+  --accent-soft: color-mix(in srgb, var(--accent) 12%, transparent);
+  --accent-border: #619d90;
+  --accent-glow: none;
+  --accent-secondary: var(--accent);
+  --accent-chrome: var(--text-primary);
+  --border-hairline: #383838;
+  --border-subtle: #555555;
+  --border-strong: #898989;
+  --border-control: var(--border-strong);
+  --focus-ring-inner: #121212;
+  --focus-ring-outer: #f0f0f0;
+  --focus-ring-glow: transparent;
+  --success: #88cba1;
+  --warning: #edc17b;
+  --danger: #f49ca0;
+  --user-bubble: #292929;
+  --user-bubble-border: var(--border-subtle);
+  --ai-bubble: #1b1b1b;
+  --ai-bubble-border: var(--border-hairline);
+}

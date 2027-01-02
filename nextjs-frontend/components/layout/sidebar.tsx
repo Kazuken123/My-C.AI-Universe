@@ -7,8 +7,8 @@ import { DynamicIsland } from './dynamic-island';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/context/auth-context';
 import { api } from '@/lib/api';
-import { resolveAvatarUrl } from '@/lib/character-utils';
-import { characterChatHref, storyChatHref } from '@/lib/routes';
+import { resolveAvatarUrl, applyAvatarFallback } from '@/lib/character-utils';
+import { characterChatHref, storyChatHref, normalizeWorkspacePath, workspaceAriaCurrent, type WorkspaceRoute } from '@/lib/routes';
 import { deduplicateSessionsByCharacter, DedupedChatSession } from '@/lib/chat-utils';
 import { recordDiscoverTransition } from '@/lib/discover-transition';
 
@@ -31,11 +31,6 @@ function ChatRouteParamSync({ onSync }: { onSync: (next: ActiveChatParams) => vo
   return null;
 }
 
-function normalizePathname(raw: string | null | undefined): string {
-  const clean = String(raw || '/').replace(/\/+$/, '');
-  return clean || '/';
-}
-
 function matchesRouteSegment(normalizedPath: string, prefix: string, targetId?: string | null): boolean {
   if (!targetId) return false;
   const encoded = encodeURIComponent(targetId);
@@ -50,6 +45,7 @@ function matchesRouteSegment(normalizedPath: string, prefix: string, targetId?: 
 }
 
 interface SidebarProps {
+  route: WorkspaceRoute;
   isMobileOpen: boolean;
   isMobileModal?: boolean;
   sidebarRef?: React.RefObject<HTMLElement>;
@@ -62,6 +58,7 @@ interface SidebarProps {
 }
 
 export function Sidebar({
+  route,
   isMobileOpen,
   isMobileModal = false,
   sidebarRef,
@@ -73,7 +70,7 @@ export function Sidebar({
   profileVersion = 0,
 }: SidebarProps) {
   const pathname = usePathname();
-  const normalizedPathname = normalizePathname(pathname);
+  const normalizedPathname = normalizeWorkspacePath(pathname);
   const { user, logout } = useAuth();
   const [hydrated, setHydrated] = useState(false);
   const [activeChatParams, setActiveChatParams] = useState<ActiveChatParams>({ id: null, session: null });
@@ -192,15 +189,9 @@ export function Sidebar({
             </button>
           </div>
         </div>
-        <div className="sidebar-header-sub">
-          <span className="engine-telemetry" id="ai-status-badge" title="AI Engine Status: Multi-Provider Roleplay Gateway">
-            <span className="status-dot" />
-            <span className="status-label">AI Engine Ready</span>
-          </span>
-        </div>
       </div>
 
-      {/* 2. Primary CTA: New Character */}
+      {/* 2. Global shortcut: New Character (route actions own primary emphasis) */}
       <div className="sidebar-cta-wrap">
         <Link href="/create" onClick={onMobileClose} className="btn-island btn-island-full" aria-label="New Character">
           <span>New Character</span>
@@ -215,15 +206,15 @@ export function Sidebar({
         <Link
           href="/"
           onClick={() => {
-            if (pathname.startsWith('/stories')) {
+            if (route.discoverMode === 'stories') {
               recordDiscoverTransition('stories', 'characters');
             }
             onMobileClose();
           }}
-          className={cn('nav-item', pathname === '/' && 'active')}
+          className={cn('nav-item', route.section === 'discover' && 'active')}
           title="Discover"
           aria-label="Discover"
-          aria-current={pathname === '/' ? 'page' : undefined}
+          aria-current={workspaceAriaCurrent(route, 'discover')}
           data-page="discover"
         >
           <i className="ph-light ph-compass" aria-hidden="true" />
@@ -233,15 +224,15 @@ export function Sidebar({
         <Link
           href="/stories"
           onClick={() => {
-            if (pathname === '/' || pathname.startsWith('/characters')) {
+            if (route.discoverMode === 'characters') {
               recordDiscoverTransition('characters', 'stories');
             }
             onMobileClose();
           }}
-          className={cn('nav-item', pathname.startsWith('/stories') && 'active')}
+          className={cn('nav-item', route.section === 'stories' && 'active')}
           title="Stories"
           aria-label="Stories"
-          aria-current={pathname.startsWith('/stories') ? 'page' : undefined}
+          aria-current={workspaceAriaCurrent(route, 'stories')}
           data-page="stories"
         >
           <i className="ph-light ph-book-open-text" aria-hidden="true" />
@@ -250,10 +241,10 @@ export function Sidebar({
         <Link
           href="/create"
           onClick={onMobileClose}
-          className={cn('nav-item', pathname.startsWith('/create') && 'active')}
+          className={cn('nav-item', route.section === 'create' && 'active')}
           title="Studio"
           aria-label="Studio"
-          aria-current={pathname.startsWith('/create') ? 'page' : undefined}
+          aria-current={workspaceAriaCurrent(route, 'create')}
           data-page="create"
         >
           <i className="ph-light ph-sparkle" aria-hidden="true" />
@@ -263,10 +254,10 @@ export function Sidebar({
         <Link
           href="/chats"
           onClick={onMobileClose}
-          className={cn('nav-item', pathname.startsWith('/chats') && 'active')}
+          className={cn('nav-item', route.section === 'chats' && 'active')}
           title="Chats"
           aria-label="Chats"
-          aria-current={pathname.startsWith('/chats') ? 'page' : undefined}
+          aria-current={workspaceAriaCurrent(route, 'chats')}
           data-page="chats"
         >
           <i className="ph-light ph-chats-circle" aria-hidden="true" />
@@ -276,10 +267,10 @@ export function Sidebar({
         <Link
           href="/personas"
           onClick={onMobileClose}
-          className={cn('nav-item', pathname.startsWith('/personas') && 'active')}
+          className={cn('nav-item', route.section === 'personas' && 'active')}
           title="Personas"
           aria-label="Personas"
-          aria-current={pathname.startsWith('/personas') ? 'page' : undefined}
+          aria-current={workspaceAriaCurrent(route, 'personas')}
           data-page="personas"
         >
           <i className="ph-light ph-identification-card" aria-hidden="true" />
@@ -290,10 +281,10 @@ export function Sidebar({
           <Link
             href="/admin"
             onClick={onMobileClose}
-            className={cn('nav-item nav-item-admin', pathname.startsWith('/admin') && 'active')}
+            className={cn('nav-item nav-item-admin', route.section === 'admin' && 'active')}
             title="Admin SOC"
             aria-label="Admin SOC"
-            aria-current={pathname.startsWith('/admin') ? 'page' : undefined}
+            aria-current={workspaceAriaCurrent(route, 'admin')}
             data-page="admin"
           >
             <i className="ph-light ph-shield-check" aria-hidden="true" />
@@ -368,7 +359,7 @@ export function Sidebar({
             const isStory = s.mode === 'story' || (!s.characterId && Boolean(s.storyId));
             const title = isStory ? (s.storyTitle || s.title || 'Story World') : (s.characterName || 'Character');
             const avatar = isStory
-              ? resolveAvatarUrl(s.storyCoverImage || s.characterAvatar, title)
+              ? resolveAvatarUrl(s.storyCoverImage || s.characterAvatar, title, 'story')
               : resolveAvatarUrl(s.characterAvatar, s.characterName);
             const href = isStory
               ? storyChatHref(s.storyId || '', s.id)
@@ -395,11 +386,8 @@ export function Sidebar({
                   <img
                     className="recent-chat-avatar"
                     src={avatar}
-                    alt={title}
-                    onError={(e) => {
-                      (e.target as HTMLImageElement).src =
-                        `https://api.dicebear.com/9.x/adventurer/svg?seed=${encodeURIComponent(title)}`;
-                    }}
+                    alt=""
+                    onError={(e) => applyAvatarFallback(e.currentTarget, title, isStory ? 'story' : 'character')}
                   />
                 </span>
                 <div className="recent-chat-meta">
@@ -426,6 +414,7 @@ export function Sidebar({
                   className="sidebar-unified-switcher"
                   id="sidebar-persona-pill"
                   title="Edit Profile & Active Identity"
+                  aria-current={workspaceAriaCurrent(route, 'profile')}
                 >
                   <div className="unified-avatar-anchor">
                     <span className="auth-user-avatar-tag" id="authUserAvatar">
@@ -446,7 +435,7 @@ export function Sidebar({
                     >
                       {SAFE_AVATAR_URL_RE.test(activePersona.avatar) ? (
                         /* eslint-disable-next-line @next/next/no-img-element */
-                        <img src={activePersona.avatar} alt="" />
+                        <img src={activePersona.avatar} alt="" onError={(e) => applyAvatarFallback(e.currentTarget, activePersona.name, 'persona')} />
                       ) : (
                         (activePersona.avatar || activePersona.name.slice(0, 2)).slice(0, 2)
                       )}
@@ -514,7 +503,11 @@ export function Sidebar({
         </div>
       </div>
     </aside>
-    {pathname === '/' && <div className="island-dock"><DynamicIsland /></div>}
+    {route.discoverMode === 'characters' && (
+      <div className="island-dock" ref={node => { if (node) node.inert = isMobileModal; }}>
+        <DynamicIsland />
+      </div>
+    )}
     </>
   );
 }

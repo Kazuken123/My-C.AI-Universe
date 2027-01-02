@@ -10,7 +10,7 @@ import {
   initOrbitMotion,
 } from '../nextjs-frontend/lib/scene/orbit-motion.js';
 
-function harness({ withIsland = false, withRail = false, withCapsule = false } = {}) {
+function harness({ withIsland = false, withRail = false, withCapsule = false, withDock = false } = {}) {
   let nextId = 1;
   const timers = new Map();
   const frames = new Map();
@@ -31,6 +31,7 @@ function harness({ withIsland = false, withRail = false, withCapsule = false } =
       this.style = { setProperty: (key, value) => { this.style[key] = value; } };
       const classes = new Set();
       this.classList = {
+        toggle: (value, enabled) => enabled ? classes.add(value) : classes.delete(value),
         add: value => classes.add(value),
         remove: value => classes.delete(value),
         contains: value => classes.has(value),
@@ -111,6 +112,22 @@ function harness({ withIsland = false, withRail = false, withCapsule = false } =
     observe(target) { this.target = target; }
     disconnect() { this.disconnected = true; }
   };
+  if (withDock) {
+    const header = { getBoundingClientRect: () => ({ bottom: 70 }) };
+    const nav = { getBoundingClientRect: () => ({ bottom: 132 }) };
+    document.querySelector = selector => selector === '.mobile-header' ? header
+      : selector.includes('atlas-discover-mode-toggle') ? nav : null;
+    document.defaultView = Object.assign(new Element(), {
+      ResizeObserver: Observer, MutationObserver: Observer, scrollY: 0, innerHeight: 844,
+      matchMedia: () => ({ matches: true }), queueMicrotask: fn => fn(),
+    });
+    island.setAttribute('data-scene-spark', '');
+    island.ownerDocument = document;
+    island.parentElement = new Element();
+    island.parentElement.getBoundingClientRect = () => ({ left: 20, width: 350 });
+    island.getBoundingClientRect = () => ({ left: 212, bottom: 110 });
+    island.getAnimations = () => [];
+  }
   const scan = createUniverseControls({
     document, AbortController, ResizeObserver: Observer, MutationObserver: Observer,
     getComputedStyle: () => ({ maxHeight: '600px', columnGap: '10px' }),
@@ -131,6 +148,47 @@ function harness({ withIsland = false, withRail = false, withCapsule = false } =
   scan();
   return { island, trigger, menu, link, rail, track, previous, next, status, document, observations, scan, flush, Element };
 }
+
+test('Spark measures the mode switch, keeps a return band and freezes during interaction', () => {
+  const h = harness({ withIsland: true, withDock: true });
+  const at = y => {
+    h.scan.updateDock(h.island, y);
+    return h.island.classList.contains('is-docked');
+  };
+  assert.equal(at(61), false);
+  assert.equal(at(62), true);
+  assert.equal(at(47), true);
+  assert.equal(at(46), false);
+  h.island.fire('pointerdown', { pointerId: 4 });
+  assert.equal(at(100), false);
+  h.document.fire('pointercancel', { pointerId: 4 });
+  assert.equal(at(100), true);
+  h.document.fire('compositionstart');
+  assert.equal(at(0), true);
+  h.document.fire('compositionend');
+  h.trigger.fire('click');
+  assert.equal(h.island.style['--panel-space'], '718px');
+  assert.equal(h.island.style['--panel-left'], '-192px');
+  assert.equal(at(0), true);
+  h.island.fire('keydown', { key: 'Escape' });
+  assert.equal(at(0), true);
+  h.document.activeElement = null;
+  h.document.fire('focusout');
+  assert.equal(at(0), false);
+  // Focus Spark at top, press Escape, then scroll past crossing: collapsed trigger must dock out of search path while keeping focus.
+  h.trigger.focus();
+  h.island.fire('keydown', { key: 'Escape' });
+  assert.equal(h.document.activeElement, h.trigger);
+  assert.equal(at(0), false);
+  assert.equal(at(90), true);
+  assert.equal(at(120), true);
+  assert.equal(h.document.activeElement, h.trigger);
+  h.document.activeElement = null;
+  h.document.fire('focusout');
+  assert.equal(at(0), false);
+  h.scan.destroy();
+  assert.equal(at(100), false);
+});
 
 test('island expands on mouse hover and closes after pointer departure', () => {
   const h = harness({ withIsland: true });
