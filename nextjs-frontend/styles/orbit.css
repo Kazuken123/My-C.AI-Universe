@@ -12,8 +12,8 @@
 [data-theme="higgsfield"] {
   color-scheme: dark;
   --bg-canvas: #0a101b;
-  --bg-canvas-mesh: radial-gradient(ellipse at 86% 0%, rgba(121, 201, 239, 0.08), transparent 52%),
-                    radial-gradient(ellipse at 18% 12%, rgba(200, 181, 239, 0.07), transparent 48%),
+  --bg-canvas-mesh: radial-gradient(ellipse at 86% 0%, rgba(121, 201, 239, 0.06), transparent 52%),
+                    radial-gradient(ellipse at 18% 12%, rgba(223, 182, 111, 0.055), transparent 48%),
                     #0a101b;
   --bg-core: #111b29;
   --bg-core-elevated: #172334;
@@ -26,11 +26,11 @@
   --text-primary: #f4efe4;
   --text-secondary: #b7c2d6;
   --text-muted: #8f9cb5;
-  --text-on-accent: #141021;
-  --accent: #c8b5ef;
-  --accent-hover: #dfd3f8;
-  --accent-soft: rgba(200, 181, 239, 0.13);
-  --accent-border: rgba(200, 181, 239, 0.38);
+  --text-on-accent: #161108;
+  --accent: #dfb66f;
+  --accent-hover: #edd09a;
+  --accent-soft: rgba(223, 182, 111, 0.14);
+  --accent-border: rgba(223, 182, 111, 0.38);
   --accent-secondary: #79c9ef;
   --accent-chrome: #ebe5d8;
   --focus-ring-inner: #0a101b;
@@ -39,8 +39,8 @@
   --border-hairline: rgba(217, 228, 245, 0.10);
   --border-subtle: rgba(217, 228, 245, 0.18);
   --border-strong: rgba(217, 228, 245, 0.32);
-  --user-bubble: #1b2236;
-  --user-bubble-border: rgba(200, 181, 239, 0.30);
+  --user-bubble: #162030;
+  --user-bubble-border: rgba(223, 182, 111, 0.28);
   --ai-bubble: #101928;
   --ai-bubble-border: rgba(217, 228, 245, 0.10);
   --shadow-ambient: 0 16px 48px rgba(4, 8, 16, 0.45);

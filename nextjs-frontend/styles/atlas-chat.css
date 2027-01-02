@@ -443,6 +443,16 @@
   gap: .6rem;
 }
 
+@media (max-width: 420px) {
+  /* Keep expanded storyline text and timestamps clear of the fixed bottom-right motion toggle orb. */
+  .saved-storylines a {
+    padding-right: 3.25rem;
+  }
+  .atlas-saved-list {
+    padding-bottom: calc(var(--mobile-bottom-nav-height, 64px) + 64px);
+  }
+}
+
 .atlas-saved-actions .icon-btn,
 .atlas-saved-actions a {
   min-height: 2.5rem;

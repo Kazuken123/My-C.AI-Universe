@@ -73,7 +73,8 @@ test('Space Atlas ink-blue & warm-ivory palette tokens are unified across global
     assert.match(css, /--bg-canvas:\s*#0a101b;/, `${rel} must use Space Atlas #0a101b canvas`);
     assert.match(css, /--bg-core:\s*#111b29;/, `${rel} must use Space Atlas #111b29 core surface`);
     assert.match(css, /--text-primary:\s*#f4efe4;/, `${rel} must use Space Atlas #f4efe4 warm ivory text`);
-    assert.match(css, /--accent:\s*#c8b5ef;/, `${rel} must use Space Atlas #c8b5ef accent`);
+    assert.match(css, /--accent:\s*#dfb66f;/, `${rel} must use Space Atlas #dfb66f accretion-brass accent`);
+    assert.doesNotMatch(css, /#c8b5ef|#c084fc|#a855f7|200,\s*181,\s*239/i, `${rel} must not contain deprecated purple accent tokens`);
     assert.match(css, /--focus-ring-outer:\s*#f4efe4;/, `${rel} must use unified #f4efe4 focus ring`);
   }
 });

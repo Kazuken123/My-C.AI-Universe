@@ -13,10 +13,10 @@
   --ease-cinema: cubic-bezier(0.76, 0, 0.24, 1);
   --ease-tactile: cubic-bezier(0.23, 1, 0.32, 1);
 
-  /* Space Atlas Ink-Blue & Warm Ivory Master System */
+  /* Space Atlas Ink-Blue, Warm Ivory & Accretion Brass Master System */
   --bg-canvas: #0a101b;
-  --bg-canvas-mesh: radial-gradient(ellipse at 86% 0%, rgba(121, 201, 239, 0.08), transparent 52%),
-                    radial-gradient(ellipse at 18% 12%, rgba(200, 181, 239, 0.07), transparent 48%),
+  --bg-canvas-mesh: radial-gradient(ellipse at 86% 0%, rgba(121, 201, 239, 0.06), transparent 52%),
+                    radial-gradient(ellipse at 18% 12%, rgba(223, 182, 111, 0.055), transparent 48%),
                     #0a101b;
   --bg-shell: #131e2e;
   --bg-core: #111b29;
@@ -33,11 +33,11 @@
   --border-hairline: rgba(217, 228, 245, 0.10);
   --border-subtle: rgba(217, 228, 245, 0.18);
   --border-strong: rgba(217, 228, 245, 0.32);
-  --accent-border: rgba(200, 181, 239, 0.38);
+  --accent-border: rgba(223, 182, 111, 0.38);
 
-  --accent: #c8b5ef;
-  --accent-hover: #dfd3f8;
-  --accent-soft: rgba(200, 181, 239, 0.13);
+  --accent: #dfb66f;
+  --accent-hover: #edd09a;
+  --accent-soft: rgba(223, 182, 111, 0.14);
   --accent-glow: none;
   --accent-secondary: #79c9ef;
   --accent-chrome: #ebe5d8;
@@ -47,7 +47,7 @@
   --tw-rim: inset 0 1px 1px 0 rgba(255, 255, 255, 0.16);
 
   --success: #34d399;
-  --warning: #fbbf24;
+  --warning: #f59e0b;
   --danger: #f87171;
 
   --font-display: 'Manrope', -apple-system, BlinkMacSystemFont, sans-serif;
@@ -74,9 +74,9 @@
 
   /* Chat Surface & Rail Tokens */
   --bg-rail: rgba(10, 16, 27, 0.90);
-  --text-on-accent: #141021;
-  --user-bubble: #1b2236;
-  --user-bubble-border: rgba(200, 181, 239, 0.30);
+  --text-on-accent: #161108;
+  --user-bubble: #162030;
+  --user-bubble-border: rgba(223, 182, 111, 0.28);
   --ai-bubble: #101928;
   --ai-bubble-border: rgba(217, 228, 245, 0.10);
 
@@ -102,11 +102,11 @@
    DESIGN SYSTEM MODES (4 DISTINCT ARCHITECTURES)
    ============================================================================ */
 
-/* 1. Space Atlas Default (Ink-Blue Canvas, Warm Ivory Typography & Editorial Violet) */
+/* 1. Space Atlas Default (Ink-Blue Canvas, Warm Ivory Typography & Accretion Brass) */
 [data-theme="higgsfield"] {
   --bg-canvas: #0a101b;
-  --bg-canvas-mesh: radial-gradient(ellipse at 86% 0%, rgba(121, 201, 239, 0.08), transparent 52%),
-                    radial-gradient(ellipse at 18% 12%, rgba(200, 181, 239, 0.07), transparent 48%),
+  --bg-canvas-mesh: radial-gradient(ellipse at 86% 0%, rgba(121, 201, 239, 0.06), transparent 52%),
+                    radial-gradient(ellipse at 18% 12%, rgba(223, 182, 111, 0.055), transparent 48%),
                     #0a101b;
   --bg-shell: #131e2e;
   --bg-core: #111b29;
@@ -114,15 +114,15 @@
   --bg-input: #0d1523;
   --bg-input-focus: #152133;
   --bg-rail: rgba(10, 16, 27, 0.90);
-  --accent: #c8b5ef;
-  --accent-hover: #dfd3f8;
-  --accent-soft: rgba(200, 181, 239, 0.13);
-  --accent-border: rgba(200, 181, 239, 0.38);
+  --accent: #dfb66f;
+  --accent-hover: #edd09a;
+  --accent-soft: rgba(223, 182, 111, 0.14);
+  --accent-border: rgba(223, 182, 111, 0.38);
   --accent-glow: none;
   --focus-ring-inner: #0a101b;
   --focus-ring-outer: #f4efe4;
   --focus-ring-glow: rgba(244, 239, 228, 0.30);
-  --text-on-accent: #141021;
+  --text-on-accent: #161108;
   --radius-shell: 22px;
   --radius-core: 16px;
   --radius-lg: 16px;
@@ -136,8 +136,8 @@
   --sidebar-backdrop: blur(28px);
   --border-hairline: rgba(217, 228, 245, 0.10);
   --border-subtle: rgba(217, 228, 245, 0.18);
-  --user-bubble: #1b2236;
-  --user-bubble-border: rgba(200, 181, 239, 0.30);
+  --user-bubble: #162030;
+  --user-bubble-border: rgba(223, 182, 111, 0.28);
   --ai-bubble: #101928;
   --ai-bubble-border: rgba(217, 228, 245, 0.10);
 }
@@ -2590,7 +2590,7 @@ body.mobile-drawer-locked {
 
 /* Mode-specific subtle accents for the elegant loading bar */
 [data-theme="higgsfield"] .top-loading-bar-progress {
-  background: var(--accent, #c8b5ef);
+  background: var(--accent, #dfb66f);
 }
 
 .top-loading-bar-peg {
@@ -2601,8 +2601,8 @@ body.mobile-drawer-locked {
 :root:not([data-theme]), [data-theme="higgsfield"] {
   color-scheme: dark;
   --bg-canvas: #0a101b;
-  --bg-canvas-mesh: radial-gradient(ellipse at 86% 0%, rgba(121, 201, 239, 0.08), transparent 52%),
-                    radial-gradient(ellipse at 18% 12%, rgba(200, 181, 239, 0.07), transparent 48%),
+  --bg-canvas-mesh: radial-gradient(ellipse at 86% 0%, rgba(121, 201, 239, 0.06), transparent 52%),
+                    radial-gradient(ellipse at 18% 12%, rgba(223, 182, 111, 0.055), transparent 48%),
                     #0a101b;
   --bg-core: #111b29;
   --bg-core-elevated: #172334;
@@ -2615,11 +2615,11 @@ body.mobile-drawer-locked {
   --text-primary: #f4efe4;
   --text-secondary: #b7c2d6;
   --text-muted: #8f9cb5;
-  --text-on-accent: #141021;
-  --accent: #c8b5ef;
-  --accent-hover: #dfd3f8;
-  --accent-soft: rgba(200, 181, 239, 0.13);
-  --accent-border: rgba(200, 181, 239, 0.38);
+  --text-on-accent: #161108;
+  --accent: #dfb66f;
+  --accent-hover: #edd09a;
+  --accent-soft: rgba(223, 182, 111, 0.14);
+  --accent-border: rgba(223, 182, 111, 0.38);
   --accent-secondary: #79c9ef;
   --accent-chrome: #ebe5d8;
   --focus-ring-inner: #0a101b;
@@ -2628,10 +2628,14 @@ body.mobile-drawer-locked {
   --border-hairline: rgba(217, 228, 245, 0.10);
   --border-subtle: rgba(217, 228, 245, 0.18);
   --border-strong: rgba(217, 228, 245, 0.32);
-  --user-bubble: #1b2236;
-  --user-bubble-border: rgba(200, 181, 239, 0.30);
+  --user-bubble: #162030;
+  --user-bubble-border: rgba(223, 182, 111, 0.28);
   --ai-bubble: #101928;
   --ai-bubble-border: rgba(217, 228, 245, 0.10);
+}
+::selection {
+  background: rgba(223, 182, 111, 0.26);
+  color: #f4efe4;
 }
 h1, h2, .orbit-title { text-wrap: balance; line-height: 1.1; }
 h1 { font-size: clamp(2rem, 1.2rem + 3vw, 4.5rem); }

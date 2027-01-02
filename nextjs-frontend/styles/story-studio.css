@@ -284,7 +284,7 @@
 .story-compile-fill {
   height: 100%;
   width: 0%;
-  background: linear-gradient(90deg, var(--accent, #c4b5fd), var(--accent-secondary, #79c9ef));
+  background: linear-gradient(90deg, var(--accent, #dfb66f), var(--accent-secondary, #79c9ef));
   transition: width 260ms var(--atlas-ease, ease);
 }
 .story-compile-log {
@@ -314,7 +314,7 @@
   flex-wrap: wrap;
   padding: .9rem 1.1rem;
   border-radius: .75rem;
-  background: color-mix(in srgb, var(--accent, #c4b5fd) 10%, var(--bg-core-elevated, #1c1d36));
+  background: color-mix(in srgb, var(--accent, #dfb66f) 10%, var(--bg-core-elevated, #172334));
   border: 1px solid var(--accent-border);
 }
 .canon-ripple-info {
@@ -598,7 +598,7 @@
 }
 .story-step-pill.is-active .story-step-num {
   background: var(--accent);
-  color: var(--text-on-accent, #171126);
+  color: var(--text-on-accent, #161108);
 }
 .story-step-pill.is-complete .story-step-num {
   background: rgba(52, 211, 153, 0.22);

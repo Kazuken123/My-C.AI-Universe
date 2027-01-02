@@ -1896,7 +1896,7 @@ kbd {
 }
 
 .msg-skeleton-row.user .msg-skeleton-bubble {
-  background: var(--accent-subtle, rgba(146, 100, 242, 0.08));
+  background: var(--accent-soft, rgba(223, 182, 111, 0.12));
   border-color: var(--accent-border);
   border-radius: 18px 5px 18px 18px;
   align-items: flex-end;

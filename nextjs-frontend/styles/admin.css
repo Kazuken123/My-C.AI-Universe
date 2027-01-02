@@ -6,7 +6,7 @@
   --bg-core: #111b29;
   --text-primary: #f4efe4;
   --text-secondary: #aebacb;
-  --accent: #c8b5ef;
+  --accent: #dfb66f;
   --border-subtle: #ffffff21;
   --ops-hover: #1c293c;
   --ops-line: 1px solid var(--border-subtle);
@@ -64,7 +64,7 @@
 .ops-console button.ops-primary { color: var(--bg-canvas); background: var(--accent); font-weight: 800; }
 .ops-console button:disabled { opacity: .48; cursor: not-allowed; }
 .ops-console button:enabled:hover { background: var(--ops-hover); border-color: var(--accent); }
-.ops-console button.ops-primary:enabled:hover { background: #e2d4ff; }
+.ops-console button.ops-primary:enabled:hover { background: #edd09a; }
 .ops-console button:enabled:active { transform: translateY(1px); }
 .ops-console input::placeholder { color: #96a5b9; }
 .ops-console :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
@@ -105,7 +105,7 @@
 .ops-nav button[aria-pressed="true"] { color: var(--accent); border-color: currentColor; }
 .ops-nav button:enabled:hover { color: var(--text-primary); background: none; }
 .ops-nav button:focus-visible, .ops-scroll:focus-visible { outline-offset: -2px; }
-.ops-subnav button[aria-pressed="true"] { background: #c8b5ef1a; border-color: var(--accent); color: var(--accent); }
+.ops-subnav button[aria-pressed="true"] { background: rgba(223, 182, 111, 0.14); border-color: var(--accent); color: var(--accent); }
 .ops-notice { padding: .7rem var(--ops-pad); background: var(--bg-core); border-left: 2px solid var(--accent); }
 .ops-bar + .ops-notice {
   position: fixed; z-index: 4; bottom: calc(var(--mobile-bottom-nav-height, 0px) + 1rem); right: 1rem;

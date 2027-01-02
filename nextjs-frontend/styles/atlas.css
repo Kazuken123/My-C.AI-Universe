@@ -60,7 +60,7 @@
 .admin-container :is(th, td) { padding-block: .65rem; }
 .lab-page {
   --bg: #0a101b; --panel: #101a28; --card: #172333; --line: #344154;
-  --text: #f4efe4; --muted: #b2bbcc; --accent: #cebaed; --ink: #1a1523;
+  --text: #f4efe4; --muted: #b2bbcc; --accent: #dfb66f; --ink: #161108;
   background: var(--bg); color: var(--text);
 }
 .lab-page .intro h1 { font: 400 clamp(2rem,4vw,3.8rem)/1.08 Georgia,serif; }
@@ -81,7 +81,7 @@
 }
 .lab-page :is(input,select,textarea) { background-color: var(--bg); }
 .lab-page .answer-card { background-color: var(--card); }
-.lab-page .primary:hover:not(:disabled) { background-color: #decef7; }
+.lab-page .primary:hover:not(:disabled) { background-color: #edd09a; }
 @media (max-width: 1023px) {
   .atlas-workspace .atlas-preview-link { display: inline-flex; margin-block: .8rem; color: var(--accent); text-decoration: underline; }
   .atlas-workspace .studio-right-col { position: static; }
@@ -896,6 +896,14 @@
   }
   .content-container:not(.orbit-discover) {
     padding-bottom: calc(var(--mobile-bottom-nav-height, 64px) + 72px);
+  }
+}
+@media (max-width: 380px) {
+  .display-motion-toggle--display {
+    width: 36px;
+    height: 36px;
+    right: 8px;
+    bottom: calc(var(--mobile-bottom-nav-height, 64px) + 8px);
   }
 }
 

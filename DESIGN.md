@@ -7,7 +7,7 @@ My C.AI Universe is a character-writing workspace. Discover puts the cast within
 | Role | Default |
 | --- | --- |
 | Canvas and reading surface | Ink blue `#0a101b` and `#111b29` |
-| Text and actions | Warm ivory `#f4efe4` and violet `#c8b5ef` |
+| Text and actions | Warm ivory `#f4efe4` and accretion brass `#dfb66f` (on-accent `#161108`) |
 | Type | Manrope for controls, Newsreader for editorial headings, JetBrains Mono for metadata |
 | Accretion disk | Asymmetric amber-white emission around a dark central shadow |
 
