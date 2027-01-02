@@ -7,7 +7,7 @@ import { DynamicIsland } from './dynamic-island';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/context/auth-context';
 import { api } from '@/lib/api';
-import { resolveAvatarUrl } from '@/lib/character-utils';
+import { resolveAvatarUrl, applyAvatarFallback } from '@/lib/character-utils';
 import { characterChatHref, storyChatHref } from '@/lib/routes';
 import { deduplicateSessionsByCharacter, DedupedChatSession } from '@/lib/chat-utils';
 import { recordDiscoverTransition } from '@/lib/discover-transition';
@@ -368,7 +368,7 @@ export function Sidebar({
             const isStory = s.mode === 'story' || (!s.characterId && Boolean(s.storyId));
             const title = isStory ? (s.storyTitle || s.title || 'Story World') : (s.characterName || 'Character');
             const avatar = isStory
-              ? resolveAvatarUrl(s.storyCoverImage || s.characterAvatar, title)
+              ? resolveAvatarUrl(s.storyCoverImage || s.characterAvatar, title, 'story')
               : resolveAvatarUrl(s.characterAvatar, s.characterName);
             const href = isStory
               ? storyChatHref(s.storyId || '', s.id)
@@ -395,11 +395,8 @@ export function Sidebar({
                   <img
                     className="recent-chat-avatar"
                     src={avatar}
-                    alt={title}
-                    onError={(e) => {
-                      (e.target as HTMLImageElement).src =
-                        `https://api.dicebear.com/9.x/adventurer/svg?seed=${encodeURIComponent(title)}`;
-                    }}
+                    alt=""
+                    onError={(e) => applyAvatarFallback(e.currentTarget, title, isStory ? 'story' : 'character')}
                   />
                 </span>
                 <div className="recent-chat-meta">
@@ -446,7 +443,7 @@ export function Sidebar({
                     >
                       {SAFE_AVATAR_URL_RE.test(activePersona.avatar) ? (
                         /* eslint-disable-next-line @next/next/no-img-element */
-                        <img src={activePersona.avatar} alt="" />
+                        <img src={activePersona.avatar} alt="" onError={(e) => applyAvatarFallback(e.currentTarget, activePersona.name, 'persona')} />
                       ) : (
                         (activePersona.avatar || activePersona.name.slice(0, 2)).slice(0, 2)
                       )}

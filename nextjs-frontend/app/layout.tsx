@@ -11,6 +11,7 @@ import './atlas.css';
 import './atlas-scene.css';
 import './atlas-chat.css';
 import './story-studio.css';
+import '../styles/atlas-typography.css';
 import './atlas-motion.css';
 import '../public/assets/vendor/phosphor/2.1.1/style.css';
 import { AuthProvider } from '@/context/auth-context';

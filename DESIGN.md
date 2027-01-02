@@ -11,7 +11,9 @@ My C.AI Universe is a character-writing workspace. Discover puts the cast within
 | Type | Manrope for controls, Newsreader for editorial headings, JetBrains Mono for metadata |
 | Accretion disk | Asymmetric amber-white emission around a dark central shadow |
 
-Discover pairs the search and portrait shelf with a guest entry point and an authenticated link to the latest conversation. Filtering moves the artwork out of the way. Scene Spark opens an editable draft. The shelf supports swipe, arrow keys, Home and End. A left-side legibility scrim separates Discover headline copy from the accretion arch, and atmospheric waypoints stay clear of foreground titles. Character Studio prioritizes core Identity, Opening Scene, and Live Preview before optional AI/Wiki quick-start generators.
+Missing or failed authored artwork uses a local, deterministic character, story or persona mark; user-selected images remain unchanged. The default theme uses a solid brass text selection with ink foreground, not a translucent selection over arbitrary backgrounds.
+
+Discover pairs the search and portrait shelf with a guest entry point and an authenticated link to the latest conversation. The compact Discover hero and feature strip have the same geometry from first paint across guest, pending authentication and signed-in states; the layout never waits on account hydration to shrink. Filtering moves the artwork out of the way. Scene Spark opens an editable draft. The shelf supports swipe, arrow keys, Home and End. A left-side legibility scrim separates Discover headline copy from the accretion arch, and atmospheric waypoints stay clear of foreground titles. Character Studio prioritizes core Identity, Opening Scene, and Live Preview before optional AI/Wiki quick-start generators.
 
 ## Runtime and states
 
@@ -22,6 +24,8 @@ The black hole fills the right side of Discover. An ivory sheet of gas crosses i
 Run navigation, motion-policy, and renderer tests, and verify the real page in ordinary motion, saved in-app Pause with OS normal, and clean-profile OS Reduce across desktop and mobile.
 
 ## Multi-agent implementation workflow
+
+The [multidisciplinary quality audit and release gate](docs/design/visual-quality-audit.md) records the visual, typography, layout, UX, accessibility, motion and performance lanes.
 
 Use the [GitHub tracking issue](https://github.com/Kazuken123/My-C.AI-Universe/issues/2) for dependencies and acceptance. Work from the same design and fixture data on both clients.
 

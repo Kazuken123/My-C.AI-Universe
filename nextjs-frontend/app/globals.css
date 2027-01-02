@@ -43,7 +43,7 @@
   --text-primary: #f4efe4;
   --text-secondary: #b7c2d6;
   --text-muted: #8f9cb5;
-  --text-faint: #6f7e99;
+  --text-faint: #8f9cb5;
 
   --radius-shell: 22px;
   --radius-core: 16px;
@@ -67,9 +67,9 @@
   --sidebar-backdrop: blur(28px);
 }
 
-::selection {
-  background: rgba(223, 182, 111, 0.26);
-  color: #f4efe4;
+[data-theme="higgsfield"] ::selection {
+  background: var(--accent);
+  color: var(--text-on-accent);
 }
 
 body {

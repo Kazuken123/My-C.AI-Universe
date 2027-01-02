@@ -43,23 +43,22 @@ export function OrbitHero() {
             </div>
             <canvas className="universe-canvas" aria-hidden="true" />
           </div>
-          <span className="universe-coordinate">BEYOND THE EDGE OF THE FAMILIAR</span>
-          <div className="universe-waypoint far"><span />A thousand worlds away.</div>
-          <div className="universe-waypoint near"><span />Somewhere, your story begins.</div>
+          <span className="universe-coordinate" aria-hidden="true">ORBIT 01</span>
+          <div className="universe-waypoint far"><span /></div>
+          <div className="universe-waypoint near"><span /></div>
           <span className="universe-horizon-line" />
         </div>
         <div className="orbit-hero-copy">
           <div className="orbit-eyebrow">Your imagination has no edge</div>
           <h1 id="orbit-title" className="orbit-title">AI roleplay.<em><span className="orbit-connector">Character</span> chat.</em></h1>
-          <p className="orbit-description">Beyond every star, another world. Behind every character, a story only you can tell. Find a connection and see how far it takes you.</p>
+          <p className="orbit-description">Choose a character, begin a conversation, and write a story of your own.</p>
           <div className="hero-actions">
             <svg className="era-seal" viewBox="0 0 80 80" fill="none" stroke="currentColor" aria-hidden="true" focusable="false"><circle cx="40" cy="40" r="35" strokeDasharray="2 4"/><circle cx="40" cy="40" r="28"/><path d="M40 16 46 34 64 40 46 46 40 64 34 46 16 40 34 34Z"/><circle cx="40" cy="40" r="5"/></svg>
-            <a className="btn-island" href="#character-roster"><span className="roll-link"><span>Explore the universe</span><span aria-hidden="true">Explore the universe</span></span><span className="btn-island-icon" aria-hidden="true">&#8599;</span></a>
+            <a className="btn-island" href="#character-roster"><span className="roll-link"><span>Explore characters</span><span aria-hidden="true">Explore characters</span></span><span className="btn-island-icon" aria-hidden="true">&#8599;</span></a>
             <Link className="btn-ghost" href="/create" id="hero-create-btn"><span className="roll-link"><span>Create a character</span><span aria-hidden="true">Create a character</span></span><span aria-hidden="true">&#8599;</span></Link>
           </div>
-          <div className="universe-hero-note"><span className="universe-live-dot" />One small hello. Endless possibilities.</div>
         </div>
-        <a className="universe-scroll-cue" href="#character-roster"><span>YOUR NEXT CONNECTION IS OUT THERE</span><span aria-hidden="true">&#8595;</span></a>
+        <a className="universe-scroll-cue" href="#character-roster"><span>Browse characters</span><span aria-hidden="true">&#8595;</span></a>
       </section>
       <div className="orbit-strip universe-strip"><span><i className="ph-light ph-brain" aria-hidden="true" />Memories that stay</span><span><i className="ph-light ph-git-branch" aria-hidden="true" />Stories that unfold</span><span><i className="ph-light ph-infinity" aria-hidden="true" />A universe to make your own</span></div>
     </>

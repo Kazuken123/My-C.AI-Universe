@@ -14,7 +14,7 @@ import type { CanonOverride, StoryWithLike } from '@/types/story';
 import type { ChatSessionSummary } from '@/types/chat';
 import type { UserPersona } from '@/types/persona';
 import { api } from '@/lib/api';
-import { formatCount } from '@/lib/character-utils';
+import { formatCount, resolveStoryArtworkUrl, applyAvatarFallback } from '@/lib/character-utils';
 import { storyChatHref, storyLobbyHref } from '@/lib/routes';
 import {
   clearActiveSessionForStory,
@@ -44,15 +44,6 @@ const STRICTNESS_OPTIONS = [
     desc: 'Freeform alternate universe — any canon trajectory can break immediately.',
   },
 ];
-
-function safeImageSrc(src?: string | null, fallback = '/favicon.svg'): string {
-  const val = String(src || '').trim();
-  if (!val) return fallback;
-  if (/^(https?:\/\/|\/(?!\/)|data:image\/(png|jpeg|jpg|webp|gif);base64,)/i.test(val)) {
-    return val;
-  }
-  return fallback;
-}
 
 function makeLobbyOverrideId(): string {
   return `sov_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
@@ -200,7 +191,7 @@ function StoryLobbyWorkspace({ storyId }: { storyId: string }) {
   const playableCast = playableStoryCast(cast);
   const creatorOverrides = Array.isArray(story.canonOverrides) ? story.canonOverrides : [];
   const canModify = Boolean(user && (user.role === 'admin' || (story.ownerUserId && story.ownerUserId === user.id)));
-  const safeCover = safeImageSrc(story.coverImage, '/favicon.svg');
+  const safeCover = resolveStoryArtworkUrl(story.coverImage, story.title);
   const wikiUrlSafe = story.wikiSourceUrl && /^https?:\/\//i.test(story.wikiSourceUrl) ? story.wikiSourceUrl : '';
 
   const storySessions = existingSessions.filter(
@@ -342,13 +333,10 @@ function StoryLobbyWorkspace({ storyId }: { storyId: string }) {
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={safeCover}
-            alt={story.title}
+            alt=""
             width={220}
             height={280}
-            onError={(e) => {
-              e.currentTarget.onerror = null;
-              e.currentTarget.src = '/favicon.svg';
-            }}
+            onError={(e) => applyAvatarFallback(e.currentTarget, story.title, 'story')}
           />
         </div>
 
@@ -427,7 +415,7 @@ function StoryLobbyWorkspace({ storyId }: { storyId: string }) {
                 {member.avatar ? (
                   <>
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img className="story-role-portrait" src={safeImageSrc(member.avatar)} alt="" width={64} height={64} onError={e => { e.currentTarget.onerror = null; e.currentTarget.src = '/favicon.svg'; }} />
+                    <img className="story-role-portrait" src={resolveStoryArtworkUrl(member.avatar, member.name, 'character')} alt="" width={64} height={64} onError={e => applyAvatarFallback(e.currentTarget, member.name)} />
                   </>
                 ) : (
                   <span className="story-role-portrait story-role-persona" aria-hidden="true">{member.name.slice(0, 1)}</span>
@@ -758,23 +746,17 @@ function StoryLobbyWorkspace({ storyId }: { storyId: string }) {
                   ) : (
                     <div className="lobby-cast-grid-readonly">
                       {cast.map((c) => {
-                        const avatarSrc = safeImageSrc(
-                          c.avatar,
-                          `https://api.dicebear.com/9.x/adventurer/svg?seed=${encodeURIComponent(c.name)}`
-                        );
+                        const avatarSrc = resolveStoryArtworkUrl(c.avatar, c.name, 'character');
                         return (
                           <div className="lobby-cast-dossier" key={c.id}>
                             <div className="lobby-cast-dossier-head">
                               {/* eslint-disable-next-line @next/next/no-img-element */}
                               <img
                                 src={avatarSrc}
-                                alt={c.name}
+                                alt=""
                                 width={44}
                                 height={44}
-                                onError={(e) => {
-                                  e.currentTarget.onerror = null;
-                                  e.currentTarget.src = '/favicon.svg';
-                                }}
+                                onError={(e) => applyAvatarFallback(e.currentTarget, c.name)}
                               />
                               <div style={{ minWidth: 0 }}>
                                 <strong style={{ display: 'block', color: 'var(--text-primary)', fontSize: '.88rem' }}>

@@ -618,6 +618,40 @@
 .spark-start:active { transform: scale(.98); }
 .spark-start[aria-disabled="true"] { opacity: .6; }
 .spark-footnote { margin: 9px 0 0; text-align: center; color: #a1a1aa; font: .59rem/1.5 var(--font-sans); }
+/* The functional controls must stay legible when Spark moves over a bright hero.
+   Restrict this to Space Atlas so alternate themes keep their own identity. */
+[data-theme="higgsfield"] .universe-island,
+[data-theme="higgsfield"] .universe-island.is-open,
+[data-theme="higgsfield"] .universe-island.is-scrolled,
+[data-theme="higgsfield"] .universe-island:hover:not(.is-open) {
+  background: var(--bg-core-elevated);
+  color: var(--text-primary);
+}
+[data-theme="higgsfield"] .spark-label > span { color: var(--text-muted); }
+/* Only the input boundary is a necessary affordance; decorative borders stay subtle. */
+[data-theme="higgsfield"] :is(.spark-prompt, .spark-character) {
+  border-color: #6b788e;
+}
+[data-theme="higgsfield"] .spark-moods button[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--bg-core);
+  box-shadow: none;
+}
+[data-theme="higgsfield"] .spark-start {
+  color: var(--text-on-accent);
+  background: var(--accent);
+}
+[data-theme="higgsfield"] .spark-start:hover { background: var(--accent-hover); }
+[data-theme="higgsfield"] .universe-island :is(a,button,input,textarea,select):focus-visible {
+  outline: 2px solid var(--focus-ring-outer);
+  outline-offset: -4px;
+  box-shadow: inset 0 0 0 2px var(--focus-ring-inner);
+}
+[data-theme="higgsfield"] .universe-island .spark-start:focus-visible {
+  outline-color: var(--focus-ring-inner);
+  box-shadow: inset 0 0 0 2px var(--focus-ring-outer);
+}
 @media (max-width: 440px) { .island-menu { padding-inline: 16px; } .spark-moods button { padding-inline: 8px; min-height: 44px; } .spark-prompt { font-size: .78rem; } }
 
 .orbit-discover { width: 100%; padding-top: 18px; }
@@ -1375,5 +1409,48 @@ body:has(.orbit-discover) .ambient-grain { opacity: .035; }
   :root:not([data-orbit-motion="running"]) .orbit-art,
   :root:not([data-orbit-motion="running"]) .orbit-discover .card-shell:hover {
     transform: none;
+  }
+}
+
+/* A compact Discover introduction is shared from first paint. Auth hydration
+   must never change hero height or remove the feature strip; the existing
+   guest/returning actions and scene renderer remain intact. */
+.orbit-discover[data-discover-journey="compact"] .orbit-hero.universe-hero {
+  min-height: clamp(320px, 48svh, 440px);
+  padding-block: 24px 32px;
+}
+.orbit-discover[data-discover-journey="compact"] .universe-hero .orbit-hero-copy {
+  width: min(58%, 740px);
+  padding-bottom: 0;
+}
+.orbit-discover[data-discover-journey="compact"] .universe-hero .orbit-eyebrow,
+.orbit-discover[data-discover-journey="compact"] .universe-hero .orbit-title {
+  margin-bottom: 12px;
+}
+.orbit-discover[data-discover-journey="compact"] .universe-hero .hero-actions {
+  margin-top: 16px;
+  gap: 12px;
+}
+/* Avoid a duplicated scroll cue near the compact hero's actual Explore/Create
+   controls. Keep the feature strip and guest introduction in every auth state. */
+.orbit-discover[data-discover-journey="compact"] .universe-scroll-cue {
+  display: none;
+}
+.orbit-discover[data-discover-journey="compact"] .orbit-roster {
+  padding-top: 24px;
+}
+@media (max-width: 768px) {
+  .orbit-discover[data-discover-journey="compact"] .orbit-hero.universe-hero {
+    min-height: auto;
+    padding-block: 16px 24px;
+  }
+  .orbit-discover[data-discover-journey="compact"] .universe-hero .orbit-hero-copy {
+    width: 100%;
+  }
+  .orbit-discover[data-discover-journey="compact"] .universe-hero .hero-actions {
+    margin-top: 16px;
+  }
+  .orbit-discover[data-discover-journey="compact"] .orbit-roster {
+    padding-top: 16px;
   }
 }

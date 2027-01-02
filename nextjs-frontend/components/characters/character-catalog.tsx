@@ -127,6 +127,7 @@ export function CharacterCatalog() {
     <div
       className="content-container orbit-discover"
       data-discover-mode="characters"
+      data-discover-journey="compact"
       data-enter-dir={enterDir}
     >
       {hydrated && (
@@ -140,7 +141,7 @@ export function CharacterCatalog() {
         <div className="search-controls md:ml-auto" style={{ gap: '10px', flexWrap: 'wrap' }}>
           <div className="search-box">
             <i className="ph-light ph-magnifying-glass search-icon" aria-hidden="true" />
-            <input ref={searchInputRef} type="search" id="discoverSearch" value={search} onChange={event => setSearch(event.target.value)} aria-label="Search characters" placeholder="Search characters, worlds, stories..." autoComplete="off" />
+            <input ref={searchInputRef} type="search" id="discoverSearch" value={search} onChange={event => setSearch(event.target.value)} aria-label="Search characters" placeholder="Search characters…" autoComplete="off" />
             <kbd className="search-kbd">/</kbd>
           </div>
         </div>
@@ -156,7 +157,7 @@ export function CharacterCatalog() {
       {hasFilters ? <h1 className="sr-only">Discover characters</h1> : <OrbitHero />}
       <section className="section-block orbit-roster" id="character-roster" aria-labelledby="roster-heading">
         <div className="orbit-section-heading">
-          <div><h2 id="roster-heading">{hasFilters ? 'Find your kind of story' : 'Discover your next connection'}</h2><p role="status">{loading ? 'Finding your next connection…' : error ? 'Your universe will be right back.' : characters.length + ' characters. Endless ways to begin.'}</p></div>
+          <div><h2 id="roster-heading">{hasFilters ? 'Search results' : 'Discover characters'}</h2><p role="status">{loading ? 'Loading characters…' : error ? 'Could not load characters.' : `${characters.length} ${characters.length === 1 ? 'character' : 'characters'}`}</p></div>
           <div className="select-wrap">
             <i className="ph-light ph-funnel-simple select-icon" aria-hidden="true" />
             <select className="select-control" id="discoverSort" value={sort} onChange={event => { const value = event.target.value as CharacterSortOption; transitionCatalog(() => setSort(value)); }} aria-label="Sort characters">
@@ -184,9 +185,9 @@ export function CharacterCatalog() {
         </button>
         <div className="bento-character-grid character-track" id="discover-grid" aria-busy={loading} tabIndex={0} role="region" aria-roledescription="carousel" aria-label="Characters. Use left and right arrow keys to browse.">
           {loading ? Array.from({ length: 8 }, (_, index) => <div className="orbit-skeleton" key={index} aria-hidden="true" />) : error ? (
-            <div className="orbit-state" role="alert"><h3>A little pause in the story.</h3><p>We couldn’t load the characters. Please try again.</p><button className="btn-island" type="button" onClick={fetchCharacters}>Try again <span aria-hidden="true">↗</span></button></div>
+            <div className="orbit-state" role="alert"><h3>Characters are unavailable</h3><p>We couldn’t load the characters. Please try again.</p><button className="btn-island" type="button" onClick={fetchCharacters}>Try again <span aria-hidden="true">↗</span></button></div>
           ) : characters.length ? characters.map(character => <CharacterCard key={character.id} character={character} />) : (
-            <div className="orbit-state"><h3>{hasFilters ? 'No characters found. Yet.' : 'Your universe starts here.'}</h3><p>{hasFilters ? 'Try a different name or explore another genre.' : 'Create your first character and give a new story a beginning.'}</p>{hasFilters ? <button className="btn-island" type="button" onClick={resetFilters}>Clear filters</button> : <Link className="btn-island" href="/create">Create a character ↗</Link>}</div>
+            <div className="orbit-state"><h3>{hasFilters ? 'No characters found' : 'Create your first character'}</h3><p>{hasFilters ? 'Try a different name or explore another genre.' : 'Create a character to begin a conversation.'}</p>{hasFilters ? <button className="btn-island" type="button" onClick={resetFilters}>Clear filters</button> : <Link className="btn-island" href="/create">Create a character ↗</Link>}</div>
           )}
         </div>
         <button className="rail-arrow rail-next" type="button" data-rail-next aria-label="Next characters" aria-controls="discover-grid" hidden>

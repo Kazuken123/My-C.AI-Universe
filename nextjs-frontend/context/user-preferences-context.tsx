@@ -276,7 +276,8 @@ export function UserPreferencesProvider({ children }: { children: React.ReactNod
   useEffect(() => {
     if (!hydrated) return;
     applyEffectiveSettingsToDom(effectiveSettings, prevRenderQualityRef);
-  }, [hydrated, effectiveSettings]);
+    document.documentElement.dataset.readingWidthMode = resolvedRenderAccountPreferences.chat.readingWidth;
+  }, [hydrated, effectiveSettings, resolvedRenderAccountPreferences.chat.readingWidth]);
 
   const updateDisplayPreferences = useCallback((patch: Partial<DisplayPreferences>) => {
     setDisplayPreferences((prev) => {

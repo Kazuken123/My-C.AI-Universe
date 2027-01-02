@@ -6,7 +6,7 @@ import { Trash2, ArrowRight, ChevronDown } from 'lucide-react';
 import type { ChatSessionSummary } from '@/types/chat';
 import { useAuth } from '@/context/auth-context';
 import { api } from '@/lib/api';
-import { resolveAvatarUrl } from '@/lib/character-utils';
+import { resolveAvatarUrl, applyAvatarFallback } from '@/lib/character-utils';
 import { characterChatHref, storyChatHref } from '@/lib/routes';
 import { getSessionScopeKey, formatRelativeTime, removeSessionById, deduplicateSessionsByCharacter, clearActiveSessionForCharacter, clearActiveSessionForStory } from '@/lib/chat-utils';
 import { SavedChatsSkeleton } from './saved-chats-skeleton';
@@ -28,8 +28,14 @@ function AccountChats() {
   const [rawSessions, setRawSessions] = useState<ChatSessionSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
-  const [deleteError, setDeleteError] = useState('');
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const deleteInFlight = useRef(false);
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const [pendingFocus, setPendingFocus] = useState<{ scopeKey: string; index: number } | null>(null);
   const resumeLinksRef = useRef(new Map<string, HTMLAnchorElement>());
   const emptyHeadingRef = useRef<HTMLHeadingElement | null>(null);
@@ -90,26 +96,35 @@ function AccountChats() {
   }, [pendingFocus, sessions]);
 
   const handleDeleteSession = async (sessionId: string) => {
-    if (deletingId || !confirm('Permanently delete this saved chat?')) return;
+    if (deleteInFlight.current) return;
     const deletedIndex = sessions.findIndex(s => s.id === sessionId);
-    const deletedScopeKey = deletedIndex >= 0 ? sessions[deletedIndex].scopeKey : '';
-    setDeleteError('');
+    if (deletedIndex < 0) return;
+    const target = sessions[deletedIndex];
+    const deletedScopeKey = target.scopeKey;
+    const group = storylines.get(deletedScopeKey) || [];
+    const siblings = group.filter(thread => thread.id !== sessionId);
+    const title = target.title || `Storyline ${group.findIndex(thread => thread.id === sessionId) + 1}`;
+    const scopeName = isStorySession(target) ? target.storyTitle : target.characterName;
+    const context = scopeName && scopeName !== title ? ` in ${scopeName}` : '';
+    const preservation = siblings.length > 0 ? ' Your other storylines will remain.' : '';
+    if (!confirm(`Permanently delete “${title}”${context}? This cannot be undone.${preservation}`)) return;
+    deleteInFlight.current = true;
+    setDeleteError(previous => previous === sessionId ? previous : null);
     setDeletingId(sessionId);
     try {
       await api.deleteChatSession(sessionId);
-      setRawSessions((prev) => {
-        const target = prev.find(s => s.id === sessionId);
-        if (target) {
-          if (target.mode === 'story' || target.storyId) clearActiveSessionForStory(target.storyId, sessionId);
-          else clearActiveSessionForCharacter(target.characterId, sessionId);
-        }
-        return removeSessionById(prev, sessionId);
-      });
+      // A completed request from an old account must not clear the new account's local session preference.
+      if (!mounted.current) return;
+      if (target.mode === 'story' || target.storyId) clearActiveSessionForStory(target.storyId, sessionId);
+      else clearActiveSessionForCharacter(target.characterId, sessionId);
+      setDeleteError(null);
+      setRawSessions(prev => removeSessionById(prev, sessionId));
       if (deletedScopeKey) setPendingFocus({ scopeKey: deletedScopeKey, index: deletedIndex });
     } catch {
-      setDeleteError('Could not delete the chat. Try again.');
+      if (mounted.current) setDeleteError(sessionId);
     } finally {
-      setDeletingId(null);
+      deleteInFlight.current = false;
+      if (mounted.current) setDeletingId(null);
     }
   };
 
@@ -126,14 +141,14 @@ function AccountChats() {
   if (!sessions.length) return (
     <div className="atlas-chat-state">
       <h2 ref={emptyHeadingRef} tabIndex={-1}>No saved chats yet</h2>
-      <p>Start a conversation to find it here.</p>
-      <Link href="/" className="btn-secondary">Browse characters</Link>
+      <p>Start a character or story conversation to find it here.</p>
+      <Link href="/" className="btn-secondary">Browse characters</Link>{' '}
+      <Link href="/stories" className="btn-secondary">Browse stories</Link>
     </div>
   );
 
   return (
     <div className="atlas-saved-list">
-      {deleteError && <p role="alert">{deleteError}</p>}
       {sessions.map((session) => {
         const isStory = isStorySession(session);
         const preview = (session.lastMessage || 'Scene opened.').replace(/\*/g, '');
@@ -142,15 +157,17 @@ function AccountChats() {
         const title = isStory
           ? session.storyTitle || session.title || 'Story World'
           : session.characterName || session.title || 'Character';
+        const deletionFailed = deleteError === session.id;
+        const deletionPending = deletingId === session.id;
         const avatar = isStory ? session.storyCoverImage || session.characterAvatar : session.characterAvatar;
         return (
           <article key={session.scopeKey} className="atlas-saved-entry" data-session-mode={isStory ? 'story' : 'character'}>
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               className="atlas-saved-avatar"
-              src={resolveAvatarUrl(avatar, title)}
+              src={resolveAvatarUrl(avatar, title, isStory ? 'story' : 'character')}
               alt=""
-              onError={(e) => { e.currentTarget.onerror = null; e.currentTarget.src = '/favicon.svg'; }}
+              onError={(e) => applyAvatarFallback(e.currentTarget, title, isStory ? 'story' : 'character')}
             />
             <div className="atlas-saved-text">
               <h2><Link href={href}>{title}</Link></h2>
@@ -176,10 +193,24 @@ function AccountChats() {
                 Resume <ArrowRight size={15} aria-hidden="true" />
               </Link>
               <button type="button" className="icon-btn" onClick={() => handleDeleteSession(session.id)}
-                aria-label={`Delete chat: ${session.title || title}`} disabled={deletingId === session.id}>
+                aria-label={`Delete chat: ${session.title || title}`}
+                aria-disabled={deletingId !== null} disabled={deletingId !== null && !deletionPending}>
                 <Trash2 size={15} aria-hidden="true" />
               </button>
             </div>
+            {(deletionPending || deletionFailed) && (
+              <div className="col-span-full">
+                {deletionPending ? (
+                  <p role="status">Deleting this storyline…</p>
+                ) : (
+                  <p role="alert">Could not delete this storyline. Try again.</p>
+                )}
+                {deletionFailed && (
+                  <button type="button" className="btn-secondary btn-sm" aria-disabled={deletingId !== null}
+                    onClick={() => handleDeleteSession(session.id)}>Retry delete</button>
+                )}
+              </div>
+            )}
             {session.threadCount > 1 && (
               <SavedStorylines name={title} current={session.id} threads={storylines.get(session.scopeKey)!} />
             )}
