@@ -1,4 +1,5 @@
 import { AIError } from '../errors.js';
+import { recordOpenRouterRejection } from '../../core/logger.js';
 import { resolveCloudOssConfig, resolveOpenRouterConfig } from '../../core/provider-policy.js';
 import { OPENROUTER_CHAT_MODEL } from '../../../shared/domain/provider-policy.js';
 import { responseAlternativesSchema } from '../prompt/responseAlternatives.js';
@@ -120,43 +121,71 @@ async function postOpenRouter(runtime, payload, callerSignal, timeout) {
   }
   const deadline = AbortSignal.timeout(Math.ceil(timeout));
   const signal = callerSignal ? AbortSignal.any([deadline, callerSignal]) : deadline;
-  const registry = await fetch(`${runtime.baseUrl}/endpoints/zdr`, { signal, redirect: 'error', cache: 'no-store' });
-  const endpoints = registry.ok ? (await registry.json()).data : null;
-  const eligible = Array.isArray(endpoints) && endpoints.some(endpoint =>
-    endpoint.model_id === OPENROUTER_CHAT_MODEL &&
-    endpoint.tag === OPENROUTER_ENDPOINT &&
-    endpoint.safety_retention === false &&
-    endpoint.pricing?.prompt === '0' &&
-    endpoint.pricing?.completion === '0' &&
-    Object.entries(endpoint.pricing).every(([key, price]) => key === 'discount' || price === '0') &&
-    (!payload.response_format || (
-      endpoint.supported_parameters?.includes('response_format') &&
-      endpoint.supported_parameters?.includes('structured_outputs')
-    ))
-  );
-  if (!eligible) throw new AIError('OpenRouter has no eligible free zero-data-retention endpoint for this request', 503);
+  let registry;
+  try {
+    registry = await fetch(`${runtime.baseUrl}/endpoints/zdr`, { signal, redirect: 'error', cache: 'no-store' });
+  } catch (error) {
+    if (!callerSignal?.aborted) recordOpenRouterRejection('registry_transport');
+    throw error;
+  }
+  let endpoints;
+  try {
+    endpoints = registry.ok ? (await registry.json()).data : null;
+  } catch (error) {
+    if (!callerSignal?.aborted) recordOpenRouterRejection('registry_invalid');
+    throw error;
+  }
+  let eligible;
+  try {
+    eligible = Array.isArray(endpoints) && endpoints.some(endpoint =>
+      endpoint.model_id === OPENROUTER_CHAT_MODEL &&
+      endpoint.tag === OPENROUTER_ENDPOINT &&
+      endpoint.safety_retention === false &&
+      endpoint.pricing?.prompt === '0' &&
+      endpoint.pricing?.completion === '0' &&
+      Object.entries(endpoint.pricing).every(([key, price]) => key === 'discount' || price === '0') &&
+      (!payload.response_format || (
+        endpoint.supported_parameters?.includes('response_format') &&
+        endpoint.supported_parameters?.includes('structured_outputs')
+      ))
+    );
+  } catch (error) {
+    if (!callerSignal?.aborted) recordOpenRouterRejection('registry_invalid');
+    throw error;
+  }
+  if (!eligible) {
+    recordOpenRouterRejection(!registry.ok ? 'registry_http' : Array.isArray(endpoints) ? 'registry_no_eligible' : 'registry_invalid');
+    throw new AIError('OpenRouter has no eligible free zero-data-retention endpoint for this request', 503);
+  }
 
-  const response = await fetch(buildChatCompletionsUrl(runtime.baseUrl), {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${runtime.apiKey}` },
-    body: JSON.stringify({
-      ...payload,
-      reasoning: { effort: 'low', exclude: true },
-      provider: {
-        only: [OPENROUTER_ENDPOINT],
-        allow_fallbacks: false,
-        require_parameters: true,
-        data_collection: 'deny',
-        zdr: true,
-        max_price: { prompt: 0, completion: 0, request: 0, image: 0 }
-      }
-    }),
-    signal,
-    redirect: 'error'
-  });
+  let response;
+  try {
+    response = await fetch(buildChatCompletionsUrl(runtime.baseUrl), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${runtime.apiKey}` },
+      body: JSON.stringify({
+        ...payload,
+        reasoning: { effort: 'low', exclude: true },
+        provider: {
+          only: [OPENROUTER_ENDPOINT],
+          allow_fallbacks: false,
+          require_parameters: true,
+          data_collection: 'deny',
+          zdr: true,
+          max_price: { prompt: 0, completion: 0, request: 0, image: 0 }
+        }
+      }),
+      signal,
+      redirect: 'error'
+    });
+  } catch (error) {
+    if (!callerSignal?.aborted) recordOpenRouterRejection('completion_transport');
+    throw error;
+  }
   if (!response.ok) {
     void response.body?.cancel().catch(() => {});
     const status = response.status;
+    recordOpenRouterRejection(status === 429 ? 'completion_http_429' : 'completion_http_other');
     const message = status === 404 ? 'OpenRouter has no eligible endpoint for this request' : `OpenRouter returned HTTP ${status}`;
     throw new AIError(message, status >= 500 ? 503 : status);
   }
@@ -302,6 +331,8 @@ export class OpenAICompatiblePort {
 
   async generateChat(character, userMsg, memory = null, options = {}) {
     let apiKey = '';
+    let completionOpened = false;
+    let completionRejection = 'completion_invalid';
     try {
       if (options?.signal?.aborted) {
         throw new AIError('Cloud OSS request cancelled by client', 499);
@@ -330,18 +361,22 @@ export class OpenAICompatiblePort {
 
       const res = await this.#post(runtimeConfig, requestPayload, options?.signal, timeout);
 
+      completionOpened = this.providerName === OPENROUTER_CHAT_MODEL;
       const data = await res.json();
       if (this.providerName === OPENROUTER_CHAT_MODEL &&
           (data?.error || data?.choices?.[0]?.finish_reason !== 'stop')) {
+        completionRejection = 'completion_incomplete';
         throw new AIError('OpenRouter response did not complete', 503);
       }
       const rawResponse = data?.choices?.[0]?.message?.content || '';
       if (!rawResponse.trim()) {
+        completionRejection = 'completion_empty';
         throw new AIError('Empty response from Cloud OSS', 503);
       }
 
       return rawResponse.trim();
     } catch (error) {
+      if (completionOpened && !options?.signal?.aborted) recordOpenRouterRejection(completionRejection);
       throw this.#mapError(error, { signal: options?.signal, apiKey });
     }
   }
@@ -353,6 +388,8 @@ export class OpenAICompatiblePort {
     let apiKey = '';
     let hasYielded = false;
     let sawStop = false;
+    let streamOpened = false;
+    let streamFailure = 'failure';
 
     try {
       if (options?.signal?.aborted) {
@@ -395,6 +432,7 @@ export class OpenAICompatiblePort {
       };
 
       const res = await this.#post(runtimeConfig, requestPayload, combinedSignal, firstTokenTimeout);
+      streamOpened = isOpenRouter;
 
       if (!res.body) {
         throw new AIError('Cloud OSS streaming body empty', 503);
@@ -419,6 +457,7 @@ export class OpenAICompatiblePort {
           if (!dataStr && isOpenRouter) continue;
           if (!dataStr || dataStr === '[DONE]') {
             if (isOpenRouter && !sawStop) {
+              streamFailure = 'missing_stop';
               throw new AIError('OpenRouter stream ended without a stop finish reason', 503);
             }
             if (!hasYielded) {
@@ -451,11 +490,17 @@ export class OpenAICompatiblePort {
         }
       }
 
-      if (isOpenRouter) throw new AIError('OpenRouter stream ended before completion', 503);
+      if (isOpenRouter) {
+        streamFailure = sawStop ? 'missing_done' : 'missing_stop';
+        throw new AIError('OpenRouter stream ended before completion', 503);
+      }
       if (!hasYielded) {
         throw new AIError('Empty stream response from Cloud OSS', 503);
       }
     } catch (error) {
+      if (streamOpened && !options?.signal?.aborted) {
+        recordOpenRouterRejection(`stream_${hasYielded ? 'post' : 'pre'}_output_${streamFailure}`);
+      }
       throw this.#mapError(error, { signal: options?.signal, apiKey });
     } finally {
       if (firstTokenTimer) {
@@ -484,6 +529,8 @@ export class OpenAICompatiblePort {
     requireComplete = false
   } = {}) {
     let apiKey = '';
+    let completionOpened = false;
+    let completionRejection = 'completion_invalid';
     try {
       if (signal?.aborted) {
         throw new AIError('Cloud OSS request cancelled by client', 499);
@@ -512,9 +559,11 @@ export class OpenAICompatiblePort {
 
       const res = await this.#post(runtimeConfig, requestPayload, signal, timeoutMs);
 
+      completionOpened = this.providerName === OPENROUTER_CHAT_MODEL;
       const data = await res.json();
       const choice = data?.choices?.[0];
       if (this.providerName === OPENROUTER_CHAT_MODEL && (data?.error || choice?.finish_reason !== 'stop')) {
+        completionRejection = 'completion_incomplete';
         throw new AIError('OpenRouter response did not complete', 503);
       }
       if (requireComplete && choice?.finish_reason && choice.finish_reason !== 'stop') {
@@ -523,11 +572,13 @@ export class OpenAICompatiblePort {
 
       const text = (choice?.message?.content || '').trim();
       if (!text) {
+        completionRejection = 'completion_empty';
         throw new AIError('Empty response from Cloud OSS', 503);
       }
 
       return text;
     } catch (error) {
+      if (completionOpened && !signal?.aborted) recordOpenRouterRejection(completionRejection);
       throw this.#mapError(error, { signal, apiKey });
     }
   }

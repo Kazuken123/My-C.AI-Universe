@@ -15,7 +15,8 @@ import {
   globalRateLimiter,
   adminWebRateLimiter,
   authRateLimiter,
-  sensitiveEndpointLimiter
+  sensitiveEndpointLimiter,
+  expressApiRateLimitHandler
 } from './middlewares/security.js';
 import { optionalAuth } from './middlewares/auth.js';
 import { logger, requestContextMiddleware } from './core/logger.js';
@@ -186,6 +187,7 @@ export class ApplicationServer {
       limit: (process.env.NODE_ENV === 'test' ? 10000 : 120) * testRateScale,
       standardHeaders: 'draft-7',
       legacyHeaders: false,
+      handler: expressApiRateLimitHandler,
       message: {
         error: 'API rate limit exceeded. Please wait a moment before sending more requests.',
         rateLimited: true

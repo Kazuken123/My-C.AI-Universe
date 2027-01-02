@@ -1,3 +1,12 @@
+import { recordRateLimitRejection, recordRateStoreFallback } from '../core/logger.js';
+
+// Match express-rate-limit's default handler for our fixed object message.
+export function expressApiRateLimitHandler(_req, res, _next, options) {
+  if (res.writableEnded) return;
+  recordRateLimitRejection('express_api', 'memory', 'memory');
+  res.status(options.statusCode).send(options.message);
+}
+
 export function extractClientIp(req) {
   return req.ip || req.socket?.remoteAddress || '127.0.0.1';
 }
@@ -70,7 +79,7 @@ export class UpstashRedisRateLimitStore {
 
   async consume(key, windowMs = this.windowMs) {
     if (!this.url || !this.token || typeof this.fetchImpl !== 'function') {
-      return this.fallbackStore.consume(key, windowMs);
+      return { ...this.fallbackStore.consume(key, windowMs), observedStore: 'memory_fallback' };
     }
 
     const redisKey = `${this.prefix}:${key}`;
@@ -103,10 +112,10 @@ export class UpstashRedisRateLimitStore {
         this.hits.delete(this.hits.keys().next().value);
       }
       this.hits.set(key, record);
-      return record;
-    } catch (err) {
-      console.warn('[RATE LIMIT] Upstash store failed, using local fallback:', err?.message);
-      return this.fallbackStore.consume(key, windowMs);
+      return { ...record, observedStore: 'upstash' };
+    } catch {
+      recordRateStoreFallback();
+      return { ...this.fallbackStore.consume(key, windowMs), observedStore: 'memory_fallback' };
     }
   }
 
@@ -188,6 +197,13 @@ export class MemoryRateLimiter {
     res.setHeader('X-RateLimit-Reset', Math.ceil(record.resetTime / 1000));
 
     if (record.count > this.maxRequests) {
+      const gate = {
+        'global-api': 'global_ip', 'sensitive-ai': 'sensitive_ai', 'auth-endpoints': 'auth'
+      }[this.name];
+      const configuredStore = this.store instanceof UpstashRedisRateLimitStore ? 'upstash'
+        : this.store instanceof MemoryRateLimitStore ? 'memory' : 'unknown';
+      const observedStore = configuredStore === 'upstash' ? record.observedStore : configuredStore;
+      recordRateLimitRejection(gate, configuredStore, observedStore || 'unknown');
       res.setHeader('Retry-After', retryAfterSeconds);
       return res.status(429).json({
         error: this.message,
