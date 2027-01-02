@@ -9,8 +9,11 @@ import { mountUniverseScene, seedUniverseScene } from '@/lib/scene/universe-scen
 export function OrbitHero() {
   const sceneRef = useRef<HTMLDivElement>(null);
 
-  const { readLiveScene, notifyDashboardCosmosReady } = useCosmosTransition();
+  const { readLiveScene, notifyDashboardCosmosReady, dashboardHandoff } = useCosmosTransition();
 
+  // Keep the warm-entry marker for this hero instance even after the old
+  // scene is released; otherwise the original stagger can restart.
+  const warmEntry = useRef(dashboardHandoff);
   useLayoutEffect(() => {
     const host = sceneRef.current;
     if (!host) return;
@@ -35,7 +38,7 @@ export function OrbitHero() {
 
   return (
     <>
-      <section className="orbit-hero universe-hero" aria-labelledby="orbit-title">
+      <section className="orbit-hero universe-hero" data-auth-handoff={warmEntry.current || undefined} aria-labelledby="orbit-title">
         <div className="orbit-art universe-art" aria-hidden="true">
           <div ref={sceneRef} className="universe-scene">
             <div className="universe-fallback">

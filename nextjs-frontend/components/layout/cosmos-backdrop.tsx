@@ -19,6 +19,7 @@ interface CosmosController {
   readLiveScene: () => UniverseSceneSnapshot | undefined;
   notifyDashboardCosmosReady: (artRect: DOMRect) => void;
   exiting: boolean;
+  dashboardHandoff: boolean;
 }
 
 const CosmosContext = createContext<CosmosController | null>(null);
@@ -34,9 +35,10 @@ function authPose(compact: boolean, submitting = false) {
   return { center, radiusScale: (compact ? 0.96 : 1.08) * (submitting ? 1.035 : 1) };
 }
 
-const EXIT_MS = 240;
-const ALIGN_MS = 280;
-const DISSOLVE_MS = 260;
+// Navigation does not wait for decoration. These are only lifecycle cleanup bounds.
+const ENTER_SETTLE_MS = 240;
+const HERO_READY_LIMIT_MS = 1100;
+const ROUTE_FAILURE_LIMIT_MS = 5000;
 
 export function CosmosBackdrop({ active, children }: { active: boolean; children: ReactNode }) {
   const router = useRouter();
@@ -45,13 +47,13 @@ export function CosmosBackdrop({ active, children }: { active: boolean; children
   const reduce = isPaused;
   const host = useRef<HTMLDivElement>(null);
   const scene = useRef<UniverseSceneHandle | null>(null);
-  const navigating = useRef<'waiting' | 'pushed' | null>(null);
+  const navigating = useRef<'waiting' | 'pushed' | 'arrived' | null>(null);
   const [retained, setRetained] = useState(active);
-  const [exit, setExit] = useState<{ url: string; dashboard: boolean; delay: number } | null>(null);
+  const [exit, setExit] = useState<{ url: string; from: string; dashboard: boolean } | null>(null);
   const [artRect, notifyDashboardCosmosReady] = useState<DOMRect | null>(null);
   const [submitting, onSubmittingChange] = useState(false);
-  // A slow navigation can outlive the card timeout. Retain the actual
-  // auth sky across that commit, including browser Back and Forward.
+  // The old scene can supply a warm snapshot while the new hero mounts.
+  // It remains behind the workspace, never a screen-covering transition.
   const dashboard = !active && retained && pathname === '/';
   const enabled = active || !!exit || dashboard;
   const readLiveScene = useCallback(() => {
@@ -101,8 +103,8 @@ export function CosmosBackdrop({ active, children }: { active: boolean; children
     navigating.current = 'waiting';
     const source = scene.current;
     if (source) recordCosmosSnapshot(url, source.getSnapshot);
-    setExit({ url, dashboard: cosmosDestination(url) === '/', delay: reduce ? 0 : EXIT_MS });
-  }, [active, reduce]);
+    setExit({ url, from: pathname, dashboard: cosmosDestination(url) === '/' });
+  }, [active, pathname]);
 
   const finish = useCallback(() => {
     navigating.current = null;
@@ -114,75 +116,62 @@ export function CosmosBackdrop({ active, children }: { active: boolean; children
 
   useLayoutEffect(() => {
     if (!exit || !active) return;
-    if (navigating.current === 'pushed') {
-      // Back during the dissolve must not trigger a second navigation.
+    if (navigating.current === 'arrived' || pathname !== exit.from) {
+      // Back or another account route during the handoff must not navigate twice.
       finish();
       return;
     }
-    // Hold the outgoing page for the card's exit, then keep just the sky
-    // above the loading route until the real hero has drawn its first frame.
-    const { delay } = exit;
-    const push = window.setTimeout(() => {
+    if (navigating.current === 'waiting') {
       navigating.current = 'pushed';
-      router.push(exit.url);
-    }, delay);
-    const limit = exit.dashboard ? 1100 : 280;
-    const fallback = window.setTimeout(finish, delay + limit);
-    return () => {
-      window.clearTimeout(push);
-      window.clearTimeout(fallback);
-    };
-  }, [active, exit, finish, router]);
+      try {
+        // Keep the actual outgoing form visible until App Router commits.
+        router.push(exit.url);
+      } catch {
+        finish();
+        return;
+      }
+    }
+    // A stuck/rejected route must leave the account UI usable, not invisible.
+    const safety = window.setTimeout(finish, ROUTE_FAILURE_LIMIT_MS);
+    return () => window.clearTimeout(safety);
+  }, [active, exit, finish, pathname, router]);
 
   useLayoutEffect(() => {
     if (active || !enabled) return;
+    if (exit && navigating.current !== 'arrived') {
+      navigating.current = 'arrived';
+      // Focus the destination only when the outgoing control was removed.
+      if (document.activeElement === document.body) {
+        document.getElementById('main-workspace')?.focus({ preventScroll: true });
+      }
+    }
     const releaseSky = () => {
       setRetained(false);
       finish();
     };
-    if (reduce) {
+    if (reduce || !dashboard) {
       releaseSky();
       return;
     }
-    if (dashboard && !artRect) {
-      // A filtered dashboard can legitimately render without OrbitHero.
-      const safety = window.setTimeout(releaseSky, 1100);
-      return () => window.clearTimeout(safety);
-    }
-    const root = document.documentElement;
-    const element = host.current;
-    if (artRect && element) {
-      root.dataset.cosmosEnter = 'true';
-      element.dataset.universeAligning = 'true';
-    }
-    const aligned = window.setTimeout(() => {
-      if (!element || !artRect) return;
-      delete element.dataset.universeAligning;
-      scene.current?.resize();
-    }, ALIGN_MS);
-    const release = window.setTimeout(releaseSky, (artRect ? ALIGN_MS : 0) + DISSOLVE_MS);
-    return () => {
-      window.clearTimeout(aligned);
-      window.clearTimeout(release);
-      if (element) delete element.dataset.universeAligning;
-      delete root.dataset.cosmosEnter;
-    };
-  }, [active, enabled, dashboard, artRect, reduce, finish]);
+    // The visible hero already paints its own poster/live frame. A slow or
+    // omitted hero cannot hide incoming controls while we keep its seed.
+    const release = window.setTimeout(releaseSky, artRect ? ENTER_SETTLE_MS : HERO_READY_LIMIT_MS);
+    return () => window.clearTimeout(release);
+  }, [active, enabled, dashboard, artRect, reduce, exit, finish]);
 
   return (
     <CosmosContext.Provider value={{
       beginAuthExitTransition, onSubmittingChange, readLiveScene,
-      notifyDashboardCosmosReady, exiting: !!exit,
+      notifyDashboardCosmosReady, exiting: !!exit, dashboardHandoff: dashboard,
     }}>
       {enabled && (
         <div
           className="cosmos-backdrop" aria-hidden="true"
-          data-exiting={!!exit || !active} data-overlay={!active} data-aligned={!!artRect}
-          data-dissolve={!active && (!!artRect || !dashboard)}
+          data-exiting={!!exit || !active}
+          data-retaining={!active}
+          data-handoff={dashboard && !reduce}
         >
-          <div className="cosmos-frame universe-art" style={artRect ? {
-            top: artRect.top, left: artRect.left, width: artRect.width, height: artRect.height,
-          } : undefined}>
+          <div className="cosmos-frame universe-art">
             <div ref={host} className="universe-scene">
               <div className="universe-fallback"><video muted playsInline loop preload="none" /></div>
               <canvas className="universe-canvas" />

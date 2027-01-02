@@ -1,5 +1,12 @@
 # 📈 Project Progress & Architecture Log — My C.AI Universe
 
+## 2027-01-02 - Interactive login-to-Discover handoff
+
+- Removed the pre-navigation blank/fade and opaque retained-sky overlay, preserved the warm renderer seed, and used a single 220ms hero settle without hiding nested title/actions or moving search controls. Navigation commits once, with a bounded recovery for a stuck route; duplicate credentials submit is prevented.
+- Removed the Character directory’s document-wide native View Transition for asynchronous catalog hydration/sort/filter, which could block the entire already-visible page. The existing local roster/card motion and stale-request guard are retained.
+- Local synthetic headless Edge acceptance: 20/20 cases across Express static and Next production builds at 390/1280px, 4,955 samples, zero blank/cover/native snapshot frames, visible title/actions from first frame, physical search click during all normal handoffs, Tab never focusing retained auth, Pause/Reduce, rejected credentials, alternate return, delayed duplicate submit, Back, and real sort/search/category on both clients. Baseline exhibited 33 blank and 20 cover frames in four successful cases. Live credentials/OAuth, hosted deployment, and hardware-accelerated canvas pacing were not exercised.
+
+
 ## 2026-12-31 - Free OpenRouter model selection
 
 - Chat, Story, and Story defaults list six exact free model IDs. GLM 5.3 is selectable through Decart's `decart/fp4` endpoint. NVIDIA's three choices are disabled because their free endpoints log usage. INTELLECT-4 is disabled because its free endpoint was absent from the zero-data-retention registry. Dolphin Venice Edition is disabled because its exact free endpoint was absent from the catalog and returned HTTP 404.

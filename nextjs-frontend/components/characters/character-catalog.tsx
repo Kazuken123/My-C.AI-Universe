@@ -20,7 +20,6 @@ import {
   CHARACTER_CATEGORY_TABS,
   resolveCharacterCategory,
 } from '@/lib/catalog-filters';
-import { flushSync } from 'react-dom';
 import type { Character, CharacterSortOption } from '@/types/character';
 import { CharacterCard } from './character-card';
 import { OrbitHero } from './orbit-hero';
@@ -38,12 +37,6 @@ function CategoryParamSync({ onSync }: { onSync: (category: string) => void }) {
   }, [rawCategory, onSync]);
 
   return null;
-}
-
-function transitionCatalog(update: () => void) {
-  const run = (window as Window & { orbitViewTransition?: (callback: () => void) => unknown }).orbitViewTransition;
-  if (run) run(() => flushSync(update));
-  else update();
 }
 
 export function CharacterCatalog() {
@@ -80,12 +73,12 @@ export function CharacterCatalog() {
     try {
       const category = activeCategory === 'All Canon' ? undefined : activeCategory === 'Mentor' ? 'Helper' : activeCategory;
       const data = await api.getCharacters({ search: search.trim() || undefined, category, sort });
-      if (currentRequest === requestId.current) transitionCatalog(() => {
-        if (currentRequest === requestId.current) {
-          setCharacters(Array.isArray(data) ? data : []);
-          setLoading(false);
-        }
-      });
+      // Catalog data is not a route transition: the document-wide native
+      // snapshot would suspend hit-testing of the already-visible workspace.
+      if (currentRequest === requestId.current) {
+        setCharacters(Array.isArray(data) ? data : []);
+        setLoading(false);
+      }
     } catch (err: unknown) {
       if (currentRequest === requestId.current) {
         setError(err instanceof Error ? err.message : 'Could not load characters.');
@@ -162,7 +155,7 @@ export function CharacterCatalog() {
           <div><h2 id="roster-heading">{hasFilters ? 'Search results' : 'Discover characters'}</h2><p role="status">{loading ? 'Loading characters…' : error ? 'Could not load characters.' : `${characters.length} ${characters.length === 1 ? 'character' : 'characters'}`}</p></div>
           <div className="select-wrap">
             <i className="ph-light ph-funnel-simple select-icon" aria-hidden="true" />
-            <select className="select-control" id="discoverSort" value={sort} onChange={event => { const value = event.target.value as CharacterSortOption; transitionCatalog(() => setSort(value)); }} aria-label="Sort characters">
+            <select className="select-control" id="discoverSort" value={sort} onChange={event => { const value = event.target.value as CharacterSortOption; setSort(value); }} aria-label="Sort characters">
               <option value="popular">Most interactions</option><option value="likes">Most loved</option><option value="newest">New arrivals</option><option value="name">Name A–Z</option>
             </select>
           </div>
@@ -173,7 +166,7 @@ export function CharacterCatalog() {
               key={tab.label}
               href={tab.href}
               scroll={false}
-              onClick={() => transitionCatalog(() => setActiveCategory(tab.label))}
+              onClick={() => setActiveCategory(tab.label)}
               className={cn('category-pill', activeCategory === tab.label && 'active')}
               aria-current={activeCategory === tab.label ? 'page' : undefined}
             >

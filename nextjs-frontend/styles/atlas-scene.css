@@ -83,7 +83,7 @@
   }
 }
 
-/* During route loading the outgoing camera stays above the placeholder. */
+/* The auth camera is decorative and never covers the destination workspace. */
 .cosmos-backdrop {
   position: fixed;
   inset: 0;
@@ -100,16 +100,9 @@
   height: 100%;
   isolation: isolate;
 }
-.cosmos-backdrop[data-overlay="true"] { z-index: 500; }
-.cosmos-backdrop[data-overlay="true"] .cosmos-frame {
-  /* Resizing the projection preserves the circular lens on tall mobile heroes. */
-  transition: top .28s ease-out, left .28s ease-out, width .28s ease-out, height .28s ease-out;
-}
-.cosmos-backdrop[data-dissolve="true"] {
-  opacity: 0;
-  transition: opacity .26s ease-out;
-}
-.cosmos-backdrop[data-dissolve="true"][data-aligned="true"] { transition-delay: .28s; }
+/* Preserve the source renderer's clock until the incoming hero takes its seed,
+   but never paint a full-viewport overlay over an interactive workspace. */
+.cosmos-backdrop[data-retaining="true"] { opacity: 0; }
 
 .universe-scene[data-universe-warm="true"] :is(.universe-canvas, .universe-fallback) {
   transition: none;
@@ -120,20 +113,22 @@
 }
 .cosmos-frame .universe-scene::after { transition: transform .42s cubic-bezier(.32, .72, 0, 1); }
 
-.auth-workspace .auth-stage {
-  transition: opacity .24s ease-out, transform .24s cubic-bezier(.32, .72, 0, 1);
+/* No exit fade: the pending form remains readable until the route commits.
+   The destination is already readable on its first frame, with a small settle
+   only on incoming content, never the shell or its top-bar controls. */
+[data-orbit-motion="running"] .cosmos-backdrop[data-handoff="true"] ~ .app-shell .universe-hero[data-auth-handoff="true"] .orbit-hero-copy {
+  animation: cosmos-settle var(--atlas-panel, 220ms) var(--atlas-ease, ease-out) both;
 }
-.cosmos-backdrop[data-exiting="true"] ~ .auth-workspace .auth-stage {
-  pointer-events: none;
-  opacity: 0;
-  transform: translateY(-10px) scale(.985);
-}
-.cosmos-backdrop[data-exiting="true"] ~ .auth-workspace .display-motion-toggle { opacity: 0; }
-[data-cosmos-enter="true"] :is(.orbit-hero-copy, .discover-topbar, .sidebar, .mobile-header, .mobile-bottom-nav) {
-  animation: cosmos-settle .36s .18s cubic-bezier(.22, .8, .22, 1) backwards;
+/* The cold-entry stagger hides descendants for up to 1s; do not replay it
+   on a warm handoff or when the backing scene is removed. */
+.universe-hero[data-auth-handoff="true"] :is(.orbit-eyebrow, .orbit-title, .orbit-description, .hero-actions, .universe-hero-note) {
+  animation: none;
+  opacity: 1;
+  transform: none;
 }
 @keyframes cosmos-settle {
-  from { opacity: 0; translate: 0 9px; }
+  from { opacity: .92; translate: 0 4px; }
+  to { opacity: 1; translate: none; }
 }
 [data-orbit-motion="paused"] :is(.auth-stage, .cosmos-frame, .cosmos-backdrop),
 [data-orbit-motion="paused"] .cosmos-frame .universe-scene::after {

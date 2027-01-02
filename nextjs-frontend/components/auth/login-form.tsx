@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useAuth } from '@/hooks/use-auth';
@@ -31,11 +31,13 @@ export function LoginForm({
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
+  const submittingRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
   const [errorField, setErrorField] = useState<'username' | 'password' | 'both' | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingRef.current) return;
     setError(null);
     setErrorField(null);
 
@@ -52,6 +54,7 @@ export function LoginForm({
       return;
     }
 
+    submittingRef.current = true;
     setLoading(true);
     onSubmittingChange?.(true);
     let succeeded = false;
@@ -81,6 +84,7 @@ export function LoginForm({
       }
     } finally {
       if (!succeeded) {
+        submittingRef.current = false;
         setLoading(false);
       }
       onSubmittingChange?.(false);
