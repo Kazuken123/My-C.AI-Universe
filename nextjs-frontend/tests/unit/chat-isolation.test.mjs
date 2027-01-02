@@ -214,6 +214,7 @@ function loadChatModules({ apiMock, onRenderMessages, onRenderMemories, inputApi
     if (id === './chat-messages') {
       return {
         ChatMessages: (props) => {
+          inputApiRef.messageProps = props;
           onRenderMessages(props);
           return React.createElement('div', { 'data-testid': 'messages', 'data-session': props.messages?.length });
         },
@@ -223,6 +224,7 @@ function loadChatModules({ apiMock, onRenderMessages, onRenderMemories, inputApi
     if (id === './chat-drawer-memories') {
       return {
         ChatDrawerMemories: (props) => {
+          inputApiRef.memoriesProps = props;
           onRenderMemories(props);
           return null;
         },
@@ -330,24 +332,56 @@ test('ChatView isolates A->B->A sessions, distinct sibling keys, drafts, committ
 
   let streamBehavior = 'committed_drop';
   let getSessionShouldFail = false;
+  let failedSessionId = 'sess_a';
+  let heldRewind = null;
+  const authRef = { current: { user: { id: 'user-1', role: 'user' }, loading: false } };
   let streamDeferred = null;
   let capturedCallbacks = null;
+  let sendCalls = 0;
+  let continueCalls = 0;
+  let readCalls = 0;
+  let rowWrites = 0;
+  let continueFails = false;
+  let heldRead = null;
   const apiMock = {
     getCharacter: async () => ({ id: 'char_1', name: 'Test Char', avatar: '' }),
     getPersonas: async () => [{ id: 'p1', name: 'Traveler', isDefault: true }],
     getChatSessions: async () => [sessionsDb.sess_a, sessionsDb.sess_b],
     getChatSession: async (id) => {
-      if (getSessionShouldFail && id === 'sess_a') {
+      readCalls += 1;
+      if (heldRead && id === 'sess_a') { const read = heldRead; heldRead = null; return await read; }
+      if (getSessionShouldFail && id === failedSessionId) {
         throw new Error('Read failed');
       }
       return structuredClone(sessionsDb[id]);
     },
+    sendChatMessage: async (payload) => {
+      if (payload?.message?.startsWith('/update ')) {
+        sessionsDb[payload.sessionId].messages.push({ id: 'command_update', role: 'model', content: 'Updated synthetic command', selectedVariantIndex: 0, variants: [{ id: 'cmd_v', text: 'Updated synthetic command' }] });
+        return {};
+      }
+      continueCalls += 1;
+      if (continueFails) throw new Error('Connection failed');
+      return {};
+    },
+    updateChatMessage: async () => { rowWrites += 1; return {message: sessionsDb.sess_a.messages[0]}; },
+    rewindChatSession: async () => { rowWrites += 1; return heldRewind ? await heldRewind : structuredClone(sessionsDb.sess_a); },
     sendChatMessageStream: async (payload, onToken, onDone, opts) => {
+      sendCalls += 1;
       capturedCallbacks = { payload, onToken, onDone, opts };
+      if (streamBehavior === 'done') {
+        const userMessage = { id: 'done_u', role: 'user', content: payload.message, selectedVariantIndex: 0, variants: [{ id: 'done_vu', text: payload.message }] };
+        const aiMessage = { id: 'done_m', role: 'model', content: 'Final synthetic reply', selectedVariantIndex: 0, variants: [{ id: 'done_vm', text: 'Final synthetic reply' }] };
+        sessionsDb[payload.sessionId].messages.push(userMessage, aiMessage);
+        await onDone({ sessionId: payload.sessionId, response: aiMessage.content, userMessage, aiMessage });
+        return;
+      }
       if (streamBehavior === 'committed_drop') {
+        const nextUserId = sessionsDb.sess_a.messages.some(message => message.id === 'a_u1') ? 'a_u2' : 'a_u1';
+        const nextModelId = nextUserId === 'a_u1' ? 'a_m1' : 'a_m2';
         sessionsDb.sess_a.messages.push(
-          { id: 'a_u1', role: 'user', content: payload.message, selectedVariantIndex: 0, variants: [{ id: 'vu1', text: payload.message }] },
-          { id: 'a_m1', role: 'model', content: 'Saved Reply A', selectedVariantIndex: 0, variants: [{ id: 'vm1', text: 'Saved Reply A' }] }
+          { id: nextUserId, role: 'user', content: payload.message, selectedVariantIndex: 0, variants: [{ id: 'vu1', text: payload.message }] },
+          { id: nextModelId, role: 'model', content: 'Saved Reply A', selectedVariantIndex: 0, variants: [{ id: 'vm1', text: 'Saved Reply A' }] }
         );
         throw new Error('SSE stream dropped before done');
       }
@@ -368,7 +402,7 @@ test('ChatView isolates A->B->A sessions, distinct sibling keys, drafts, committ
     apiMock,
     onRenderMessages: (props) => renderedMessages.push(props.messages.map((m) => m.id)),
     onRenderMemories: () => {},
-    inputApiRef,
+    inputApiRef, authRef,
   });
 
   const container = doc.createElement('div');
@@ -522,6 +556,279 @@ test('ChatView isolates A->B->A sessions, distinct sibling keys, drafts, committ
   const walkText = (node) => (node.nodeType === 3 ? (node.nodeValue || '') : (node.childNodes || []).map(walkText).join('') || node.textContent || '');
   assert.match(walkText(container), /Could not confirm whether your message was saved/);
   assert.equal(findByTag('TEXTAREA').value, '', 'Ambiguous failure must not blindly refill Send');
+
+  const allNodes = node => [node, ...node.childNodes.flatMap(allNodes)];
+  const getButton = label => allNodes(container).find(node => node.tagName === 'BUTTON' && walkText(node) === label);
+  const sendBeforeCheck = sendCalls;
+  const continueBeforeCheck = continueCalls;
+  assert.equal(inputApiRef.current.disabled, true);
+  assert.equal(getButton('Dismiss'), undefined, 'Ambiguous recovery cannot be dismissed while still unsafe');
+  await act(async () => {
+    await assert.rejects(inputApiRef.current.onSendMessage('Duplicate'), /busy/);
+    await inputApiRef.current.onContinueScene();
+  });
+  assert.equal(sendCalls, sendBeforeCheck);
+  assert.equal(continueCalls, continueBeforeCheck);
+  assert.equal(inputApiRef.messageProps.mutationsPaused, true);
+  assert.equal(inputApiRef.memoriesProps.mutationsPaused, true);
+  await act(async () => {
+    inputApiRef.messageProps.onSelectVariant('a0', 0);
+    await inputApiRef.messageProps.onPinMessage('a0');
+    await inputApiRef.messageProps.onEditMessage('a0', 'changed');
+    await inputApiRef.messageProps.onRewindMessage('a0');
+    await inputApiRef.messageProps.onRegenerate('a0');
+    assert.equal(inputApiRef.memoriesProps.beginMutation(), null);
+    await inputApiRef.memoriesProps.onRefreshSession();
+  });
+  assert.equal(rowWrites, 0, 'Unresolved turn blocks mutations which could erase its matching evidence');
+  assert.equal(continueCalls, continueBeforeCheck);
+
+  // A failed explicit read preserves the blocked operation, including its text.
+  const readsBeforeFailure = readCalls;
+  await act(async () => {
+    const check = reactProps(getButton('Check conversation')).onClick;
+    await Promise.all([check(), check()]);
+  });
+  assert.equal(readCalls, readsBeforeFailure + 1, 'Double click must make one read');
+  assert.equal(inputApiRef.current.disabled, true);
+  assert.match(walkText(container), /Could not check the conversation/);
+  assert.equal(findByTag('TEXTAREA').value, '');
+
+  // Confirm the message was not visible: restore it, but never resend automatically.
+  getSessionShouldFail = false;
+  const readsBeforeSuccess = readCalls;
+  await act(async () => {
+    await reactProps(getButton('Check conversation')).onClick();
+  });
+  assert.equal(readCalls, readsBeforeSuccess + 1);
+  assert.equal(findByTag('TEXTAREA').value, 'Ambiguous Send');
+  assert.equal(inputApiRef.current.disabled, false);
+  assert.equal(sendCalls, sendBeforeCheck, 'A check is not a retry/send');
+  assert.equal(continueCalls, continueBeforeCheck);
+  assert.match(walkText(container), /may still be saved later/);
+
+  // Same-event duplicate Send is blocked before a state render; then a committed
+  // ambiguous operation is found by the explicit check and not restored as draft.
+  streamBehavior = 'committed_drop';
+  getSessionShouldFail = true;
+  await act(async () => {
+    reactProps(findByTag('TEXTAREA')).onChange({ target: { value: 'Found after check' } });
+  });
+  const composerButton = allNodes(container).find(node => node.tagName === 'BUTTON' && reactProps(node)?.['data-mode'] === 'send');
+  const sendsBeforeDouble = sendCalls;
+  await act(async () => {
+    const send = reactProps(composerButton).onClick;
+    await Promise.all([send(), send()]);
+  });
+  assert.equal(sendCalls, sendsBeforeDouble + 1);
+  assert.equal(inputApiRef.current.disabled, true);
+  getSessionShouldFail = false;
+  await act(async () => {
+    await reactProps(getButton('Check conversation')).onClick();
+  });
+  assert.equal(inputApiRef.current.disabled, false);
+  assert.equal(findByTag('TEXTAREA').value, '');
+  assert.equal(sessionsDb.sess_a.messages.filter(message => message.content === 'Found after check').length, 1);
+  assert.equal(sendCalls, sendsBeforeDouble + 1, 'Already saved turn must never be submitted again');
+  assert.match(walkText(container), /Your message is already in the conversation/);
+
+  // Same-tick send, regeneration, and continuation use one parent operation lock.
+  streamBehavior = 'deferred';
+  const callsBeforeCross = [sendCalls, continueCalls];
+  await act(async () => {
+    void inputApiRef.current.onSendMessage('Cross-control turn');
+    void inputApiRef.messageProps.onRegenerate('a0');
+    void inputApiRef.current.onContinueScene();
+  });
+  assert.deepEqual([sendCalls, continueCalls], [callsBeforeCross[0] + 1, callsBeforeCross[1]]);
+  await act(async () => { streamDeferred.reject(new Error('Cancelled fixture')); await new Promise(r => setTimeout(r, 20)); });
+
+  // Same-tick continuation is single-shot and failed reconciliation blocks both controls.
+  continueFails = true;
+  getSessionShouldFail = true;
+  const callsBeforeContinue = [sendCalls, continueCalls];
+  await act(async () => {
+    const continuation = inputApiRef.current.onContinueScene;
+    await Promise.all([continuation(), continuation(), inputApiRef.messageProps.onRegenerate('a0')]);
+  });
+  assert.deepEqual([sendCalls, continueCalls], [callsBeforeContinue[0], callsBeforeContinue[1] + 1]);
+  assert.equal(inputApiRef.current.disabled, true);
+  assert.match(walkText(container), /Could not confirm whether the continuation was saved/);
+  getSessionShouldFail = false;
+  let completeRead;
+  heldRead = new Promise(resolve => { completeRead = resolve; });
+  await act(async () => { void reactProps(getButton('Check conversation')).onClick(); });
+  await act(async () => {
+    await inputApiRef.messageProps.onPinMessage('a0');
+    await inputApiRef.messageProps.onEditMessage('a0', 'changed');
+    await inputApiRef.memoriesProps.onRefreshSession();
+    assert.equal(inputApiRef.memoriesProps.beginMutation(), null);
+    assert.equal(rowWrites, 0);
+    completeRead(structuredClone(sessionsDb.sess_a));
+    heldRead = null;
+  });
+  assert.equal(inputApiRef.current.disabled, false);
+  assert.match(walkText(container), /No new reply was in the latest conversation/);
+  assert.deepEqual([sendCalls, continueCalls], [callsBeforeContinue[0], callsBeforeContinue[1] + 1]);
+
+  // A successful reconciliation GET does not prove that an absent Continue
+  // failed to commit; the user still must explicitly check before repeating.
+  const callsBeforeAbsentContinuation = continueCalls;
+  await act(async () => { await inputApiRef.current.onContinueScene(); });
+  assert.equal(continueCalls, callsBeforeAbsentContinuation + 1);
+  assert.equal(inputApiRef.current.disabled, true);
+  assert.match(walkText(container), /No new reply was in the latest conversation, but it may still be saved later/);
+  await act(async () => { await reactProps(getButton('Check conversation')).onClick(); });
+  assert.equal(inputApiRef.current.disabled, false);
+  assert.equal(continueCalls, callsBeforeAbsentContinuation + 1);
+
+  // A successful Send updates React while the shared model may still have the
+  // same session ID but an older transcript. Swiping an old row may not remove the turn.
+  streamBehavior = 'done';
+  await act(async () => { await inputApiRef.current.onSendMessage('Keep this turn'); });
+  assert.ok(renderedMessages.at(-1).includes('done_u'));
+  assert.ok(renderedMessages.at(-1).includes('done_m'));
+
+  // A prior debounced swipe holds the operation gate until its write has settled.
+  await act(async () => {
+    inputApiRef.messageProps.onSelectVariant('a0', 0);
+    await assert.rejects(inputApiRef.current.onSendMessage('No race with swipe'), /busy/);
+  });
+  await act(async () => { await new Promise(r => setTimeout(r, 280)); });
+  assert.equal(rowWrites, 1);
+  assert.ok(renderedMessages.at(-1).includes('done_u'));
+  assert.ok(renderedMessages.at(-1).includes('done_m'));
+
+  // A newly restored draft must never erase content already in the composer.
+  streamBehavior = 'uncommitted_drop';
+  getSessionShouldFail = true;
+  await act(async () => { await inputApiRef.current.onSendMessage('Earlier uncertain text'); });
+  const composer = () => allNodes(container).find(node => node.tagName === 'TEXTAREA' && reactProps(node)?.['aria-label'] === 'Message');
+  await act(async () => {
+    // Simulates a newer draft retained before the stale render disabled input.
+    reactProps(composer()).onChange({ target: { value: 'Newer draft' } });
+  });
+  getSessionShouldFail = false;
+  await act(async () => { await reactProps(getButton('Check conversation')).onClick(); });
+  const earlier = () => allNodes(container).find(node => node.tagName === 'TEXTAREA' && reactProps(node)?.['aria-label'] === 'Earlier recovered message');
+  assert.equal(composer().value, 'Newer draft');
+  assert.equal(earlier().value, 'Earlier uncertain text');
+  const blockedSubmit = allNodes(container).find(node => node.tagName === 'BUTTON' && reactProps(node)?.['data-mode'] === 'send');
+  assert.equal(reactProps(blockedSubmit).disabled, true);
+  await act(async () => { reactProps(getButton('Keep current draft and discard earlier text')).onClick(); });
+  assert.equal(composer().value, 'Newer draft');
+  assert.equal(earlier(), undefined);
+
+  // A delayed read from A may not clear B's draft or resolve A after a route change.
+  getSessionShouldFail = true;
+  await act(async () => { await inputApiRef.current.onSendMessage('Delayed uncertain text'); });
+  getSessionShouldFail = false;
+  let resolveOldRead;
+  heldRead = new Promise(resolve => { resolveOldRead = resolve; });
+  await act(async () => { void reactProps(getButton('Check conversation')).onClick(); });
+  await act(async () => {
+    root.render(React.createElement(ChatView, { characterId: 'char_1', initialSessionId: 'sess_b' }));
+  });
+  await act(async () => { await new Promise(r => setTimeout(r, 30)); });
+  assert.equal(inputApiRef.current.sessionId, 'sess_b');
+  await act(async () => { reactProps(composer()).onChange({ target: { value: 'B draft' } }); });
+  await act(async () => { resolveOldRead(structuredClone(sessionsDb.sess_a)); heldRead = null; });
+  assert.equal(composer().value, 'B draft');
+  assert.equal(inputApiRef.current.disabled, false);
+  await act(async () => {
+    root.render(React.createElement(ChatView, { characterId: 'char_1', initialSessionId: 'sess_a' }));
+  });
+  await act(async () => { await new Promise(r => setTimeout(r, 30)); });
+  assert.equal(inputApiRef.current.disabled, true, 'Stale A read cannot resolve A recovery');
+  assert.match(walkText(container), /Send and Continue are paused/);
+
+  // Two scopes can simultaneously retain an earlier uncertain message and a
+  // newer composer draft; B recovery must not overwrite A's recovery slot.
+  await act(async () => { await reactProps(getButton('Check conversation')).onClick(); });
+  assert.equal(composer().value, 'Newer draft');
+  assert.equal(earlier().value, 'Delayed uncertain text');
+  await act(async () => { await inputApiRef.historyProps.onSelectSession('sess_b'); });
+  assert.equal(composer().value, 'B draft');
+  failedSessionId = 'sess_b';
+  getSessionShouldFail = true;
+  await act(async () => { await inputApiRef.current.onSendMessage('B earlier uncertain text'); });
+  getSessionShouldFail = false;
+  await act(async () => { await reactProps(getButton('Check conversation')).onClick(); });
+  assert.equal(composer().value, 'B draft');
+  assert.equal(earlier().value, 'B earlier uncertain text');
+  await act(async () => { await inputApiRef.historyProps.onSelectSession('sess_a'); });
+  assert.equal(composer().value, 'Newer draft');
+  assert.equal(earlier().value, 'Delayed uncertain text');
+  // Once a conflict was shown, clearing the newer draft is not an implicit
+  // acknowledgement, even after another scope's conflict replaced the visible panel.
+  await act(async () => { reactProps(composer()).onChange({ target: { value: '' } }); });
+  await act(async () => { await inputApiRef.historyProps.onSelectSession('sess_b'); });
+  assert.equal(earlier().value, 'B earlier uncertain text');
+  await act(async () => { await inputApiRef.historyProps.onSelectSession('sess_a'); });
+  assert.equal(composer().value, '');
+  assert.equal(earlier().value, 'Delayed uncertain text');
+  await act(async () => { reactProps(composer()).onChange({ target: { value: 'Newer draft' } }); });
+  // Consume exact A ID only.
+  await act(async () => { reactProps(getButton('Keep current draft and discard earlier text')).onClick(); });
+  assert.equal(composer().value, 'Newer draft');
+  assert.equal(earlier(), undefined);
+  await act(async () => { await inputApiRef.historyProps.onSelectSession('sess_b'); });
+  assert.equal(composer().value, 'B draft');
+  assert.equal(earlier().value, 'B earlier uncertain text');
+  // Explicit restore moves earlier text only if the writer has emptied the composer.
+  await act(async () => { reactProps(composer()).onChange({ target: { value: '' } }); });
+  await act(async () => { reactProps(getButton('Use earlier text in empty composer')).onClick(); });
+  assert.equal(composer().value, 'B earlier uncertain text');
+  assert.equal(earlier(), undefined);
+
+  // Serialize disruptive row writes, including a held rewind competing with edit/pin.
+  await act(async () => { await inputApiRef.historyProps.onSelectSession('sess_a'); });
+  let resolveRewind;
+  heldRewind = new Promise(resolve => { resolveRewind = resolve; });
+  const beforeRewind = rowWrites;
+  globalThis.confirm = () => true;
+  await act(async () => {
+    void inputApiRef.messageProps.onRewindMessage('a0');
+    assert.equal(await inputApiRef.messageProps.onEditMessage('a0', 'Cannot race rewind'), false);
+    await inputApiRef.messageProps.onPinMessage('a0');
+    assert.equal(inputApiRef.memoriesProps.beginMutation(), null);
+  });
+  assert.equal(rowWrites, beforeRewind + 1);
+  await act(async () => { resolveRewind(structuredClone(sessionsDb.sess_a)); heldRewind = null; });
+  delete globalThis.confirm;
+  assert.equal(inputApiRef.current.disabled, false);
+
+  // A manual refresh started before /update must not overwrite the
+  // command's newer transaction result when its old GET finally returns.
+  getSessionShouldFail = false;
+  streamBehavior = 'uncommitted_drop';
+  await act(async () => { await inputApiRef.current.onSendMessage('Show recovery actions'); });
+  if (earlier()) await act(async () => { reactProps(getButton('Keep current draft and discard earlier text')).onClick(); });
+  assert.ok(getButton('Refresh'));
+  const staleSnapshot = structuredClone(sessionsDb.sess_a);
+  let resolveStaleRefresh;
+  heldRead = new Promise(resolve => { resolveStaleRefresh = resolve; });
+  await act(async () => { void reactProps(getButton('Refresh')).onClick(); });
+  await act(async () => { await inputApiRef.current.onSendMessage('/update mood: Calm'); });
+  assert.ok(renderedMessages.at(-1).includes('command_update'));
+  await act(async () => { resolveStaleRefresh(staleSnapshot); });
+  assert.ok(renderedMessages.at(-1).includes('command_update'), 'Old GET must never erase newer command result');
+
+  // Account transition drops both recovered and ordinary drafts, even if route IDs coincide.
+  failedSessionId = 'sess_a';
+  getSessionShouldFail = true;
+  await act(async () => { await inputApiRef.current.onSendMessage('Prior account only'); });
+  getSessionShouldFail = false;
+  await act(async () => { await reactProps(getButton('Check conversation')).onClick(); });
+  assert.equal(earlier().value, 'Prior account only');
+  authRef.current = { user: { id: 'user-new', role: 'user' }, loading: false };
+  await act(async () => { root.render(React.createElement(ChatView, { characterId: 'char_1', initialSessionId: 'sess_a' })); });
+  await act(async () => { await new Promise(r => setTimeout(r, 30)); });
+  assert.equal(composer().value, '');
+  assert.equal(earlier(), undefined);
+
+
+
 
   await act(async () => {
     root.unmount();

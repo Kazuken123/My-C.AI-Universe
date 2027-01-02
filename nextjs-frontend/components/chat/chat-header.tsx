@@ -136,11 +136,11 @@ export const ChatHeader = React.memo(function ChatHeader({
 
           <div className="min-w-0 flex-1 flex flex-col">
             <div className="flex items-center gap-2 min-w-0">
-              <h1 className="font-display text-sm font-bold text-text-primary truncate">
+              <h1 className="atlas-chat-title">
                 {character.name}
               </h1>
             </div>
-            <p className="text-[11px] text-text-muted truncate max-w-full sm:max-w-md">
+            <p className="atlas-chat-subtitle max-w-full sm:max-w-md">
               {character.tagline || (character.creator ? `By ${character.creator}` : '')}
             </p>
           </div>
@@ -152,7 +152,7 @@ export const ChatHeader = React.memo(function ChatHeader({
           <button
             type="button"
             onClick={onOpenRelationshipModal}
-            className="group flex items-center gap-1.5 sm:gap-2 rounded-full border border-border-subtle bg-white/[0.04] px-2.5 sm:px-3 py-1.5 text-xs transition-colors hover:border-accent/40 hover:bg-white/[0.08] cursor-pointer"
+            className="atlas-action atlas-action--secondary atlas-action--compact group flex items-center gap-1.5 sm:gap-2 rounded-full border border-border-subtle bg-white/[0.04] px-2.5 sm:px-3 py-1.5 text-xs transition-colors hover:border-accent/40 hover:bg-white/[0.08] cursor-pointer"
             aria-label={`Relationship dynamics: ${stage}, affinity ${affinityVal >= 0 ? `+${affinityVal}` : affinityVal}, mood ${mood}`}
             title="Psychological Relationship Dynamics (Click to Direct / Inspect)"
           >
@@ -179,9 +179,11 @@ export const ChatHeader = React.memo(function ChatHeader({
             type="button"
             onClick={onToggleTTS}
             className={cn(
-              'h-8 w-8 rounded-full border flex items-center justify-center transition-colors',
+              'atlas-action atlas-action--icon h-8 w-8 rounded-full border flex items-center justify-center transition-colors',
               autoTTS ? 'border-accent bg-accent/20 text-accent' : 'border-border-subtle bg-white/[0.04] text-text-muted hover:text-text-primary hover:bg-white/[0.08]'
             )}
+            aria-label="Narration"
+            aria-pressed={autoTTS}
             title={autoTTS ? 'Narration: ON (Click to mute)' : 'Narration: OFF (Click to unmute)'}
           >
             {autoTTS ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
@@ -194,7 +196,7 @@ export const ChatHeader = React.memo(function ChatHeader({
             aria-expanded={isOptionsOpen}
             onClick={() => setIsOptionsOpen((prev) => !prev)}
             className={cn(
-              'h-8 w-8 rounded-full border flex items-center justify-center transition-colors',
+              'atlas-action atlas-action--icon h-8 w-8 rounded-full border flex items-center justify-center transition-colors',
               isOptionsOpen ? 'border-accent bg-accent/20 text-accent' : 'border-border-subtle bg-white/[0.04] text-text-muted hover:text-text-primary hover:bg-white/[0.08]'
             )}
             aria-label="Chat options"
@@ -290,7 +292,7 @@ export const ChatHeader = React.memo(function ChatHeader({
                     optionsButtonRef.current?.focus();
                     onOpenVoiceModal();
                   }}
-                  className="flex items-center justify-between p-2 rounded-lg hover:bg-white/[0.04] text-left w-full"
+                  className="atlas-action atlas-action--menu flex items-center justify-between p-2 rounded-lg hover:bg-white/[0.04] text-left w-full"
                 >
                   <div className="flex items-center gap-2 text-text-secondary">
                     <Mic className="h-4 w-4 text-accent" />
@@ -310,7 +312,7 @@ export const ChatHeader = React.memo(function ChatHeader({
                   optionsButtonRef.current?.focus();
                   onOpenHistoryDrawer();
                 }}
-                className="flex items-center justify-between p-2 rounded-lg hover:bg-white/[0.04] text-left w-full"
+                className="atlas-action atlas-action--menu flex items-center justify-between p-2 rounded-lg hover:bg-white/[0.04] text-left w-full"
               >
                 <div className="flex items-center gap-2 text-text-secondary">
                   <History className="h-4 w-4 text-text-muted" />
@@ -326,7 +328,7 @@ export const ChatHeader = React.memo(function ChatHeader({
                   optionsButtonRef.current?.focus();
                   onOpenMemoriesDrawer();
                 }}
-                className="flex items-center justify-between p-2 rounded-lg hover:bg-white/[0.04] text-left w-full"
+                className="atlas-action atlas-action--menu flex items-center justify-between p-2 rounded-lg hover:bg-white/[0.04] text-left w-full"
               >
                 <div className="flex items-center gap-2 text-text-secondary">
                   <BookOpen className="h-4 w-4 text-text-muted" />

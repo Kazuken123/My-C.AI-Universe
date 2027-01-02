@@ -1,18 +1,7 @@
-@import url('https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=Newsreader:opsz,wght@6..72,450&display=swap');
-
-/* Scope the editorial palette to operations. The surrounding app shell keeps its theme. */
+/* Inherit the shared Space Atlas palette and fonts; retain role-specific health colors. */
 .ops-console {
-  --bg-canvas: #0a101b;
-  --bg-core: #111b29;
-  --text-primary: #f4efe4;
-  --text-secondary: #aebacb;
-  --accent: #dfb66f;
-  --border-subtle: #ffffff21;
-  --ops-hover: #1c293c;
+  --ops-hover: var(--bg-card-hover);
   --ops-line: 1px solid var(--border-subtle);
-  --font-serif: 'Newsreader', Georgia, serif;
-  --font-sans: 'Manrope', system-ui, sans-serif;
-  --font-mono: 'JetBrains Mono', monospace;
   --ops-pad: clamp(.9rem, 1.6vw, 1.4rem);
   --ok: #83d9b3;
   --warn: #f4ca83;
@@ -61,12 +50,12 @@
 .ops-console :is(button, select, summary) { cursor: pointer; }
 .ops-console button { background: #ffffff04; white-space: nowrap; }
 .ops-console button.ops-danger { color: var(--bad); }
-.ops-console button.ops-primary { color: var(--bg-canvas); background: var(--accent); font-weight: 800; }
+.ops-console button.ops-primary { color: var(--text-on-accent); background: var(--accent); font-weight: 800; }
 .ops-console button:disabled { opacity: .48; cursor: not-allowed; }
 .ops-console button:enabled:hover { background: var(--ops-hover); border-color: var(--accent); }
-.ops-console button.ops-primary:enabled:hover { background: #edd09a; }
+.ops-console button.ops-primary:enabled:hover { background: var(--accent-hover); }
 .ops-console button:enabled:active { transform: translateY(1px); }
-.ops-console input::placeholder { color: #96a5b9; }
+.ops-console input::placeholder { color: var(--text-muted); }
 .ops-console :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .ops-console :is(button,a,summary,input,select,.ops-scroll) { scroll-margin-block: 10rem 6rem; }
 .ops-console progress {
@@ -105,7 +94,7 @@
 .ops-nav button[aria-pressed="true"] { color: var(--accent); border-color: currentColor; }
 .ops-nav button:enabled:hover { color: var(--text-primary); background: none; }
 .ops-nav button:focus-visible, .ops-scroll:focus-visible { outline-offset: -2px; }
-.ops-subnav button[aria-pressed="true"] { background: rgba(223, 182, 111, 0.14); border-color: var(--accent); color: var(--accent); }
+.ops-subnav button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 .ops-notice { padding: .7rem var(--ops-pad); background: var(--bg-core); border-left: 2px solid var(--accent); }
 .ops-bar + .ops-notice {
   position: fixed; z-index: 4; bottom: calc(var(--mobile-bottom-nav-height, 0px) + 1rem); right: 1rem;
@@ -160,7 +149,7 @@
 .ops-console :is(th,td) { padding: .72rem .65rem; vertical-align: middle; border-block: var(--ops-line); }
 .ops-console :is(th,td):first-child { padding-left: var(--ops-pad); }
 .ops-console :is(th,td):last-child { padding-right: var(--ops-pad); }
-.ops-console th { color: var(--text-secondary); background: #0d1623; font-size: .74rem; white-space: nowrap; font-weight: 700; }
+.ops-console th { color: var(--text-secondary); background: var(--bg-input); font-size: .74rem; white-space: nowrap; font-weight: 700; }
 .ops-console tr:last-child td { border-bottom: none; }
 .ops-console tr:hover td { background: #ffffff04; }
 .ops-console td > small { max-width: 33rem; overflow-wrap: anywhere; }

@@ -18,6 +18,7 @@ import {
 import { useAuth } from '@/context/auth-context';
 import { DoubleBezel } from '@/components/ui/double-bezel';
 import { EditorSkeleton } from '@/components/ui/editor-skeleton';
+import { WorkspaceHeader } from '@/components/ui/workspace-header';
 import { ProfileEditor } from '@/components/profile/profile-editor';
 
 export default function ProfilePage() {
@@ -32,7 +33,20 @@ export default function ProfilePage() {
   }, [loading, user, router]);
 
   // Loading skeleton during authentication check
-  if (loading || !user) return <EditorSkeleton label="Loading profile" />;
+  const profileBack = (
+    <nav className="flex items-center gap-1.5" aria-label="Breadcrumb">
+      <Link href="/">Universe</Link>
+      <ChevronRight className="h-3 w-3" aria-hidden="true" />
+      <span aria-current="page">Account</span>
+    </nav>
+  );
+
+  if (loading || !user) return (
+    <div className="content-container atlas-workspace space-y-8">
+      <WorkspaceHeader title="Your profile" description="Manage your portrait, public name and roleplay identity." back={profileBack} />
+      <EditorSkeleton label="Loading profile" />
+    </div>
+  );
 
   const isImageUrl = (val: string) => /^(https?:\/\/|\/(?!\/)|data:image\/(png|jpeg|jpg|webp|gif);base64,)/i.test(val?.trim() || '');
   const authProviderLabel =
@@ -49,48 +63,27 @@ export default function ProfilePage() {
 
   return (
     <div className="content-container atlas-workspace space-y-8">
-      {/* Breadcrumb Navigation Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <nav className="flex items-center gap-1.5 font-mono text-xs text-text-muted pb-1.5" aria-label="Breadcrumb">
-            <Link href="/" className="hover:text-text-primary transition-colors">Universe</Link>
-            <ChevronRight className="h-3 w-3" aria-hidden="true" />
-            <span className="text-text-secondary" aria-current="page">Account</span>
-          </nav>
-          <h1 className="font-display text-2xl md:text-3xl font-extrabold tracking-tight text-text-primary">
-            Your profile
-          </h1>
-          <p className="text-sm text-text-secondary mt-1">
-            Manage your portrait, public name and roleplay identity.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <Link
-            href="/settings"
-            className="inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-border-hairline bg-core px-3.5 py-2 text-xs font-semibold text-text-primary hover:border-accent/60 hover:bg-white/5 active:scale-[0.98] transition-colors"
-          >
-            <SlidersHorizontal className="h-3.5 w-3.5 text-accent shrink-0" />
-            <span>Workspace Settings</span>
-          </Link>
-          <Link
-            href="/personas"
-            className="inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-border-hairline bg-core px-3.5 py-2 text-xs font-semibold text-text-primary hover:border-accent/60 hover:bg-white/5 active:scale-[0.98] transition-colors"
-          >
-            <Contact2 className="h-3.5 w-3.5 text-accent shrink-0" />
-            <span>Manage Personas</span>
-          </Link>
-          <button
-            type="button"
-            onClick={() => logout()}
-            className="inline-flex min-h-[36px] items-center justify-center gap-1.5 whitespace-nowrap shrink-0 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3.5 py-2 text-xs font-semibold text-rose-300 hover:text-rose-200 hover:border-rose-400/55 hover:bg-rose-500/20 transition-colors cursor-pointer"
-            title="Sign out of active session"
-          >
-            <LogOut className="h-3.5 w-3.5 shrink-0" />
-            <span>Sign Out</span>
-          </button>
-        </div>
-      </div>
+      <WorkspaceHeader
+        title="Your profile"
+        description="Manage your portrait, public name and roleplay identity."
+        back={profileBack}
+        actions={
+          <>
+            <Link href="/settings" className="btn-secondary btn-sm">
+              <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>Workspace Settings</span>
+            </Link>
+            <Link href="/personas" className="btn-secondary btn-sm">
+              <Contact2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>Manage Personas</span>
+            </Link>
+            <button type="button" onClick={() => logout()} className="btn-ghost btn-sm text-danger hover:text-danger" title="Sign out of active session">
+              <LogOut className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>Sign Out</span>
+            </button>
+          </>
+        }
+      />
 
       {/* Main 2-Column Responsive Layout */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
@@ -169,7 +162,7 @@ export default function ProfilePage() {
               <div className="grid grid-cols-1 gap-2 pt-1">
                 <Link
                   href="/personas"
-                  className="flex items-center justify-between rounded-lg border border-border-hairline bg-shell p-2.5 text-xs font-semibold text-text-secondary hover:border-accent/40 hover:text-text-primary hover:bg-white/5 transition-all"
+                  className="atlas-action atlas-action--secondary flex items-center justify-between rounded-lg border border-border-hairline bg-shell p-2.5 text-xs font-semibold text-text-secondary hover:border-accent/40 hover:text-text-primary hover:bg-white/5 transition-all"
                 >
                   <span className="flex items-center gap-2">
                     <Contact2 className="h-3.5 w-3.5 text-accent" />
@@ -180,7 +173,7 @@ export default function ProfilePage() {
 
                 <Link
                   href="/create"
-                  className="flex items-center justify-between rounded-lg border border-border-hairline bg-shell p-2.5 text-xs font-semibold text-text-secondary hover:border-accent/40 hover:text-text-primary hover:bg-white/5 transition-all"
+                  className="atlas-action atlas-action--secondary flex items-center justify-between rounded-lg border border-border-hairline bg-shell p-2.5 text-xs font-semibold text-text-secondary hover:border-accent/40 hover:text-text-primary hover:bg-white/5 transition-all"
                 >
                   <span className="flex items-center gap-2">
                     <Sparkles className="h-3.5 w-3.5 text-accent" />
@@ -191,7 +184,7 @@ export default function ProfilePage() {
 
                 <Link
                   href="/chats"
-                  className="flex items-center justify-between rounded-lg border border-border-hairline bg-shell p-2.5 text-xs font-semibold text-text-secondary hover:border-accent/40 hover:text-text-primary hover:bg-white/5 transition-all"
+                  className="atlas-action atlas-action--secondary flex items-center justify-between rounded-lg border border-border-hairline bg-shell p-2.5 text-xs font-semibold text-text-secondary hover:border-accent/40 hover:text-text-primary hover:bg-white/5 transition-all"
                 >
                   <span className="flex items-center gap-2">
                     <MessagesSquare className="h-3.5 w-3.5 text-accent" />

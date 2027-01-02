@@ -201,7 +201,7 @@
   padding: 10px;
   border-radius: 12px;
   border: 1px solid var(--border-hairline);
-  background: var(--bg-input, #101225);
+  background: var(--bg-input);
   min-width: 0;
 }
 
@@ -227,7 +227,7 @@
   border-radius: 10px;
   overflow: hidden;
   border: 1px solid var(--border-subtle);
-  background: var(--bg-core, #121427);
+  background: var(--bg-core);
   display: grid;
   place-items: center;
   flex-shrink: 0;

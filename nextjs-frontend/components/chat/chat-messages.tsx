@@ -48,12 +48,13 @@ export interface ChatMessagesProps {
   messages: ChatMessage[];
   userPersonaName?: string;
   isStreaming: boolean;
+  mutationsPaused?: boolean;
   streamingStore?: StreamingBufferStore;
   streamingBuffer?: string;
   onSelectVariant: (messageId: string, index: number) => void;
   onRegenerate: (messageId: string) => void;
   onPinMessage: (messageId: string) => void;
-  onEditMessage: (messageId: string, newContent: string) => void;
+  onEditMessage: (messageId: string, newContent: string) => void | boolean | Promise<void | boolean>;
   onRewindMessage: (messageId: string) => void;
   onSpeakText: (text: string, messageId?: string, variantIndex?: number) => void;
 }
@@ -88,6 +89,7 @@ export const FormattedRoleplayText = React.memo(function FormattedRoleplayText({
 export interface ChatMessageRowProps {
   msg: ChatMessage;
   isLatest: boolean;
+  mutationsPaused?: boolean;
   characterName: string;
   avatarUrl: string;
   userPersonaName: string;
@@ -110,6 +112,7 @@ export interface ChatMessageRowProps {
 export const ChatMessageRow = React.memo(function ChatMessageRow({
   msg,
   isLatest,
+  mutationsPaused = false,
   characterName,
   avatarUrl,
   userPersonaName,
@@ -139,7 +142,7 @@ export const ChatMessageRow = React.memo(function ChatMessageRow({
   if (isUser) {
     return (
       <div data-turn-id={msg.id} tabIndex={-1} className="atlas-turn-row flex justify-end gap-3 group">
-        <div className="atlas-turn-bubble-wrap flex flex-col items-end space-y-1">
+        <div className="atlas-turn-bubble-wrap flex min-w-0 flex-col items-end space-y-1">
           <span className="font-mono text-[11px] text-text-muted px-1">
             {userPersonaName}
           </span>
@@ -153,18 +156,19 @@ export const ChatMessageRow = React.memo(function ChatMessageRow({
                 rows={3}
                 className="w-full rounded-lg border border-border-hairline bg-input p-2 text-xs text-text-primary focus:border-accent"
               />
-              <div className="flex justify-end gap-2">
+              <div className="flex flex-wrap justify-end gap-2">
                 <button
                   type="button"
                   onClick={onCancelEdit}
-                  className="rounded px-2 py-1 text-[11px] text-text-muted hover:text-text-primary"
+                  className="atlas-action atlas-action--tertiary atlas-action--compact rounded px-2 py-1 text-[11px] text-text-muted hover:text-text-primary"
                 >
                   Cancel
                 </button>
                 <AccentButton
                   type="button"
+                  disabled={mutationsPaused}
                   onClick={() => onSaveEdit(msg.id)}
-                  className="rounded px-3 py-1 text-[11px] font-semibold"
+                  className="atlas-action--compact rounded px-3 py-1 text-[11px] font-semibold"
                 >
                   Save
                 </AccentButton>
@@ -178,9 +182,10 @@ export const ChatMessageRow = React.memo(function ChatMessageRow({
 
           {/* Turn Actions on Hover */}
           {!isEditing && (
-            <div className="atlas-turn-actions opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-within:opacity-100 transition-opacity flex items-center gap-1.5 pt-0.5 px-1 text-text-muted text-[11px]">
+            <div className="atlas-turn-actions atlas-character-turn-actions opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-within:opacity-100 transition-opacity flex items-center gap-1.5 pt-0.5 px-1 text-text-muted text-[11px]">
               <button
                 type="button"
+                disabled={mutationsPaused}
                 onClick={() => onStartEdit(msg)}
                 className="hover:text-text-primary flex items-center gap-1"
                 title="Edit message"
@@ -188,7 +193,7 @@ export const ChatMessageRow = React.memo(function ChatMessageRow({
                 <Edit3 className="h-3 w-3" />
                 <span>Edit</span>
               </button>
-              <span>&bull;</span>
+              <span className="atlas-turn-action-separator" aria-hidden="true">&bull;</span>
               <button
                 type="button"
                 onClick={() => onCopy(msg.id, displayContent)}
@@ -219,8 +224,8 @@ export const ChatMessageRow = React.memo(function ChatMessageRow({
         <img src={avatarUrl} alt={characterName} className="h-full w-full object-cover" />
       </div>
 
-      <div className="atlas-turn-bubble-wrap flex flex-col items-start space-y-1">
-        <div className="flex items-center gap-2 px-1">
+      <div className="atlas-turn-bubble-wrap flex min-w-0 flex-col items-start space-y-1">
+        <div className="flex min-w-0 flex-wrap items-center gap-2 px-1">
           <span className="font-display font-bold text-xs text-text-primary">
             {characterName}
           </span>
@@ -242,18 +247,19 @@ export const ChatMessageRow = React.memo(function ChatMessageRow({
               rows={4}
               className="w-full rounded-lg border border-border-hairline bg-input p-2 text-xs text-text-primary focus:border-accent"
             />
-            <div className="flex justify-end gap-2">
+            <div className="flex flex-wrap justify-end gap-2">
               <button
                 type="button"
                 onClick={onCancelEdit}
-                className="rounded px-2 py-1 text-[11px] text-text-muted hover:text-text-primary"
+                className="atlas-action atlas-action--tertiary atlas-action--compact rounded px-2 py-1 text-[11px] text-text-muted hover:text-text-primary"
               >
                 Cancel
               </button>
               <AccentButton
                 type="button"
-                onClick={() => onSaveEdit(msg.id)}
-                className="rounded px-3 py-1 text-[11px] font-semibold"
+                disabled={mutationsPaused}
+                  onClick={() => onSaveEdit(msg.id)}
+                className="atlas-action--compact rounded px-3 py-1 text-[11px] font-semibold"
               >
                 Save Turn
               </AccentButton>
@@ -267,10 +273,10 @@ export const ChatMessageRow = React.memo(function ChatMessageRow({
 
         {/* Multi-take / Variant Switcher Bar (if variants exist) */}
         {variants.length > 1 && (
-          <div className="flex items-center gap-2 px-1 text-xs text-text-muted">
+          <div className="atlas-character-take-switcher flex items-center gap-2 px-1 text-xs text-text-muted">
             <button
               type="button"
-              disabled={variantIndex <= 0}
+              disabled={mutationsPaused || variantIndex <= 0}
               onClick={() => onSelectVariant(msg.id, variantIndex - 1)}
               className="icon-btn h-6 w-6 disabled:opacity-30"
               title="Previous Take"
@@ -283,7 +289,7 @@ export const ChatMessageRow = React.memo(function ChatMessageRow({
             </span>
             <button
               type="button"
-              disabled={variantIndex >= variants.length - 1}
+              disabled={mutationsPaused || variantIndex >= variants.length - 1}
               onClick={() => onSelectVariant(msg.id, variantIndex + 1)}
               className="icon-btn h-6 w-6 disabled:opacity-30"
               title="Next Take"
@@ -296,10 +302,11 @@ export const ChatMessageRow = React.memo(function ChatMessageRow({
 
         {/* Turn Actions on Hover */}
         {!isEditing && (
-          <div className="atlas-turn-actions opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-within:opacity-100 transition-opacity flex items-center gap-2 pt-0.5 px-1 text-text-muted text-[11px]">
+          <div className="atlas-turn-actions atlas-character-turn-actions opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-within:opacity-100 transition-opacity flex items-center gap-2 pt-0.5 px-1 text-text-muted text-[11px]">
             <button
               type="button"
-              onClick={() => onPinMessage(msg.id)}
+              disabled={mutationsPaused}
+                  onClick={() => onPinMessage(msg.id)}
               className={cn(
                 'hover:text-text-primary flex items-center gap-1',
                 msg.isPinned && 'text-accent'
@@ -309,11 +316,12 @@ export const ChatMessageRow = React.memo(function ChatMessageRow({
               <Pin className="h-3 w-3" />
               <span>{msg.isPinned ? 'Pinned' : 'Pin'}</span>
             </button>
-            <span>&bull;</span>
+            <span className="atlas-turn-action-separator" aria-hidden="true">&bull;</span>
             {isLatest && (
               <>
                 <button
                   type="button"
+                  disabled={mutationsPaused}
                   onClick={() => onRegenerate(msg.id)}
                   className="hover:text-text-primary flex items-center gap-1"
                   title="Regenerate alternative take"
@@ -321,7 +329,7 @@ export const ChatMessageRow = React.memo(function ChatMessageRow({
                   <RotateCcw className="h-3 w-3" />
                   <span>Swipe</span>
                 </button>
-                <span>&bull;</span>
+                <span className="atlas-turn-action-separator" aria-hidden="true">&bull;</span>
               </>
             )}
             <button
@@ -333,7 +341,7 @@ export const ChatMessageRow = React.memo(function ChatMessageRow({
               <Volume2 className="h-3 w-3" />
               <span>Speak</span>
             </button>
-            <span>&bull;</span>
+            <span className="atlas-turn-action-separator" aria-hidden="true">&bull;</span>
             <button
               type="button"
               onClick={() => onCopy(msg.id, displayContent)}
@@ -345,9 +353,10 @@ export const ChatMessageRow = React.memo(function ChatMessageRow({
             </button>
             {!isLatest && (
               <>
-                <span>&bull;</span>
+                <span className="atlas-turn-action-separator" aria-hidden="true">&bull;</span>
                 <button
                   type="button"
+                  disabled={mutationsPaused}
                   onClick={() => onRewindMessage(msg.id)}
                   className="hover:text-rose-400 flex items-center gap-1"
                   title="Rewind storyline back to this point"
@@ -395,8 +404,8 @@ const ChatStreamingBubble = React.memo(function ChatStreamingBubble({
         <img src={avatarUrl} alt={characterName} className="h-full w-full object-cover" />
       </div>
 
-      <div className="atlas-turn-bubble-wrap flex flex-col items-start space-y-1">
-        <div className="flex items-center gap-2 px-1">
+      <div className="atlas-turn-bubble-wrap flex min-w-0 flex-col items-start space-y-1">
+        <div className="flex min-w-0 flex-wrap items-center gap-2 px-1">
           <span className="font-display font-bold text-xs text-text-primary">
             {characterName}
           </span>
@@ -426,6 +435,7 @@ export function ChatMessages({
   messages,
   userPersonaName = 'Traveler',
   isStreaming,
+  mutationsPaused = false,
   streamingStore,
   streamingBuffer = '',
   onSelectVariant,
@@ -514,6 +524,7 @@ export function ChatMessages({
   }, [announce]);
 
   const handleSelectVariant = useCallback((msgId: string, nextIndex: number) => {
+    if (mutationsPaused) return;
     const target = messagesRef.current.find((m) => m.id === msgId);
     const totalVariants = target?.variants?.length ?? 0;
     if (totalVariants > 0 && (nextIndex < 0 || nextIndex >= totalVariants)) return;
@@ -521,23 +532,24 @@ export function ChatMessages({
     if (totalVariants > 0) {
       announce(`Take ${nextIndex + 1} of ${totalVariants}`, 'polite');
     }
-  }, [onSelectVariant, announce]);
+  }, [onSelectVariant, announce, mutationsPaused]);
 
   const handleStartEdit = useCallback((msg: ChatMessage) => {
+    if (mutationsPaused) return;
     setEditingId(msg.id);
     setEditText(msg.content);
-  }, []);
+  }, [mutationsPaused]);
 
   const handleCancelEdit = useCallback(() => {
     setEditingId(null);
   }, []);
 
-  const handleSaveEdit = useCallback((msgId: string) => {
+  const handleSaveEdit = useCallback(async (msgId: string) => {
     const trimmed = editTextRef.current.trim();
-    if (!trimmed) return;
-    onEditMessage(msgId, trimmed);
-    setEditingId(null);
-  }, [onEditMessage]);
+    if (!trimmed || mutationsPaused) return;
+    const accepted = await onEditMessage(msgId, trimmed);
+    if (accepted !== false) setEditingId(current => current === msgId ? null : current);
+  }, [onEditMessage, mutationsPaused]);
 
   const avatarUrl = resolveAvatarUrl(
     resolveCharacterExpressionAvatar(character, relationshipMood) || character.avatar,
@@ -584,6 +596,7 @@ export function ChatMessages({
             key={msg.id}
             msg={msg}
             isLatest={isLatest}
+            mutationsPaused={mutationsPaused}
             characterName={character.name}
             avatarUrl={avatarUrl}
             userPersonaName={userPersonaName}

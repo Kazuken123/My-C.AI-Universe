@@ -1,0 +1,107 @@
+/* Existing Atlas workspace H1 is the editorial type owner; this component
+   standardizes spacing, hierarchy and the route action slot, not a new skin. */
+.header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: clamp(1rem, 2vw, 1.5rem);
+  min-inline-size: 0;
+  padding-block-end: clamp(.8rem, 1.5vw, 1.15rem);
+  border-block-end: 1px solid var(--border-hairline);
+  flex-shrink: 0;
+}
+
+.inset {
+  padding-inline: clamp(1rem, 2vw, 1.375rem);
+  padding-block-start: clamp(1rem, 2vw, 1.25rem);
+}
+
+.copy {
+  min-inline-size: 0;
+  flex: 1 1 min(26rem, 100%);
+}
+
+.context {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .45rem .85rem;
+  margin-block-end: .55rem;
+  min-inline-size: 0;
+}
+
+.eyebrow,
+.back {
+  font: 500 var(--atlas-type-meta)/var(--atlas-type-compact-line) var(--font-mono);
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.eyebrow {
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  margin: 0;
+}
+
+.back a {
+  color: var(--text-secondary);
+  text-underline-offset: .18em;
+}
+
+.back a:hover {
+  color: var(--text-primary);
+  text-decoration: underline;
+}
+
+.title {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.header .description {
+  margin: .4rem 0 0;
+  font-size: var(--atlas-type-body);
+  line-height: var(--atlas-type-body-line);
+  color: var(--text-secondary);
+  max-inline-size: 62ch;
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: .55rem;
+  max-inline-size: 100%;
+  min-inline-size: 0;
+}
+
+.actions :global(.atlas-preview-link) {
+  margin-block: 0;
+}
+
+.actions > * {
+  max-inline-size: 100%;
+}
+
+.actions :is(a, button),
+.back a {
+  max-inline-size: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 767px) {
+  .header { align-items: flex-start; }
+  .copy,
+  .actions { flex-basis: 100%; }
+  .actions { justify-content: flex-start; }
+  .actions :is(a, button),
+  .back a {
+    min-block-size: 44px;
+    min-inline-size: 44px;
+  }
+  .back a { display: inline-flex; align-items: center; }
+}

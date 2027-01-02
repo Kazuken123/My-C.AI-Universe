@@ -1,0 +1,145 @@
+/* Space Atlas default chrome: semantic elevation, not repeated glossy frames.
+   Loaded after the legacy style layers; retain dimensions, art and reader prose. */
+
+[data-theme="higgsfield"] :is(.atlas-workspace, .atlas-account) .double-bezel-shell:not(.card-shell) {
+  border-color: var(--border-hairline);
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+[data-theme="higgsfield"] :is(.atlas-workspace, .atlas-account) .double-bezel-shell:not(.card-shell)::before,
+[data-theme="higgsfield"] :is(.atlas-workspace, .atlas-account) .double-bezel-shell:not(.card-shell)::after {
+  content: none;
+}
+
+/* App chrome titles read as controls and organization, not narrative prose.
+   Preserve the existing type scale/line geometry and the editorial Discover art. */
+[data-theme="higgsfield"] :is(.atlas-workspace, .atlas-account) :is(.view-title, h1):not(.settings-modal-title),
+[data-theme="higgsfield"] :is(.auth-card-title, .admin-title-wrap h1),
+[data-theme="higgsfield"] .atlas-workspace :is(h2.card-heading, .atlas-section) {
+  font-family: var(--font-display);
+  font-weight: 600;
+}
+
+/* Legacy priority is intentional here because earlier sidebar rules use
+   !important gradients and inset rims. Geometry and accessible route state stay. */
+[data-theme="higgsfield"] .sidebar .nav-item {
+  color: var(--text-secondary);
+}
+[data-theme="higgsfield"] .sidebar .nav-item:not(.active):hover,
+[data-theme="higgsfield"] .sidebar .nav-item.nav-item-admin:not(.active):hover {
+  background: var(--bg-card-hover) !important;
+  border-color: var(--border-hairline) !important;
+  color: var(--text-primary) !important;
+  box-shadow: none !important;
+  transform: none;
+}
+[data-theme="higgsfield"] .sidebar .nav-item.active,
+[data-theme="higgsfield"] .sidebar .nav-item.nav-item-admin.active {
+  background: var(--bg-core-elevated) !important;
+  color: var(--text-primary) !important;
+  border-color: var(--border-hairline) !important;
+  box-shadow: none !important;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+[data-theme="higgsfield"] .sidebar .nav-item.active::before {
+  background: var(--accent);
+}
+[data-theme="higgsfield"] .sidebar .nav-item.active i,
+[data-theme="higgsfield"] .mobile-nav-tab.active,
+[data-theme="higgsfield"] .mobile-nav-tab.active i {
+  color: var(--accent);
+}
+[data-theme="higgsfield"] :where(.mobile-header, .mobile-bottom-nav) {
+  background: var(--bg-rail);
+  border-color: var(--border-hairline);
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* Shared primary actions retain their existing box sizes and icon slots.
+   A flat foreground glyph replaces the nested circular button treatment. */
+[data-theme="higgsfield"] .btn-island {
+  border-radius: var(--radius-md);
+  background: var(--accent) !important;
+  color: var(--text-on-accent) !important;
+  border-color: var(--accent) !important;
+  box-shadow: none !important;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+[data-theme="higgsfield"] .btn-island:not(:disabled):hover {
+  background: var(--accent-hover) !important;
+  border-color: var(--accent-hover) !important;
+  transform: none;
+  filter: none;
+}
+[data-theme="higgsfield"] .btn-island .btn-island-icon {
+  background: transparent !important;
+  color: inherit !important;
+  border-color: transparent;
+  box-shadow: none;
+}
+[data-theme="higgsfield"] .btn-island:hover .btn-island-icon {
+  transform: none;
+}
+/* New Character is a global shortcut, not a competing route primary action. */
+[data-theme="higgsfield"] .sidebar:not(.collapsed) .sidebar-cta-wrap .btn-island,
+[data-theme="higgsfield"] .sidebar.collapsed .sidebar-cta-wrap .btn-island {
+  background: var(--bg-core) !important;
+  color: var(--text-primary) !important;
+  border-color: var(--border-control) !important;
+  box-shadow: none !important;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+[data-theme="higgsfield"] .sidebar:not(.collapsed) .sidebar-cta-wrap .btn-island:hover,
+[data-theme="higgsfield"] .sidebar.collapsed .sidebar-cta-wrap .btn-island:hover {
+  background: var(--bg-card-hover) !important;
+  color: var(--text-primary) !important;
+  border-color: var(--border-control) !important;
+  transform: none;
+  filter: none;
+}
+[data-theme="higgsfield"] .sidebar:not(.collapsed) .sidebar-cta-wrap .btn-island .btn-island-icon,
+[data-theme="higgsfield"] .sidebar.collapsed .sidebar-cta-wrap .btn-island .btn-island-icon {
+  background: transparent !important;
+  color: inherit !important;
+  border-color: transparent;
+  box-shadow: none;
+}
+[data-theme="higgsfield"] .sidebar.collapsed .sidebar-cta-wrap .btn-island .btn-island-icon i,
+[data-theme="higgsfield"] .sidebar.collapsed .sidebar-cta-wrap .btn-island i {
+  color: inherit !important;
+}
+[data-theme="higgsfield"] .auth-launch-btn,
+[data-theme="higgsfield"] .sidebar .auth-launch-btn {
+  background: var(--bg-core) !important;
+  color: var(--text-primary) !important;
+  border-color: var(--border-control) !important;
+  box-shadow: none !important;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+[data-theme="higgsfield"] .auth-launch-btn:hover,
+[data-theme="higgsfield"] .sidebar .auth-launch-btn:hover {
+  background: var(--bg-card-hover) !important;
+  color: var(--text-primary) !important;
+  border-color: var(--border-control) !important;
+  transform: none;
+}
+[data-theme="higgsfield"] .auth-launch-btn:hover .btn-island-icon,
+[data-theme="higgsfield"] .sidebar .auth-launch-btn:hover .btn-island-icon {
+  background: transparent !important;
+  color: inherit !important;
+  transform: none;
+}
+
+/* A visible outline remains even on legacy controls whose decorative shadow
+   is intentionally disabled above. */
+[data-theme="higgsfield"] :is(.sidebar .nav-item, .btn-island, .auth-launch-btn):focus-visible {
+  outline: 2px solid var(--focus-ring-outer);
+  outline-offset: 2px;
+}

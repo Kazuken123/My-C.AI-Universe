@@ -1,4 +1,5 @@
 import React, { Suspense } from 'react';
+import '@/app/response-lab.css';
 import type { Metadata } from 'next';
 import { ResponseLabView } from '@/components/response-lab/response-lab-view';
 import { buildPageMetadata } from '@/lib/seo';
@@ -18,7 +19,7 @@ export const metadata: Metadata = {
 
 export default function ResponseLabPage() {
   return (
-    <Suspense fallback={<div className="lab-page" style={{ padding: '2rem', color: '#9494a0' }}>Loading Response Lab…</div>}>
+    <Suspense fallback={<div className="lab-page lab-loading">Loading Response Lab…</div>}>
       <ResponseLabView />
     </Suspense>
   );

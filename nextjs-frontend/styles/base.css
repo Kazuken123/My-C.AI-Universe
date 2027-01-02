@@ -13,42 +13,9 @@
   --ease-cinema: cubic-bezier(0.76, 0, 0.24, 1);
   --ease-tactile: cubic-bezier(0.23, 1, 0.32, 1);
 
-  /* Space Atlas Ink-Blue, Warm Ivory & Accretion Brass Master System */
-  --bg-canvas: #0a101b;
-  --bg-canvas-mesh: radial-gradient(ellipse at 86% 0%, rgba(121, 201, 239, 0.06), transparent 52%),
-                    radial-gradient(ellipse at 18% 12%, rgba(223, 182, 111, 0.055), transparent 48%),
-                    #0a101b;
-  --bg-shell: #131e2e;
-  --bg-core: #111b29;
-  --bg-core-elevated: #172334;
-  --bg-card-hover: #1c2a3e;
-  --bg-input: #0d1523;
-  --bg-input-focus: #152133;
-  --bg-secondary: #172334;
+  /* Space Atlas roles are defined in atlas-palette.css */
 
-  --text-primary: #f4efe4;
-  --text-secondary: #b7c2d6;
-  --text-muted: #8f9cb5;
-
-  --border-hairline: rgba(217, 228, 245, 0.10);
-  --border-subtle: rgba(217, 228, 245, 0.18);
-  --border-strong: rgba(217, 228, 245, 0.32);
-  --accent-border: rgba(223, 182, 111, 0.38);
-
-  --accent: #dfb66f;
-  --accent-hover: #edd09a;
-  --accent-soft: rgba(223, 182, 111, 0.14);
-  --accent-glow: none;
-  --accent-secondary: #79c9ef;
-  --accent-chrome: #ebe5d8;
-  --focus-ring-inner: #0a101b;
-  --focus-ring-outer: #f4efe4;
-  --focus-ring-glow: rgba(244, 239, 228, 0.30);
   --tw-rim: inset 0 1px 1px 0 rgba(255, 255, 255, 0.16);
-
-  --success: #34d399;
-  --warning: #f59e0b;
-  --danger: #f87171;
 
   --font-display: 'Manrope', -apple-system, BlinkMacSystemFont, sans-serif;
   --font-sans: 'Manrope', -apple-system, BlinkMacSystemFont, sans-serif;
@@ -67,18 +34,12 @@
   --radius-pill: 9999px;
 
   /* Depth Shadows & Bevels (neutral dark elevation, < 15px blur radius) */
-  --shadow-ambient: 0 10px 18px -4px rgba(4, 8, 16, 0.78);
-  --shadow-card: 0 8px 18px -4px rgba(4, 8, 16, 0.65);
-  --shadow-card-hover: 0 12px 24px -4px rgba(4, 8, 16, 0.78);
+  --shadow-ambient: 0 10px 18px -4px color-mix(in srgb, var(--bg-canvas) 78%, transparent);
+  --shadow-card: 0 8px 18px -4px color-mix(in srgb, var(--bg-canvas) 65%, transparent);
+  --shadow-card-hover: 0 12px 24px -4px color-mix(in srgb, var(--bg-canvas) 78%, transparent);
   --inner-highlight: inset 0 1px 1px 0 rgba(255, 255, 255, 0.12);
 
   /* Chat Surface & Rail Tokens */
-  --bg-rail: rgba(10, 16, 27, 0.90);
-  --text-on-accent: #161108;
-  --user-bubble: #162030;
-  --user-bubble-border: rgba(223, 182, 111, 0.28);
-  --ai-bubble: #101928;
-  --ai-bubble-border: rgba(217, 228, 245, 0.10);
 
   /* Physics & Motion Curves (Zero bounce overshoot) */
   --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
@@ -102,27 +63,8 @@
    DESIGN SYSTEM MODES (4 DISTINCT ARCHITECTURES)
    ============================================================================ */
 
-/* 1. Space Atlas Default (Ink-Blue Canvas, Warm Ivory Typography & Accretion Brass) */
+/* 1. Space Atlas Default (graphite and tidal jade) */
 [data-theme="higgsfield"] {
-  --bg-canvas: #0a101b;
-  --bg-canvas-mesh: radial-gradient(ellipse at 86% 0%, rgba(121, 201, 239, 0.06), transparent 52%),
-                    radial-gradient(ellipse at 18% 12%, rgba(223, 182, 111, 0.055), transparent 48%),
-                    #0a101b;
-  --bg-shell: #131e2e;
-  --bg-core: #111b29;
-  --bg-core-elevated: #172334;
-  --bg-input: #0d1523;
-  --bg-input-focus: #152133;
-  --bg-rail: rgba(10, 16, 27, 0.90);
-  --accent: #dfb66f;
-  --accent-hover: #edd09a;
-  --accent-soft: rgba(223, 182, 111, 0.14);
-  --accent-border: rgba(223, 182, 111, 0.38);
-  --accent-glow: none;
-  --focus-ring-inner: #0a101b;
-  --focus-ring-outer: #f4efe4;
-  --focus-ring-glow: rgba(244, 239, 228, 0.30);
-  --text-on-accent: #161108;
   --radius-shell: 22px;
   --radius-core: 16px;
   --radius-lg: 16px;
@@ -131,15 +73,9 @@
   --radius-pill: 9999px;
   --font-heading: var(--font-display);
   --font-body: var(--font-sans);
-  --shadow-card: 0 8px 18px -4px rgba(4, 8, 16, 0.65);
-  --shadow-card-hover: 0 12px 24px -4px rgba(4, 8, 16, 0.78);
+  --shadow-card: 0 8px 18px -4px color-mix(in srgb, var(--bg-canvas) 65%, transparent);
+  --shadow-card-hover: 0 12px 24px -4px color-mix(in srgb, var(--bg-canvas) 78%, transparent);
   --sidebar-backdrop: blur(28px);
-  --border-hairline: rgba(217, 228, 245, 0.10);
-  --border-subtle: rgba(217, 228, 245, 0.18);
-  --user-bubble: #162030;
-  --user-bubble-border: rgba(223, 182, 111, 0.28);
-  --ai-bubble: #101928;
-  --ai-bubble-border: rgba(217, 228, 245, 0.10);
 }
 
 /* ============================================================================
@@ -218,11 +154,8 @@ body::after {
 
 /* 1. HIGGSFIELD (GetLayers Cinema): Deep Obsidian Specular Backlight */
 [data-theme="higgsfield"] body::before {
-  background:
-    radial-gradient(ellipse 70% 55% at 20% 15%, rgba(255, 165, 130, 0.11), transparent 65%),
-    radial-gradient(ellipse 65% 50% at 85% 25%, rgba(162, 183, 245, 0.08), transparent 60%),
-    radial-gradient(circle 520px at 50% 85%, rgba(232, 234, 239, 0.05), transparent 70%);
-  opacity: 0.95;
+  background: none;
+  opacity: 0;
 }
 
 /* Ambient Film Grain Overlay — disabled to prevent buried-raster noise */
@@ -344,10 +277,10 @@ body::after {
   padding: 4px 6px 4px 18px;
   height: 46px;
   border-radius: var(--radius-pill);
-  background-color: #141416;
-  background-image: radial-gradient(88% 75% at 50% 50%, rgba(255, 165, 130, 0.24) 0%, rgba(255, 255, 255, 0.05) 100%);
-  color: #f5f5f5;
-  border: 1px solid rgba(255, 165, 130, 0.42);
+  background-color: var(--accent);
+  background-image: none;
+  color: var(--text-on-accent);
+  border: 1px solid var(--accent);
   font-family: var(--font-sans);
   font-size: 0.88rem;
   font-weight: 700;
@@ -365,7 +298,8 @@ body::after {
 
 .btn-island:hover {
   background-color: #1c1a19;
-  background-image: radial-gradient(88% 75% at 50% 50%, rgba(255, 165, 130, 0.34) 0%, rgba(255, 255, 255, 0.08) 100%);
+  background-image: none;
+  background-color: var(--accent-hover);
   border-color: rgba(255, 190, 162, 0.65);
   filter: brightness(1.06);
   box-shadow: 0 10px 14px -3px rgba(0, 0, 0, 0.85), inset 0 1px 1px 0 rgba(255, 255, 255, 0.32);
@@ -559,7 +493,7 @@ body::after {
   width: 100%;
   box-sizing: border-box;
   background: var(--bg-input);
-  border: 1px solid var(--border-hairline);
+  border: 1px solid var(--border-control);
   border-radius: var(--radius-md);
   padding: 0 16px;
   height: 48px;
@@ -685,7 +619,7 @@ textarea::placeholder {
   background-repeat: no-repeat;
   background-position: right 12px center;
   background-size: 13px 13px;
-  border: 1px solid var(--border-hairline);
+  border: 1px solid var(--border-control);
   color: var(--text-primary);
   padding: 8px 34px 8px 34px;
   border-radius: var(--radius-md);
@@ -1502,7 +1436,7 @@ body.show-nav-kbd .nav-kbd {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--bg-core-elevated, #16181f);
+  background: var(--bg-core-elevated);
   border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
   transition: border-color 0.25s ease, transform 0.25s ease;
@@ -1514,7 +1448,7 @@ body.show-nav-kbd .nav-kbd {
   border-radius: 10px;
   object-fit: cover;
   object-position: center top;
-  background: var(--bg-core-elevated, #16181f);
+  background: var(--bg-core-elevated);
   border: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
   display: block;
@@ -2045,6 +1979,20 @@ body.show-nav-kbd .nav-kbd {
   -webkit-overflow-scrolling: touch;
 }
 
+/* Reader chrome follows a route role, not whether a request has finished.
+   Keep actual transcript scrolling with atlas-chat's reader-specific rules. */
+.main-workspace[data-workspace-role="reader"] {
+  height: 100dvh;
+  max-height: 100dvh;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.reader-fallback-return {
+  display: none;
+}
+
 .content-container {
   width: 100%;
   max-width: var(--atlas-container-max, 1440px);
@@ -2219,7 +2167,6 @@ body.show-nav-kbd .nav-kbd {
   display: inline-flex;
   padding: 4px 6px;
 }
-
 
 /* Close Button inside Sidebar (Hidden on desktop) */
 .mobile-sidebar-close {
@@ -2418,6 +2365,39 @@ body.mobile-drawer-locked {
     max-width: 100%;
   }
 
+  /* Reader routes retain the same viewport for loading, retry and guest states.
+     A non-reader fallback keeps a reachable return without showing the whole dock. */
+  body:has(.main-workspace[data-workspace-role="reader"]) .mobile-header,
+  body:has(.main-workspace[data-workspace-role="reader"]) .mobile-bottom-nav {
+    display: none !important;
+  }
+
+  html:has(.main-workspace[data-workspace-role="reader"]) {
+    scroll-padding-top: 0;
+    scroll-padding-bottom: 0;
+  }
+
+  .main-workspace[data-workspace-role="reader"]:not(:has(> .atlas-chat-reader)) > .reader-fallback-return,
+  .main-workspace[data-workspace-role="reader"]:has(> .atlas-chat-loading) > .reader-fallback-return {
+    display: inline-flex;
+    align-items: center;
+    gap: .5rem;
+    width: fit-content;
+    min-height: 44px;
+    margin: max(.5rem, var(--safe-top)) 1rem .5rem;
+    padding-inline: .75rem;
+    color: var(--text-primary);
+  }
+
+  /* Keep the loading return outside aria-busy and the placeholder scrollable
+     on short viewports. Actual loaded readers still own their own chrome. */
+  .main-workspace[data-workspace-role="reader"]:has(> .atlas-chat-loading) > .atlas-chat-loading {
+    flex: 1 1 0%;
+    height: auto;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
   /* Chatroom Exception: Locks to 100dvh and disables general mobile header/dock */
   .app-shell:has(.chat-page-main),
   body.is-chat-page .app-shell {
@@ -2492,7 +2472,7 @@ body.mobile-drawer-locked {
 }
 
 /* --------------------------------------------------------------------------
-   4. HIGGSFIELD MODE (GetLayers Cinema — Obsidian Glass, Chrome & Warm Peach)
+   4. HIGGSFIELD MODE (Space Atlas — Neutral Graphite Chrome)
    -------------------------------------------------------------------------- */
 [data-theme="higgsfield"] {
   font-family: var(--font-sans);
@@ -2507,7 +2487,7 @@ body.mobile-drawer-locked {
 
 [data-theme="higgsfield"] .sidebar .brand-mark {
   border-radius: 10px !important;
-  border-color: rgba(255, 165, 130, 0.42) !important;
+  border-color: var(--border-subtle) !important;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.65), var(--tw-rim) !important;
 }
 
@@ -2516,8 +2496,8 @@ body.mobile-drawer-locked {
 }
 
 [data-theme="higgsfield"] .sidebar .nav-item.active {
-  background: rgba(255, 165, 130, 0.14) !important;
-  border-color: rgba(255, 165, 130, 0.42) !important;
+  background: var(--bg-core-elevated) !important;
+  border-color: var(--border-subtle) !important;
   box-shadow: var(--tw-rim) !important;
   color: #ffffff !important;
 }
@@ -2543,7 +2523,7 @@ body.mobile-drawer-locked {
 [data-theme="higgsfield"] .persona-quick-switcher-popover {
   backdrop-filter: blur(28px) !important;
   -webkit-backdrop-filter: blur(28px) !important;
-  border-color: rgba(255, 165, 130, 0.35) !important;
+  border-color: var(--border-subtle) !important;
 }
 
 /* ============================================================================
@@ -2590,52 +2570,20 @@ body.mobile-drawer-locked {
 
 /* Mode-specific subtle accents for the elegant loading bar */
 [data-theme="higgsfield"] .top-loading-bar-progress {
-  background: var(--accent, #dfb66f);
+  background: var(--accent);
 }
 
 .top-loading-bar-peg {
   display: none !important;
 }
 
-/* Shared Space Atlas ink-blue atmosphere and zoom-safe type. */
+/* Shared Space Atlas zoom-safe type. */
 :root:not([data-theme]), [data-theme="higgsfield"] {
   color-scheme: dark;
-  --bg-canvas: #0a101b;
-  --bg-canvas-mesh: radial-gradient(ellipse at 86% 0%, rgba(121, 201, 239, 0.06), transparent 52%),
-                    radial-gradient(ellipse at 18% 12%, rgba(223, 182, 111, 0.055), transparent 48%),
-                    #0a101b;
-  --bg-core: #111b29;
-  --bg-core-elevated: #172334;
-  --bg-secondary: #172334;
-  --bg-shell: #131e2e;
-  --bg-card-hover: #1c2a3e;
-  --bg-rail: #0c1320;
-  --bg-input: #0d1523;
-  --bg-input-focus: #152133;
-  --text-primary: #f4efe4;
-  --text-secondary: #b7c2d6;
-  --text-muted: #8f9cb5;
-  --text-on-accent: #161108;
-  --accent: #dfb66f;
-  --accent-hover: #edd09a;
-  --accent-soft: rgba(223, 182, 111, 0.14);
-  --accent-border: rgba(223, 182, 111, 0.38);
-  --accent-secondary: #79c9ef;
-  --accent-chrome: #ebe5d8;
-  --focus-ring-inner: #0a101b;
-  --focus-ring-outer: #f4efe4;
-  --focus-ring-glow: rgba(244, 239, 228, 0.30);
-  --border-hairline: rgba(217, 228, 245, 0.10);
-  --border-subtle: rgba(217, 228, 245, 0.18);
-  --border-strong: rgba(217, 228, 245, 0.32);
-  --user-bubble: #162030;
-  --user-bubble-border: rgba(223, 182, 111, 0.28);
-  --ai-bubble: #101928;
-  --ai-bubble-border: rgba(217, 228, 245, 0.10);
 }
 ::selection {
-  background: rgba(223, 182, 111, 0.26);
-  color: #f4efe4;
+  background: color-mix(in srgb, var(--accent) 26%, transparent);
+  color: var(--text-primary);
 }
 h1, h2, .orbit-title { text-wrap: balance; line-height: 1.1; }
 h1 { font-size: clamp(2rem, 1.2rem + 3vw, 4.5rem); }

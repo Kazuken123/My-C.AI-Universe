@@ -272,7 +272,7 @@ export function ProfileEditor({ user, onProfileUpdated }: ProfileEditorProps) {
             type="button"
             onClick={handleReset}
             disabled={!isDirty || isSubmitting}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-border-hairline px-4 py-2.5 text-xs font-semibold text-text-secondary hover:bg-white/5 active:scale-[0.98] disabled:opacity-40 disabled:pointer-events-none transition-all cursor-pointer"
+            className="atlas-action atlas-action--tertiary inline-flex items-center gap-1.5 rounded-xl border border-border-hairline px-4 py-2.5 text-xs font-semibold text-text-secondary hover:bg-white/5 active:scale-[0.98] disabled:opacity-40 disabled:pointer-events-none transition-all cursor-pointer"
           >
             <RotateCcw className="h-3.5 w-3.5" />
             <span>Discard</span>

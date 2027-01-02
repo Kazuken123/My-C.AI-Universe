@@ -46,6 +46,8 @@ export function ChatView({
   const { user, loading: authLoading } = useAuth();
   const { accountPreferences } = useUserPreferences();
   const isAdmin = user?.role === 'admin';
+  const userIdRef = useRef<string | undefined>(user?.id);
+  userIdRef.current = user?.id;
   const accountPreferencesRef = useRef(accountPreferences);
   accountPreferencesRef.current = accountPreferences;
 
@@ -89,6 +91,7 @@ export function ChatView({
     sessionId: string;
     accountId: string | null;
     text: string;
+    kind?: 'message' | 'continue';
     previousIds: Set<string>;
     status: 'in_flight' | 'uncommitted' | 'ambiguous' | 'committed';
     userMessage?: ChatMessage;
@@ -96,17 +99,51 @@ export function ChatView({
     relationship?: RelationshipMetrics;
     refreshedSession?: ChatSession;
   }>>(new Map());
-  const [recoveredDraft, setRecoveredDraft] = useState<{ id: string; scopeKey: string; text: string } | null>(null);
+  const checkingRecoveryRef = useRef<string | null>(null);
+  const [checkingRecovery, setCheckingRecovery] = useState<string | null>(null);
+  type RecoveredDraft = { id: string; scopeKey: string; text: string };
+  const [recoveredDrafts, setRecoveredDrafts] = useState<Map<string, RecoveredDraft>>(() => new Map());
+  const offerRecoveredDraft = useCallback((draft: RecoveredDraft) => {
+    setRecoveredDrafts(previous => {
+      if (previous.has(draft.id)) return previous;
+      return new Map(previous).set(draft.id, draft);
+    });
+  }, []);
   const handleConsumeRecoveredDraft = useCallback((id: string) => {
-    setRecoveredDraft((prev) => (prev?.id === id ? null : prev));
+    setRecoveredDrafts(previous => {
+      if (!previous.has(id)) return previous;
+      const next = new Map(previous);
+      next.delete(id);
+      return next;
+    });
   }, []);
   const streamingBufferStoreRef = useRef<StreamingBufferStore | null>(null);
   if (!streamingBufferStoreRef.current) {
     streamingBufferStoreRef.current = createStreamingBufferStore();
   }
+  const variantMutationRef = useRef(new Map<string, (() => void) & { isCurrent: () => boolean }>());
   const sessionModelRef = useRef<ChatSessionModel<ChatSession, Character> | null>(null);
   if (!sessionModelRef.current) {
-    sessionModelRef.current = new ChatSessionModel<ChatSession, Character>({ client: api });
+    // Keep the shared model's debounce intact, but hold the generation/check gate
+    // until its queued variant mutation actually settles, including network time.
+    const trackedClient = new Proxy(api, {
+      get(target, property, receiver) {
+        if (property === 'updateChatMessage') {
+          return async (...args: Parameters<typeof api.updateChatMessage>) => {
+            const key = JSON.stringify([args[0], args[1]]);
+            const finish = variantMutationRef.current.get(key);
+            variantMutationRef.current.delete(key);
+            try {
+              if (!finish?.isCurrent()) throw new Error('Variant selection scope changed');
+              return await api.updateChatMessage(...args);
+            } finally { finish?.(); }
+          };
+        }
+        const value = Reflect.get(target, property, receiver);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+    sessionModelRef.current = new ChatSessionModel<ChatSession, Character>({ client: trackedClient });
   }
 
   // Stable refs for row action callbacks so memoized ChatMessageRow props stay referentially stable
@@ -125,6 +162,46 @@ export function ChatView({
   const isStreamingRef = useRef<boolean>(isStreaming);
   isStreamingRef.current = isStreaming;
   const sessionRevisionRef = useRef<number>(0);
+  const generationRef = useRef<symbol | null>(null);
+  const activeMutationsRef = useRef(new Set<symbol>());
+  const [mutationCount, setMutationCount] = useState(0);
+  const blockedByRecovery = useCallback(() => {
+    const scope = `${userIdRef.current || 'guest'}:${sessionRef.current?.id || 'none'}`;
+    const status = pendingRecoveryRef.current.get(scope)?.status;
+    return status === 'ambiguous' || status === 'in_flight';
+  }, []);
+  const beginGeneration = useCallback(() => {
+    if (generationRef.current || isStreamingRef.current || activeMutationsRef.current.size
+      || pendingSessionChange.current || blockedByRecovery()) return null;
+    const token = Symbol('generation');
+    generationRef.current = token;
+    // Reserve the session revision before any await or early command branch.
+    // Older manual-refresh GETs must not overwrite a newer generation result.
+    sessionRevisionRef.current += 1;
+    return token;
+  }, [blockedByRecovery]);
+  const finishGeneration = useCallback((token: symbol) => {
+    if (generationRef.current === token) generationRef.current = null;
+  }, []);
+  const mutationAllowed = useCallback(() => !generationRef.current && !isStreamingRef.current
+    && !activeMutationsRef.current.size && !pendingSessionChange.current && !blockedByRecovery(), [blockedByRecovery]);
+  const beginMutation = useCallback(() => {
+    if (!mutationAllowed()) return null;
+    const token = Symbol('mutation');
+    const account = userIdRef.current;
+    const scope = sessionRef.current?.id;
+    const request = sessionRequest.current;
+    const authVersion = getAuthTokenVersion();
+    activeMutationsRef.current.add(token);
+    setMutationCount(activeMutationsRef.current.size);
+    sessionRevisionRef.current += 1;
+    return Object.assign(() => {
+      if (!activeMutationsRef.current.delete(token)) return;
+      sessionRevisionRef.current += 1;
+      setMutationCount(activeMutationsRef.current.size);
+    }, { isCurrent: () => activeMutationsRef.current.has(token) && userIdRef.current === account
+      && sessionRef.current?.id === scope && sessionRequest.current === request && getAuthTokenVersion() === authVersion });
+  }, [mutationAllowed]);
 
   useEffect(() => {
     setAutoTTS(accountPreferences.audio.autoTTS);
@@ -132,13 +209,17 @@ export function ChatView({
 
   const safeRefreshSession = useCallback(async (targetSessionId: string): Promise<ChatSession | null> => {
     const rev = ++sessionRevisionRef.current;
+    const account = userIdRef.current;
+    const request = sessionRequest.current;
+    const authVersion = getAuthTokenVersion();
     const refreshed = await api.getChatSession(targetSessionId);
-    if (sessionRevisionRef.current !== rev || sessionRef.current?.id !== targetSessionId) {
+    if (sessionRevisionRef.current !== rev || sessionRef.current?.id !== targetSessionId || blockedByRecovery()
+      || account !== userIdRef.current || request !== sessionRequest.current || authVersion !== getAuthTokenVersion()) {
       return null;
     }
     setSession((current) => (current?.id === targetSessionId ? refreshed : current));
     return refreshed;
-  }, []);
+  }, [blockedByRecovery]);
 
   useEffect(() => {
     const model = sessionModelRef.current;
@@ -252,11 +333,14 @@ export function ChatView({
 
   const handleSelectSessionVoice = async (voiceId: string, voiceName: string) => {
     if (session?.id) {
+      const finish = beginMutation();
+      if (!finish) return;
       try {
         const res = await api.updateSessionVoice(session.id, {
           voiceIdOverride: voiceId,
           voiceNameOverride: voiceName
         });
+        if (!finish.isCurrent()) return;
         setSession((current) => {
           if (current?.id !== session.id) return current;
           return {
@@ -270,16 +354,14 @@ export function ChatView({
         });
       } catch (err: any) {
         console.warn('Failed to update session voice override:', err.message);
-      }
+      } finally { finish(); }
     }
   };
-
-  const userIdRef = useRef<string | undefined>(user?.id);
-  userIdRef.current = user?.id;
 
   const activateSession = useCallback((next: ChatSession, defaultPersonaId: string) => {
     if (next.characterId !== characterId) throw new Error('This chat belongs to another character.');
     streamOpRef.current += 1;
+    generationRef.current = null;
     streamAbortRef.current?.abort();
     streamAbortRef.current = null;
     setIsStreaming(false);
@@ -289,7 +371,7 @@ export function ChatView({
     let resolvedNext = next;
     if (pending && pending.accountId === (userIdRef.current ?? null)) {
       const committedInNext = next.messages.some(
-        (m) => m.role === 'user' && m.content === pending.text && !pending.previousIds.has(m.id)
+        (m) => (pending.kind === 'continue' ? m.role === 'model' : m.role === 'user' && m.content === pending.text) && !pending.previousIds.has(m.id)
       );
       if (pending.status === 'committed') {
         pendingRecoveryRef.current.delete(scopeKey);
@@ -320,10 +402,10 @@ export function ChatView({
         pendingRecoveryRef.current.delete(scopeKey);
       } else if (pending.status === 'uncommitted') {
         pendingRecoveryRef.current.delete(scopeKey);
-        setRecoveredDraft({ id: `${scopeKey}:${pending.opId}`, scopeKey, text: pending.text });
+        offerRecoveredDraft({ id: `${scopeKey}:${pending.opId}`, scopeKey, text: pending.text });
       } else if (pending.status === 'ambiguous') {
-        pendingRecoveryRef.current.delete(scopeKey);
-        setActionError('Could not confirm whether your previous message was saved. Refresh before resending.');
+        // Retain this exact turn until the writer chooses to check it.
+        setActionError(pending.kind === 'continue' ? 'Could not confirm whether the continuation was saved.' : 'Could not confirm whether your message was saved.');
       }
     }
 
@@ -332,7 +414,7 @@ export function ChatView({
     setAiProvider(resolveSupportedProvider(resolvedNext.provider, isAdmin));
     setActivePersonaId(resolvedNext.personaId || defaultPersonaId);
     setSession(resolvedNext);
-  }, [characterId, isAdmin]);
+  }, [characterId, isAdmin, offerRecoveredDraft]);
 
   useEffect(() => {
     if (!isAdmin) {
@@ -394,6 +476,7 @@ export function ChatView({
     // Late responses from the previous route must not commit state.
     sessionRequest.current += 1;
     streamOpRef.current += 1;
+    generationRef.current = null;
     pendingSessionChange.current = false;
     streamAbortRef.current?.abort();
     streamAbortRef.current = null;
@@ -414,7 +497,13 @@ export function ChatView({
     setIsSpeaking(false);
     draftsByScopeRef.current.clear();
     pendingRecoveryRef.current.clear();
-    setRecoveredDraft(null);
+    sessionModelRef.current?.destroy();
+    activeMutationsRef.current.clear();
+    variantMutationRef.current.clear();
+    setMutationCount(0);
+    checkingRecoveryRef.current = null;
+    setCheckingRecovery(null);
+    setRecoveredDrafts(new Map());
     setSession(null);
     setCharacter(null);
     setPersonas([]);
@@ -435,8 +524,8 @@ export function ChatView({
   }, [authLoading, userId, initWorkspace, invalidateSessionRequest]);
 
   const changeSession = async (targetId?: string) => {
-    if (isStreaming) {
-      setActionError('Wait for the current reply before switching chats.');
+    if (isStreaming || generationRef.current || activeMutationsRef.current.size) {
+      setActionError('Wait for the current action before switching chats.');
       return;
     }
     if (pendingSessionChange.current) return;
@@ -488,10 +577,18 @@ export function ChatView({
 
   // Send standard user message with real-time SSE streaming
   const handleSendMessage = async (text: string) => {
-    if (!character || !session || isStreaming || pendingSessionChange.current) return;
+    if (!character || !session || isStreaming || pendingSessionChange.current) throw new Error('Conversation is busy');
+    const generation = beginGeneration();
+    if (!generation) throw new Error('Conversation is busy');
 
     // Handle in-chat /update command
     if (text.startsWith('/update ')) {
+      const commandAccount = userIdRef.current;
+      const commandAuthVersion = getAuthTokenVersion();
+      const commandRequest = sessionRequest.current;
+      const commandCurrent = () => generationRef.current === generation
+        && userIdRef.current === commandAccount && getAuthTokenVersion() === commandAuthVersion
+        && sessionRequest.current === commandRequest && sessionRef.current?.id === session.id;
       setIsStreaming(true);
       try {
         const res = await api.sendChatMessage({
@@ -499,17 +596,22 @@ export function ChatView({
           sessionId: session.id,
           message: text,
         });
+        if (!commandCurrent()) return;
         if (res.characterUpdated) {
           setCharacter(res.characterUpdated);
         }
         const updatedSession = await api.getChatSession(session.id);
+        if (!commandCurrent()) return;
         setSession(current => current?.id === session.id ? updatedSession : current);
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : 'Update command failed';
-        setActionError(msg);
+        if (commandCurrent()) setActionError(msg);
         throw err;
       } finally {
-        setIsStreaming(false);
+        if (generationRef.current === generation) {
+          setIsStreaming(false);
+          finishGeneration(generation);
+        }
       }
       return;
     }
@@ -698,9 +800,9 @@ export function ChatView({
 
       if (readFailed) {
         if (isActiveScope) {
-          pendingRecoveryRef.current.delete(scopeKey);
+          pendingRecoveryRef.current.set(scopeKey, { ...pendingEntry, status: 'ambiguous' });
           setSession(prev => prev?.id === targetSessionId ? {...prev,messages:prev.messages.filter(m=>m.id!==tempUserMsgId)} : prev);
-          setActionError('Could not confirm whether your message was saved. Refresh before resending.');
+          setActionError('Could not confirm whether your message was saved.');
           return;
         }
         pendingRecoveryRef.current.set(scopeKey, { ...pendingEntry, status: 'ambiguous' });
@@ -735,7 +837,7 @@ export function ChatView({
         setSession((current) => current?.id === targetSessionId
           ? refreshed ?? { ...current, messages: current.messages.filter(message => message.id !== tempUserMsgId) }
           : current);
-        setRecoveredDraft({ id: `${scopeKey}:${opId}`, scopeKey, text });
+        offerRecoveredDraft({ id: `${scopeKey}:${opId}`, scopeKey, text });
         if (!isAbortError(streamErr)) {
           setActionError(getErrorMessage(streamErr, 'Connection interrupted. Review the conversation before sending again.'));
         }
@@ -745,6 +847,7 @@ export function ChatView({
       pendingRecoveryRef.current.set(scopeKey, { ...pendingEntry, status: 'uncommitted' });
       return;
     } finally {
+      finishGeneration(generation);
       if (streamAbortRef.current === abortController) {
         streamAbortRef.current = null;
       }
@@ -755,12 +858,74 @@ export function ChatView({
     }
   };
 
+  // Checking an ambiguous turn never sends a message. Until the check succeeds,
+  // keep both Send and Continue locked so a second action cannot unknowingly duplicate it.
+  const checkAmbiguousTurn = async () => {
+    const current = sessionRef.current;
+    if (!current || pendingSessionChange.current || generationRef.current || activeMutationsRef.current.size) return;
+    const account = userIdRef.current ?? null;
+    const scope = `${account || 'guest'}:${current.id}`;
+    const pending = pendingRecoveryRef.current.get(scope);
+    if (!pending || pending.status !== 'ambiguous' || checkingRecoveryRef.current !== null) return;
+    const authVersion = getAuthTokenVersion();
+    const request = sessionRequest.current;
+    const revision = sessionRevisionRef.current;
+    const operation = streamOpRef.current;
+    const key = `${scope}:${pending.opId}`;
+    const isCurrent = () => (userIdRef.current ?? null) === account
+      && getAuthTokenVersion() === authVersion && sessionRequest.current === request
+      && sessionRef.current?.id === current.id
+      && pendingRecoveryRef.current.get(scope) === pending;
+    const unchanged = () => isCurrent() && sessionRevisionRef.current === revision && streamOpRef.current === operation
+      && !generationRef.current && !activeMutationsRef.current.size;
+    checkingRecoveryRef.current = key;
+    setCheckingRecovery(key);
+    try {
+      const refreshed = await api.getChatSession(current.id);
+      if (!unchanged()) {
+        if (isCurrent()) setActionError('The conversation changed during the check. Check again before resending.');
+        return;
+      }
+      if (refreshed.id !== current.id || refreshed.characterId !== current.characterId) {
+        throw new Error('Unexpected conversation returned');
+      }
+      const committed = refreshed.messages.some(message =>
+        (pending.kind === 'continue' ? message.role === 'model' : message.role === 'user' && message.content === pending.text) && !pending.previousIds.has(message.id));
+      pendingRecoveryRef.current.delete(scope);
+      sessionRevisionRef.current += 1;
+      sessionModelRef.current?.setSession(refreshed, { defaultPersonaId: activePersonaIdRef.current });
+      setSession(previous => previous?.id === current.id ? refreshed : previous);
+      if (pending.kind === 'continue') {
+        setActionError(committed ? 'A new reply is in the conversation. No continuation was resent.' : 'No new reply was in the latest conversation. One may still be saved later; verify before continuing again.');
+      } else if (committed) {
+        setActionError('Your message is already in the conversation. No message was resent.');
+      } else {
+        offerRecoveredDraft({ id: key, scopeKey: scope, text: pending.text });
+        setActionError('Your message was not in the latest conversation, but may still be saved later. Review the recovered text and verify before sending again.');
+      }
+    } catch {
+      if (isCurrent()) setActionError('Could not check the conversation. Your draft is kept; try checking again.');
+    } finally {
+      if (checkingRecoveryRef.current === key) {
+        checkingRecoveryRef.current = null;
+        setCheckingRecovery(null);
+      }
+    }
+  };
+
   // Handle scene continuation (empty message turn)
   const handleContinueScene = async () => {
     if (!character || !session || isStreaming || pendingSessionChange.current) return;
-
+    const generation = beginGeneration();
+    if (!generation) return;
     const targetSessionId = session.id;
     const opId = ++streamOpRef.current;
+    const account = userIdRef.current ?? null;
+    const authVersion = getAuthTokenVersion();
+    const stillCurrent = () => streamOpRef.current === opId && sessionRef.current?.id === targetSessionId
+      && (userIdRef.current ?? null) === account && getAuthTokenVersion() === authVersion;
+    const scope = `${account || 'guest'}:${targetSessionId}`;
+    const previousIds = new Set(session.messages.map(message => message.id));
     sessionRevisionRef.current += 1;
     setActionError('');
     streamingBufferStoreRef.current?.reset();
@@ -780,7 +945,7 @@ export function ChatView({
         continue: true,
       });
 
-      if (streamOpRef.current !== opId || sessionRef.current?.id !== targetSessionId) {
+      if (!stillCurrent()) {
         return;
       }
 
@@ -817,16 +982,21 @@ export function ChatView({
         speakText(res.response, finalAiMsg.id, finalAiMsg.selectedVariantIndex ?? 0, res.sessionId || targetSessionId);
       }
     } catch (err: unknown) {
-      if (streamOpRef.current !== opId) return;
-      try {
-        await safeRefreshSession(targetSessionId);
-      } catch {
-        // Keep current client view if reload fails
-      }
-      if (streamOpRef.current === opId && sessionRef.current?.id === targetSessionId) {
-        setActionError(getErrorMessage(err, 'Could not continue the scene right now. Please try again.'));
+      if (!stillCurrent()) return;
+      let refreshed: ChatSession | null = null;
+      try { refreshed = await safeRefreshSession(targetSessionId); } catch { /* explicit check below */ }
+      if (!stillCurrent()) return;
+      const newReply = refreshed?.messages.some(message => message.role === 'model' && !previousIds.has(message.id));
+      if (newReply) {
+        setActionError('A new reply is in the conversation. No continuation was resent.');
+      } else {
+        pendingRecoveryRef.current.set(scope, { opId, scopeKey: scope, sessionId: targetSessionId, accountId: account, text: '', kind: 'continue', previousIds, status: 'ambiguous' });
+        setActionError(refreshed
+          ? 'No new reply was in the latest conversation, but it may still be saved later. Check the conversation before continuing again.'
+          : 'Could not confirm whether the continuation was saved.');
       }
     } finally {
+      finishGeneration(generation);
       if (streamOpRef.current === opId) {
         setIsStreaming(false);
         streamingBufferStoreRef.current?.reset();
@@ -837,42 +1007,50 @@ export function ChatView({
   // Variant Swiping (0ms optimistic update + 250ms debounced sync via ChatSessionModel)
   const handleSelectVariant = useCallback((messageId: string, index: number) => {
     const currentSession = sessionRef.current;
-    if (!currentSession) return;
+    if (!currentSession || generationRef.current || isStreamingRef.current || pendingSessionChange.current || blockedByRecovery()) return;
+    const key = JSON.stringify([currentSession.id, messageId]);
+    const existingFinish = variantMutationRef.current.get(key);
+    if (!mutationAllowed() && (!existingFinish?.isCurrent() || activeMutationsRef.current.size !== 1)) return;
     sessionRevisionRef.current += 1;
     const model = sessionModelRef.current;
-    if (model) {
-      if (model.getState().session?.id !== currentSession.id) {
-        model.setSession(currentSession);
-      }
-      const updatedMsg = model.swipeVariant(messageId, index, { isIndex: true });
-      const nextSession = model.getState().session;
-      if (updatedMsg && nextSession) {
-        setSession(nextSession);
-        return;
-      }
+    if (!model) return;
+    // The observable model does not receive every React turn update. Always
+    // seed from current React state, never replace the entire newer transcript.
+    model.setSession(currentSession);
+    let finish = existingFinish;
+    if (!finish) {
+      finish = beginMutation() ?? undefined;
+      if (!finish) return;
+      variantMutationRef.current.set(key, finish);
     }
-    setSession((prev) => {
-      if (prev?.id !== currentSession.id) return prev;
-      return {
-        ...prev,
-        messages: prev.messages.map((m) =>
-          m.id === messageId
-            ? {
-                ...m,
-                selectedVariantIndex: index,
-                content: m.variants?.[index]?.text ?? m.content,
-              }
-            : m
-        ),
-      };
+    const updatedMsg = model.swipeVariant(messageId, index, { isIndex: true });
+    if (!updatedMsg) {
+      if (!existingFinish) {
+        variantMutationRef.current.delete(key);
+        finish();
+      }
+      return;
+    }
+    setSession(previous => previous?.id !== currentSession.id ? previous : {
+      ...previous,
+      messages: previous.messages.map(message => message.id !== updatedMsg.id ? message : {
+        ...message,
+        selectedVariantIndex: updatedMsg.selectedVariantIndex,
+        content: updatedMsg.content,
+      }),
     });
-  }, []);
+  }, [blockedByRecovery, mutationAllowed, beginMutation]);
 
   // Regenerate new alternative take
   const handleRegenerate = useCallback(async (messageId: string) => {
     const currentCharacter = characterRef.current;
     const currentSession = sessionRef.current;
-    if (!currentCharacter || !currentSession || isStreamingRef.current || pendingSessionChange.current) return;
+    if (!currentCharacter || !currentSession) return;
+    const generation = beginGeneration();
+    if (!generation) return;
+    const operation = ++streamOpRef.current;
+    const account = userIdRef.current;
+    const current = () => streamOpRef.current === operation && sessionRef.current?.id === currentSession.id && userIdRef.current === account;
     sessionRevisionRef.current += 1;
     streamingBufferStoreRef.current?.reset();
     setIsStreaming(true);
@@ -890,6 +1068,7 @@ export function ChatView({
         messageId,
       });
 
+      if (!current()) return;
       if (res.message) {
         setSession((prev) => {
           if (prev?.id !== currentSession.id) return prev;
@@ -902,6 +1081,7 @@ export function ChatView({
         });
       } else {
         const updated = await api.getChatSession(res.sessionId || currentSession.id);
+        if (!current()) return;
         setSession(current => current?.id === currentSession.id ? updated : current);
       }
 
@@ -912,19 +1092,23 @@ export function ChatView({
         speakText(res.response, res.message?.id || messageId, res.message?.selectedVariantIndex ?? 0, res.sessionId || currentSession.id);
       }
     } catch (err: unknown) {
+      if (!current()) return;
       try {
         await safeRefreshSession(currentSession.id);
       } catch {
         // Keep current client view if reload fails
       }
-      if (sessionRef.current?.id === currentSession.id) {
+      if (current()) {
         setActionError(getErrorMessage(err, 'Could not generate a new take right now. Please try again.'));
       }
     } finally {
-      setIsStreaming(false);
-      streamingBufferStoreRef.current?.reset();
+      if (generationRef.current === generation) {
+        finishGeneration(generation);
+        setIsStreaming(false);
+        streamingBufferStoreRef.current?.reset();
+      }
     }
-  }, [safeRefreshSession, speakText]);
+  }, [safeRefreshSession, speakText, beginGeneration, finishGeneration]);
 
   // Pin message to character memory
   const handlePinMessage = useCallback(async (messageId: string) => {
@@ -932,12 +1116,15 @@ export function ChatView({
     if (!currentSession) return;
     const msg = currentSession.messages.find((m) => m.id === messageId);
     if (!msg) return;
+    const finish = beginMutation();
+    if (!finish) return;
 
     try {
       sessionRevisionRef.current += 1;
       const res = await api.updateChatMessage(currentSession.id, messageId, {
         isPinned: !msg.isPinned,
       });
+      if (!finish.isCurrent()) return;
       sessionRevisionRef.current += 1;
       setSession((current) => {
         if (current?.id !== currentSession.id) return current;
@@ -950,18 +1137,21 @@ export function ChatView({
       });
     } catch {
       // ignore
-    }
-  }, []);
+    } finally { finish(); }
+  }, [beginMutation]);
 
   // Edit message
   const handleEditMessage = useCallback(async (messageId: string, newContent: string) => {
     const currentSession = sessionRef.current;
-    if (!currentSession) return;
+    if (!currentSession) return false;
+    const finish = beginMutation();
+    if (!finish) return false;
     try {
       sessionRevisionRef.current += 1;
       const res = await api.updateChatMessage(currentSession.id, messageId, {
         content: newContent,
       });
+      if (!finish.isCurrent()) return false;
       sessionRevisionRef.current += 1;
       setSession((current) => {
         if (current?.id !== currentSession.id) return current;
@@ -984,28 +1174,33 @@ export function ChatView({
             : {}),
         };
       });
+      return true;
     } catch (err: unknown) {
-      setActionError(getErrorMessage(err, 'Failed to update message. Please try again.'));
-    }
-  }, []);
+      if (finish.isCurrent()) setActionError(getErrorMessage(err, 'Failed to update message. Please try again.'));
+      return false;
+    } finally { finish(); }
+  }, [beginMutation]);
 
   // Rewind storyline
   const handleRewindMessage = useCallback(async (messageId: string) => {
     const currentSession = sessionRef.current;
-    if (!currentSession) return;
+    if (!currentSession || !mutationAllowed()) return;
     if (!confirm('Rewind conversation to this turn? Later messages will be discarded.')) return;
+    const finish = beginMutation();
+    if (!finish) return;
 
     try {
       sessionRevisionRef.current += 1;
       const updated = await api.rewindChatSession(currentSession.id, messageId);
+      if (!finish.isCurrent()) return;
       sessionRevisionRef.current += 1;
       setSession(current => current?.id === currentSession.id ? updated : current);
     } catch (err: unknown) {
-      if (sessionRef.current?.id === currentSession.id) {
+      if (finish.isCurrent()) {
         setActionError(getErrorMessage(err, 'Failed to rewind storyline. Please try again.'));
       }
-    }
-  }, []);
+    } finally { finish(); }
+  }, [beginMutation, mutationAllowed]);
 
   // Save relationship override
   const handleSaveRelationshipOverride = async (overrides: {
@@ -1016,9 +1211,12 @@ export function ChatView({
     relationshipMood: string;
   }) => {
     if (!session) return;
+    const finish = beginMutation();
+    if (!finish) return;
     try {
       sessionRevisionRef.current += 1;
       const res = await api.updateSessionRelationship(session.id, overrides);
+      if (!finish.isCurrent()) return;
       sessionRevisionRef.current += 1;
       setSession((prev) => {
         if (prev?.id !== session.id) return prev;
@@ -1032,10 +1230,10 @@ export function ChatView({
         };
       });
     } catch (err: unknown) {
-      if (sessionRef.current?.id === session.id) {
+      if (finish.isCurrent()) {
         setActionError(getErrorMessage(err, 'Failed to update relationship state. Please try again.'));
       }
-    }
+    } finally { finish(); }
   };
 
   if (authLoading) return <ChatSkeleton />;
@@ -1058,7 +1256,7 @@ export function ChatView({
     return (
       <StatusBanner variant="error" unstyled className="flex min-h-[400px] items-center justify-center p-4">
         <DoubleBezel coreClassName="p-8 text-center space-y-4 max-w-md">
-          <AlertCircle className="h-8 w-8 text-rose-400 mx-auto" aria-hidden="true" />
+          <AlertCircle className="h-8 w-8 text-danger mx-auto" aria-hidden="true" />
           <h1 className="font-display text-lg font-bold text-text-primary">
             Unable to Load Scene
           </h1>
@@ -1081,6 +1279,12 @@ export function ChatView({
 
   const activePersona = personas.find((p) => p.id === activePersonaId);
   const personaDisplayName = activePersona?.name || user.displayName || 'Traveler';
+  const activeRecoveryScope = `${userId || 'guest'}:${session?.id || 'none'}`;
+  const recoveredDraft = [...recoveredDrafts.values()].find(draft => draft.scopeKey === activeRecoveryScope) ?? null;
+  const ambiguousTurn = pendingRecoveryRef.current.get(activeRecoveryScope);
+  const needsTurnCheck = ambiguousTurn?.status === 'ambiguous';
+  const mutationsPaused = needsTurnCheck || ambiguousTurn?.status === 'in_flight' || isStreaming || switchingSession;
+  const checkingTurn = needsTurnCheck && checkingRecovery === `${activeRecoveryScope}:${ambiguousTurn.opId}`;
 
   return (
     <div className="atlas-chat-reader relative flex h-full min-h-0 flex-col bg-transparent overflow-hidden">
@@ -1099,12 +1303,12 @@ export function ChatView({
         onSelectReasoningLevel={setReasoningLevel}
         autoTTS={autoTTS}
         onToggleTTS={() => setAutoTTS((prev) => !prev)}
-        onOpenRelationshipModal={() => setIsRelationshipModalOpen(true)}
+        onOpenRelationshipModal={() => { if (mutationAllowed()) setIsRelationshipModalOpen(true); }}
         onOpenMemoriesDrawer={() => setIsMemoriesOpen(true)}
         onOpenHistoryDrawer={() => setIsHistoryOpen(true)}
         isSpeaking={isSpeaking}
         activeVoiceName={session?.voiceNameOverride || session?.voice_name_override || character?.voiceName || character?.voice_name || ''}
-        onOpenVoiceModal={() => setIsVoiceModalOpen(true)}
+        onOpenVoiceModal={() => { if (mutationAllowed()) setIsVoiceModalOpen(true); }}
       />
 
       {/* Messages Stream Viewport */}
@@ -1115,6 +1319,7 @@ export function ChatView({
         messages={session?.messages || []}
         userPersonaName={personaDisplayName}
         isStreaming={isStreaming}
+        mutationsPaused={mutationsPaused}
         streamingStore={streamingBufferStoreRef.current}
         onSelectVariant={handleSelectVariant}
         onRegenerate={handleRegenerate}
@@ -1124,18 +1329,26 @@ export function ChatView({
         onSpeakText={speakText}
       />
 
-      {actionError && !isHistoryOpen && (
+      {(actionError || needsTurnCheck) && !isHistoryOpen && (
         <div className="atlas-chat-action-error" role="alert">
           <div className="atlas-chat-action-error-copy">
-            <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" aria-hidden="true" />
-            <span>{actionError}</span>
+            <AlertCircle className="h-4 w-4 shrink-0 text-danger" aria-hidden="true" />
+            <span>{needsTurnCheck && checkingTurn ? 'Checking conversation…' : actionError || 'Could not confirm whether your message was saved.'}
+              {needsTurnCheck && !checkingTurn && ' Send and Continue are paused until you check the conversation.'}
+            </span>
           </div>
           <div className="atlas-chat-action-error-actions">
-            {session?.id && (
+            {needsTurnCheck ? (
+              <button type="button" className="btn-secondary btn-sm" onClick={checkAmbiguousTurn}
+                aria-disabled={checkingRecovery !== null || switchingSession || mutationCount > 0}>
+                Check conversation
+              </button>
+            ) : session?.id && (
               <button
                 type="button"
                 className="btn-ghost btn-sm"
                 onClick={async () => {
+                  if (!mutationAllowed()) return;
                   const targetId = session.id;
                   setActionError('');
                   try {
@@ -1150,7 +1363,7 @@ export function ChatView({
                 Refresh
               </button>
             )}
-            <button type="button" className="btn-secondary btn-sm" onClick={() => setActionError('')}>Dismiss</button>
+            {!needsTurnCheck && <button type="button" className="btn-ghost btn-sm" onClick={() => setActionError('')}>Dismiss</button>}
           </div>
         </div>
       )}
@@ -1164,7 +1377,7 @@ export function ChatView({
         draftsRef={draftsByScopeRef}
         recoveredDraft={recoveredDraft}
         onConsumeRecoveredDraft={handleConsumeRecoveredDraft}
-        disabled={switchingSession}
+        disabled={mutationsPaused || mutationCount > 0}
         isStreaming={isStreaming}
       />
 
@@ -1175,11 +1388,12 @@ export function ChatView({
         onClose={() => setIsMemoriesOpen(false)}
         character={character}
         session={session}
-        onRefreshSession={async () => {
-          if (session) {
-            const updated = await api.getChatSession(session.id);
-            setSession(current => current?.id === session.id ? updated : current);
-          }
+        mutationsPaused={mutationsPaused}
+        beginMutation={() => userIdRef.current === userId && sessionRef.current?.id === session?.id ? beginMutation() : null}
+        onRefreshSession={async (lease) => {
+          if (!session || userIdRef.current !== userId || sessionRef.current?.id !== session.id) return;
+          if (lease ? !lease.isCurrent() || blockedByRecovery() : !mutationAllowed()) return;
+          await safeRefreshSession(session.id);
         }}
       />
 
@@ -1195,7 +1409,7 @@ export function ChatView({
       />
 
       <RelationshipDirectorModal
-        isOpen={isRelationshipModalOpen}
+        isOpen={isRelationshipModalOpen && !mutationsPaused}
         onClose={() => setIsRelationshipModalOpen(false)}
         relationship={relationship}
         characterName={character.name}
@@ -1204,7 +1418,7 @@ export function ChatView({
       />
 
       <VoicePickerModal
-        isOpen={isVoiceModalOpen}
+        isOpen={isVoiceModalOpen && !mutationsPaused}
         onClose={() => setIsVoiceModalOpen(false)}
         selectedVoiceId={session?.voiceIdOverride || session?.voice_id_override || ''}
         selectedVoiceName={session?.voiceNameOverride || session?.voice_name_override || ''}

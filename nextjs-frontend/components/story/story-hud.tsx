@@ -3,9 +3,8 @@
 import React, { useState } from 'react';
 import type { StoryCastMember, StoryNarrativeState, StoryNpcRelationState, StoryWithLike } from '@/types/story';
 import type { ChatSession } from '@/types/chat';
-import { getInitials } from '@/lib/chat-utils';
 import { resolveCharacterExpressionAvatar } from '../../../shared/domain/character-expressions.js';
-import { safeStoryImgSrc } from './story-studio-editors';
+import { applyAvatarFallback, resolveStoryArtworkUrl } from '@/lib/character-utils';
 
 export interface StoryHudProps {
   story: StoryWithLike;
@@ -84,7 +83,6 @@ export const StoryHud = React.memo(function StoryHud({
           <span style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>Ensemble open</span>
         ) : (
           visibleCast.map((member) => {
-            const initials = getInitials(member.name, 'NP');
             const present = isPresent(member);
             const rel =
               (member.id && npcRelations[member.id]) ||
@@ -94,7 +92,7 @@ export const StoryHud = React.memo(function StoryHud({
               ) ||
               null;
             const resolvedExprAvatar = resolveCharacterExpressionAvatar(member, rel?.disposition || 'Calm') || member.avatar;
-            const avatar = resolvedExprAvatar ? safeStoryImgSrc(resolvedExprAvatar, '') : '';
+            const avatar = resolveStoryArtworkUrl(resolvedExprAvatar, member.name, 'character');
 
             return (
               <span key={member.id || member.name} role="listitem">
@@ -108,14 +106,13 @@ export const StoryHud = React.memo(function StoryHud({
                     )
                   }
                 >
-                  {avatar ? (
-                    /* eslint-disable-next-line @next/next/no-img-element */
-                    <img className="story-cast-pill-avatar" src={avatar} alt="" />
-                  ) : (
-                    <span className="story-cast-pill-initials" aria-hidden="true">
-                      {initials}
-                    </span>
-                  )}
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    className="story-cast-pill-avatar"
+                    src={avatar}
+                    alt=""
+                    onError={(e) => applyAvatarFallback(e.currentTarget, member.name)}
+                  />
                   <span>{member.name}</span>
                 </button>
               </span>
@@ -153,12 +150,14 @@ export const StoryHud = React.memo(function StoryHud({
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 className="story-npc-popover-avatar"
-                src={safeStoryImgSrc(
+                src={resolveStoryArtworkUrl(
                   resolveCharacterExpressionAvatar(selectedCast.member, selectedCast.rel?.disposition || 'Calm') ||
                     selectedCast.member.avatar,
-                  '/favicon.svg'
+                  selectedCast.member.name,
+                  'character'
                 )}
-                alt={selectedCast.member.name}
+                alt=""
+                onError={(e) => applyAvatarFallback(e.currentTarget, selectedCast.member.name)}
               />
               <div>
                 <strong>{selectedCast.member.name}</strong>

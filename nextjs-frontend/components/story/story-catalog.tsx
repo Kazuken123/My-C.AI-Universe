@@ -162,7 +162,7 @@ export function StoryCatalog() {
 
   return (
     <div
-      className="content-container atlas-workspace"
+      className="content-container atlas-discovery-shell atlas-workspace"
       data-discover-mode="stories"
       data-enter-dir={enterDir}
     >
@@ -174,11 +174,10 @@ export function StoryCatalog() {
       <DiscoverModeNav active="stories" />
       <header className="discover-topbar universe-searchbar">
         <div className="topbar-title-group">
-          <span className="topbar-index">STORY WORLDS</span>
           <span className="topbar-heading">Stories</span>
         </div>
 
-        <div className="search-controls" style={{ flexWrap: 'wrap', gap: '10px' }}>
+        <div className="search-controls">
           <div className="search-box">
             <i className="ph-light ph-magnifying-glass search-icon" aria-hidden="true" />
             <input
@@ -193,19 +192,19 @@ export function StoryCatalog() {
             />
             <kbd className="search-kbd">/</kbd>
           </div>
+        </div>
 
-          <div className="stories-topbar-actions">
-            <Link href="/stories/create?mode=wiki" className="btn-secondary btn-sm">
-              <i className="ph-light ph-globe-hemisphere-west" aria-hidden="true" />
-              <span>Import Wiki</span>
-            </Link>
-            <Link href="/stories/create?mode=original" className="btn-island btn-sm">
-              <span>Create Story</span>
-              <span className="btn-island-icon" aria-hidden="true">
-                <i className="ph-light ph-plus" />
-              </span>
-            </Link>
-          </div>
+        <div className="discover-topbar-actions stories-topbar-actions">
+          <Link href="/stories/create?mode=wiki" className="btn-secondary btn-sm">
+            <i className="ph-light ph-globe-hemisphere-west" aria-hidden="true" />
+            <span>Import Wiki</span>
+          </Link>
+          <Link href="/stories/create?mode=original" className="btn-island btn-sm">
+            <span>Create Story</span>
+            <span className="btn-island-icon" aria-hidden="true">
+              <i className="ph-light ph-plus" />
+            </span>
+          </Link>
         </div>
       </header>
 
@@ -251,18 +250,18 @@ export function StoryCatalog() {
           </div>
         </Link>
       )}
-      <section className="section-block" aria-labelledby="stories-heading">
-        <div className="orbit-section-heading" style={{ marginBottom: '1rem' }}>
+      <section className="section-block atlas-discovery-directory" aria-labelledby="stories-heading">
+        <div className="orbit-section-heading">
           <div>
-            <h1 id="stories-heading" className="view-title" style={{ margin: '0 0 4px' }}>
-              Interactive Ensemble Story Worlds
+            <h1 id="stories-heading" className="view-title">
+              Discover stories
             </h1>
-            <p className="view-subtitle" role="status" style={{ margin: 0 }}>
+            <p className="view-subtitle" role="status">
               {loading
                 ? 'Loading story worlds...'
                 : error
                   ? 'Story directory temporarily unavailable.'
-                  : `${stories.length} ${stories.length === 1 ? 'world' : 'worlds'} · Rewrite wiki canon or architect an original ensemble.`}
+                  : `${stories.length} ${stories.length === 1 ? 'world' : 'worlds'} · Explore alternate universes or original worlds.`}
             </p>
           </div>
 
@@ -282,7 +281,7 @@ export function StoryCatalog() {
           </div>
         </div>
 
-        <div className="roster-filter-bar" style={{ marginBottom: '1.25rem' }}>
+        <div className="roster-filter-bar">
           <div className="category-pills" role="group" aria-label="Story Origin Filters">
             {STORY_ORIGIN_TABS.map((tab) => (
               <Link

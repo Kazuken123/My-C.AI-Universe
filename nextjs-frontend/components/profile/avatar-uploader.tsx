@@ -351,7 +351,7 @@ export function AvatarUploader({
               type="button"
               onClick={handleOpenModal}
               disabled={disabled}
-              className="inline-flex items-center gap-2 rounded-lg border border-border-hairline bg-core px-3.5 py-2 text-xs font-semibold text-text-primary shadow-sm hover:border-accent/60 hover:bg-white/5 active:scale-[0.98] transition-all"
+              className="atlas-action atlas-action--secondary inline-flex items-center gap-2 rounded-lg border border-border-hairline bg-core px-3.5 py-2 text-xs font-semibold text-text-primary shadow-sm hover:border-accent/60 hover:bg-white/5 active:scale-[0.98] transition-all"
             >
               <Upload className="h-3.5 w-3.5 text-accent" />
               <span>Upload &amp; Crop Portrait</span>
@@ -579,7 +579,7 @@ export function AvatarUploader({
                       <button
                         type="button"
                         onClick={() => fileInputRef.current?.click()}
-                        className="text-xs font-semibold text-accent hover:underline"
+                        className="atlas-action atlas-action--tertiary atlas-action--compact text-xs font-semibold text-accent hover:underline"
                       >
                         Choose different image
                       </button>
@@ -628,7 +628,7 @@ export function AvatarUploader({
                   type="button"
                   onClick={handleCloseModal}
                   disabled={isUploading}
-                  className="rounded-lg border border-border-hairline px-4 py-2 text-xs font-semibold text-text-secondary hover:bg-white/5 disabled:opacity-50"
+                  className="atlas-action atlas-action--tertiary rounded-lg border border-border-hairline px-4 py-2 text-xs font-semibold text-text-secondary hover:bg-white/5 disabled:opacity-50"
                 >
                   Cancel
                 </button>

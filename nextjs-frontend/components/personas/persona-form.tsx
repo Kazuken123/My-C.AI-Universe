@@ -110,14 +110,9 @@ function PersonaAccountForm({
     <DoubleBezel className={cn('w-full', className)} coreClassName="p-6 space-y-6">
       {/* Form Header */}
       <div>
-        <div className="flex items-center justify-between gap-2 mb-1.5">
-          <h2 className="font-display text-xl font-bold tracking-tight text-text-primary">
-            Register Identity
-          </h2>
-          <span className="rounded bg-accent/15 border border-accent/30 px-2 py-0.5 font-mono text-[10px] font-bold tracking-wider text-accent">
-            PERSONA
-          </span>
-        </div>
+        <h2 className="mb-1.5 font-display text-xl font-bold tracking-tight text-text-primary">
+          Register Identity
+        </h2>
         <p className="text-xs text-text-secondary leading-relaxed">
           Characters adapt their dialogue, tone, and memory to match your active roleplay persona.
         </p>
@@ -194,7 +189,7 @@ function PersonaAccountForm({
               value={avatar}
               onChange={(e) => setAvatar(e.target.value)}
               placeholder="AK or ⚔️"
-              className="flex-1 rounded-lg border border-border-hairline bg-input px-3.5 py-2.5 text-sm text-text-primary placeholder:text-text-muted focus:border-accent focus:bg-input-focus transition-colors uppercase font-mono"
+              className="min-w-0 flex-1 rounded-lg border border-border-hairline bg-input px-3.5 py-2.5 text-sm text-text-primary placeholder:text-text-muted focus:border-accent focus:bg-input-focus transition-colors uppercase font-mono"
             />
           </div>
 

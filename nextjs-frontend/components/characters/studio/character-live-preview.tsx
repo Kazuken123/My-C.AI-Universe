@@ -7,6 +7,7 @@ import type { CharacterExpressionsMap } from '@/types/character';
 import type { CharacterExpressionKey } from '../../../../shared/domain/character-expressions.js';
 
 export interface CharacterLivePreviewProps {
+  onReturnToEditor?: React.MouseEventHandler<HTMLAnchorElement>;
   name: string;
   username?: string;
   tagline: string;
@@ -23,6 +24,7 @@ export interface CharacterLivePreviewProps {
 }
 
 export function CharacterLivePreview({
+  onReturnToEditor,
   name,
   username,
   tagline,
@@ -38,12 +40,12 @@ export function CharacterLivePreview({
   relationshipDynamic,
 }: CharacterLivePreviewProps) {
   return (
-    <div id="studio-preview" tabIndex={-1} className="lg:sticky top-6 space-y-4">
+    <div id="studio-preview" tabIndex={-1} role="region" aria-label="Character preview" className="lg:sticky top-6 space-y-4">
       <div className="flex items-center justify-between px-1">
         <span className="font-mono text-xs font-semibold uppercase tracking-wider text-text-muted">
           Character preview
         </span>
-        <a className="atlas-preview-link" href="#studio-fields">
+        <a className="atlas-preview-link" href="#studio-fields" onClick={onReturnToEditor}>
           Back to editor ↑
         </a>
       </div>

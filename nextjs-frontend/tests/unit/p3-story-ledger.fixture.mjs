@@ -130,6 +130,9 @@ export function mount(t, { chat = false, initialTab = 'cast' } = {}) {
     '@/lib/sound-effects': { playUiCue() {} },
     '@/components/chat/inline-roleplay-text': { InlineRoleplayText: ({ text }) => text },
     './story-studio-editors': { safeStoryImgSrc: () => '/cover.webp' },
+    '../chat/chat-skeleton': load('components/chat/chat-skeleton.tsx', {}),
+    '@/components/ui/double-bezel': { DoubleBezel: ({ children }) => React.createElement('div', null, children) },
+    '@/components/ui/status-banner': { StatusBanner: ({ children }) => React.createElement('div', { role: 'alert' }, children) },
     './story-hud': { StoryHud: () => null }, './story-slash-bar': { StorySlashBar: () => null },
     './multi-speaker-content': { MultiSpeakerContent: () => null },
   };
@@ -138,6 +141,12 @@ export function mount(t, { chat = false, initialTab = 'cast' } = {}) {
     mocks['@/' + file.split('.')[0]] = load(file, mocks);
   }
   const { StoryDrawer } = mocks['./story-drawer'] = load('components/story/story-drawer.tsx', mocks);
+  if (chat) {
+    mocks['@/lib/story-folio-slip'] = load('lib/story-folio-slip.ts', mocks);
+    mocks['./story-folio-slip.module.css'] = { transcript: 'folio-transcript', seam: 'folio-seam', count: 'folio-count',
+      clip: 'folio-clip', returnButton: 'folio-return', dismiss: 'folio-dismiss' };
+    mocks['./story-folio-slip'] = load('components/story/story-folio-slip.tsx', mocks);
+  }
   const View = chat ? load('components/story/story-chat-view.tsx', mocks).StoryChatView : StoryDrawer;
   const frames = [];
   function render() {

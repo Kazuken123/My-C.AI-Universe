@@ -99,7 +99,7 @@ export function SynthesisAccelerators({
             type="button"
             onClick={onExtractWiki}
             disabled={isExtractingWiki}
-            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#79c9ef]/35 bg-[#79c9ef]/10 px-3 py-1.5 text-xs font-semibold text-[#79c9ef] transition-colors hover:bg-[#79c9ef]/20 disabled:opacity-50 shrink-0 w-full sm:w-auto"
+            className="atlas-action atlas-action--secondary inline-flex items-center justify-center gap-1.5 rounded-lg border border-border-strong bg-core-elevated px-3 py-1.5 text-xs font-semibold text-text-primary transition-colors hover:bg-core-elevated disabled:opacity-50 shrink-0 w-full sm:w-auto"
           >
             {isExtractingWiki ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Globe className="h-3.5 w-3.5" />}
             <span>{isExtractingWiki ? 'Ingesting...' : 'Ingest Lore'}</span>

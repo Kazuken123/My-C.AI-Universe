@@ -49,7 +49,6 @@ export function OrbitHero() {
           <span className="universe-horizon-line" />
         </div>
         <div className="orbit-hero-copy">
-          <div className="orbit-eyebrow">Your imagination has no edge</div>
           <h1 id="orbit-title" className="orbit-title">AI roleplay.<em><span className="orbit-connector">Character</span> chat.</em></h1>
           <p className="orbit-description">Choose a character, begin a conversation, and write a story of your own.</p>
           <div className="hero-actions">
@@ -60,7 +59,6 @@ export function OrbitHero() {
         </div>
         <a className="universe-scroll-cue" href="#character-roster"><span>Browse characters</span><span aria-hidden="true">&#8595;</span></a>
       </section>
-      <div className="orbit-strip universe-strip"><span><i className="ph-light ph-brain" aria-hidden="true" />Memories that stay</span><span><i className="ph-light ph-git-branch" aria-hidden="true" />Stories that unfold</span><span><i className="ph-light ph-infinity" aria-hidden="true" />A universe to make your own</span></div>
     </>
   );
 }

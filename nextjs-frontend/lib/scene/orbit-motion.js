@@ -131,6 +131,7 @@ function bindSparkDock(island, menu, signal, refresh) {
     doc.activeElement?.matches('input, textarea, select, [contenteditable="true"], .mobile-brand');
 
   function syncLock() {
+    if (signal.aborted) return;
     const nextLocked = Boolean(hardBlocked());
     const nextPinned = Boolean(focusPinned());
     if (locked === nextLocked && pinned === nextPinned) return;
@@ -219,6 +220,7 @@ export function createUniverseControls(env = globalThis, refreshScroll = () => {
     queueMicrotask = globalThis.queueMicrotask,
   } = env;
   const islands = new Map();
+  const closingMenus = new Set();
   const docks = new Map();
   const rails = new Map();
   const motionAllowed = () => orbitMotionAllowed(env);
@@ -240,18 +242,34 @@ export function createUniverseControls(env = globalThis, refreshScroll = () => {
       : null;
     if (dock) docks.set(island, dock);
     const resize = () => {
+      if (signal.aborted) return;
       const dockWidth = island.parentElement?.getBoundingClientRect?.().width || 440;
       island.style.setProperty('--island-panel-width', `${Math.max(0, Math.min(440, dockWidth) - 2)}px`);
       dock?.fitPanel();
       if (open) island.style.setProperty('--island-height', `${Math.min(menu.scrollHeight, parseFloat(getComputedStyle(menu).maxHeight) || menu.scrollHeight) + trigger.offsetHeight + 2}px`);
     };
     const queueResize = () => {
-      if (!resizeFrame) resizeFrame = requestAnimationFrame(() => { resizeFrame = 0; resize(); });
+      if (!signal.aborted && !resizeFrame) resizeFrame = requestAnimationFrame(() => { resizeFrame = 0; resize(); });
     };
-    function setOpen(value, restoreFocus = false) {
-      clearTimeout(closeTimer);
+    function cancelExit() {
       clearTimeout(hideTimer);
-      if (value === open) { if (open) resize(); return; }
+      closingMenus.delete(finishExit);
+    }
+    function finishExit() {
+      cancelExit();
+      if (!signal.aborted && !open) menu.hidden = true;
+    }
+    function setOpen(value, restoreFocus = false) {
+      if (signal.aborted) return;
+      clearTimeout(closeTimer);
+      // A second close (e.g. pointerleave followed by focusout) must not
+      // cancel the first exit's final hide. Reopening alone cancels it.
+      if (value === open) {
+        if (open) resize();
+        else if (!motionAllowed()) finishExit();
+        return;
+      }
+      cancelExit();
       open = value;
       trigger.setAttribute('aria-expanded', String(value));
       trigger.setAttribute('aria-label', value ? 'Close Scene Spark' : 'Open Scene Spark');
@@ -267,7 +285,12 @@ export function createUniverseControls(env = globalThis, refreshScroll = () => {
         pinned = false;
         menu.inert = true;
         island.classList.remove('is-open');
-        hideTimer = setTimeout(() => { if (!open) menu.hidden = true; }, motionAllowed() ? 640 : 0);
+        if (motionAllowed()) {
+          closingMenus.add(finishExit);
+          hideTimer = setTimeout(finishExit, 640);
+        } else {
+          finishExit();
+        }
         if (restoreFocus) {
           ignoreFocus = true;
           trigger.focus({ preventScroll: true });
@@ -289,7 +312,7 @@ export function createUniverseControls(env = globalThis, refreshScroll = () => {
       if (!ignoreFocus && (event.target !== trigger || trigger.matches(':focus-visible'))) setOpen(true);
     }, { signal });
     island.addEventListener('focusout', () => {
-      queueMicrotask(() => { if (!island.contains(document.activeElement) && !island.matches(':hover')) setOpen(false); });
+      queueMicrotask(() => { if (!signal.aborted && !island.contains(document.activeElement) && !island.matches(':hover')) setOpen(false); });
     }, { signal });
     island.addEventListener('keydown', event => {
       if (event.key === 'Escape') { event.preventDefault(); setOpen(false, true); }
@@ -309,7 +332,7 @@ export function createUniverseControls(env = globalThis, refreshScroll = () => {
     const stopSpark = island.hasAttribute('data-scene-spark') ? bindSceneSpark(island, signal, env) : () => {};
     const dockObserver = island.parentElement ? new ResizeObserver(queueResize) : null;
     if (dockObserver) dockObserver.observe(island.parentElement);
-    return () => { docks.delete(island); controller.abort(); clearTimeout(closeTimer); clearTimeout(hideTimer); cancelAnimationFrame(resizeFrame); observer.disconnect(); dockObserver?.disconnect(); stopSpark(); };
+    return () => { docks.delete(island); controller.abort(); clearTimeout(closeTimer); cancelExit(); cancelAnimationFrame(resizeFrame); observer.disconnect(); dockObserver?.disconnect(); stopSpark(); };
   }
 
   function bindRail(rail) {
@@ -487,6 +510,7 @@ export function createUniverseControls(env = globalThis, refreshScroll = () => {
     document.querySelectorAll('[data-universe-island]').forEach(el => { if (!islands.has(el)) islands.set(el, bindIsland(el)); });
     document.querySelectorAll('[data-character-rail]').forEach(el => { if (!rails.has(el)) rails.set(el, bindRail(el)); });
   };
+  scan.finishClosingMenus = () => { for (const finish of closingMenus) finish(); };
   scan.updateDock = (island, scrollTop) => docks.get(island)?.update(scrollTop);
   scan.destroy = () => {
     for (const collection of [islands, rails]) {
@@ -531,6 +555,7 @@ export function initOrbitMotion(env = globalThis) {
   window.ambientCanvas?.setPaused?.(initialMotion.paused);
   const unsubscribeMotion = motionController.subscribe((state) => {
     root.dataset.orbitMotion = state.mode;
+    if (state.paused) scanUniverseControls.finishClosingMenus();
     window.ambientCanvas?.setPaused?.(state.paused);
   });
   let observed = new WeakSet();

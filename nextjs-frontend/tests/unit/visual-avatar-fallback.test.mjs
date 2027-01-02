@@ -75,3 +75,16 @@ test('Spark functional input boundary contrasts with elevated and core panels', 
   assert.ok(contrast(match[1], '#172334') >= 3);
   assert.ok(contrast(match[1], '#111b29') >= 3);
 });
+
+test('Story HUD pill and detail popover preserve safe artwork and recover failed images locally', () => {
+  const hud = readFileSync(new URL('../../components/story/story-hud.tsx', import.meta.url), 'utf8');
+  assert.match(hud, /resolveStoryArtworkUrl\(resolvedExprAvatar, member\.name, 'character'\)/);
+  assert.match(hud, /className="story-cast-pill-avatar"[\s\S]*?alt=""[\s\S]*?onError=\{\(e\) => applyAvatarFallback\(e\.currentTarget, member\.name\)\}/);
+  assert.match(hud, /className="story-npc-popover-avatar"[\s\S]*?resolveStoryArtworkUrl\([\s\S]*?selectedCast\.member\.name,\s*'character'[\s\S]*?alt=""[\s\S]*?applyAvatarFallback\(e\.currentTarget, selectedCast\.member\.name\)/);
+  assert.doesNotMatch(hud, /safeStoryImgSrc|api\.dicebear\.com/);
+});
+
+test('Persona avatar control may shrink below its input intrinsic width in narrow form rail', () => {
+  const form = readFileSync(new URL('../../components/personas/persona-form.tsx', import.meta.url), 'utf8');
+  assert.match(form, /id="persona-avatar"[\s\S]*?className="min-w-0 flex-1 rounded-lg/);
+});

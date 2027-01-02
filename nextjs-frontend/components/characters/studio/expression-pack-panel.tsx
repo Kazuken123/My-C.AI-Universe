@@ -49,14 +49,14 @@ export function ExpressionPackPanel({
         <div>
           <div className="font-mono text-xs font-semibold text-text-primary">Facial Expressions</div>
           <p className="text-[11px] text-text-muted">
-            Portraits switch automatically in chat when mood changes. Persisted in DB.
+            Portraits switch automatically in chat when mood changes.
           </p>
         </div>
         <button
           type="button"
           onClick={onGeneratePack}
           disabled={isGeneratingPackAI}
-          className="inline-flex items-center gap-1.5 rounded-lg border border-accent/35 bg-accent/10 px-3 py-1.5 text-xs font-semibold text-accent hover:bg-accent/20 disabled:opacity-50"
+          className="atlas-action atlas-action--secondary atlas-action--compact inline-flex items-center gap-1.5 rounded-lg border border-accent/35 bg-accent/10 px-3 py-1.5 text-xs font-semibold text-accent hover:bg-accent/20 disabled:opacity-50"
         >
           {isGeneratingPackAI ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
           <span>{isGeneratingPackAI ? 'Generating 6...' : 'Generate Expression Pack (AI)'}</span>
@@ -98,14 +98,14 @@ export function ExpressionPackPanel({
                   type="button"
                   disabled={generatingExprKey === item.key}
                   onClick={() => onGenerateSlot(item.key)}
-                  className="rounded border border-border-hairline bg-white/5 px-2 py-1 text-[11px] font-medium text-text-primary hover:border-accent disabled:opacity-50"
+                  className="atlas-action atlas-action--secondary atlas-action--compact rounded border border-border-hairline bg-white/5 px-2 py-1 text-[11px] font-medium text-text-primary hover:border-accent disabled:opacity-50"
                 >
                   {generatingExprKey === item.key ? '...' : 'AI'}
                 </button>
                 <button
                   type="button"
                   onClick={() => onRequestUpload(item.key)}
-                  className="rounded border border-border-hairline bg-white/5 px-2 py-1 text-[11px] font-medium text-text-secondary hover:text-text-primary"
+                  className="atlas-action atlas-action--secondary atlas-action--compact rounded border border-border-hairline bg-white/5 px-2 py-1 text-[11px] font-medium text-text-secondary hover:text-text-primary"
                 >
                   Upload
                 </button>
@@ -113,7 +113,7 @@ export function ExpressionPackPanel({
                   <button
                     type="button"
                     onClick={() => onClearSlot(item.key)}
-                    className="rounded px-1.5 py-1 text-[11px] text-text-muted hover:text-text-primary"
+                    className="atlas-action atlas-action--tertiary atlas-action--compact rounded px-1.5 py-1 text-[11px] text-text-muted hover:text-text-primary"
                   >
                     Clear
                   </button>

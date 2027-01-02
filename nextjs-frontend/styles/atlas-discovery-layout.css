@@ -1,0 +1,269 @@
+/* One layout contract for the two modes of Discover. Content semantics stay
+   local: character galaxy/portrait rail and story featured artwork/world grid. */
+.content-container:is(.atlas-discovery-shell, .story-lobby-page) {
+  --discover-gutter: clamp(28px, 4vw, 72px);
+  --discover-directory-gutter: clamp(16px, 2vw, 28px);
+  --discover-top-space: 18px;
+  --discover-bottom-space: 84px;
+  --discover-action-slot: 272px;
+  position: relative;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  margin: 0;
+  padding: var(--discover-top-space) var(--discover-gutter) var(--discover-bottom-space);
+}
+
+/* Density is a spacing preference, not a second catalog width system.
+   Explicitly keep both routes inside the same effective available width. */
+:root[data-ui-density="compact"] .content-container:is(.atlas-discovery-shell, .story-lobby-page) {
+  --discover-gutter: 24px;
+  --discover-top-space: 20px;
+  --discover-bottom-space: 56px;
+}
+:root[data-ui-density="spacious"] .content-container:is(.atlas-discovery-shell, .story-lobby-page) {
+  --discover-gutter: 48px;
+  --discover-top-space: 40px;
+  --discover-bottom-space: 96px;
+}
+
+@media (min-width: 1920px) {
+  .content-container:is(.atlas-discovery-shell, .story-lobby-page) {
+    --discover-gutter: clamp(40px, 3.8vw, 88px);
+  }
+}
+@media (min-width: 3440px) {
+  .content-container:is(.atlas-discovery-shell, .story-lobby-page) {
+    --discover-gutter: clamp(64px, 4.5vw, 128px);
+  }
+}
+
+/* The shared shell owns the sidebar overlap. Character art may bleed under
+   it; interactive copy, cards and links remain on the usable side of the rail. */
+@media (min-width: 1025px) {
+  .app-shell:has(> .main-workspace .atlas-discovery-shell) {
+    --discover-sidebar-overlap: var(--atlas-sidebar-width, 256px);
+  }
+  .app-shell:has(> .sidebar.collapsed):has(> .main-workspace .atlas-discovery-shell) {
+    --discover-sidebar-overlap: 72px;
+  }
+  .app-shell:has(> .main-workspace .atlas-discovery-shell) > .main-workspace {
+    margin-left: calc(var(--discover-sidebar-overlap) * -1);
+  }
+  .app-shell:has(> .main-workspace .atlas-discovery-shell) .content-container.atlas-discovery-shell {
+    padding-left: calc(var(--discover-sidebar-overlap) + var(--discover-gutter));
+  }
+}
+
+/* Both tabs and command bars start at the same anchor, with the same search
+   and action regions. Reserve the wider Story action slot so switching mode
+   does not move the search field. The single Character action aligns right. */
+.atlas-discovery-shell > nav.atlas-discover-mode-toggle {
+  margin: 0 0 18px;
+  max-width: 100%;
+}
+/* Weight stays stable while the active thumb moves between text labels. */
+.atlas-discovery-shell > nav.atlas-discover-mode-toggle .discover-mode-btn { font-weight: 700; }
+.atlas-discovery-shell > header.discover-topbar.universe-searchbar {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, min(380px, 40%)) var(--discover-action-slot);
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+  width: 100%;
+  min-height: 48px;
+  max-height: none;
+  margin: 0 0 16px;
+  padding: 0;
+  border: 0;
+}
+.atlas-discovery-shell > .universe-searchbar .topbar-title-group { min-width: 0; flex-wrap: wrap; }
+.atlas-discovery-shell > .universe-searchbar .search-controls,
+.atlas-discovery-shell > .universe-searchbar .search-box {
+  min-width: 0;
+  width: 100%;
+  max-width: none;
+}
+.atlas-discovery-shell > .universe-searchbar .search-controls { display: block; }
+.atlas-discovery-shell > .universe-searchbar .search-box input { min-width: 0; }
+.atlas-discovery-shell .discover-topbar-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
+  width: 100%;
+}
+.atlas-discovery-shell .discover-topbar-actions > a { min-width: 0; max-width: 100%; white-space: normal; overflow-wrap: anywhere; flex-shrink: 1; }
+
+/* Equal region and grid anchors; the rails keep their distinct reading modes.
+   Story art fills the available content area, but its copy shares the command
+   bar's inset rather than drifting into the left frame. */
+.atlas-discovery-shell > .atlas-discovery-directory {
+  position: relative;
+  min-width: 0;
+  margin-inline: calc(var(--discover-gutter) * -1);
+  padding-inline: var(--discover-directory-gutter);
+}
+.atlas-discovery-shell .orbit-section-heading > div:first-child { min-width: 0; }
+.atlas-discovery-shell .orbit-section-heading :is(h1, h2),
+.atlas-discovery-shell.atlas-workspace .orbit-section-heading :is(h1, h2) {
+  font: 500 var(--atlas-type-heading, 1.5rem)/1.2 var(--font-display);
+  letter-spacing: -.025em;
+  margin: 0;
+}
+.atlas-discovery-shell .orbit-section-heading p {
+  margin: 7px 0 0;
+  font-size: var(--atlas-type-label, .875rem);
+  line-height: var(--atlas-type-compact-line, 1.4);
+}
+.atlas-discovery-shell > .atlas-discovery-directory .roster-filter-bar { margin-bottom: 24px; }
+.atlas-discovery-shell > .atlas-discovery-directory .category-pills {
+  display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  min-width: 0;
+  padding: 2px 0 8px;
+  gap: 7px;
+  scrollbar-width: thin;
+}
+.atlas-discovery-shell > .atlas-discovery-directory .category-pill {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.atlas-discovery-shell[data-discover-mode="stories"] > .atlas-discovery-directory .category-pill { min-height: 40px; }
+.atlas-discovery-shell[data-discover-mode="stories"] > .story-feature {
+  margin-inline: calc(var(--discover-gutter) * -1);
+  padding-inline: var(--discover-gutter);
+}
+.atlas-discovery-shell[data-discover-mode="stories"] .story-feature-copy { padding-inline: 0; }
+.atlas-discovery-shell[data-discover-mode="stories"] .bento-character-grid {
+  grid-template-columns: repeat(auto-fill, minmax(min(var(--atlas-card-min-width, 320px), 100%), 1fr));
+  gap: 18px;
+}
+.atlas-discovery-shell[data-discover-mode="stories"] .bento-character-grid > .bento-cell {
+  grid-column: auto;
+  min-width: 0;
+}
+
+@media (max-width: 1024px) {
+  .content-container:is(.atlas-discovery-shell, .story-lobby-page),
+  :root[data-ui-density] .content-container:is(.atlas-discovery-shell, .story-lobby-page) {
+    --discover-top-space: 74px;
+    --discover-bottom-space: calc(var(--mobile-bottom-nav-height, 64px) + 48px + var(--safe-bottom, 0px));
+  }
+}
+@media (max-width: 1200px) and (min-width: 769px) {
+  .atlas-discovery-shell .universe-searchbar .topbar-index { display: none; }
+}
+/* The two Story actions need more than the old 200px tablet slot. Both modes
+   use the same stacked command rail until a desktop sidebar layout is active. */
+@media (max-width: 1024px) {
+  .atlas-discovery-shell > header.discover-topbar.universe-searchbar {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .atlas-discovery-shell .universe-searchbar .topbar-title-group { display: none; }
+  /* DOM and visual order agree: navigation, search, then actions. */
+  .atlas-discovery-shell .universe-searchbar .search-controls { grid-row: 1; order: 0; }
+  .atlas-discovery-shell .discover-topbar-actions { grid-row: 2; order: 0; }
+  .atlas-discovery-shell .universe-searchbar .search-box { min-height: 44px; }
+  .atlas-discovery-shell .discover-topbar-actions > a { min-height: 44px; }
+  /* Override the legacy Character-only 36px minimum at equal specificity. */
+  .atlas-discovery-shell .universe-searchbar [data-discover-scene-spark] { min-height: 44px; }
+  .atlas-discovery-shell .stories-topbar-actions > a {
+    flex: 1 1 0;
+    justify-content: center;
+    white-space: normal;
+    text-align: center;
+  }
+}
+@media (min-width: 1025px) and (max-width: 1200px) {
+  .atlas-discovery-shell > header.discover-topbar.universe-searchbar {
+    grid-template-columns: minmax(0, 1fr) minmax(0, min(340px, 36%)) var(--discover-action-slot);
+  }
+  .atlas-discovery-shell .universe-searchbar .topbar-heading { overflow-wrap: anywhere; }
+}
+@media (max-width: 768px) {
+  .content-container:is(.atlas-discovery-shell, .story-lobby-page),
+  :root[data-ui-density] .content-container:is(.atlas-discovery-shell, .story-lobby-page) {
+    --discover-gutter: 20px;
+    --discover-directory-gutter: 16px;
+    --discover-top-space: 12px;
+  }
+  .atlas-discovery-shell > nav.atlas-discover-mode-toggle { margin-bottom: 12px; }
+  .atlas-discovery-shell .orbit-section-heading { flex-wrap: wrap; }
+  .atlas-discovery-shell[data-discover-mode="stories"] > .atlas-discovery-directory .category-pill { min-height: 44px; }
+  .atlas-discovery-shell[data-discover-mode="stories"] .bento-character-grid { gap: 14px; }
+}
+@media (max-width: 380px) {
+  .content-container:is(.atlas-discovery-shell, .story-lobby-page),
+  :root[data-ui-density] .content-container:is(.atlas-discovery-shell, .story-lobby-page) {
+    --discover-gutter: 16px;
+    --discover-directory-gutter: 12px;
+  }
+  .atlas-discovery-shell .orbit-section-heading { flex-direction: column; align-items: flex-start; }
+}
+
+/* Browse detail follows the command rail, never the under-sidebar art bleed.
+   A lobby's native select, authored prose and nested grids must be allowed to
+   shrink; only the role shelf itself is intentionally horizontally scrollable. */
+.story-lobby-page .story-lobby-hero { grid-template-columns: minmax(0, 220px) minmax(0, 1fr); }
+.story-lobby-page .story-lobby-grid {
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, .7fr);
+}
+.story-lobby-page :is(.studio-left-col, .studio-right-col, .double-bezel-shell, .studio-card, .story-lobby-hero-copy, .lobby-choice-card, .lobby-cast-dossier, .canon-truth-card, .form-group, .select-wrap, .lobby-summary-row, .lobby-resume-item) {
+  min-width: 0;
+  max-width: 100%;
+}
+.story-lobby-page :is(.lobby-choice-grid, .lobby-cast-grid-readonly) {
+  grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
+}
+.story-lobby-page .lobby-cast-grid-readonly {
+  grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
+}
+.story-lobby-page .form-row-2col { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.story-lobby-page :is(.select-wrap, .select-control, .form-input, .form-textarea) {
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+}
+.story-lobby-page :is(.story-lobby-hero-copy, .studio-card, .story-inline-alert) { overflow-wrap: anywhere; }
+.story-lobby-page :is(.mono-tag, .tag-badge) {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.story-lobby-page .card-header-row { flex-wrap: wrap; min-width: 0; }
+.story-lobby-page .lobby-summary-row > * { min-width: 0; overflow-wrap: anywhere; }
+.story-lobby-page .story-role-shelf { min-width: 0; max-width: 100%; }
+.story-lobby-page .story-role-option > span:last-child { overflow-wrap: anywhere; }
+@media (min-width: 769px) {
+  .story-lobby-page .story-lobby-hero.is-wiki { grid-template-columns: minmax(0, 280px) minmax(0, 1fr); }
+}
+@media (max-width: 1024px) {
+  .story-lobby-page .story-lobby-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 768px) {
+  .story-lobby-page .story-lobby-hero { grid-template-columns: minmax(0, 1fr); padding: 16px; }
+  .story-lobby-page .form-row-2col { grid-template-columns: minmax(0, 1fr); }
+  .story-lobby-page .studio-card { padding: 16px; }
+  .story-lobby-page :is(.btn-sm, .lobby-choice-card, .select-control, .form-input, .icon-btn) { min-height: 44px; }
+}
+@media (max-width: 640px) {
+  .story-lobby-page .story-lobby-hero.is-wiki { grid-template-columns: minmax(0, 1fr); }
+  .story-lobby-page .story-lobby-hero.is-wiki .story-lobby-cover {
+    width: 100%;
+    max-width: none;
+    aspect-ratio: 16 / 9;
+    max-height: 190px;
+  }
+  .story-lobby-page .story-lobby-hero.is-wiki .story-lobby-cover img {
+    max-width: none;
+    max-height: none;
+    object-position: center 24%;
+  }
+}

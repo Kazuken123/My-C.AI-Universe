@@ -10,6 +10,7 @@ import { SETTINGS_TABS_HORIZONTAL_MEDIA_QUERY } from '@/lib/tabs-navigation';
 import { playUiCue } from '@/lib/sound-effects';
 import { AvatarUploader } from '@/components/profile/avatar-uploader';
 import { Tabs, TabList, Tab, TabPanel } from '@/components/ui/tabs';
+import { WorkspaceHeader } from '@/components/ui/workspace-header';
 import { SettingsDisplayPanel } from '@/components/settings/settings-display-panel';
 import { SettingsChatPanel } from '@/components/settings/settings-chat-panel';
 import { SettingsStoryPanel } from '@/components/settings/settings-story-panel';
@@ -512,49 +513,40 @@ function AccountSettingsWorkspace({
       })
     : 'Recently';
 
-  const headingTag = mode === 'page' ? 'h1' : 'h2';
-  const Heading = headingTag;
+  const headerMeta = (
+    <div className="settings-header-meta">
+      <span className="settings-spec-chip" title={deviceProfile.summary}>
+        <i className="ph-light ph-desktop" aria-hidden="true" />
+        <span>{deviceProfile.resolutionLabel} · {effectiveSettings.uiScalePercent}% · {effectiveSettings.renderQuality}</span>
+      </span>
+      <span className="settings-sync-pill" data-status={syncStatus} title={lastSyncError || undefined}>{syncLabel}</span>
+      {mode === 'modal' && onClose && (
+        <button type="button" className="settings-modal-close" id="settingsModalCloseBtn" aria-label="Close Settings" onClick={onClose}>
+          <i className="ph-light ph-x" aria-hidden="true" />
+        </button>
+      )}
+    </div>
+  );
+  const settingsDescription = 'Identity, adaptive display scaling, chat reader, AI defaults & audio';
 
   return (
     <div className="settings-workspace">
-      <header className="settings-modal-header">
-        <div className="settings-modal-title-group">
-          <span className="settings-modal-icon" aria-hidden="true">
-            <i className="ph-light ph-gear" aria-hidden="true" />
-          </span>
-          <div>
-            <Heading className="settings-modal-title" id="settingsModalTitle">
-              Settings
-            </Heading>
-            <p className="settings-modal-subtitle">
-              Identity, adaptive display scaling, chat reader, AI defaults &amp; audio
-            </p>
-          </div>
-        </div>
-
-        <div className="settings-header-meta">
-          <span className="settings-spec-chip" title={deviceProfile.summary}>
-            <i className="ph-light ph-desktop" aria-hidden="true" />
-            <span>
-              {deviceProfile.resolutionLabel} · {effectiveSettings.uiScalePercent}% · {effectiveSettings.renderQuality}
+      {mode === 'page' ? (
+        <WorkspaceHeader variant="inset" title="Settings" titleId="settingsModalTitle" description={settingsDescription} actions={headerMeta} />
+      ) : (
+        <header className="settings-modal-header">
+          <div className="settings-modal-title-group">
+            <span className="settings-modal-icon" aria-hidden="true">
+              <i className="ph-light ph-gear" aria-hidden="true" />
             </span>
-          </span>
-          <span className="settings-sync-pill" data-status={syncStatus} title={lastSyncError || undefined}>
-            {syncLabel}
-          </span>
-          {mode === 'modal' && onClose && (
-            <button
-              type="button"
-              className="settings-modal-close"
-              id="settingsModalCloseBtn"
-              aria-label="Close Settings"
-              onClick={onClose}
-            >
-              <i className="ph-light ph-x" aria-hidden="true" />
-            </button>
-          )}
-        </div>
-      </header>
+            <div>
+              <h2 className="settings-modal-title" id="settingsModalTitle">Settings</h2>
+              <p className="settings-modal-subtitle">{settingsDescription}</p>
+            </div>
+          </div>
+          {headerMeta}
+        </header>
+      )}
 
       <Tabs
         value={activeTab}

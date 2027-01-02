@@ -1,3 +1,4 @@
+import { workspaceHeaderModule } from './workspace-header.fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -135,6 +136,7 @@ function loadModule(relativePath, mocks, cache = new Map()) {
   }).outputText;
   const localRequire = (id) => {
     if (id in mocks) return mocks[id];
+    if (id === '@/components/ui/workspace-header') return workspaceHeaderModule;
     if (id.startsWith('@/')) {
       const relative = id.slice(2);
       const file = [relative + '.ts', relative + '.tsx'].find((candidate) =>

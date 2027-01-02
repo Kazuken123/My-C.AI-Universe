@@ -125,7 +125,7 @@ export function CharacterCatalog() {
 
   return (
     <div
-      className="content-container orbit-discover"
+      className="content-container atlas-discovery-shell orbit-discover"
       data-discover-mode="characters"
       data-discover-journey="compact"
       data-enter-dir={enterDir}
@@ -137,25 +137,27 @@ export function CharacterCatalog() {
       )}
       <DiscoverModeNav active="characters" />
       <header className="discover-topbar universe-searchbar">
-        <div className="topbar-title-group"><span className="topbar-index">YOUR UNIVERSE</span><span className="topbar-heading">Discover</span></div>
-        <div className="search-controls md:ml-auto" style={{ gap: '10px', flexWrap: 'wrap' }}>
+        <div className="topbar-title-group"><span className="topbar-heading">Discover</span></div>
+        <div className="search-controls">
           <div className="search-box">
             <i className="ph-light ph-magnifying-glass search-icon" aria-hidden="true" />
             <input ref={searchInputRef} type="search" id="discoverSearch" value={search} onChange={event => setSearch(event.target.value)} aria-label="Search characters" placeholder="Search characters…" autoComplete="off" />
             <kbd className="search-kbd">/</kbd>
           </div>
         </div>
-        <Link
-          href={sceneSparkCreateHref()}
-          className="btn-secondary max-md:order-2 whitespace-nowrap shrink-0 rounded-full px-4 text-xs"
-          data-discover-scene-spark
-        >
-          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z" /></svg>
-          <span>Start with a scene</span>
-        </Link>
+        <div className="discover-topbar-actions">
+          <Link
+            href={sceneSparkCreateHref()}
+            className="btn-secondary whitespace-nowrap shrink-0 rounded-full px-4 text-xs"
+            data-discover-scene-spark
+          >
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z" /></svg>
+            <span>Start with a scene</span>
+          </Link>
+        </div>
       </header>
       {hasFilters ? <h1 className="sr-only">Discover characters</h1> : <OrbitHero />}
-      <section className="section-block orbit-roster" id="character-roster" aria-labelledby="roster-heading">
+      <section className="section-block orbit-roster atlas-discovery-directory" id="character-roster" aria-labelledby="roster-heading">
         <div className="orbit-section-heading">
           <div><h2 id="roster-heading">{hasFilters ? 'Search results' : 'Discover characters'}</h2><p role="status">{loading ? 'Loading characters…' : error ? 'Could not load characters.' : `${characters.length} ${characters.length === 1 ? 'character' : 'characters'}`}</p></div>
           <div className="select-wrap">

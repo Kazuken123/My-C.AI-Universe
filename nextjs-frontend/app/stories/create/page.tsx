@@ -1,6 +1,7 @@
 import React, { Suspense } from 'react';
 import type { Metadata } from 'next';
 import { StoryStudio } from '@/components/story/story-studio';
+import { StoryStudioFrame } from '@/components/story/studio/story-studio-frame';
 import { buildPageMetadata } from '@/lib/seo';
 
 export const metadata: Metadata = {
@@ -19,13 +20,13 @@ export default function CreateStoryPage() {
   return (
     <Suspense
       fallback={
-        <div className="content-container story-studio-page atlas-workspace">
+        <StoryStudioFrame>
           <div className="double-bezel-shell">
             <div className="double-bezel-core studio-card">
               <p className="hint" role="status">Loading Story Studio...</p>
             </div>
           </div>
-        </div>
+        </StoryStudioFrame>
       }
     >
       <StoryStudio />

@@ -8,6 +8,7 @@ import React, { act, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import ts from 'typescript';
+import * as storyFolio from '../../lib/story-folio-slip.ts';
 import { createStreamingBufferStore } from '../../lib/streaming-buffer-store.ts';
 import { getErrorMessage, isAbortError, runAsyncAction } from '../../lib/client-resilience.ts';
 import { ChatSessionModel } from '../../../shared/client/chat-session-model.js';
@@ -271,6 +272,12 @@ function loadTsxModule(relPath, customMocks = {}) {
         resolveSupportedProvider: (v) => v || 'gemini',
         setActiveSessionForStory: () => {},
       };
+    }
+    if (specifier === './story-folio-slip') return loadTsxModule('components/story/story-folio-slip.tsx');
+    if (specifier === '@/lib/story-folio-slip') return storyFolio;
+    if (specifier === './story-folio-slip.module.css') {
+      return { transcript: 'folio-transcript', seam: 'folio-seam', count: 'folio-count', clip: 'folio-clip',
+        returnButton: 'folio-return', dismiss: 'folio-dismiss' };
     }
     if (specifier === '@/lib/streaming-buffer-store') {
       return { createStreamingBufferStore };
@@ -537,6 +544,8 @@ test('ChatMessages isolates streaming tokens so historical ChatMessageRow and Fo
 function loadStoryView(mocks = {}) {
   return loadTsxModule('components/story/story-chat-view.tsx', {
     './multi-speaker-content': mocks['./multi-speaker-content'] ?? loadTsxModule('components/story/multi-speaker-content.tsx'),
+    '../chat/chat-skeleton': loadTsxModule('components/chat/chat-skeleton.tsx'),
+    '@/components/ui/double-bezel': { DoubleBezel: ({ children }) => React.createElement('div', null, children) },
     './story-hud': { StoryHud: () => null },
     './story-slash-bar': { StorySlashBar: () => null },
     './story-drawer': { StoryDrawer: () => null },
@@ -878,4 +887,74 @@ test('ChatView, StoryChatView, and chrome components preserve streaming isolatio
   assert.match(chatInputSrc, /export const ChatInput = React\.memo\(/);
   assert.match(storyHudSrc, /export const StoryHud = React\.memo\(/);
   assert.match(storySlashBarSrc, /export const StorySlashBar = React\.memo\(/);
+});
+
+
+test('Character and Story use the same reader loading shell with Story-specific HUD placeholder', () => {
+  const { ChatSkeleton } = loadTsxModule('components/chat/chat-skeleton.tsx');
+  const character = renderToStaticMarkup(React.createElement(ChatSkeleton));
+  const story = renderToStaticMarkup(React.createElement(ChatSkeleton, { story: true }));
+  for (const page of [character, story]) {
+    assert.match(page, /class="atlas-chat-reader atlas-chat-loading" aria-busy="true"/);
+    assert.match(page, /atlas-chat-load-composer/);
+    assert.equal((page.match(/atlas-chat-load-turn/g) || []).length, 3);
+  }
+  assert.match(character, /role="status">Opening chat/);
+  assert.doesNotMatch(character, /atlas-chat-load-story-hud/);
+  assert.match(story, /role="status">Entering ensemble Story World/);
+  assert.match(story, /atlas-chat-load-story-hud" aria-hidden="true"/);
+});
+
+test('Chat pair shares reading rail gutter without replacing account reading width or Story controls', () => {
+  const read = file => fs.readFileSync(path.resolve(frontendRoot, file), 'utf8');
+  const css = read('styles/atlas-chat.css');
+  const character = read('components/chat/chat-input.tsx');
+  const story = read('components/story/story-slash-bar.tsx');
+  for (const composer of [character, story]) {
+    assert.match(composer, /className="atlas-chat-composer [^"\n]*pt-3 pb-3\.5 md:pt-3\.5 md:pb-4/);
+    assert.match(composer, /className="[^"\n]*atlas-chat-composer-inner/);
+  }
+  assert.match(css, /\.atlas-chat-reader \.atlas-chat-composer,\s*\.atlas-chat-reader \.atlas-chat-transcript\s*\{\s*padding-inline: var\(--atlas-chat-gutter\);/);
+  assert.match(css, /scrollbar-gutter: stable both-edges/);
+  assert.match(css, /\.story-suggested-actions\s*\{[^}]*width: min\(100%, calc\(var\(--atlas-reading-width, 55rem\) \+ 2 \* var\(--atlas-chat-gutter\)\)\)/);
+  assert.match(story, /story-slash-palette/);
+  assert.match(story, /story-autoplay-btn/);
+  assert.match(read('components/story/story-chat-view.tsx'), /if \(authLoading \|\| \(user && loading\)\) return <ChatSkeleton story \/>/);
+});
+
+
+test('Pair shares identity type and recovery surfaces while retaining distinct action semantics', () => {
+  const read = file => fs.readFileSync(path.resolve(frontendRoot, file), 'utf8');
+  const characterHeader = read('components/chat/chat-header.tsx');
+  const character = read('components/chat/chat-view.tsx');
+  const story = read('components/story/story-chat-view.tsx');
+  for (const header of [characterHeader, story]) {
+    assert.match(header, /<h1 className="atlas-chat-title">/);
+    assert.match(header, /<p className="atlas-chat-subtitle/);
+  }
+  for (const page of [character, story]) {
+    assert.match(page, /<StatusBanner variant="error" unstyled className="flex min-h-\[400px\] items-center justify-center p-4">/);
+    assert.match(page, /<DoubleBezel coreClassName="p-8 text-center space-y-4 max-w-md">/);
+    assert.match(page, /<button type="button" className="btn-ghost btn-sm" onClick=\{\(\) => setActionError\(''\)\}/);
+  }
+  assert.match(character, /!needsTurnCheck && <button/);
+  assert.match(character, /Check conversation/);
+  assert.match(story, /Story Lobby/);
+  assert.match(story, /<StoryHud/);
+  assert.match(characterHeader, /Relationship dynamics/);
+});
+
+
+test('Character rows reserve avatar and gap room, wrap long content/actions and keep touch targets', () => {
+  const read = file => fs.readFileSync(path.resolve(frontendRoot, file), 'utf8');
+  const css = read('styles/atlas-chat.css');
+  const messages = read('components/chat/chat-messages.tsx');
+  assert.match(css, /\.atlas-turn-bubble-wrap\s*\{[^}]*max-inline-size: min\(calc\(100% - 2\.75rem\), calc\(var\(--atlas-reading-width, 55rem\) - 4\.25rem\)\);[^}]*min-inline-size: 0;[^}]*overflow-wrap: anywhere;/s);
+  assert.match(css, /\.atlas-turn-bubble-wrap > :is\(div, span\)\s*\{[^}]*max-inline-size: 100%/s);
+  assert.match(css, /\.atlas-character-turn-actions,\s*\.atlas-character-take-switcher\s*\{[^}]*flex-wrap: wrap;/s);
+  assert.match(css, /\.atlas-chat-reader \.atlas-character-turn-actions button,\s*\.atlas-chat-reader \.atlas-character-take-switcher button\s*\{[^}]*min-inline-size: 44px;[^}]*min-block-size: 44px;/s);
+  assert.equal((messages.match(/atlas-turn-bubble-wrap flex min-w-0/g) || []).length, 3, 'User, AI and streaming flex child can shrink');
+  assert.equal((messages.match(/atlas-turn-actions atlas-character-turn-actions/g) || []).length, 2, 'Both user and AI action groups opt in');
+  assert.match(messages, /atlas-character-take-switcher/);
+  assert.doesNotMatch(messages, /<span>&bull;<\/span>/, 'Decorative separators are hidden from accessibility and on touch rows');
 });

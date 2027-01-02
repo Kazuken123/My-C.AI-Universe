@@ -26,6 +26,7 @@ import type { GlmEndpointStatus } from '@/types/api';
 import { useAuth } from '@/context/auth-context';
 import { useUserPreferences } from '@/context/user-preferences-context';
 import { FormField } from '@/components/ui/form-field';
+import { AccentButton } from '@/components/ui/accent-button';
 
 const STRICTNESS_OPTIONS = [
   {
@@ -876,19 +877,16 @@ function StoryLobbyWorkspace({ storyId }: { storyId: string }) {
                 </div>
               </div>
 
-              <button
+              <AccentButton
                 type="button"
-                className="btn-island"
+                className="story-lobby-enter"
                 id="btnLaunchStory"
-                style={{ width: '100%', justifyContent: 'center' }}
                 disabled={isLaunching}
                 onClick={handleLaunchStory}
               >
                 <span>{isLaunching ? 'Starting Story...' : 'Enter Story'}</span>
-                <span className="btn-island-icon" aria-hidden="true">
-                  <i className="ph-light ph-play" />
-                </span>
-              </button>
+                <i className="ph-light ph-arrow-right" aria-hidden="true" />
+              </AccentButton>
 
               {storySessions.length > 0 && (
                 <div className="atlas-section" style={{ paddingTop: '12px' }}>

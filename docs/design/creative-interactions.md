@@ -6,7 +6,7 @@ Start with [the design system and ownership table](../../DESIGN.md), the latest 
 
 Pick one moment when a writer loses their place. Show what they are trying to find, what the product already knows and which action disappears. Sketch three approaches including a still version. Draw the first frame, interruption and destination on phone and desktop. Specify which element keeps focus, which data survives reversal and what happens during retry. Hand the route owner one testable choice and a reason for rejecting the others.
 
-Use the existing Manrope controls, Newsreader headings, mono metadata and theme tokens. Reserve the galaxy for Discover. In conversation, a reader should be able to stay on the same line. Use the shared motion preference, local CSS and browser primitives first. Require measured benefit before adding a package.
+Use the [design bundle inheritance map](inheritance-map.md) to locate existing tokens and component variants before styling. Use the existing Manrope controls, Newsreader headings, mono metadata and theme tokens. Reserve the galaxy for Discover. In conversation, a reader should be able to stay on the same line. Use the shared motion preference, local CSS and browser primitives first. Require measured benefit before adding a package.
 
 ## Decision record and queue
 

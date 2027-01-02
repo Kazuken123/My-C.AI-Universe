@@ -140,7 +140,7 @@ export function SceneSparkGuide({
             type="button"
             data-spark-cancel="true"
             onClick={handleCancelClick}
-            className="min-h-[36px] rounded-lg border border-border-hairline bg-white/5 px-3 py-1.5 text-xs font-medium text-text-secondary hover:text-text-primary transition-colors"
+            className="atlas-action atlas-action--secondary atlas-action--compact min-h-[36px] rounded-lg border border-border-hairline bg-white/5 px-3 py-1.5 text-xs font-medium text-text-secondary hover:text-text-primary transition-colors"
           >
             Cancel
           </button>
@@ -158,7 +158,7 @@ export function SceneSparkGuide({
           </span>
           <Link
             href={sceneSparkAuthHref()}
-            className="inline-flex min-h-[36px] items-center rounded-lg border border-accent/40 bg-accent/15 px-3 py-1.5 text-xs font-semibold text-accent hover:bg-accent/25 transition-colors"
+            className="atlas-action atlas-action--secondary atlas-action--compact inline-flex min-h-[36px] items-center rounded-lg border border-accent/40 bg-accent/15 px-3 py-1.5 text-xs font-semibold text-accent hover:bg-accent/25 transition-colors"
           >
             Sign in to continue
           </Link>
@@ -174,7 +174,7 @@ export function SceneSparkGuide({
             aria-pressed={!isGuest && selectedMood === mood}
             onClick={() => handleSelectMood(mood)}
             className={cn(
-              'min-h-[36px] rounded-full border px-3 py-1.5 text-xs font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed',
+              'atlas-action atlas-action--secondary atlas-action--compact min-h-[36px] rounded-full border px-3 py-1.5 text-xs font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed',
               !isGuest && selectedMood === mood
                 ? 'border-accent/60 bg-accent/20 text-text-primary'
                 : 'border-border-hairline bg-white/5 text-text-secondary hover:text-text-primary hover:border-border-strong'
@@ -188,7 +188,7 @@ export function SceneSparkGuide({
           type="button"
           disabled={isGuest}
           onClick={handleReroll}
-          className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-border-hairline bg-white/5 px-3 py-1.5 text-xs font-medium text-text-secondary hover:text-text-primary transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+          className="atlas-action atlas-action--secondary atlas-action--compact inline-flex min-h-[36px] items-center gap-1.5 rounded-full border border-border-hairline bg-white/5 px-3 py-1.5 text-xs font-medium text-text-secondary hover:text-text-primary transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <RefreshCw className="h-3 w-3 shrink-0" aria-hidden="true" />
           <span>Another prompt</span>
@@ -260,7 +260,7 @@ export function SceneSparkGuide({
           type="button"
           disabled={isGuest || isDirtyDraft}
           onClick={handleApplyClick}
-          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-accent/45 bg-accent/15 px-4 py-2 text-xs font-semibold text-accent hover:bg-accent/25 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+          className="atlas-action atlas-action--primary inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-accent/45 bg-accent/15 px-4 py-2 text-xs font-semibold text-accent hover:bg-accent/25 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
         >
           <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
           <span>Use as greeting</span>

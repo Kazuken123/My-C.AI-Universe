@@ -42,16 +42,22 @@ import { useLiveAnnouncer } from '@/context/live-announcer-context';
 import { useUserPreferences } from '@/context/user-preferences-context';
 import { playUiCue } from '@/lib/sound-effects';
 import { StoryHud } from './story-hud';
+import { ChatSkeleton } from '../chat/chat-skeleton';
+import { StoryFolioSlip, useStoryFolioSlip } from './story-folio-slip';
 import { MultiSpeakerContent } from './multi-speaker-content';
 import { StorySlashBar } from './story-slash-bar';
 import { StoryDrawer, type StoryDrawerTab } from './story-drawer';
 import { safeStoryImgSrc } from './story-studio-editors';
 import { ModalDialog } from '@/components/ui/modal-dialog';
+import { DoubleBezel } from '@/components/ui/double-bezel';
+import { StatusBanner } from '@/components/ui/status-banner';
 import {
   MAX_STORY_REGEN_INSTRUCTION_CHARS,
   STORY_WRITING_STYLE_BY_ID,
   normalizeStoryWritingStyle,
 } from '../../../shared/domain/story-style.js';
+
+const EMPTY_STORY_MESSAGES: ChatMessage[] = [];
 
 const REGEN_QUICK_PRESETS = [
   'More tension',
@@ -417,6 +423,12 @@ function StoryWorkspace({ storyId, initialSessionId }: StoryChatViewProps) {
   sessionRef.current = session;
   const transcriptRef = useRef<HTMLDivElement | null>(null);
   const keepAtBottomRef = useRef(true);
+  const messages = Array.isArray(session?.messages) ? session.messages : EMPTY_STORY_MESSAGES;
+  const folio = useStoryFolioSlip(
+    transcriptRef, !authLoading && !loading && user && session ? session.id : null,
+    messages, isStreaming, announce,
+  );
+  const cancelFolioIntent = folio.cancelIntent;
   const modelRef = useRef<ChatSessionModel<ChatSession, unknown, StoryWithLike> | null>(null);
   const wasStreamingRef = useRef(isStreaming);
   const streamStartSignatureRef = useRef<string | null>(null);
@@ -502,16 +514,18 @@ function StoryWorkspace({ storyId, initialSessionId }: StoryChatViewProps) {
   useLayoutEffect(() => {
     const el = transcriptRef.current;
     if (el && accountPreferences.chat.autoScroll && keepAtBottomRef.current) {
+      cancelFolioIntent();
       el.scrollTop = el.scrollHeight;
     }
-  }, [session?.messages, isStreaming, accountPreferences.chat.autoScroll]);
+  }, [session?.messages, isStreaming, accountPreferences.chat.autoScroll, cancelFolioIntent]);
 
   const scrollToBottomIfPinned = useCallback(() => {
     const el = transcriptRef.current;
     if (el && accountPreferencesRef.current.chat.autoScroll && keepAtBottomRef.current) {
+      cancelFolioIntent();
       el.scrollTop = el.scrollHeight;
     }
-  }, []);
+  }, [cancelFolioIntent]);
 
   useEffect(() => {
     const sessionMessages = Array.isArray(session?.messages) ? session.messages : [];
@@ -752,19 +766,13 @@ function StoryWorkspace({ storyId, initialSessionId }: StoryChatViewProps) {
     );
   }, [runModelAction]);
 
-  if (authLoading || (user && loading)) {
-    return (
-      <div className="content-container atlas-workspace" style={{ padding: '2rem' }}>
-        <p className="hint" role="status">Entering ensemble Story World...</p>
-      </div>
-    );
-  }
+  if (authLoading || (user && loading)) return <ChatSkeleton story />;
 
   if (!user) {
     const ret = storyChatHref(storyId);
     return (
       <div className="atlas-chat-state">
-        <h2>Sign in to enter this Story</h2>
+        <h1>Sign in to enter this Story</h1>
         <Link href={`/auth?mode=signin&return=${encodeURIComponent(ret)}`} className="btn-secondary">
           Sign in
         </Link>
@@ -774,18 +782,17 @@ function StoryWorkspace({ storyId, initialSessionId }: StoryChatViewProps) {
 
   if (error || !story || !session) {
     return (
-      <div className="atlas-chat-state" role="alert">
-        <h2>Could not open Story scene</h2>
-        <p>{error || 'Story session could not be restored.'}</p>
-        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-          <button type="button" className="btn-secondary" onClick={initWorkspace}>
-            Try again
-          </button>
-          <Link href={storyLobbyHref(storyId)} className="btn-ghost">
-            Story Lobby
-          </Link>
-        </div>
-      </div>
+      <StatusBanner variant="error" unstyled className="flex min-h-[400px] items-center justify-center p-4">
+        <DoubleBezel coreClassName="p-8 text-center space-y-4 max-w-md">
+          <AlertCircle className="h-8 w-8 text-danger mx-auto" aria-hidden="true" />
+          <h1 className="font-display text-lg font-bold text-text-primary">Could not open Story scene</h1>
+          <p className="text-xs text-text-muted">{error || 'Story session could not be restored.'}</p>
+          <div className="atlas-chat-actions">
+            <button type="button" className="btn-secondary" onClick={initWorkspace}>Try again</button>
+            <Link href={storyLobbyHref(storyId)} className="btn-island py-2 px-4 text-xs">Story Lobby</Link>
+          </div>
+        </DoubleBezel>
+      </StatusBanner>
     );
   }
 
@@ -795,7 +802,6 @@ function StoryWorkspace({ storyId, initialSessionId }: StoryChatViewProps) {
       ? story.cast?.find((c) => c.id === session.storyConfig?.canonCastId)?.name || activePersona?.name || 'Traveler'
       : activePersona?.name || 'Traveler';
   const userInitials = getInitials(userPersonaName);
-  const messages = Array.isArray(session.messages) ? session.messages : [];
   const presentCastNames = storyState?.presentCastNames || session.narrativeState?.story?.presentCastNames || [];
   const activeWritingStyleId = normalizeStoryWritingStyle(session.storyConfig?.writingStyle);
   const activeWritingStylePreset = STORY_WRITING_STYLE_BY_ID[activeWritingStyleId];
@@ -825,14 +831,14 @@ function StoryWorkspace({ storyId, initialSessionId }: StoryChatViewProps) {
           />
           <div style={{ minWidth: 0 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-              <h1 style={{ margin: 0, fontSize: '.96rem', fontWeight: 700, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+              <h1 className="atlas-chat-title">
                 {story.title}
               </h1>
               <span className="story-origin-badge" data-origin={story.originType}>
                 {story.originType === 'wiki' ? 'Wiki' : 'Original'}
               </span>
             </div>
-            <p style={{ margin: 0, fontSize: '.74rem', color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            <p className="atlas-chat-subtitle">
               {story.tagline || 'Multi-character ensemble scene'}
             </p>
           </div>
@@ -960,8 +966,18 @@ function StoryWorkspace({ storyId, initialSessionId }: StoryChatViewProps) {
         onScroll={(e) => {
           const c = e.currentTarget;
           keepAtBottomRef.current = c.scrollHeight - c.scrollTop - c.clientHeight < 120;
+          folio.onScroll(c);
         }}
-        className="atlas-chat-transcript flex-1 min-h-0 overflow-y-auto p-4 md:p-6 space-y-6"
+        onWheel={folio.onWheel}
+        onTouchStart={folio.onTouchStart}
+        onTouchMove={folio.onTouchMove}
+        onTouchEnd={folio.onTouchEnd}
+        onTouchCancel={folio.onTouchCancel}
+        onKeyDown={folio.onKeyDown}
+        tabIndex={0}
+        role="region"
+        aria-label="Story transcript"
+        className={`atlas-chat-transcript flex-1 min-h-0 overflow-y-auto p-4 md:p-6 space-y-6 ${folio.transcriptClassName}`}
       >
         {messages.map((msg, idx) => {
           const isLatest = idx === messages.length - 1;
@@ -1004,6 +1020,18 @@ function StoryWorkspace({ storyId, initialSessionId }: StoryChatViewProps) {
           />
         )}
       </div>
+
+      {/* Fixed reading seam: never covers transcript, suggested moves or composer. */}
+      <StoryFolioSlip
+        passage={folio.passage}
+        count={folio.count}
+        onReturn={() => {
+          folio.returnToPassage();
+          const el = transcriptRef.current;
+          if (el) keepAtBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+        }}
+        onDismiss={folio.dismiss}
+      />
 
       {/* Contextual Suggested Player Actions */}
       {accountPreferences.chat.showSuggestedActions && latestSuggestions.length > 0 && (

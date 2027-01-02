@@ -63,18 +63,33 @@ test('atlas-motion.css enforces paused and OS-reduced motion without breaking ex
   checkGuardedMedia(chatCss, 'atlas-chat.css');
 });
 
-test('Space Atlas ink-blue & warm-ivory palette tokens are unified across globals, base, and orbit CSS', () => {
-  for (const rel of [
-    'nextjs-frontend/app/globals.css',
-    'nextjs-frontend/styles/base.css',
-    'nextjs-frontend/styles/orbit.css',
-  ]) {
-    const css = read(rel);
-    assert.match(css, /--bg-canvas:\s*#0a101b;/, `${rel} must use Space Atlas #0a101b canvas`);
-    assert.match(css, /--bg-core:\s*#111b29;/, `${rel} must use Space Atlas #111b29 core surface`);
-    assert.match(css, /--text-primary:\s*#f4efe4;/, `${rel} must use Space Atlas #f4efe4 warm ivory text`);
-    assert.match(css, /--accent:\s*#dfb66f;/, `${rel} must use Space Atlas #dfb66f accretion-brass accent`);
-    assert.doesNotMatch(css, /#c8b5ef|#c084fc|#a855f7|200,\s*181,\s*239/i, `${rel} must not contain deprecated purple accent tokens`);
-    assert.match(css, /--focus-ring-outer:\s*#f4efe4;/, `${rel} must use unified #f4efe4 focus ring`);
+test('Space Atlas graphite/jade roles have one canonical source without old route palette overrides', () => {
+  const palette = read('nextjs-frontend/styles/atlas-palette.css');
+  const roles = Object.fromEntries([...palette.matchAll(/^\s*(--[\w-]+):\s*(#[\da-f]{6});/gm)].map(m=>[m[1],m[2]]));
+  assert.equal(roles['--bg-canvas'], '#121212');
+  assert.equal(roles['--accent'], '#8bd3c2');
+  // Untinted neutrals keep the one action accent distinct, even beside authored artwork.
+  for (const [role, hex] of Object.entries(roles)) if (/^--bg-|^--text-(primary|secondary|muted|faint)$|^--border-(hairline|subtle|strong)$|^--user-bubble$|^--ai-bubble$/.test(role)) assert.equal(hex.slice(1,3),hex.slice(3,5), `${role} is neutral`), assert.equal(hex.slice(3,5),hex.slice(5,7), `${role} is neutral`);
+  assert.match(palette, /--bg-canvas-mesh:\s*none;/);
+  assert.match(palette, /--accent-secondary:\s*var\(--accent\);/);
+  assert.match(palette, /--border-control:\s*var\(--border-strong\);/);
+  assert.match(palette, /--focus-ring-glow:\s*transparent;/);
+  for (const name of ['base','orbit','atlas','atlas-chat']) assert.doesNotMatch(read(`nextjs-frontend/styles/${name}.css`), /rgba\(\s*(?:255,\s*165,\s*130|233,\s*200,\s*162|17,\s*27,\s*41|11,\s*18,\s*30|13,\s*21,\s*35)\s*,/, `legacy tint ${name}`);
+  for (const rel of ['nextjs-frontend/app/globals.css','nextjs-frontend/styles/base.css','nextjs-frontend/styles/orbit.css']) {
+    const css=read(rel);
+    for (const role of Object.keys(roles)) assert.doesNotMatch(css, new RegExp('^\\s*'+role+':', 'm'), `${rel} duplicates ${role}`);
+    assert.doesNotMatch(css, /#c8b5ef|#c084fc|#a855f7|200,\s*181,\s*239|#dfb66f|#f4efe4/i);
   }
+  const layout=read('nextjs-frontend/app/layout.tsx');
+  assert.ok(layout.indexOf("import '../styles/atlas-palette.css';") >= 0);
+  assert.match(layout, /themeColor: '#121212'/);
+  function lum(hex) { const c=[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255).map(n=>n<=.04045?n/12.92:((n+.055)/1.055)**2.4); return c[0]*.2126+c[1]*.7152+c[2]*.0722; }
+  const contrast=(a,b)=>{const x=lum(roles[a]),y=lum(roles[b]);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);};
+  for (const surface of ['--bg-canvas','--bg-core','--bg-core-elevated','--bg-card-hover','--bg-input','--user-bubble','--ai-bubble']) {
+    for (const fg of ['--text-primary','--text-secondary','--text-muted','--accent','--success','--warning','--danger']) assert.ok(contrast(fg,surface)>=4.5, `${fg} on ${surface}`);
+    assert.ok(contrast('--border-strong',surface)>=3, `control on ${surface}`);
+    assert.ok(contrast('--focus-ring-outer',surface)>=3, `focus on ${surface}`);
+    assert.ok(contrast('--accent-border',surface)>=3, `selected border on ${surface}`);
+  }
+  for (const accent of ['--accent','--accent-hover']) assert.ok(contrast('--text-on-accent',accent)>=4.5);
 });

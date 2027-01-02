@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from 'next';
+import '../styles/atlas-palette.css';
 import './globals.css';
 import './base.css';
 import './dashboard.css';
@@ -12,6 +13,9 @@ import './atlas-scene.css';
 import './atlas-chat.css';
 import './story-studio.css';
 import '../styles/atlas-typography.css';
+import '../styles/atlas-discovery-layout.css';
+import '../styles/atlas-chrome.css';
+import '../styles/atlas-actions.css';
 import './atlas-motion.css';
 import '../public/assets/vendor/phosphor/2.1.1/style.css';
 import { AuthProvider } from '@/context/auth-context';
@@ -42,7 +46,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: '#0a101b',
+  themeColor: '#121212',
   width: 'device-width',
   initialScale: 1,
   maximumScale: 5,
