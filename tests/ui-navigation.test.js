@@ -175,6 +175,17 @@ test('Spark measures the mode switch, keeps a return band and freezes during int
   h.document.activeElement = null;
   h.document.fire('focusout');
   assert.equal(at(0), false);
+  // Focus Spark at top, press Escape, then scroll past crossing: collapsed trigger must dock out of search path while keeping focus.
+  h.trigger.focus();
+  h.island.fire('keydown', { key: 'Escape' });
+  assert.equal(h.document.activeElement, h.trigger);
+  assert.equal(at(0), false);
+  assert.equal(at(90), true);
+  assert.equal(at(120), true);
+  assert.equal(h.document.activeElement, h.trigger);
+  h.document.activeElement = null;
+  h.document.fire('focusout');
+  assert.equal(at(0), false);
   h.scan.destroy();
   assert.equal(at(100), false);
 });

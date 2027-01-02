@@ -30,6 +30,9 @@ function AccountChats() {
   const [error, setError] = useState(false);
   const [deleteError, setDeleteError] = useState('');
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [pendingFocus, setPendingFocus] = useState<{ scopeKey: string; index: number } | null>(null);
+  const resumeLinksRef = useRef(new Map<string, HTMLAnchorElement>());
+  const emptyHeadingRef = useRef<HTMLHeadingElement | null>(null);
 
   // EBAP-01: one card per character; promote older threads automatically when the
   // current one is deleted, without an extra refetch.
@@ -67,8 +70,29 @@ function AccountChats() {
     fetchAllSessions();
   }, [fetchAllSessions]);
 
+  useEffect(() => {
+    if (!pendingFocus) return;
+    setPendingFocus(null);
+    const sameCard = resumeLinksRef.current.get(pendingFocus.scopeKey);
+    if (sameCard) {
+      sameCard.focus();
+      return;
+    }
+    if (sessions.length > 0) {
+      const nextSession = sessions[Math.min(pendingFocus.index, sessions.length - 1)];
+      const nextLink = nextSession ? resumeLinksRef.current.get(nextSession.scopeKey) : null;
+      if (nextLink) {
+        nextLink.focus();
+        return;
+      }
+    }
+    emptyHeadingRef.current?.focus();
+  }, [pendingFocus, sessions]);
+
   const handleDeleteSession = async (sessionId: string) => {
     if (deletingId || !confirm('Permanently delete this saved chat?')) return;
+    const deletedIndex = sessions.findIndex(s => s.id === sessionId);
+    const deletedScopeKey = deletedIndex >= 0 ? sessions[deletedIndex].scopeKey : '';
     setDeleteError('');
     setDeletingId(sessionId);
     try {
@@ -81,6 +105,7 @@ function AccountChats() {
         }
         return removeSessionById(prev, sessionId);
       });
+      if (deletedScopeKey) setPendingFocus({ scopeKey: deletedScopeKey, index: deletedIndex });
     } catch {
       setDeleteError('Could not delete the chat. Try again.');
     } finally {
@@ -100,7 +125,7 @@ function AccountChats() {
 
   if (!sessions.length) return (
     <div className="atlas-chat-state">
-      <h2>No saved chats yet</h2>
+      <h2 ref={emptyHeadingRef} tabIndex={-1}>No saved chats yet</h2>
       <p>Start a conversation to find it here.</p>
       <Link href="/" className="btn-secondary">Browse characters</Link>
     </div>
@@ -140,7 +165,16 @@ function AccountChats() {
               <p className="atlas-saved-preview">{preview}</p>
             </div>
             <div className="atlas-saved-actions">
-              <Link href={href} className="btn-secondary btn-sm">Resume <ArrowRight size={15} aria-hidden="true" /></Link>
+              <Link
+                href={href}
+                className="btn-secondary btn-sm"
+                ref={(el) => {
+                  if (el) resumeLinksRef.current.set(session.scopeKey, el);
+                  else resumeLinksRef.current.delete(session.scopeKey);
+                }}
+              >
+                Resume <ArrowRight size={15} aria-hidden="true" />
+              </Link>
               <button type="button" className="icon-btn" onClick={() => handleDeleteSession(session.id)}
                 aria-label={`Delete chat: ${session.title || title}`} disabled={deletingId === session.id}>
                 <Trash2 size={15} aria-hidden="true" />

@@ -22,6 +22,15 @@ The January 2027 proposals are external review notes. Gemini Neon’s `mycai-cre
 
 Study continuity in [Motion layout](https://motion.dev/docs/react-layout-animations) and restraint in [Apple Motion](https://developer.apple.com/design/human-interface-guidelines/motion). Consider [Chrome scroll timelines](https://developer.chrome.com/docs/css-ui/scroll-driven-animations) for continuous cues. Keep discrete focus locks in the existing controller. Check [web.dev animation performance](https://web.dev/articles/animations-guide) when profiling transforms and opacity. Compare keyboard and state behavior with [Radix Collapsible](https://www.radix-ui.com/primitives/docs/components/collapsible) and the [WAI disclosure pattern](https://www.w3.org/WAI/ARIA/apg/patterns/disclosure/).
 
+## Skill routing
+
+| Work | Skill |
+| --- | --- |
+| Explore alternate layouts or motion concepts | Gemini Frontend Design, using `DESIGN.md` and rendered references |
+| Critique and refine an implemented interaction | Impeccable critique, layout, animate and audit, with Frontend Design Direction, Design System and Make Interfaces Feel Better |
+| Verify keyboard, touch, focus and cross-client behavior | Accessibility, a11y-debugging and verification-loop / browser e2e checks |
+| Let the user manipulate a preview | UI Canvas only when the user asks for an interactive preview |
+
 ## Review rubric
 
 Score each dimension from 1 (unsupported) to 5 (demonstrated on both clients). Require at least 4 each and 21 total.

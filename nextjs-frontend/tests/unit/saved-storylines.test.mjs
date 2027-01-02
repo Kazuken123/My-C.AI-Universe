@@ -13,7 +13,9 @@ test('Saved expands existing exact routes, promotes on delete, and isolates pend
   const deleted = [];
   const auth = { user: { id: 'one' } };
   const mocks = {
-    'next/link': ({ href, children }) => React.createElement('a', { href }, children),
+    'next/link': React.forwardRef(function MockLink({ href, children, prefetch: _prefetch, ...rest }, ref) {
+      return React.createElement('a', { href, ref, ...rest }, children);
+    }),
     'lucide-react': { Trash2: () => null, ArrowRight: () => null, ChevronDown: () => null },
     '@/context/auth-context': { useAuth: () => auth },
     '@/lib/api': { api: {
@@ -54,9 +56,22 @@ test('Saved expands existing exact routes, promotes on delete, and isolates pend
   await click(character.all.find(n => n.getAttribute('aria-label')?.startsWith('Delete chat')));
   assert.deepEqual(deleted, ['old']);
   assert.equal(links(articles()[0])[1], characterChatHref('atlas', 'new'));
+  assert.equal(document.activeElement.tagName, 'A');
+  assert.equal(document.activeElement.getAttribute('href'), characterChatHref('atlas', 'new'));
   assert.equal(toggle(articles()[0]), undefined);
   assert.equal(toggle(story).getAttribute('aria-expanded'), 'true');
   assert.equal(requests.length, 1);
+  // Deleting the last thread in the first card moves focus to the next card's Resume link.
+  await click(articles()[0].all.find(n => n.getAttribute('aria-label')?.startsWith('Delete chat')));
+  assert.equal(document.activeElement.tagName, 'A');
+  assert.equal(document.activeElement.getAttribute('href'), storyChatHref('atlas', 'play'));
+  // Deleting remaining story threads moves focus to the promoted Resume link, then the empty-state heading.
+  await click(articles()[0].all.find(n => n.getAttribute('aria-label')?.startsWith('Delete chat')));
+  assert.equal(document.activeElement.tagName, 'A');
+  assert.equal(document.activeElement.getAttribute('href'), storyChatHref('atlas', 'other'));
+  await click(articles()[0].all.find(n => n.getAttribute('aria-label')?.startsWith('Delete chat')));
+  assert.equal(document.activeElement.tagName, 'H2');
+  assert.match(document.activeElement.textContent, /No saved chats/);
   auth.user = { id: 'two' };
   await render();
   assert.equal(articles().length, 0);

@@ -122,21 +122,28 @@ function bindSparkDock(island, menu, signal, refresh) {
   let hovering = false;
   let crossing = 0;
   let locked = false;
+  let pinned = false;
   let docked = false;
-  const blocked = () => hovering || pointers.size || composing ||
-    island.classList.contains('is-open') || island.contains(doc.activeElement) ||
-    doc.activeElement?.matches('input, textarea, select, [contenteditable="true"], .mobile-brand') ||
+  const hardBlocked = () => hovering || pointers.size || composing ||
+    island.classList.contains('is-open') ||
     island.parentElement.inert || doc.querySelector('dialog[open], #mobileMenuBtn[aria-expanded="true"]');
+  const focusPinned = () => island.contains(doc.activeElement) ||
+    doc.activeElement?.matches('input, textarea, select, [contenteditable="true"], .mobile-brand');
 
   function syncLock() {
-    const next = Boolean(blocked());
-    if (locked === next) return;
-    locked = next;
-    // A press can land during travel. Hold that exact frame until release.
-    for (const animation of island.getAnimations()) {
-      if (animation.transitionProperty !== 'translate') continue;
-      if (locked) animation.pause();
-      else animation.play();
+    const nextLocked = Boolean(hardBlocked());
+    const nextPinned = Boolean(focusPinned());
+    if (locked === nextLocked && pinned === nextPinned) return;
+    const wasLocked = locked;
+    locked = nextLocked;
+    pinned = nextPinned;
+    if (wasLocked !== locked) {
+      // A press can land during travel. Hold that exact frame until release.
+      for (const animation of island.getAnimations()) {
+        if (animation.transitionProperty !== 'translate') continue;
+        if (locked) animation.pause();
+        else animation.play();
+      }
     }
     if (!locked) refresh();
   }
@@ -148,7 +155,8 @@ function bindSparkDock(island, menu, signal, refresh) {
   }
   function update(scrollTop) {
     if (!mobile.matches || locked || !crossing) return;
-    const next = docked ? scrollTop > crossing - 16 : scrollTop >= crossing;
+    // Allow collapsed focus-pinned Spark to dock into the header so it never covers search.
+    const next = docked ? (pinned || scrollTop > crossing - 16) : scrollTop >= crossing;
     if (docked === next) return;
     docked = next;
     island.classList.toggle('is-docked', docked);
